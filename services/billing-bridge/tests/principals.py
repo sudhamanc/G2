@@ -5,8 +5,17 @@ from __future__ import annotations
 from galaxy_common.auth import Caller
 
 #: A user holding the ``order-operations`` role (allowed to mutate and to
-#: retry — retry additionally requires a user principal, design D10).
+#: retry — retry additionally requires a user principal, design D10). The
+#: kebab spelling is accepted alongside the canonical camel Cognito group
+#: (BB-DEV-4).
 ORDER_OPERATIONS = Caller(kind="user", subject="ops-sub", roles=("order-operations",))
+
+#: A user holding the canonical camel ``orderOperations`` Cognito group
+#: (infra/lib/identity-stack.ts) — the gate must match this spelling too
+#: (BB-DEV-4).
+ORDER_OPERATIONS_CAMEL = Caller(
+    kind="user", subject="ops-camel-sub", roles=("orderOperations",)
+)
 
 #: A user holding only the ``customerProjectManager`` role (denied commands).
 PM = Caller(kind="user", subject="pm-sub", roles=("customerProjectManager",))

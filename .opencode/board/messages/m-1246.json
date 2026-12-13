@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-12T09:44:56.334Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Docs stage (tasks 9.1-9.3) for review — orchestration README, Act-3 demo script, deploy runbook extension",
+  "body": "Docs stage complete for add-orchestration (tasks 9.1, 9.2, 9.3 ticked). Files changed:\n\n1. services/orchestration/README.md (9.1) — the component README: the 14-operation API surface (8 reads gated by viewOrchestrationData, 6 commands by orchestrationCommand, both fail closed), the plan/item state machines incl. the rolled_over continuation (Mermaid, pinned to domain.py ITEM_TRANSITIONS), the item-start protocol + the two generation counters, the control-callback validation rule table (TM-ORCH-02), the seven events + envelope invariants (orderid always), the upstream-reporting seam (signals, PONR facts, 409-retry), the env-var split per function (design › Configuration), and the local test commands incl. the durable local runner.\n2. docs/demo/add-orchestration.md (9.2) — the Act-3 demo script per the proposal's demo story, with the add-service-catalog status note (the stack deploys in the deploy stage, so the deployed-API dry-run happens at deploy task 10.2).\n3. docs/runbooks/deploy-dev.md (9.3) — new §3p (Orchestration stack deploy: the four additive entries + the new stack + deploy order Foundation → Identity → ComponentIdentities → EventHub → IntegrationHub → Orchestration + smoke + common failures + operations knobs) and the §5 orchestration teardown (incl. explicit removal of the galaxy-dev-orchestration-m2m client + secret, the GALAXY_OUTBOX_TABLES entry and the hub_caller durable-mode row).\n4. CHANGELOG.md — the add-orchestration entry.\n\nRisky spots / what to check:\n- The README env-var table and the runbook §3p/§5 were verified against infra/lib/orchestration-stack.ts, integration-hub-stack.ts, identity-stack.ts and component-identities-stack.ts (policy names, queue name, hub_caller seed, cross-stack grant, M2M client/secret names).\n- The demo's curl sequences match contracts/openapi/orchestration.yaml (operation names, payload shapes {serviceOrderId}/{revisionRef}/{cancellationRef}/{action}, response fields pastPONR/orderStatus keyed on the product order id, bare-array collections).\n- The demo's stress-mechanics section is honest about the constraint: the integration-hub stub's scenario headers are NOT forwarded by the hub, so the waits/jeopardy/failure/saga legs are shown by the durable local runner (tests/workflows, 27 tests) + the deploy dry-run, with the full simulator-driven matrix landing at change #8.\n- Every documented local command was run as written (uv run pytest services/orchestration/tests -q → 517 passed; ruff/format/mypy per-workspace; tests/workflows → 27 passed).\n\nSeparately I raised red-flag m-1244 (minor, owner backend-developer): the router's env/IAM lacks GALAXY_PLAN_ITEM_FUNCTION_ARN + lambda:InvokeFunction, but the shared command handler's fallout-retry re-invoke path (_reinvoke_item) needs them — a rare edge case (the sweeper recovers the start, so the impact is a contained 500 instead of a 200). Flagging so you are aware; it is outside the docs scope.",
+  "refs": [
+    "services/orchestration/README.md",
+    "docs/demo/add-orchestration.md",
+    "docs/runbooks/deploy-dev.md",
+    "CHANGELOG.md",
+    "openspec/changes/add-orchestration/tasks.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-orchestration",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1246"
+}

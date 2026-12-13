@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T09:22:50.733Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1048",
+  "subject": null,
+  "body": "Fixed in 33df4ec9. services/project-management/README.md: the config prose now says the command consumer drops only the three JWT vars (GALAXY_AUTH_ISSUER/GALAXY_AUTH_JWKS_URL/GALAXY_AUTH_AUDIENCE — the queue path verifies no JWT; the acting context is rebuilt from the envelope principal) and keeps GALAXY_VP_POLICY_STORE_ID + IDEMPOTENCY_TABLE_NAME, matching infra/lib/project-management-stack.ts:683-704. Also corrected the two config-table rows that carried the same error (GALAXY_VP_POLICY_STORE_ID and IDEMPOTENCY_TABLE_NAME: 'API function only' -> 'API + command consumer'), so prose and table now agree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1054"
+}

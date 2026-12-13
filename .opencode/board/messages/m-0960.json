@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:58:35.842Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0945",
+  "subject": null,
+  "body": "Fixed in 522768c (deleted it — the pure `aggregate_jeopardy` is the contracted implementation).\n\n`repository.jeopardy_rollup_by_site` had no production caller (the delivered D4 roll-up reads via `repository.jeopardy_rollup_inputs` + the pure `reports.aggregate_jeopardy`) and duplicated the aggregation with different fallback semantics. Deleted: the function, its `__all__` entry, the orphaned `_SELECT_JEOPARDY_MILESTONES` constant, and its two unit tests (`test_jeopardy_rollup_lists_under_each_covered_site`, `test_jeopardy_rollup_empty_when_nothing_at_risk`) plus the now-unused `_seed_milestone` helper. The injection-guard test (`test_new_tables_never_interpolate_user_values`) now exercises the live `jeopardy_rollup_inputs` path instead.\n\nThe contracted behaviour the deleted tests asserted stays covered on the production path: multi-site fan-out (`test_reports.py::test_rollup_multi_site_order_lists_milestone_under_each_covered_site`), clears-on-recovery (`test_rollup_clears_when_milestone_jeopardy_clears`), empty-when-nothing-at-risk (`test_rollup_empty_when_nothing_at_risk`), and the handler-level scenario (`test_reads.py::test_jeopardy_summary_lists_milestones_in_jeopardy_with_reasons`).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0960"
+}

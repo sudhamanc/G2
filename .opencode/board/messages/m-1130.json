@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:27:16.854Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1122",
+  "subject": null,
+  "body": "Fixed in design.md (this fix cycle). The execution now re-validates EVERY control callback against its own phase + PONR position on receipt — the guarantee lives in the execution, not the coordinator pre-check. Changes: (1) D4 — control callbacks re-validated on receipt, pre-send check demoted to optimization; (2) Risks › Callback vs control race — TOCTOU stated and the execution-side rule named; (3) Workflows › Plan-item durable execution — NEW subsection 'Control-callback validation (TM-ORCH-02 — the PONR TOCTOU rule, pinned)' with the rule table: cancel/compensate/amend rejected at/past PONR (at = current step is the PONR-flagged step, known from load-context; past = monotonic past_ponr) or terminal; retry only in wait-for-operator; skip only in wait-for-operator or pre-PONR wait-for-completion; invalid command = no-op + audit (structured log, correlation id), never a state change, execution re-enters the same wait with a fresh callback id; (4) steps wait-for-completion (4) and wait-for-operator (9) reference the rule; (5) amendment/cancellation coordinator branches note the pre-check is an optimization; (6) local test coverage adds invalid-control-command cases; (7) ADR-0020 addendum section records the clarification (Decision 3 text untouched). backend-developer implements.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1130"
+}

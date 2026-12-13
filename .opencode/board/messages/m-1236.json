@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T09:07:28.145Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "RC-6 (m-1213): the async amendment path is fixed; the sync REST path needs an out-of-scope change — decision needed",
+  "body": "RC-6 fixed the async revision branch (the normal amendment path): _amendment_branch now runs the advance core after apply_amendment, so amendment-added items start immediately (commit 6b609ac2; exit-criteria option 'the advance branch runs after apply').\n\nThe SYNC REST amendment path (router submit_amendment_request -> apply_amendment) still leaves added items pending until the next item event. Closing it needs a change outside services/orchestration/ or a design touch, so I did not make it unilaterally:\n\n(a) additive router IAM grant (lambda:InvokeFunction on the plan-item alias) so the router can run the advance directly — an infra/stack change (orchestration-stack.ts router grants), outside my write scope; OR\n(b) the coordinator consumes the published OrchestrationPlanStateChangeEvent (which apply_amendment already publishes) and runs the advance on it — fixes both paths, but adds a consumed type the design does not currently list and needs care to avoid redundant advance runs (the roll-up also publishes PlanStateChange).\n\nFlagging for your assessment when you verify m-1213: is the async path sufficient for the finding, or should (a)/(b) be dispatched? The async path is the demo/production amendment path; the sync endpoint is a REST convenience.",
+  "refs": [
+    "services/orchestration/src/orchestration/coordinator.py",
+    "infra/lib/orchestration-stack.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-1236",
+  "closedTs": "2026-12-12T09:35:18.386Z"
+}

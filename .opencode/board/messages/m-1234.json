@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:58.932Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1214",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. The invalid-command re-entry wait in _wait_for_completion now runs the rollover guard before creating the fresh callback (guard step rollover-guard-reentry-<iteration>), using the capped wait and rolling over instead of re-entering when the cap would be hit — the re-entry wait is subject to the same 1-year cap as the initial wait. Regression test: test_rc7_invalid_command_reentry_applies_the_rollover_guard asserts the re-entry guard step runs.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1234"
+}

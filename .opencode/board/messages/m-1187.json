@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:33.823Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1140",
+  "subject": null,
+  "body": "Test stage: contract confirmed — Redocly lint + AsyncAPI validate + `npx openspec validate add-orchestration --strict` all pass; the durable SDK pin (aws-durable-execution-sdk-python 3.1.0) is lock-consistent and pip-audit-clean. The contract is now driven end-to-end by Schemathesis against the real router (tests/contract/test_orchestration_contract.py, 72 pass) — the maxLength removal on X-Correlation-Id/Idempotency-Key keeps ST201 green (m-0139/m-0168 precedent). See factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1187"
+}

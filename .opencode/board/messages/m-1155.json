@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-12T05:05:33.413Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "Item state 'failed' has no pinned entry path — implemented fallout -> failed (finalization) as the only entry",
+  "body": "The job.state enum (m-1117, contract) includes 'failed', and the roll-up rules count it ('some failed/skipped -> workPartial'; '0 completed, failures -> workFailed'; orchestration_order_status.items_failed; scenario 'Failed items with no work left yield a partial order'). But the pinned design's item transition list ('pending -> running -> waiting -> completed; side branches running -> fallout -> running / skipped / compensating -> compensated / cancelled; running -> rolled_over -> running') names no entry path into 'failed'. RESOLUTION PROCEEDED (non-blocking): domain.py treats 'failed' as terminal with a single entry, fallout -> failed (the failure is finalized when no further operator recovery is expected); every other entry is rejected (tested: test_item_rejected_transitions, test_item_transition_matrix_full). Please confirm the intended entry path(s) into 'failed' — if it is meant to be reached from somewhere else (e.g. cancellation finalization of a post-PONR item, or an operator finalize action), the transition map needs that edge and the roll-up tests should pin it. Code is committed and green; this is a design-doc reconciliation, not a build blocker.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "openspec/changes/add-orchestration/specs/orchestration/spec.md",
+    "services/orchestration/src/orchestration/domain.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1155",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T05:10:07.438Z"
+}

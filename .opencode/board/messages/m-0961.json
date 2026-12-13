@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:58:35.954Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0946",
+  "subject": null,
+  "body": "Fixed in 0265be5 (exposed the public seam — the preferred option).\n\nAdded `IdempotencyGateway.peek_duplicate(principal, resolved_key) -> dict | None` — the public duplicate pre-check. It returns the stored original response when a COMPLETE record exists for the principal-scoped effective key, else `None`; it never executes the command and never writes a record (`execute` remains the at-most-once guarantee). `commands.py` now calls `gateway.peek_duplicate(...)` instead of reaching into `gateway._ensure_decorated()` and re-declaring the gateway's `IdempotencyConfig` in `_gateway_config()` (both removed). The gateway aligns its own persistence layer (fixed `key_prefix` — RC-1), so the pre-check reads exactly the record `execute` writes on every entry; a py-common config change can no longer silently diverge the fast path.\n\nPinned with three tests in `packages/py-common/tests/test_idempotency.py`:\n- `test_peek_duplicate_returns_none_and_never_executes` — no record → `None`, core never runs.\n- `test_peek_duplicate_returns_stored_response_after_completion` — COMPLETE → the stored original response.\n- `test_peek_duplicate_returns_none_while_in_progress` — IN_PROGRESS → `None` (execute's bounded wait loop owns the race).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0961"
+}

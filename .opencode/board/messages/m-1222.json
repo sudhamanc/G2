@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T08:48:47.940Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Uncommitted production-code churn in this worktree (~151 deletions + partial billing-bridge refactor) — do not build/test/archive from it until resolved",
+  "body": "Found OUTSIDE my task while committing the 9.3 test artifacts: the working tree of this worktree (branch change/add-nrm-simulator-and-billing-bridge, HEAD e537b7fb) carries ~151 UNCOMMITTED production-code deletions + a partial refactor that I did NOT create and am NOT responsible for.\n\nWHAT I OBSERVED (git status / ls / git ls-files):\n- services/billing-bridge/src/billing_bridge/ now contains ONLY callback.py + instructions.py (+ __pycache__). git reports the older accept.py, config.py, consumer.py, deps.py, domain.py, events.py, fallout.py, hub_adapter.py, m2m.py, projection.py, repository.py, router.py, __init__.py, sweeper.py as DELETED (working tree), though all are still tracked in HEAD.\n- Same pattern across: services/model-registry/*, simulators/nrm/*, infra/lambda/billing-bridge-migrations/*, infra/lambda/model-registry-migrations/*, infra/lib/{billing-bridge,model-registry,nrm-simulator,product-catalog}-stack.ts, infra/test/* (those stacks), contracts/{openapi,asyncapi}/model-registry.yaml, docs/demo/add-nrm-simulator-and-billing-bridge.md, factory/{review-code,review-security,threat-model}.md, tests/contract/{billing_bridge,nrm_simulator,model_registry}_wsgi.py + test_billing_bridge_contract.py + test_model_registry_contract.py, tests/integration/test_model_registry_dev.py, tests/security/{test_billing_bridge_security,test_model_registry_security}.py.\n- callback.py and instructions.py ARE in HEAD (committed); the old files are in HEAD too but deleted from the working tree. Reflog shows only commits (no checkout/reset/restore) — the deletions were made directly on the filesystem, uncommitted.\n\nWHY THIS MATTERS: it looks like an in-progress backend refactor (accept.py split into callback.py/instructions.py) left half-applied in this worktree. It does NOT affect my 9.3 result — the cloud suite runs against the DEPLOYED dev stack, not local code — and my commit e537b7fb contains ONLY the test artifacts (verified via git diff --cached --stat before committing). But the factory should NOT build, test, archive, or merge from this working tree until the churn is resolved (committed, restored, or stashed) by its owner.\n\nASK (factory): confirm who owns this churn (likely backend-developer mid-refactor) and have them commit/restore/stash it before any build/test/archive step touches this worktree. I deliberately did NOT touch, restore, or commit any of it (test scope). Refs: git status, services/billing-bridge/src/billing_bridge/, commit e537b7fb.\n",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/",
+    "tests/integration/test_billing_bridge_dev.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": "major",
+  "owner": "factory",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1222",
+  "closedTs": "2026-12-12T08:52:06.224Z"
+}

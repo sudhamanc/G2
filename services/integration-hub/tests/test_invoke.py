@@ -314,6 +314,68 @@ def test_late_registration_adopts_a_stored_completion(
     assert hub_env["poster"].posts, "the adopted completion was not routed"
 
 
+def test_adopt_audit_completes_the_durable_wait(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-1269 regression: the stub-routed (ADOPT_AUDIT) durable path completes
+    the caller's wait. The inline-callback stub delivers before its 202, so the
+    late callback stores an audit-only completion BEFORE the hub's correlation
+    registration — ADOPT_AUDIT is the normal path for stub-routed durable
+    invokes. ``adopt_audit`` writes the callbackId onto the row; the invoke
+    must route THAT row. Routing the stale ``register_pending`` snapshot (which
+    carries no callbackId) made ``route_completion`` see a durable-mode row with
+    ``callbackId=None`` and return False, so the durable callback was never
+    sent and the item stalled 'running'. This is the durable counterpart of
+    ``test_late_registration_adopts_a_stored_completion`` (http mode)."""
+    seed_system(db)
+    durable = invoke.CallerRow(
+        component="orchestration",
+        client_id="orch-client",
+        mode="durable",
+        callback_url=None,
+        receiver_secret_arn=None,
+        function_arn="arn:aws:lambda:us-east-2:123456789012:function:orch",
+    )
+    # The late callback stored an audit-only completion first.
+    store = CorrelationStore(table=hub_env["corr"], ttl_days=7)
+    store.complete(
+        system_id="cosmos",
+        external_ref="act-456",
+        result={"data": {"state": "active"}},
+    )
+    calls: list[dict[str, Any]] = []
+
+    class _FakeLambda:
+        def send_durable_execution_callback_success(
+            self, **kwargs: Any
+        ) -> dict[str, Any]:
+            calls.append(kwargs)
+            return {}
+
+    deps.set_lambda_client(_FakeLambda())
+    fake = FakeHttpClient(body={"activationId": "act-456"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(
+        request=_invoke_request(callbackId="durable-cb-1"), caller=durable
+    )
+    assert result.status == "accepted"
+    # The durable wait completed: the callback was sent with the callbackId.
+    assert len(calls) == 1, (
+        "the ADOPT_AUDIT path did not complete the durable wait "
+        "(m-1269: the stale row carried no callbackId)"
+    )
+    assert calls[0]["CallbackId"] == "durable-cb-1"
+    payload = json.loads(calls[0]["Result"])
+    assert payload["kind"] == "result"
+    assert payload["externalRef"] == "act-456"
+    assert payload["data"] == {"state": "active"}
+    # The row moved to completed + delivered.
+    row = store.get(system_id="cosmos", external_ref="act-456")
+    assert row is not None
+    assert row["state"] == "completed"
+    assert row["delivered"] is True
+
+
 def test_duplicate_external_ref_is_rejected(
     db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

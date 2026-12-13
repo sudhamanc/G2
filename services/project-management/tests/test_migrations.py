@@ -28,8 +28,10 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The eight ``project_``-prefixed tables the design's data model defines
-#: (design §2); the ninth (``project_outbox``) lives in ``outbox/``.
+#: The ten ``project_``-prefixed tables the design's data model defines
+#: (#6 design §2 + this change's design §2: ``project_appointment`` and
+#: ``project_status_report``); the eleventh (``project_outbox``) lives in
+#: ``outbox/``.
 EXPECTED_TABLES = {
     "project_customer_project",
     "project_site",
@@ -39,11 +41,14 @@ EXPECTED_TABLES = {
     "project_milestone",
     "project_ra_item",
     "project_task",
+    "project_appointment",
+    "project_status_report",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
-#: unique index + the twelve filter/sort indexes).
-EXPECTED_ASYNC_INDEXES = 12
+#: unique index + the eighteen filter/sort indexes — #6's twelve plus this
+#: change's four appointment + two report indexes).
+EXPECTED_ASYNC_INDEXES = 18
 
 
 def _migration_files() -> list[Path]:
@@ -201,6 +206,53 @@ def test_typed_filter_columns_exist() -> None:
     assert "transitions         jsonb NOT NULL DEFAULT '[]'::jsonb" in task
 
 
+def test_appointment_schema_guarantees_exist() -> None:
+    """design §2 (D1/D3): typed FK + filter/sort columns, the TMF646 status
+    CHECK enum, the window CHECK, the append-only transitions jsonb and
+    ``created_by`` (never from client input, R3)."""
+    appointment = _table_statement("project_appointment")
+    flat = " ".join(appointment.split())
+    assert (
+        "customer_project_id uuid NOT NULL REFERENCES project_customer_project(id)"
+        in flat
+    )
+    assert "site_id uuid REFERENCES project_site(id)" in flat
+    assert "status text NOT NULL DEFAULT 'initialized'" in flat
+    assert "valid_for_start timestamptz NOT NULL" in flat
+    assert "valid_for_end timestamptz NOT NULL" in flat
+    assert (
+        "CHECK (status IN ('initialized', 'confirmed', 'cancelled', 'completed', 'failed'))"
+        in flat
+    )
+    assert "CHECK (valid_for_end > valid_for_start)" in flat
+    for column in (
+        "related_party jsonb NOT NULL DEFAULT '[]'::jsonb",
+        "related_place jsonb NOT NULL DEFAULT '{}'::jsonb",
+        "related_entity jsonb NOT NULL DEFAULT '[]'::jsonb",
+        "transitions jsonb NOT NULL DEFAULT '[]'::jsonb",
+    ):
+        assert column in flat, f"missing jsonb column {column!r}"
+    for column in ("confirmed_at", "completed_at", "failed_at", "cancelled_at"):
+        assert f"{column} timestamptz" in flat, f"missing transition timestamp {column}"
+    assert "created_by text NOT NULL" in flat
+
+
+def test_status_report_schema_guarantees_exist() -> None:
+    """design §2 (D5): insert-only instance — typed ``generated_at`` (the
+    newest-first sort key), the opaque ``snapshot`` jsonb, the ``export_key``
+    text set on first export and ``created_by``."""
+    report = _table_statement("project_status_report")
+    flat = " ".join(report.split())
+    assert (
+        "customer_project_id uuid NOT NULL REFERENCES project_customer_project(id)"
+        in flat
+    )
+    assert "generated_at timestamptz NOT NULL DEFAULT now()" in flat
+    assert "snapshot jsonb NOT NULL" in flat
+    assert "export_key text" in flat
+    assert "created_by text NOT NULL" in flat
+
+
 def test_jsonb_columns_are_never_indexed() -> None:
     """DSQL rule 5: jsonb columns are not indexable (design §2, D9)."""
     for stmt in _statements():
@@ -211,9 +263,13 @@ def test_jsonb_columns_are_never_indexed() -> None:
             assert "jsonb" not in lowered
             assert "transitions" not in lowered
             assert "place_ref" not in lowered
+            assert "related_party" not in lowered
+            assert "related_place" not in lowered
+            assert "related_entity" not in lowered
+            assert "snapshot" not in lowered
 
 
-def test_the_twelve_async_indexes_exist() -> None:
+def test_the_eighteen_async_indexes_exist() -> None:
     indexes = [
         s
         for s in _statements()
@@ -233,8 +289,26 @@ def test_the_twelve_async_indexes_exist() -> None:
         "project_ra_item (status)",
         "project_task (customer_project_id)",
         "project_task (status)",
+        # add-project-reporting-and-appointments (design §2):
+        "project_appointment (customer_project_id)",
+        "project_appointment (site_id)",
+        "project_appointment (status)",
+        "project_appointment (valid_for_start)",
+        "project_status_report (customer_project_id)",
+        "project_status_report (customer_project_id, generated_at)",
     ):
         assert column in indexed, f"missing async index on {column}"
+
+
+def test_no_index_declares_a_sort_order() -> None:
+    """DSQL rejects sort order on index keys (m-0756 platform constraint —
+    the integration-hub deploy blocker). The newest-first report list is
+    served by a backward scan of the ascending B-tree."""
+    for stmt in _statements():
+        if stmt.lower().startswith(("create index async", "create unique index async")):
+            lowered = stmt.lower()
+            assert " desc" not in lowered, f"sort order on an index key: {stmt[:80]!r}"
+            assert " asc" not in lowered, f"sort order on an index key: {stmt[:80]!r}"
 
 
 # --------------------------------------------------------------------------

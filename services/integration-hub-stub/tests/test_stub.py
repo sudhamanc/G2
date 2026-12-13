@@ -9,11 +9,16 @@ and completes the wait.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import pytest
 
-from integration_hub_stub.handler import StubState, make_handler
+from integration_hub_stub.handler import (
+    CALLBACK_POST_ATTEMPTS,
+    StubState,
+    make_handler,
+)
 
 
 def _event(
@@ -79,6 +84,101 @@ def test_happy_accepts_and_calls_back(
         _event("GET", f"/services/activations/{body['activationId']}"), None
     )
     assert json.loads(status["body"])["state"] == "completed"
+
+
+class FlakyPoster:
+    """Fails the first ``fail_times`` posts (with ``status``; 0 is what
+    ``_default_poster`` returns on URLError/timeout), then accepts."""
+
+    def __init__(self, fail_times: int = 1, status: int = 0) -> None:
+        self.calls: list[tuple[str, bytes, dict[str, str]]] = []
+        self.fail_times = fail_times
+        self.status = status
+
+    def __call__(self, url: str, body: bytes, headers: dict[str, str]) -> int:
+        self.calls.append((url, body, headers))
+        if len(self.calls) <= self.fail_times:
+            return self.status
+        return 200
+
+
+def _flaky_stub(monkeypatch: pytest.MonkeyPatch, poster: Any) -> tuple[Any, StubState]:
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
+    state = StubState()
+    handler = make_handler(state=state, poster=poster, sleep=_no_sleep)
+    return handler, state
+
+
+def test_failed_first_callback_post_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-1292 regression: a failed callback POST (the return code used to be
+    ignored and a URLError/timeout mapped to a silent 0) is retried within
+    the bounded loop — the second attempt delivers and the activation
+    completes, so the hub's wait resolves."""
+    poster = FlakyPoster(fail_times=1, status=0)
+    handler, state = _flaky_stub(monkeypatch, poster)
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    # The failed first post was retried (the same signed payload).
+    assert len(poster.calls) == 2
+    assert poster.calls[0][:2] == poster.calls[1][:2]
+    body = json.loads(response["body"])
+    with state.lock:
+        assert state.activations[body["activationId"]]["state"] == "completed"
+
+
+def test_exhausted_callback_post_is_reported_not_swallowed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """m-1292: when every attempt fails the delivery is NOT silently
+    swallowed — the attempts are made (bounded), the activation STAYS
+    ``pending`` (the status endpoint tells the truth instead of lying
+    completed) and the failure is logged at error level. The 202 still
+    answers: the activation itself WAS accepted."""
+    poster = FlakyPoster(fail_times=CALLBACK_POST_ATTEMPTS, status=503)
+    handler, state = _flaky_stub(monkeypatch, poster)
+    with caplog.at_level(logging.ERROR, logger="integration_hub_stub.handler"):
+        response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    assert len(poster.calls) == CALLBACK_POST_ATTEMPTS
+    body = json.loads(response["body"])
+    with state.lock:
+        assert state.activations[body["activationId"]]["state"] == "pending"
+    status = handler(
+        _event("GET", f"/services/activations/{body['activationId']}"), None
+    )
+    assert json.loads(status["body"])["state"] == "pending"
+    assert any(
+        record.levelname == "ERROR" and "callback post" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_raising_poster_counts_as_a_failed_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-1292: a poster that RAISES (a custom poster; the deployed
+    ``_default_poster`` never raises) counts as a failed attempt — the post
+    is retried and, once delivered, the activation completes."""
+
+    class RaisingOnce:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, url: str, body: bytes, headers: dict[str, str]) -> int:
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionResetError("reset by peer")
+            return 200
+
+    poster = RaisingOnce()
+    handler, state = _flaky_stub(monkeypatch, poster)
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    assert poster.calls == 2
+    body = json.loads(response["body"])
+    with state.lock:
+        assert state.activations[body["activationId"]]["state"] == "completed"
 
 
 def test_reject_scenario_returns_tmf_409(
@@ -239,28 +339,85 @@ def test_callback_secret_arn_env_name_is_read(
     assert headers["X-Galaxy-Signature"] == expected
 
 
-def test_seed_env_makes_activation_ids_deterministic(
+def test_seed_env_activation_ids_do_not_collide_across_cold_starts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CR-06: GALAXY_STUB_SEED (set by the stack, design D15 'reproducible
-    activation ids') is read — two fresh environments with the same seed
-    produce the same id sequence; within one environment ids stay unique."""
+    """m-1255/m-1273 regression: the seeded activation id is derived from the
+    forwarded ``Idempotency-Key``, not a per-environment counter — so two
+    fresh environments (the counter resets on every cold start) produce
+    DIFFERENT, non-overlapping ids for distinct activations. They can never
+    regenerate an id the hub's correlation store (7-day TTL) still holds,
+    which caused the non-retryable duplicate-external-ref collision that fell
+    items to fallout. (This inverts the old CR-06 reproducibility pin: the
+    counter-based seed regenerated held ids across cold starts.)"""
     monkeypatch.setenv("GALAXY_STUB_SEED", "galaxy-integration-hub-stub")
 
-    def _first_ids() -> list[str]:
+    def _ids_for(keys: list[str]) -> list[str]:
         poster = RecordingPoster()
         handler = make_handler(state=StubState(), poster=poster, sleep=lambda _s: None)
         ids: list[str] = []
-        for _ in range(2):
-            response = handler(_event("POST", "/services/activations"), None)
+        for key in keys:
+            response = handler(
+                _event("POST", "/services/activations", {"Idempotency-Key": key}), None
+            )
             ids.append(json.loads(response["body"])["activationId"])
         return ids
 
-    first_env = _first_ids()
-    second_env = _first_ids()
-    assert first_env == second_env, "the seed does not make ids reproducible"
+    first_env = _ids_for(["item-a-a1", "item-b-a1"])
+    second_env = _ids_for(["item-c-a1", "item-d-a1"])
+    assert not (set(first_env) & set(second_env)), (
+        "a cold start must not regenerate an id the correlation store holds "
+        "(m-1255/m-1273 duplicate-external-ref collision)"
+    )
     assert len(set(first_env)) == 2, "ids must stay unique within one environment"
-    assert all(i.startswith("act-") for i in first_env)
+    assert len(set(second_env)) == 2
+    assert all(i.startswith("act-") for i in first_env + second_env)
+
+
+def test_activation_id_is_stable_for_the_same_key_across_cold_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The dedupe intent of the id: a retry of the SAME logical activation
+    carries the same ``Idempotency-Key``, so it resolves to the same id even
+    when it lands on a different (cold) stub instance whose in-memory dedupe
+    map was wiped — the hub sees one consistent external ref, not two."""
+    monkeypatch.setenv("GALAXY_STUB_SEED", "galaxy-integration-hub-stub")
+
+    def _id_for(key: str) -> str:
+        handler = make_handler(
+            state=StubState(), poster=RecordingPoster(), sleep=lambda _s: None
+        )
+        response = handler(
+            _event("POST", "/services/activations", {"Idempotency-Key": key}), None
+        )
+        return str(json.loads(response["body"])["activationId"])
+
+    assert _id_for("item-a-a1") == _id_for("item-a-a1")
+    assert _id_for("item-a-a1") != _id_for("item-a-a2"), (
+        "a distinct activation (new attempt) must get a distinct id"
+    )
+
+
+def test_activation_id_derivation_is_pinned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The seeded id is ``act-<sha256(seed:key)[:12]>`` and the keyless id is
+    a per-invocation uuid4 nonce — the derivation itself is pinned so a
+    future refactor cannot silently reintroduce a resetting counter."""
+    import hashlib
+
+    monkeypatch.setenv("GALAXY_STUB_SEED", "galaxy-integration-hub-stub")
+    handler = make_handler(
+        state=StubState(), poster=RecordingPoster(), sleep=lambda _s: None
+    )
+    response = handler(
+        _event("POST", "/services/activations", {"Idempotency-Key": "item-z-a1"}), None
+    )
+    expected = (
+        "act-"
+        + hashlib.sha256(b"galaxy-integration-hub-stub:item-z-a1").hexdigest()[:12]
+    )
+    assert json.loads(response["body"])["activationId"] == expected
 
 
 def test_without_seed_activation_ids_are_unique(

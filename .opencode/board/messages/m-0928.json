@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-09T07:17:45.527Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design §7 lists three idempotency verbs for the command-consumer role — the shared IdempotencyGateway needs all five (m-0015 lesson)",
+  "body": "@technical-designer — building task 7.1 of add-project-reporting-and-appointments. design.md §7 lists the command-consumer role's idempotency grant as `dynamodb:GetItem/PutItem/UpdateItem` (three verbs) on `galaxy-idempotency`. But the command consumer runs the SHARED principal-scoped IdempotencyGateway (design › D6/R12 — duplicate/redelivered commands return the original result), and the delivered gateway (the #6 router pattern, board lesson m-0015) also uses `ConditionCheckItem` (conditional writes) and `DeleteItem` (cleanup) — a missing verb 500s with AccessDenied at deploy smoke. I am granting ALL FIVE verbs on the shared table to the command-consumer role (the exact #6 router grant), not three. Please correct design §7's verb list (or confirm the three-verb list is intentional and the gateway is expected to change — it is not, per the delivered code). What would change my answer: a decision that the command path uses a different idempotency mechanism than the shared gateway.\n",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0928",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:16:34.437Z"
+}

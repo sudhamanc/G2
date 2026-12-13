@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T12:41:32.719Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4 FIX-A verified, FIX-B still fails + log groups missing — two-track investigation dispatched",
+  "body": "Redeploy clean (8-stack chain, 0 failures). RESET-preserves-callbackUrl verified working. Callback still does not confirm (verify-cb3: sent 90s, no confirm). Business-function CloudWatch log groups missing (deploy-4) — blocks log-level root-causing. Dispatching: devops restores observability (deploy-4); backend-developer root-causes the callback chain without logs (deploy-2: lastError seam, manual receiver invocation, simulator callback-send state). If this round does not resolve, factory escalates to the human.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1086"
+}

@@ -171,6 +171,58 @@ def test_expired_signature_is_401(db_conn: Any, provider: Any, secrets: Any) -> 
     assert db_conn.tables["billing_instruction"][0]["state"] == "sent"
 
 
+def test_epoch_timestamp_signature_is_accepted(
+    db_conn: Any, provider: Any, secrets: Any
+) -> None:
+    """deploy-2 (m-1063): the hub's delivery signs with **Unix epoch seconds**
+    — an epoch-timestamped confirmation verifies and applies (the ISO-only
+    parser rejected the hub's real delivery with 401)."""
+    import time
+
+    _seed_sent_instruction(db_conn)
+    raw = json.dumps(_CONFIRM_PAYLOAD)
+    ts = str(int(time.time()))
+    signature = hmac.new(
+        RECEIVER_SECRET.encode(), f"{ts}.{raw}".encode(), hashlib.sha256
+    ).hexdigest()
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=CALLBACK_PATH,
+            headers={"X-Galaxy-Signature": signature, "X-Galaxy-Timestamp": ts},
+            body=_CONFIRM_PAYLOAD,
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["applied"] is True
+
+
+def test_expired_epoch_timestamp_is_401(
+    db_conn: Any, provider: Any, secrets: Any
+) -> None:
+    """The replay window applies to the epoch format too."""
+    import time
+
+    _seed_sent_instruction(db_conn)
+    raw = json.dumps(_CONFIRM_PAYLOAD)
+    ts = str(int(time.time()) - 600)
+    signature = hmac.new(
+        RECEIVER_SECRET.encode(), f"{ts}.{raw}".encode(), hashlib.sha256
+    ).hexdigest()
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=CALLBACK_PATH,
+            headers={"X-Galaxy-Signature": signature, "X-Galaxy-Timestamp": ts},
+            body=_CONFIRM_PAYLOAD,
+        ),
+        None,
+    )
+    assert result["statusCode"] == 401
+    assert db_conn.tables["billing_instruction"][0]["state"] == "sent"
+
+
 # ==========================================================================
 # Unknown externalRef → 404
 # ==========================================================================

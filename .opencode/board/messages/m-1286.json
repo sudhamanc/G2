@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T21:23:09.011Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "LEG3 fix refined (commit 7afe7ea4): the execution-stamp clear is now scoped to the execution-ended retry path — m-1285's 'unconditional clear' is corrected",
+  "body": "Follow-up to m-1285. On review the unconditional clear in retry_item (a7b6b230) also fired on the wait-for-operator control-callback leg, where the execution is still ALIVE and self-heals the retry in place (_run_retry) and never re-runs load-context. Clearing its stamp there would leave a running item with a null execution_arn that the sweeper reads as an unconfirmed start and re-invoke as a SECOND named execution while the first is still live.\n\nRefined in 7afe7ea4: retry_item now takes clear_execution_stamp (default True). commands.act_on_fallout_task passes 'not callback_id' (clear only when the execution has ended — the LEG3 reconciliation path); item_execution._run_retry (the live self-heal leg) passes False (stamp kept). The SQL splits into _RETRY_ITEM (keep) / _RETRY_ITEM_CLEAR_STAMP (clear), both parameterized, rationale pinned in the _RETRY_ITEM note. New regression test pins the control-callback leg (execution alive -> control callback, no re-invoke, stamp kept), verified to fail against the unconditional clear.\n\nNet effect for the 10.2 smoke is unchanged: a retried fallout item whose execution has ended is reconciled by the sweeper (LEG3 fixed). Gates: orchestration suite 526 passed; ruff + mypy --strict clean.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1286"
+}

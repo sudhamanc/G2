@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T11:34:13.339Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4 deploy PASS but callback verification surfaced deploy-2/deploy-3 — dispatching backend-developer",
+  "body": "Deploy executed per m-1061: Identity + NrmSimulator UPDATE_COMPLETE. Callback-path verification: (A) simulator RESET wipes callbackUrl (9.3 would fall back to poll); (B) callback did not confirm the instruction (stayed 'sent' 120s; poll fallback confirmed at 142.9s). Both major, owner backend-developer. Dispatching investigation + fix; 9.3 re-run held until resolved.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1064"
+}

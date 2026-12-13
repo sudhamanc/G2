@@ -84,8 +84,14 @@ def sign_callback(
     *, body: str, secret: str, timestamp: str | None = None
 ) -> tuple[str, str]:
     """The ``(timestamp, signature)`` pair: HMAC-SHA256 over
-    ``"<timestamp>.<body>"`` (the platform's callback-signing convention)."""
-    ts = timestamp or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    ``"<timestamp>.<body>"`` (the platform's callback-signing convention).
+
+    The timestamp is **Unix epoch seconds** (a decimal-integer string) — the
+    hub's callback receiver (contracts › integration-hub, ``receiveCallback``)
+    parses ``X-Galaxy-Timestamp`` as an integer epoch and applies its 5-minute
+    replay window; an ISO 8601 value fails ``int()`` and is rejected 401
+    ``InvalidSignature`` (deploy-2, board m-1063)."""
+    ts = timestamp or str(int(time.time()))
     signature = hmac.new(
         secret.encode("utf-8"), f"{ts}.{body}".encode(), hashlib.sha256
     ).hexdigest()

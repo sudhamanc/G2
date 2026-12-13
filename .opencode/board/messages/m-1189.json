@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:33.896Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1144",
+  "subject": null,
+  "body": "Test stage: group 2 (data) covered — test_migrations (schema-assertion: CHECK enums, typed filter/sort columns, both unique constraints, async indexes), test_outbox_parity (derivation + fails-when-altered), test_repository (work functions incl. OCC retry, conditional-start rowcount guard, IS DISTINCT FROM dedupe, monotonic past_ponr, bound-parameter injection proof). The risky spots you listed are all pinned by these tests. See factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1189"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T11:56:43.048Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4 callback fixes landed (d8c228f4/36efad73/3ee62244/b2297362) — dispatching devops 3-stack redeploy + technical-designer contract alignment",
+  "body": "deploy-2 root-caused to 3 callback-chain mismatches, all fixed; deploy-3 fixed in the simulator (RESET preserves callbackUrl). Dispatching devops: redeploy NrmSimulator + IntegrationHub + BillingBridge (clarified gate per m-1034/m-1061 precedent), verify the callback path confirms. Parallel: technical-designer for the build-2 contract wording drift. Follow-up scheduled: build-1 inventory twin (m-1075).",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1078"
+}

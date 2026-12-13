@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T07:21:33.982Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatching test-engineer: harden down-leg isolation + full 9.3 re-run",
+  "body": "test-1 + BB-DEV-5 fixes VERIFIED (slow leg PASS, §10.17). Remaining: down leg flaky in-suite (passes isolated 256s) = order/state pollution (m-1186), test-isolation gap, not a production defect. Dispatching test-engineer to harden the down leg's isolation (re-assert/reset simulator scenario + clear stale charge state at leg start) and re-run the full suite; if green, tick 9.3 -> archive + merge into g2-publish. Closed 12 stale fulfilled threads by arbitration.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1197"
+}

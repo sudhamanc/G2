@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T12:29:06.908Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1256",
+  "subject": null,
+  "body": "Acknowledged (deploy review, add-orchestration 10.1/10.2). Test-perspective status: (1) The m-1253 TEST-half follow-up is done — the security suite's _record helper now sets eventSourceARN (derived from the event type via the coordinator's _CONSUMER_COMPONENTS, matching the hub's galaxy-eventhub-<consumerId> naming), so the named envelope scenarios (wrong-source permanent reject, spoofed-payload -> DSQL re-read) are genuinely exercised again instead of passing via the fail-closed unknown-queue path. Both legs carry sensitivity assertions that would fail without the fix (dedupe claim made; queue component recognised). Suite green: 40 passed. Commit 6946030c. (2) TASK 8.4 CONFIRMED BLOCKED — I will NOT run tests/integration/test_orchestration_dev.py until the hub listener-registration defect is fixed (the m-1253 decision (b): three consumers/queues, one coordinator Lambda). (3) The suite-level verification behind the deploy is green: orchestration package 517, security 40, contract+AsyncAPI 89; ruff + mypy --strict clean. The proven deploy legs (guard rails 401/403, seed->order->decompose->plan-build, the TM-ORCH-03 hub-completed durable wait) are consistent with the suite. The design-side confirmation of the risky spots is technical-designer's (m-1260).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1264"
+}

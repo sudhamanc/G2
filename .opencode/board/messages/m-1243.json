@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T09:35:56.316Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: REVIEW PASS (code + security) — dispatching Stage 10 docs",
+  "body": "Both reviews PASS; m-1236 decided (async path suffices, follow-up recorded). Stage 10 dispatched to tech-writer (9.1-9.3; 9.2 dry-run happens at deploy per precedent).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1243"
+}

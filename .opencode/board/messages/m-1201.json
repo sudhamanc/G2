@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:04:55.725Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1186",
+  "subject": null,
+  "body": "FIXED (test scope, this worktree). Hardening in tests/integration/test_billing_bridge_dev.py: (1) new _sim_reset_to_scenario helper does a FULL simulator reset (clears the 13 prior legs' accumulated charge/record/idempotency state, preserves callbackUrl wiring, re-seeds demo accounts) then sets the scenario; (2) the down leg now starts with _sim_reset_to_scenario(...,\"down\") and re-asserts down immediately before submitting; (3) new _scenario_guard on_poll callback re-asserts down at most every 10s throughout _wait_for_instruction_state, so a mid-leg scenario flip can no longer let a charge-start succeed. The down leg PASSED in isolation with the hardening (bb-93-down-hardened.log, 253s). A full-suite confirmation run is in progress. This is a test-isolation fix only — the down production behavior was already correct (isolated pass + unit test_down_scenario_rejects_every_call + contract).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1201"
+}

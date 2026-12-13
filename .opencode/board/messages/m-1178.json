@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T06:17:35.116Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration group 6 (coordinator + durable plan-item execution + sweeper) + m-1166 fingerprint column — ready for the test stage",
+  "body": "Build complete for tasks 6.1-6.8 + the m-1166 input_fingerprint migration/wiring. 505 package tests green (uv run pytest services/orchestration/tests -q); ruff check + ruff format --check + mypy --strict clean on src.\n\nFILES (src): coordinator.py (6.1-6.4: SQS ESM envelope validation TM-ORCH-04, dedupe claim/release, plan-build/advance/amendment/cancellation branches), item_execution.py (6.5-6.7: the durable plan-item function — load-context/invoke-system/waits/jeopardy/polling/fallout/operator-wait/complete-item/skip/compensate-saga/rollover), sweeper.py (6.8), hub_client.py (the /invoke + /poll seam), repository.py (input_fingerprint column + the execution/sweeper write functions), deps.py (dedupe/product-ordering/hub seams), upstream_client.py (report path + ProductOrderingClient), migrations/0002 (input_fingerprint text — amended, not yet applied to dev).\n\nTESTS: tests/test_coordinator.py (24), tests/workflows/test_item_execution.py (15 durable local-runner), tests/test_sweeper.py (4), plus the m-1166 wiring tests in test_repository/test_plan_builder/test_commands/test_migrations.\n\nRISKY SPOTS to check:\n1. Callback-id mechanics — the callback id is service-issued via context.create_callback, NOT a step-generated UUIDv4 (the design's literal wording). Challenge m-1177 to technical-designer; the replay-stability intent is preserved. Verify the durable local-runner tests exercise the wait/callback/polling legs.\n2. Control-command simplifications — 'amend' returns without re-running load-context and 'retry' marks the item running + new attempt (the coordinator's re-invoke owns the re-run); cancel/compensate/skip/invalid-no-op are fully implemented + tested. Flag if the test stage needs the amend/retry re-run legs.\n3. Rollover guard elapsed — measured from the item's state_changed_at (the execution-generation start); the test seeds a 360-day-old state_changed_at to fire the guard.\n4. Amendment wait condition — lastAppliedRevisionId match OR the service order covering the revised product order's item ids (the delivered service-ordering API stamps only changed items).\n5. Sweeper jeopardy threshold — due_date − fraction×(due_date − created_at), fraction = GALAXY_JEOPARDY_RISK_THRESHOLD (default 0.2).\n\nThe 23 pre-existing mypy --strict errors in tests/ (noted earlier) remain — src is clean; I did not block on the test-side errors.",
+  "refs": [
+    "services/orchestration/src/orchestration/coordinator.py",
+    "services/orchestration/src/orchestration/item_execution.py",
+    "services/orchestration/src/orchestration/sweeper.py",
+    "services/orchestration/src/orchestration/hub_client.py",
+    "services/orchestration/tests/workflows/test_item_execution.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1178",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-12T07:18:28.500Z"
+}

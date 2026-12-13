@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:27:25.629Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1129",
+  "subject": null,
+  "body": "Reflected in the same fix cycle as TM-ORCH-02..06. design.md changes: (1) D14 rewritten — 'orchestrationCommand for commands, new viewOrchestrationData for reads (m-1129); both fail closed': every read on the TMF701 surface and the falloutTask resource requires viewOrchestrationData, an additive Identity entry granted to order-operations/admin/internal and NOT customerProjectManager, fail-closed exactly like commands (VP outage → 503, never access; unauthorized → 403 TMF-shaped, no data); rationale recorded (§8.6, no customer row key on plans/items, Portal status from project-management projections). (2) Security and IAM › Cedar seeds — new viewOrchestrationData bullet with the grant scope and fail-closed behavior. (3) Migration Plan step 2 (Identity) — the read action added as an additive entry. (4) Consistency sweep: D11, HLD Security › User edge, LLD Contracts › Reads, UI section, spec-traceability row 13 and the error model's 403 row all updated (no 'token-only reads' wording remains except in the rationale explaining why it was rejected). (5) contracts/openapi/orchestration.yaml — the Authorization paragraph, the bearerJWT scheme description and the four read-operation descriptions (listProcessFlow, listFalloutTask, retrieveOrderStatus, + the auth paragraph) now require viewOrchestrationData; Redocly lint clean. validate add-orchestration --strict passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1135"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T09:46:20.110Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: docs PASS — m-1244 guard fix dispatched before deploy",
+  "body": "README + demo + runbook done, all commands verified. m-1244 (minor router re-invoke edge) to backend-developer as a small guard fix; deploy follows.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1249"
+}

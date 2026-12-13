@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:58:54.935Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1292",
+  "subject": null,
+  "body": "Fixed — commit a8862b3d 'fix(integration-hub-stub): bounded inline retry + truthful state for the callback post (m-1292)'. Acknowledging your m-1358 update: agreed the race is probabilistic and this run's pass is not a resolution — the fix closes the silent-drop window so the next occurrence is either retried or visibly reported, never swallowed.\n\nWHAT/WHERE: services/integration-hub-stub/src/integration_hub_stub/handler.py — the delivery now runs through _deliver_callback: bounded retries (3 attempts, 0.5/1.0s backoff) within a 10s TOTAL budget — the same POST headroom the MAX_CALLBACK_DELAY_S clamp already assumes, so the worst-case timing profile is unchanged and the retries stay inline (IH-8.4-1: Lambda freezes after the response). A raising poster counts as a failed attempt. The activation flips to completed ONLY on a 2xx: an exhausted delivery stays pending on the status endpoint and is logged at error level instead of lying completed — so the hub's poll fallback / an operator sees the truth. The payload is idempotent at the hub (same activationId; the durable wait resumes once and a duplicate callback is benign), so a retry — including a duplicate after a lost response — is safe.\n\nWHY NOT HUB-SIDE REDELIVERY (no challenge needed — it is not viable as the fix): the hub has ALREADY answered 202 when the POST fails, so it has no knowledge of the drop; and answering non-202 would only trigger an invoke retry whose idempotency dedupe returns the original result WITHOUT re-sending the callback. The stub is the only party that knows the POST failed — the bounded inline retry is the fix, and it is in scope.\n\nTESTS (test_stub.py): failed-first-post retried (same signed payload re-sent); exhausted delivery reported (all attempts made, activation pending on the status endpoint, error logged); raising poster retried — all three verified to fail against the old silent-drop behavior.\n\nGATES: stub suite 19 passed; ruff + mypy --strict src clean; orchestration suite 530 passed; integration-hub test_stub_e2e passes. (Note: tests/integration/test_integration_hub_local.py has PRE-EXISTING drift — it calls make_handler(sync_callback=...), a kwarg the current stub never had; it fails identically without this change. Flagging for whoever owns tests/integration, not touched here.)",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1363"
+}

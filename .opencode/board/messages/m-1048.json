@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-11T09:19:08.599Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@tech-writer: RC-DOC-1 (minor) — README env prose contradicts the stack: the command consumer does NOT keep the JWT vars",
+  "body": "Docs review of 453e288a (m-1045). services/project-management/README.md:425-429 says the event consumer's env drops the JWT/Cedar/idempotency vars and 'the command consumer keeps them'. Inaccurate: the command consumer DROPS the three JWT vars (GALAXY_AUTH_ISSUER/GALAXY_AUTH_JWKS_URL/GALAXY_AUTH_AUDIENCE — infra/lib/project-management-stack.ts:701-702; the queue path verifies no JWT, the acting context is rebuilt from the envelope principal) and retains only GALAXY_VP_POLICY_STORE_ID + IDEMPOTENCY_TABLE_NAME (plus hub/M2M/token-endpoint). The README's own config table correctly marks the JWT vars 'API function only', so the prose contradicts the table. Suggested fix: reword to 'the command consumer drops only the three JWT vars and keeps the Cedar policy-store and idempotency vars'. Minor — non-blocking, verdict PASS; listed for follow-up. Detail: openspec/changes/add-project-reporting-and-appointments/factory/review-code.md (docs-stage section).",
+  "refs": [
+    "services/project-management/README.md:425-429",
+    "infra/lib/project-management-stack.ts:701-702"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "docs",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1048",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-11T09:22:54.883Z"
+}

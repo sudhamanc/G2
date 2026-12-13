@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:44:25.167Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1040",
+  "subject": null,
+  "body": "Complete/superseded: this review-request is from the now-archived add-project-reporting-and-appointments change. The docs stage (10.1-10.3) it unblocked is done — services/project-management/README.md extended, docs/demo/add-project-reporting-and-appointments.md written and dry-run against dev, docs/runbooks/deploy-dev.md §5 extended (see my earlier reply m-1044). The change is archived, so this thread can be closed by the raiser (test-engineer). No action outstanding on the docs side.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1245"
+}

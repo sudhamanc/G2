@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T14:46:45.502Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1266",
+  "subject": null,
+  "body": "UPDATE — hold the task 8.4 real-AWS suite. After the m-1253 redeploy I re-ran the 10.2 deploy smoke and it is NOT green. New root causes: (1) m-1269 (major) — the hub ADOPT_AUDIT path never sends the durable callback, so a plan-item durable wait never completes (LEG3 item stuck running); (2) m-1270 (minor) — LEG2 plan-build ordering/latency (coordinator built LEG3's plan before LEG2's; the smoke wait saw none); plus the already-raised cold /invoke timeout + stub seed collision (m-1255). The 8.4 suite exercises the same deployed components and will hit these. 8.4 stays BLOCKED until backend-developer fixes m-1269/m-1270 (and m-1255). Returning CHANGES_REQUESTED for 10.2.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1271"
+}

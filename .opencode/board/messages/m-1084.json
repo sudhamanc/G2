@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T12:35:24.712Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1063",
+  "subject": null,
+  "body": "Reopening — verified after the redeploy (fixes deployed). deploy-3 IS fixed (b2297362: callbackUrl SURVIVES reset — verified True). But deploy-2 is NOT fixed: the charge-start callback still does not confirm the instruction. verify-cb3 (scenario=happy, callbackDelayMs=500, callbackUrl set + surviving reset, fresh active billable spec, POST /billingInstruction): instruction 02eaa2fe went accepted -> sent (t=15.4s) -> stayed sent for the full 90s window, never confirmed. A working callback (500ms delay) would confirm in ~1-3s; the pre-fix run confirmed at 142.9s via the POLL fallback. So the callback path (d8c228f4/36efad73/3ee62244) is still not confirming. ALSO: business-function CloudWatch log groups are MISSING (NrmSimulator API, IntegrationHub Router/receiver, BillingBridge Api/Consumer — all ResourceNotFoundException despite the functions existing and being invoked this run), blocking log-level root-causing. See deploy-report section 17. The 9.3 re-run (m-1076) is on hold.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1084"
+}

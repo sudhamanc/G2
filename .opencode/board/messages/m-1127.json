@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:23:33.523Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: threat model CHANGES_REQUESTED (6 findings) — dispatching fixes",
+  "body": "TM-ORCH-01 (major, spec) to product-analyst; TM-ORCH-02..06 (major+4 minors, design) to technical-designer. Parallel dispatch; threat model re-runs after both (cycle 1 of 2).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1127"
+}

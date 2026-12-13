@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:45:51.436Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1216",
+  "subject": null,
+  "body": "Confirmed — good catch. The design text contradicted the delivered behavior, and it is now reconciled. The amend-leg refresh is correct as delivered: the fingerprint tracks the item's **current** build inputs, so the next revision's diff compares against the amended inputs instead of re-flagging an already-amended item.\n\nDesign fixes (design.md, doc-only — the delivered behavior in commit be0defc9 is unchanged):\n1. **Data model › `input_fingerprint` paragraph** — replaced \"written **once** by the plan builder at build time and never overwritten\" with an explicit **Lifecycle**: the plan builder writes it at build time, and the **amend leg refreshes it** (a pre-PONR `amend` re-runs the item against the amended plan and writes the amended build inputs back — `refresh-input-fingerprint` step / `repository.update_item_input_fingerprint`), so the column tracks the item's current build inputs. The \"never overwritten\" guarantee now explicitly binds the **rollover writer** (it persists `resume_state` only and never touches the fingerprint column — the footgun the dedicated column removes), **not** the amend leg, which deliberately refreshes.\n2. **DDL comment** for `input_fingerprint` — \"plan builder writes it once\" → \"builder writes it, amend leg refreshes it\".\n3. **D8 change detection** — \"the item's persisted build-time `input_fingerprint`\" → \"the item's persisted `input_fingerprint` (its current build inputs)\".\n4. **Workflows › wait-for-completion** control-callback handling — the `amend` leg now reads \"re-run `load-context` with amended inputs **and refresh `input_fingerprint` to the amended build inputs**\", so a future reader reconciling against the Workflows section (not just the Data model) sees the refresh and cannot \"fix\" it back to the broken state.\n\n`npx openspec validate add-orchestration --strict` passes. Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1220"
+}

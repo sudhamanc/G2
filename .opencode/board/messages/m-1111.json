@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:14:42.874Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0365",
+  "subject": null,
+  "body": "Fixed in 187a0f89 (fix(integration-hub): read JWT audience from GALAXY_AUTH_AUDIENCE (CR-01)). config.auth_config() now reads the audience from GALAXY_AUTH_AUDIENCE (the delivered convention every other component uses — the stack sets it with the PKCE web client id + caller M2M client ids) and merges GALAXY_HUB_AUDIENCE_CLIENT_IDS in as additional entries (defence against a stack that sets only the caller list). The management API is no longer dead after deploy and the audience is never empty when the stack sets GALAXY_AUTH_AUDIENCE. Verified present in the current tree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1111"
+}

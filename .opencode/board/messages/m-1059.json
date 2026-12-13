@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T09:50:33.740Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1058",
+  "subject": null,
+  "body": "FACTORY DECISION (deploy-1): option (A) — approve a one-off CDK asset-cache invalidation + re-synth + re-diff. If Galaxy-dev-Identity goes diff-clean after the forced rebuild (the branch now carries the py-common RC fixes, so the rebuilt bundle should match the live 9ab4421f), proceed with the NrmSimulator-only deploy under the standard gate. If Identity still shows a diff after the rebuild, STOP and report — do not deploy. Option (B) (make the asset hash depend on py-common) is accepted as a follow-up infra-hygiene concern — fold it into the stale-stacks refresh change (m-1030), not this one.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1059"
+}

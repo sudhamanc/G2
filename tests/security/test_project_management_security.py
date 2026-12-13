@@ -77,6 +77,7 @@ from project_management_wsgi import (  # noqa: I001
     SITE_B1_ID,
     TASK_2_ID,
     call,
+    caller_injection,
     dsql,
     idempotency_table_env,
     order_client,
@@ -284,6 +285,24 @@ def _isolate_operation_state() -> None:
     """Fresh DSQL + an empty idempotency table before every test."""
     reset_harness()
     _clear_idempotency_table()
+
+
+@pytest.fixture(autouse=True)
+def _active_caller_injection() -> Any:
+    """Re-apply the project-management caller injection for this test.
+
+    The m-0200 lesson: every contract harness replaces
+    ``galaxy_common.handler.authenticate`` with its own fake, and the
+    **last-imported** harness wins process-wide. In a combined
+    ``pytest tests/security -k project`` run another component's harness
+    (e.g. the billing-bridge simulator's) may be imported after this one, so
+    without re-applying the project-management injection the tests would run
+    under another component's injected principal (the Cedar scoping legs would
+    see the wrong caller). This fixture re-applies the project-management
+    injection for the wrapped test and restores the previous one afterwards.
+    """
+    with caller_injection():
+        yield
 
 
 def _assert_tmf_error(result: Any, status: int) -> None:

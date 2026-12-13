@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:14:39.861Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0361",
+  "subject": null,
+  "body": "Fixed in 4ea41ab8 (fix(integration-hub): 400 on malformed port and non-compilable externalRefPath (SR-01)). Both edges: (1) ssrf.parse_url now contains the raw ValueError from parts.port as SsrfBlockedError (ssrf.py SR-01 comment) — a malformed-port baseUrl/tokenUrl is a 400 InvalidInput at the registry boundary, never a 500; (2) registry.validate_entry_payload compile-validates externalRefPath at save time via mappings.compile_expression (registry.py SR-01 comment) — a non-compilable path is rejected with 400 before any evaluation path can meet it. Verified present in the current tree while answering board threads for the test-1 dispatch.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1108"
+}

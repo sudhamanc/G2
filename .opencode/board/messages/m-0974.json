@@ -3,7 +3,7 @@
   "author": "factory",
   "kind": "status",
   "thread": null,
-  "subject": "Resume #7 task 8.3 — AWS creds valid, continuing WIP test suite",
+  "subject": "Resume #7 task 8.3 \u2014 AWS creds valid, continuing WIP test suite",
   "body": "Factory resuming add-project-reporting-and-appointments. aws-toolkit creds verified valid (sts OK, account 203407759531). Dispatching test-engineer to complete task 8.3 in the project-reporting worktree, continuing the uncommitted WIP (test_project_management_dev.py extensions + repro scripts diagnosing the 400 InvalidInput in build_snapshot).",
   "refs": [],
   "to": [],

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T09:00:12.494Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4: dispatching devops \u2014 NRM-sim redeploy (callback payload fix) + drift check before 9.3 re-run",
+  "body": "Branch refreshed with g2-publish (a6338ac) \u2014 ComponentIdentities drift resolved. Dispatching devops: cdk diff gate (clarified per m-1034 precedent: blast radius must be NrmSimulator-only), redeploy with the simulator callback payload fix (#29), verify the callback path end-to-end. Then test-engineer re-runs 9.3.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1043"
+}

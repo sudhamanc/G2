@@ -62,7 +62,6 @@ schemathesis = pytest.importorskip(
 import nrm_simulator_wsgi as harness
 from hypothesis import settings as _hypothesis_settings
 from nrm_simulator_wsgi import (
-    API_KEY,
     STATE_TABLE,
     app,
     call,
@@ -569,7 +568,9 @@ def test_late_confirmation_scenario_delivers_the_callback() -> None:
     """Spec: 'Late-confirmation scenario delays the confirmation' — the charge
     is accepted (201) and the confirmation is delivered via the signed
     callback (the recorder stands in for the hub's receiver; the delay beyond
-    the platform's timeout is the integration suite's leg).
+    the platform's timeout is the integration suite's leg). The callback body
+    is the vendor charge resource (D5a item 3 — chargeId at the payload root,
+    the hub receiver's externalRefPath).
 
     ``callbackDelayMs`` is set to 0 in the same request as the scenario switch
     so the suite does not sleep the scenario's 300 s confirmation delay (the
@@ -597,8 +598,18 @@ def test_late_confirmation_scenario_delivers_the_callback() -> None:
     sends = callback_sends()
     assert len(sends) == 1
     assert sends[0]["callback_url"] == "https://hub.example.com/callback"
-    assert sends[0]["payload"]["externalRef"] == result[2]["chargeId"]
-    assert sends[0]["payload"]["result"]["status"] == "confirmed"
+    # D5a item 3 (BB-DEV-3, commit a381736): the callback body is the **vendor
+    # charge resource** — chargeId at the payload ROOT (the hub receiver
+    # evaluates the operation's externalRefPath $.chargeId against the payload
+    # root), status "active", activatedAt set, closed per the contract's Charge
+    # schema. The hub->caller delivery envelope ({externalRef, confirmationId,
+    # result}) is the hub's own delivery shape and is NEVER sent by a vendor.
+    payload = sends[0]["payload"]
+    assert payload["chargeId"] == result[2]["chargeId"]
+    assert payload["status"] == "active"
+    assert payload["activatedAt"]
+    assert "externalRef" not in payload
+    assert "result" not in payload
 
 
 def test_live_scenario_switch_during_a_run() -> None:

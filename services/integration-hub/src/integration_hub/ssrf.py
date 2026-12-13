@@ -259,8 +259,10 @@ class PinnedHttpClient:
     validated IP with SNI/Host preserved, sends the request and returns the
     response **without following redirects** (a redirect to a new host would
     bypass the guard). Connect-phase failures get **at most one immediate
-    retry** (a fresh resolve+pin); read timeouts are not retried — the
-    caller's durable step owns all further retries (AGENTS.md §2.4).
+    retry** (a fresh resolve+pin); read timeouts are **not retried** — a
+    read-phase :class:`TimeoutError` propagates to the caller (whose durable
+    step owns all further retries), so the transport classifies it as
+    ``target-timeout`` (AGENTS.md §2.4, test-1).
     """
 
     def __init__(self, *, resolver: Resolver | None = None) -> None:
@@ -290,8 +292,22 @@ class PinnedHttpClient:
                     ips[0],
                     connect_timeout_s=connect_timeout_s,
                 )
+            except (OSError, http.client.HTTPException) as exc:
+                # Connect-phase failure (incl. a connect timeout): retryable —
+                # one immediate retry with a fresh resolve+pin.
+                last_error = exc
+                continue
+            try:
                 sock.settimeout(read_timeout_s)
                 return self._send(target, sock, method, headers, body)
+            except TimeoutError:
+                # Read-phase timeout: NEVER retried (docstring) — the caller's
+                # durable step owns all further retries. Retrying would double
+                # the wall time and can blow the caller's Lambda budget before
+                # it clears its idempotency record (test-1 root cause), so the
+                # read-phase TimeoutError propagates and the transport
+                # classifies it as TARGET_TIMEOUT.
+                raise
             except (OSError, http.client.HTTPException) as exc:
                 if sock is not None:
                     try:

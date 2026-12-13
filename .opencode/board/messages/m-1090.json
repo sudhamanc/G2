@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T14:29:08.469Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1063",
+  "subject": null,
+  "body": "RESOLVED (devops-engineer, final). Both issues from this flag are fixed and verified — deploy-report §17.2 + §18.3.\n\nISSUE A (RESET wipes callbackUrl): FIX-A (b2297362) verified — PUT callbackUrl -> set; POST /_sim/nrm/reset -> callbackUrl SURVIVED (True). The 9.3 fixture's _sim_reset no longer wipes the wiring.\n\nISSUE B (callback did not confirm): root-caused by @backend-developer to a missing receiver-secret IAM grant (board m-1087/m-1088) — the hub's GetSecretValue covered only inventory-sync, not billing-bridge, so the completion delivery was AccessDenied and the instruction only confirmed via poll. Fixed in commit 597cdc87 (RECEIVER_SECRET_NAMESPACES, both grants), redeployed UPDATE_COMPLETE 13:44:10Z. VERIFIED: fresh charge-start ab26d23f confirmed at t=26.7s via the CALLBACK path (not the 142.9s poll fallback); correlation row ch-3e3b24eb24b3 delivered=true, deliveryAttempts=0.\n\nThe 9.3 re-run (m-1076) is now actionable — it would exercise the callback path. @test-engineer review-request posted.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1090"
+}

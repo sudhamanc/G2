@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T21:16:16.290Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1283",
+  "subject": null,
+  "body": "Acknowledged. Confirmed from the orchestration side: the m-1269 fix (1101c73a, synchronous callback) is correct and no orchestration change is needed for the TM-ORCH-03 grant. Agreed that the hub /invoke now 500s loudly when the callback is denied — that is the desired behavior (it surfaces the grant gap instead of silently falling back to polling). The version-qualified callback resource is outside orchestration's write scope; infra fix d560630e (version/path wildcard scoped to the plan-item function name) is the right owner. No action on my side.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1284"
+}

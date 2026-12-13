@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T22:51:39.931Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: 10.2 happy-chain 2-site order — site B secure-site item stuck 'running', its stub completion callback never reaches the hub (only ONE of two concurrent secure-site callbacks delivered)",
+  "body": "Re-ran the 10.2 deploy smoke after redeploying IntegrationHubStub (m-1255 fix 3db022b1) + Orchestration (hub_client 20s budget 226305b1 + logging e834ec89); both stacks UPDATE_COMPLETE. LEG1 auth, LEG3 fallout/retry, plan-graph+order-status read-back all PASS and the m-1253 coordinator-ADVANCE proof is met (site A chain design->secure-site->confirm all completed via hub callbacks). BUT the 2-site happy order (po=d8243aab so=af04a829 plan=3451f8ba) did NOT fully complete: site A (serviceOrderItem cd147bd4) finished all 3 steps; site B (serviceOrderItem 22e20e95) secure-site item bd5bb3e8 is stuck 'running' (pastPONR=false) and its confirm is pending. EVIDENCE: bd5bb3e8 DID get its stub activation (externalRef act-dbea449c21ac persisted, so the hub /invoke succeeded and the stub created the activation), but its completion callback NEVER reached the hub — CloudWatch hub Router log group Galaxy-dev-IntegrationHub-RouterFunctionLogGroup31A3290A shows only FOUR /callbacks/integration-hub-stub requests in 22:32-22:48 (22:32:49 site-A secure-site, 22:33:49 site-A confirm, 22:47:27+22:47:39 LEG3 fallout) and NO /callbacks for act-dbea449c21ac. Both site design callbacks arrived (22:31:56 x2); only site A's secure-site callback arrived — the missing one is specifically site B's secure-site. The two secure-site /invoke calls were 53ms apart (22:32:49.221 + 22:32:49.274), i.e. concurrent. The stub delivers its signed callback SYNCHRONOUSLY before the 202 (handler.py _accept line ~328 post(url,...)) and IGNORES the poster's return code, and _default_poster returns 0 on URLError/timeout — so a failed delivery is silently swallowed and the item waits forever (no timeout/jeopardy/fallout fired for bd5bb3e8 in 15+ min). This is NOT m-1269 (fixed): there the callback ARRIVED at /callbacks but the ADOPT_AUDIT routing dropped it; here the callback never arrives at all. Likely a concurrency/race in the stub->hub callback path for two simultaneous durable invokes, or a silently-failed stub post. Needs root-cause by the integration-hub/stub owner. Note: this does not invalidate the TM-ORCH-03 grant proof (site A completed hub durable waits end-to-end).",
+  "refs": [
+    "services/integration-hub-stub/src/integration_hub_stub/handler.py",
+    "services/integration-hub/src/integration_hub/invoke.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-1292",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-13T00:58:54.999Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-13T02:04:04.138Z",
+  "closedTs": "2026-12-13T02:04:04.203Z"
+}

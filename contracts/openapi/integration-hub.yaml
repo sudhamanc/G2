@@ -2391,9 +2391,15 @@ components:
           type: string
           description: >
             Mapping id (or `<systemId>/<mappingId>`) mapping the status
-            payload to `{state, data?}`. Without it the raw response is
-            returned as `data` and `state` is read from a top-level `state`
-            field.
+            payload to the canonical state — either the state string
+            (`"pending" | "completed" | "failed"`) or a `{state, data?}`
+            object. Without it the raw response is returned as `data` and
+            `state` is read from a top-level `state` field. A target whose
+            status resource does not expose a top-level `state` field (e.g.
+            the NRM simulator's `status: "active"`) MUST provide this
+            mapping — without it every poll resolves `pending` and the
+            caller's reconciliation never converges (billing-bridge design ›
+            D5a).
     IntegrationSystemOperation:
       type: object
       description: >

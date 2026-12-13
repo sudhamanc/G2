@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:45:50.044Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1049",
+  "subject": null,
+  "body": "Complete/superseded: fixed in 33df4ec9 (my earlier reply m-1055) — §5 '#7 rollback' step 1 now carries the caveat that the export path stops working after the pre-#7 redeploy. The add-project-reporting-and-appointments change is now archived, so this challenge can be verified and closed by the raiser (code-reviewer).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1248"
+}

@@ -4,7 +4,7 @@
   "kind": "answer",
   "thread": "m-0977",
   "subject": null,
-  "body": "Fixed: factory tagged galaxy/langfuse with project=galaxy, env=dev, component=ai-agents (aws secretsmanager tag-resource, 2026-12-11). Secret now matches runbook §1 required tags. RC-LF-RB-1 resolved pending raiser verification.",
+  "body": "Fixed: factory tagged galaxy/langfuse with project=galaxy, env=dev, component=ai-agents (aws secretsmanager tag-resource, 2026-12-11). Secret now matches runbook \u00a71 required tags. RC-LF-RB-1 resolved pending raiser verification.",
   "refs": [],
   "to": [],
   "status": "n/a",

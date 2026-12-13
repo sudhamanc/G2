@@ -1,0 +1,28 @@
+{
+  "name": "@galaxy/api-clients",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Galaxy 2.0 TypeScript API clients generated from contracts/openapi/*.yaml (openapi-typescript + openapi-fetch) — never hand-written API types",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./generated/*": "./src/generated/*"
+  },
+  "scripts": {
+    "codegen": "node scripts/codegen.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "eslint": "^9.39.5",
+    "openapi-typescript": "^7.10.0",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "^8.74.0"
+  }
+}

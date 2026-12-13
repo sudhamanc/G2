@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T08:26:56.063Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-4 the durable step-retry layer is missing — the pattern retryPolicy is never applied; retryable failures go straight to fallout (spec req 6 layering, ADR-0020 decision 5)",
+  "body": "Code review (add-orchestration, review-code stage): the durable step-retry layer is NOT implemented — the pattern's `retryPolicy` is read but never applied; every failed invoke (retryable or not) goes straight to fallout.\n\n**Evidence.** `_handle_failure` (services/orchestration/src/orchestration/item_execution.py:786-804): the retryable branch is a `pass` with a comment claiming \"The step's retry policy owns the retry (StepConfig)\" — but no step is ever created with a retry config: `context.step(...)` is called without `config` everywhere (the SDK's `StepConfig.retry_strategy` exists and is unused; `ctx[\"retry_policy\"]` is loaded at item_execution.py:392 and never read again). The hub transport itself does no retries either (hub_client.py:16-17).\n\n**Why it matters.** Spec requirement 6: \"Retries MUST be layered — durable step retries, then event redelivery, then fallout\". ADR-0020 decision 5: \"Durable step retries live inside the execution (the pattern's retry policy) ... when step retries are exhausted the item goes straight to fallout\". Design step 2: \"failed + retryable → the SDK retries the step per the pattern's RetryPolicy (maxAttempts, initialInterval, backoffCoefficient, maxInterval, nonRetryableErrors)\". As built, a transient hub blip (retryable) immediately creates a fallout task needing a human — the first retry layer is missing, so the layering claim and the demo story (\"retries are layered, never doubled\") are not delivered.\n\n**Suggested fix.** Map the pattern's `retryPolicy` onto the invoke step's `StepConfig.retry_strategy` (resolve the current SDK retry-strategy API via Context7 per AGENTS.md §8.9 — do not code it from memory), keep `nonRetryable` codes going straight to fallout, and add a durable-runner test: a retryable failure retries per the policy (attempt count / intervals) before falling out, and a non-retryable failure falls out immediately.\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-4).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py:786-804",
+    "docs/adr/0020-plan-item-durable-execution-lifecycle.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-1211",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.535Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-12T09:35:11.766Z",
+  "closedTs": "2026-12-12T09:35:11.822Z"
+}

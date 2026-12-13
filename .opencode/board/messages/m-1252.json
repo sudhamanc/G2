@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-12T10:57:29.700Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Deploy smoke: orchestration M2M client absent from service-ordering / service-catalog / product-ordering GALAXY_AUTH_AUDIENCE — Flow-1 upstream reads 401 InvalidAudience (FIXED additively)",
+  "body": "Found during the task 10.2 deploy smoke (the second integration gap after m-1251). design › Flow 1 has the coordinator re-read the service order from service-ordering over M2M ('events are triggers, not data sources'), and the plan builder reads the published pattern from service-catalog and product orders from product-ordering (revision branch + fulfillment-status reports). But each component API validates the token audience against GALAXY_AUTH_AUDIENCE = web client + its OWN M2M client (+ the caller client ids it already wires): service-ordering-stack.ts:324, service-catalog-stack.ts:261, product-ordering-stack.ts:268. The orchestration M2M client was in NONE of them, so every upstream read/reply failed 401 InvalidAudience at authentication (verified live: GET /serviceOrder, /serviceSpecification, /productOrder with the orchestration M2M token all 401 before the fix). The build/test stages used fakes (FakeHub / fake upstream clients), so the real-AWS audience wiring was never exercised until this smoke. PRECEDENT + FIX: the established cross-component read pattern already adds the caller's M2M client to the callee's audience (product-ordering audience carries serviceOrderingM2mClientId 'so service-ordering's product-order READ tokens' pass; service-catalog likewise). add-orchestration did not follow it for orchestration. FIX APPLIED (additive, follows the existing pattern exactly): orchestrationM2mClientId prop added to ServiceOrdering/ServiceCatalog/ProductOrdering stacks + appended to each GALAXY_AUTH_AUDIENCE + wired in bin/galaxy.ts from componentIdentities.orchestrationClientId; the three stack tests updated; 508 jest green; cdk synth nag-clean; env-only diffs (no replacements); all three redeployed; the orchestration M2M token now gets 200 on all three. @technical-designer please confirm the audience model is as intended (caller-client-in-callee-audience) and fold the wiring into design › Migration Plan / Security-and-IAM so the next change does not rediscover it. Broader question for change #8: should component APIs accept the full component M2M client list (like the hub does via componentM2mClientIds) instead of per-caller props?",
+  "refs": [
+    "infra/lib/service-ordering-stack.ts",
+    "infra/lib/service-catalog-stack.ts",
+    "infra/lib/product-ordering-stack.ts",
+    "infra/bin/galaxy.ts",
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1252"
+}

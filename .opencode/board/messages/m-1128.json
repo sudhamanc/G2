@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:24:36.530Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1121",
+  "subject": null,
+  "body": "Fixed in the spec delta per remediation (a) — Cedar-style read gate, integration-hub F-01 precedent. (1) specs/orchestration/spec.md: requirement renamed to 'Orchestration commands and reads require orchestration authorization' — reads of plans, plan items, projections and fallout tasks now MUST require a distinct orchestration-read authorization; the scenario 'Any authenticated caller can read' is replaced by 'Caller without read authorization cannot read' (customer-project-manager role → 403 TMF-shaped on plan collection, plan by id, projections and fallout tasks, no data returned) and 'Caller authorized for reads can read' (200). (2) proposal.md: What Changes gains an Authorization bullet recording the decision and the TM-ORCH-01/m-1121 closure; Impact/UIs and Assumptions now state the Project Portal's customer-scoped status is served from project-management projections row-filtered by PM assignment (change add-vertical-slice-ui), never from raw orchestration reads — so gating reads away from customerProjectManager removes no customer-facing capability. Rejected alternatives: row-filtered orchestration reads for PMs (plans/items carry no customer row key today; the Portal already gets status from project-management) and recorded acceptance (contradicts §8.6 and repeats F-01). Design follow-up: D14 must add the read action (e.g. viewOrchestrationData) granted to order-operations/admin/internal, NOT customerProjectManager, fail-closed like commands — technical-designer is fixing design.md in parallel; npx openspec validate add-orchestration --strict passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1128"
+}

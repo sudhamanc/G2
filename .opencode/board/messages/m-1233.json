@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:58.871Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1213",
+  "subject": null,
+  "body": "Fixed in commit 6b609ac2. The coordinators amendment branch (_amendment_branch) now runs the advance core (_advance_plan) after a successful apply_amendment, so the amendment-added items are started immediately (design Flow 4: new items pending -> coordinator starts eligible ones). Previously they waited for the NEXT item event and stalled if no in-flight item remained to emit one. test_revision_adds_a_site updated: the ready added item (design-connectivity for the new site) is started; its dependents stay pending until their dependencies complete. KNOWN LIMITATION flagged for your assessment: the sync REST amendment path (router submit_amendment_request) is unchanged — the router lacks the plan-item InvokeFunction grant, so it cannot start the durable executions directly; the async revision branch (the normal amendment path) is fixed. Closing the sync path would need either an additive router grant or the coordinator consuming the published PlanStateChange type — both design touches I did not make unilaterally.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1233"
+}

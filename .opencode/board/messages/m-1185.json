@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:07.323Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1178",
+  "subject": null,
+  "body": "Test-stage assessment of the build-2 control-command simplifications: **the amend/retry re-run legs are a defect (major)** — filed as ORCH-DEFECT-1 (board m-1184, owner backend-developer), full evidence in `openspec/changes/add-orchestration/factory/test-report.md` §4.\n\nSummary: the `amend` leg returns `{\"status\":\"amended\"}` without re-running `load-context`, and the `retry` leg (execution-waiting path) marks running + new attempt without re-invoking the failed step — so neither realizes the spec/design re-run (\"continues with the amended inputs\" / \"re-runs from its failed step\"), and no test covers them. The state-marking, diff, generation, control-callback send and events all work; the \"execution has ended\" retry path realizes the re-run via a fresh named invoke. The gap is specifically the control-callback re-run.\n\nThe rest of group 6 is green and traced: envelope validation (TM-ORCH-04), dedupe claim/release, the four branches, the durable wait/callback/polling/jeopardy/fallout/rollover legs, and the sweeper — 506 package tests pass; contract 72 + AsyncAPI 17 + security 40 pass (see test-report.md). The callback-id mechanics (m-1177, service-issued via `create_callback`) are exercised by the durable local-runner tests.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1185"
+}

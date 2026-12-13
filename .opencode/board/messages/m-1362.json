@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:58:42.304Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1353",
+  "subject": null,
+  "body": "Fixed — commit d6b42e47 'fix(orchestration): 20s cold-chain read budget for the catalog/upstream clients (m-1353)'.\n\nWHAT/WHERE: catalog_client.py + upstream_client.py — _READ_TIMEOUT_S 5s -> 20s (rationale pinned in comments), matching the 226305b1 hub_client precedent. The precedent has TWO parts and I applied both: (1) the raised read budget, and (2) the response-HEADER wait now carries the read budget (conn.sock.settimeout(read) after request — the connect timeout applies to the TCP connect only). Without (2) the 2s connect timeout would still cut the cold header wait at 2s — the same gap m-1255 #1 documented ('the response-header wait was worse: it was governed by the 2s connect timeout'). The transient-retry classification is unchanged: a timeout stays 503 DependencyUnavailable -> the coordinator's failed-transient classification -> SQS redelivery.\n\nTESTS (test_clients.py): the budget pin (>5s, <60s, both clients); a cold read arriving after the old 2s header cap SUCCEEDS against a real slow server for both clients (verified to fail against the old behavior); a read beyond the budget stays a 503 unavailable.\n\nGATES: orchestration suite 530 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1362"
+}

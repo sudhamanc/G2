@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:14:39.982Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0363",
+  "subject": null,
+  "body": "Fixed in 711adf89 (fix(integration-hub): completion poster is https-only and never follows redirects (SR-03)). deps._default_poster no longer uses urllib.request.urlopen: it uses http.client (like the SSRF transport) — a non-https callback_url is rejected before any connection ((0, b'') → the sweeper's bounded retry + HubDeliveryExhausted path), and a 3xx is returned as-is, never followed, so the signed completion body cannot be re-sent to a redirect target. Verified present in the current tree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1110"
+}

@@ -139,6 +139,14 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
    * never this stack, so the edge cannot close a CFN cycle.
    */
   readonly hubApiUrl: string;
+  /**
+   * The orchestration M2M client id (add-orchestration; ADR-0004 registry) —
+   * part of `GALAXY_AUTH_AUDIENCE` so orchestration's cross-component READ
+   * tokens (the plan-build trigger re-reads the product order; ADR-0015) and its
+   * fulfillment-status reports pass authentication. The same cross-component
+   * read pattern as the other caller client ids here.
+   */
+  readonly orchestrationM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF622 v5). */
@@ -417,7 +425,7 @@ export class ProductOrderingStack extends cdk.Stack {
         // (add-project-management-core; PM-DEFECT-2 / board m-0913 — the PM
         // event-fed consumer reads product orders with its OWN dedicated M2M
         // token, the service-ordering precedent). Additive.
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId},${props.projectManagementM2mClientId}`,
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId},${props.projectManagementM2mClientId},${props.orchestrationM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,

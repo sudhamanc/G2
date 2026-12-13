@@ -358,6 +358,60 @@ def test_reset_clears_history(store: Any, as_caller: Any) -> None:
     assert _body(after)["chargeRecords"] == []
 
 
+def test_reset_preserves_callback_url(
+    store: Any, as_caller: Any, monkeypatch: Any
+) -> None:
+    """deploy-3 (board m-1063): RESET clears the run state but **preserves
+    the callback wiring** — ``callbackUrl`` is environment configuration (the
+    hub receiver's URL), not run state; wiping it silently downgraded every
+    post-reset confirmation to the poll path (the 9.3 suite resets before
+    each module). Only an explicit ``PUT {"callbackUrl": null}`` clears it."""
+    from nrm_simulator import url_guard
+
+    # The guard's DNS resolution is not under test here (test_url_guard.py
+    # pins it); stub it so the config write succeeds offline.
+    monkeypatch.setattr(url_guard, "validate_callback_url", lambda url: None)
+    as_caller(ADMIN)
+    url = "https://hub.example.com/callbacks/nrm-simulator"
+    put = router.handler(
+        make_api_event(
+            method="PUT", path=f"{_CONTROL}/config", body={"callbackUrl": url}
+        ),
+        None,
+    )
+    assert put["statusCode"] == 200
+    assert _body(put)["callbackUrl"] == url
+
+    # A reset restores the seeded run config but keeps the callbackUrl.
+    reset = router.handler(
+        make_api_event(method="POST", path=f"{_CONTROL}/reset"), None
+    )
+    assert reset["statusCode"] == 200
+    config = router.handler(
+        make_api_event(method="GET", path=f"{_CONTROL}/config"), None
+    )
+    assert config["statusCode"] == 200
+    body = _body(config)
+    assert body["callbackUrl"] == url
+    assert body["scenario"] == "happy"  # the rest is the seeded default
+    assert body["chargeCounter"] == 0
+
+    # An explicit null still clears it — and a later reset keeps it cleared.
+    clear = router.handler(
+        make_api_event(
+            method="PUT", path=f"{_CONTROL}/config", body={"callbackUrl": None}
+        ),
+        None,
+    )
+    assert clear["statusCode"] == 200
+    assert _body(clear)["callbackUrl"] is None
+    router.handler(make_api_event(method="POST", path=f"{_CONTROL}/reset"), None)
+    config2 = router.handler(
+        make_api_event(method="GET", path=f"{_CONTROL}/config"), None
+    )
+    assert _body(config2)["callbackUrl"] is None
+
+
 def test_charge_record_retrievable_by_id(store: Any, as_caller: Any) -> None:
     created = router.handler(
         _data_event(
@@ -563,6 +617,24 @@ def test_callback_signature_shape(store: Any) -> None:
         b"s3cret", b'2026-12-01T00:00:00Z.{"a":1}', hashlib.sha256
     ).hexdigest()
     assert signature == expected
+
+
+def test_callback_default_timestamp_is_epoch_seconds(store: Any) -> None:
+    """deploy-2 (m-1063): the DEFAULT timestamp is **Unix epoch seconds** —
+    the hub's callback receiver parses ``X-Galaxy-Timestamp`` as ``int()`` and
+    applies its 5-minute replay window; an ISO 8601 value is rejected 401
+    ``InvalidSignature`` (the run-2 evidence: the callback never confirmed)."""
+    import time
+
+    from nrm_simulator import callback
+
+    before = int(time.time())
+    timestamp, _signature = callback.sign_callback(body="{}", secret="s3cret")
+    after = int(time.time())
+    assert timestamp.isdigit(), (
+        f"the default timestamp must be a decimal-integer epoch string, got {timestamp!r}"
+    )
+    assert before <= int(timestamp) <= after
 
 
 def test_config_write_validates_callback_url(store: Any, as_caller: Any) -> None:

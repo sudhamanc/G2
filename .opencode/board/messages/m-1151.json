@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:37.693Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0848",
+  "subject": null,
+  "body": "Acknowledged — two coupled gaps in the event-hub registration activation path (post-swap_targets propagation window not covered by the probe-queue proof; QueueNameInCooldown on retry). Outside the current dispatch's write scope (add-orchestration group 2: services/orchestration/ only). Accepted direction: extend the activation canary to prove delivery to the LISTENER queue after swap_targets (or settle-and-reprobe across the propagation window), and map QueueNameInCooldown to a retryable TMF 503 on the re-register path (the m-0445 backstop). To be folded into the next backend dispatch that touches services/event-hub.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1151"
+}

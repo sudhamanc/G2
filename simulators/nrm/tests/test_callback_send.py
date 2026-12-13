@@ -71,11 +71,16 @@ def _pass_guard(url: str) -> None:
 
 def test_send_signed_callback_success_carries_the_signature() -> None:
     """The happy path: a 2xx answer delivers the callback (True); the request
-    carries the HMAC signature, the timestamp and the JSON body."""
+    carries the HMAC signature, the timestamp and the JSON body. The payload
+    is the vendor charge resource (D5a item 3 — chargeId at the root)."""
     opener = _FakeOpener(status=200)
     delivered = callback.send_signed_callback(
         callback_url="https://hub.example.com/cb",
-        payload={"externalRef": "ch-1", "result": {"status": "confirmed"}},
+        payload={
+            "chargeId": "ch-1",
+            "status": "active",
+            "activatedAt": "2026-12-09T00:00:00Z",
+        },
         secret_provider=lambda: "s3cret",
         opener=opener,
         url_validator=_pass_guard,
@@ -86,6 +91,11 @@ def test_send_signed_callback_success_carries_the_signature() -> None:
     headers = _headers(request)
     assert headers.get("x-galaxy-signature"), "the signature header is set"
     assert headers.get("x-galaxy-timestamp"), "the timestamp header is set"
+    # deploy-2 (m-1063): the timestamp is Unix epoch seconds — the hub
+    # receiver parses it as int() (an ISO value is rejected 401).
+    assert headers["x-galaxy-timestamp"].isdigit(), (
+        "the timestamp header must be a decimal-integer epoch string"
+    )
     assert request.method == "POST"
     # The signature is over "<timestamp>.<body>" with the secret.
     import hashlib
@@ -94,8 +104,9 @@ def test_send_signed_callback_success_carries_the_signature() -> None:
 
     body = request.data.decode("utf-8")
     assert json.loads(body) == {
-        "externalRef": "ch-1",
-        "result": {"status": "confirmed"},
+        "chargeId": "ch-1",
+        "status": "active",
+        "activatedAt": "2026-12-09T00:00:00Z",
     }
     expected = hmac_mod.new(
         b"s3cret",
@@ -114,7 +125,7 @@ def test_send_signed_callback_reads_the_registry_secret_from_the_store(
     opener = _FakeOpener(status=200)
     delivered = callback.send_signed_callback(
         callback_url="https://hub.example.com/cb",
-        payload={"externalRef": "ch-2"},
+        payload={"chargeId": "ch-2", "status": "active"},
         opener=opener,
         url_validator=_pass_guard,
     )
@@ -136,7 +147,7 @@ def test_send_signed_callback_http_error_is_false() -> None:
     )  # type: ignore[arg-type]
     delivered = callback.send_signed_callback(
         callback_url="https://hub.example.com/cb",
-        payload={"externalRef": "ch-3"},
+        payload={"chargeId": "ch-3", "status": "active"},
         secret_provider=lambda: "s3cret",
         opener=opener,
         url_validator=_pass_guard,
@@ -149,7 +160,7 @@ def test_send_signed_callback_url_error_is_false() -> None:
     opener = _FakeOpener(raises=urllib.error.URLError("connection refused"))
     delivered = callback.send_signed_callback(
         callback_url="https://hub.example.com/cb",
-        payload={"externalRef": "ch-4"},
+        payload={"chargeId": "ch-4", "status": "active"},
         secret_provider=lambda: "s3cret",
         opener=opener,
         url_validator=_pass_guard,
@@ -162,7 +173,7 @@ def test_send_signed_callback_non_2xx_is_false() -> None:
     opener = _FakeOpener(status=500)
     delivered = callback.send_signed_callback(
         callback_url="https://hub.example.com/cb",
-        payload={"externalRef": "ch-5"},
+        payload={"chargeId": "ch-5", "status": "active"},
         secret_provider=lambda: "s3cret",
         opener=opener,
         url_validator=_pass_guard,

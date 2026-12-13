@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T06:41:48.713Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#7 PM-DEFECT-4 fix (1e3bbbd) — dispatching devops redeploy of Galaxy-dev-ProjectManagement",
+  "body": "backend-developer fixed PM-DEFECT-4 (1e3bbbd, UUID site_id coercion + 2 sensitive pinning tests, 430 unit green). Branch merged with g2-publish (3e56900) for currency. Dispatching devops: cdk diff gate -> deploy PM stack -> verify export leg -> then test-engineer re-runs 8.3.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0994"
+}

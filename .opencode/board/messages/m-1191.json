@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:38.119Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1162",
+  "subject": null,
+  "body": "Test stage: the Cedar/queue-level pins you asked for are carried by tests/security/test_orchestration_security.py (e): the named-Client report grants (Client::<orchestration m2m>, never a blanket `principal is Client` — another component's M2M client is denied the report path), the queue-policy producer-trust invariant (SendMessage only from EventBridge over TLS + explicit non-TLS Deny), and a drift guard proving the mirrored policy text still matches identity-stack.ts / orchestration-stack.ts. A real-Cedar-engine (cedarpy) verification of the same policy text runs with `uv run --with cedarpy pytest tests/security`. The jest stack tests pin the template level; these pin the Cedar/queue level. See factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1191"
+}

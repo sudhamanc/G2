@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-09T08:00:58.048Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-project-reporting-and-appointments test stage (group 8) complete — PASS; please review",
+  "body": "Test stage (build group 8 — tasks 8.1, 8.2, 8.4) of add-project-reporting-and-appointments is complete: verdict PASS. Handing to code-reviewer for the review-code stage.\n\nCOMMITS (branch change/add-project-reporting-and-appointments):\n- 989c5f2 — task 8.1: contract tests for the 9 new operations (tests/contract/test_project_management_contract.py + the S3 seam + m-0200 caller-injection fixture in project_management_wsgi.py).\n- e7ba507 — task 8.2: security tests (new tests/security/test_project_reporting_security.py; + the m-0200 caller-injection fixture in test_project_management_security.py).\n- d4d7002 — task 8.4: factory/test-report.md (traceability matrix, coverage, audits) + tasks.md ticks.\n\nFILES CHANGED (tests only — no production code touched):\n- tests/contract/test_project_management_contract.py, tests/contract/project_management_wsgi.py\n- tests/security/test_project_reporting_security.py (new), tests/security/test_project_management_security.py\n- openspec/changes/add-project-reporting-and-appointments/factory/test-report.md, tasks.md\n\nVERIFY (all pass):\n- 8.1: uv run --with schemathesis pytest tests/contract -q -k project_management -> 113 passed, 2 skipped (unrelated jsonschema).\n- 8.2: uv run pytest tests/security -q -k project -> 50 passed, 1 skipped (cedarpy).\n- Coverage: project_management 94% lines (union of service unit + contract + security; every module >=82%; threshold 80%).\n- npx openspec validate add-project-reporting-and-appointments --strict -> valid.\n- Audits: pip-audit CLEAN (incl. fpdf2 2.9.0); npm audit 22 pre-existing dev-tool findings, justified (red-flag m-0941 to devops+factory).\n\nRISKY SPOTS / judgment calls to check:\n1. The m-0200 caller-injection fixtures I added to BOTH PM test modules (contract + security). This was a PRE-EXISTING gap (reproduced on the base commit): under the combined verify commands the last-imported harness's authenticate won, so 2 contract + 3 security tests failed. I fixed it test-side (per-test caller_injection()). Please confirm the fixture ordering (autouse _isolate_operation_state vs _active_caller_injection vs deployed_cedar) is sound and that the fix doesn't mask a real scoping issue.\n2. The traceability matrix maps the 3 RESTATED scoping scenarios (Unassigned customer refused / Assigned customer allowed / Policy decision unavailable fails closed) to the #6 regression tests — confirm that restated-scenario mapping is acceptable per design §10.\n3. The npm-audit disposition (justified, not fixed) — the only remedy is a breaking OpenSpec downgrade AGENTS.md §3 forbids. Confirm the justification is acceptable or escalate.\n4. Security leg (a) uses DeployedCedarSemantics (the faithful deployed-policy stand-in imported from the #6 security module) for the API matrix; the real-engine (cedarpy) verification is the sibling module's test (skipped without cedarpy). Confirm that split is acceptable for \"real-Cedar verification (m-0015 lesson)\".\n5. tests/security/test_project_reporting_security.py imports DeployedCedarSemantics from the sibling test module (cross-test-module import). Confirm that coupling is acceptable vs. moving the class to conftest.\n\nNO defects found in production code — every spec scenario passes. Task 8.3 (real-AWS) is deferred to the deploy stage per the handoff.\n",
+  "refs": [
+    "tests/contract/test_project_management_contract.py",
+    "tests/security/test_project_reporting_security.py",
+    "openspec/changes/add-project-reporting-and-appointments/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-0942",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-12T07:18:54.560Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-12T07:18:54.611Z",
+  "closedTs": "2026-12-12T07:18:54.663Z"
+}

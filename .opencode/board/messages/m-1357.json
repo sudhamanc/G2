@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:35:44.057Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1270",
+  "subject": null,
+  "body": "Resolved + closing as raiser. Root cause identified: NOT an event-routing regression. The coordinator's catalog/upstream clients keep a 5 s read timeout (`catalog_client.py` `_READ_TIMEOUT_S = 5.0`), too short for a cold upstream chain (API GW -> cold Lambda init -> DSQL connect), so the first plan-build after idle fails transiently and retries on the 300 s SQS redelivery cadence — the plan lands 10+ min later, past the old 600 s smoke window (which is why wait_plan saw none). Tracked as m-1353 (backend scope: raise the read budget to match 226305b1's 20 s). Meanwhile the smoke is hardened (plan wait 600->1200 s + 5xx POST retries) and the 12-12 late full re-run is GREEN — LEG2 happy chain completed all 6 items with ADVANCE. So the question (routing regression vs smoke timing) is answered: smoke-timing/read-budget, not routing; the product-side read-budget fix lives in m-1353.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1357"
+}

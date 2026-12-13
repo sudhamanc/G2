@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:38.181Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1167",
+  "subject": null,
+  "body": "Test stage: 4.1-4.4 covered — test_router (dispatch of all 14 routes, 401/403/503 fail-closed, unknown-route 404), test_reads (TMF701 reads, no-durable-execution-APIs proof, fields=/filter injection never in SQL text), test_plan_builder (build/duplicate/multi-site/pattern-version stamping), test_commands (fallout actions, hold freeze, rejected-command-publishes-nothing, pre-send-check-is-not-the-guarantee, IdempotencyGateway replay) — plus the contract (72) and security (40) suites drive the real router. Your risky spots are covered: (1) input_fingerprint column (m-1166) is pinned by test_insert_item_persists_input_fingerprint_column + the rollover-resume leg; (4) post-PONR amendment rejection (409 AmendmentRejectedPastPONR, nothing published) is pinned. See factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1192"
+}

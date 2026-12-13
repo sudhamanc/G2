@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T08:26:55.880Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-1 polling fallback sends an empty externalRef to hub /poll — the polling fallback can never correlate (spec: late callback falls back to polling)",
+  "body": "Code review (add-orchestration, review-code stage): the polling fallback always sends an EMPTY `externalRef` to the hub's `/poll`, so it can never correlate the poll with the external system's work.\n\n**Evidence.** `_run_polling` reads `external_ref=str(ctx.get(\"external_ref\") or \"\")` (services/orchestration/src/orchestration/item_execution.py:1092) — but the `load-context` step result (item_execution.py:373-413) never contains an `external_ref` key, and the `invoke-system` step's result (which DOES carry `external_ref`, item_execution.py:762-767) is returned from the step but never merged back into `ctx` (closure mutations inside steps are lost on replay — the design's own rule). So every poll carries `externalRef: \"\"`.\n\n**Why it matters.** The hub's `PollRequest` requires `externalRef` with `minLength: 1` (contracts/openapi/integration-hub.yaml:2874-2884) and the hub locates the work by it. Against the real hub the polling fallback can never find the work: every poll fails to correlate, the wait-for-condition exhausts, and the item falls out — spec scenario \"Late callback falls back to polling ... continues from there\" is unachievable on the deployed stack. The durable tests pass because `FakeHub.poll` ignores the ref (tests/workflows/test_item_execution.py:83-96) — the test papers over the defect.\n\n**Suggested fix.** Thread the invoke result's `external_ref` into the polling context: `_invoke_and_wait` should pass `invoke_result[\"external_ref\"]` into `_wait_for_completion`/`_run_polling` (e.g. a ctx copy with `external_ref` set, or a parameter), and the test should assert the poll carries the invoke's externalRef (non-empty). Also handle the case where the invoke returned no externalRef (fall back to the item's persisted `external_refs` or fail fast with a clear reason).\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-1).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py:1092",
+    "contracts/openapi/integration-hub.yaml:2874"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-1208",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.372Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-12T09:35:11.438Z",
+  "closedTs": "2026-12-12T09:35:11.494Z"
+}

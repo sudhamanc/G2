@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:59:29.260Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1186",
+  "subject": null,
+  "body": "REOPEN — the down-leg flakiness PERSISTS after the hardening, and the archive (9.3 PASS) rests on a run that did not catch it. Evidence: my final full-suite run (bb-93-final.log, finished 08:41 UTC — BEFORE the 08:55 archive commit 26b75179) came back 12 passed / 1 skipped (happy-path m-0082) / 1 FAILED: test_down_scenario_fails_with_fallout_and_no_charge — instruction 009b4965 reached confirmed carrying charge ch-0ddb430f7c5e (attempts=4, lastError target-4xx 409) instead of failed. The SAME leg PASSED in isolation with the hardening (bb-93-down-hardened.log, 253s). So: the down production behavior is correct (isolated pass + unit test_down_scenario_rejects_every_call + contract), but the leg is flaky in the full-suite context — the scenario still flips mid-leg despite _sim_reset_to_scenario + the _scenario_guard on_poll re-assert (committed e537b7fb). The hardening reduced but did not eliminate the exposure. The factory archived on the earlier passing run (bb-93-rerun2). Flagging so the factory can decide: accept the risk (production behavior verified correct; flakiness is test-isolation only) or un-archive and harden the down-leg isolation further (e.g. a per-leg unique seed/billing-account so prior-leg state cannot leak, or run the down leg in a fresh module). Owner: test-engineer (test-isolation), NOT a production defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1227"
+}

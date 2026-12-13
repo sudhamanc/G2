@@ -27,14 +27,29 @@ What it ensures (each step idempotent — re-running is a no-op):
    this script mirrors the simulator's key value into
    ``galaxy/dev/integration-hub/registry/nrm-simulator/api-key`` so the hub and
    the simulator agree on ``X-Api-Key`` (design › §9 "Registry entry auth").
-2. **The four JSONata mappings** (design › §4.3): ``startcharge-req`` /
-   ``startcharge-resp`` / ``stopcharge-req`` / ``stopcharge-resp`` under
-   ``systemId: nrm-simulator``, created **active** (the operation refs resolve
-   the active version at call time).
+2. **The five JSONata mappings** (design › §4.3, D5a): ``startcharge-req`` /
+   ``startcharge-resp`` / ``stopcharge-req`` / ``stopcharge-resp`` /
+   ``startcharge-status`` under ``systemId: nrm-simulator``, created **active**
+   (the operation refs resolve the active version at call time).
+   ``startcharge-status`` is the poll-fallback status mapping (BB-DEV-3 /
+   design › D5a): it translates the simulator's vendor ``status`` field to the
+   hub's canonical state — without it the poll reads a top-level ``state`` the
+   simulator never sends and every poll resolves ``pending``.
 3. **The registry entry** ``nrm-simulator`` (design › §4.2): kind ``billing``,
    mode ``simulator``, the two operations (``startCharge`` callback-completion
-   with a poll-fallback status path; ``stopCharge`` sync) with their mapping
-   refs, the api-key auth and the webhook callback.
+   with a poll-fallback status path carrying ``responseMapping:
+   startcharge-status``; ``stopCharge`` sync) with their mapping refs, the
+   api-key auth and the webhook callback. A live entry registered before D5a
+   (no ``startCharge.status.responseMapping``) is PATCHed
+   (``application/merge-patch+json`` — arrays replaced wholesale, new
+   immutable audit version) so the poll fallback resolves.
+4. **The simulator's callback wiring** (design › D5a): ``callbackUrl`` set to
+   the hub receiver ``${hubApiUrl}/callbacks/nrm-simulator`` via
+   ``PUT /_sim/nrm/config`` (merge semantics — a scenario switch never resets
+   it; the simulator's url_guard validates the write). Until the simulator's
+   callback payload-shape fix lands (backend-developer), a fired callback logs
+   a 400 ``MissingExternalRef`` at the receiver and the poll fallback still
+   confirms the charge — expected and harmless.
 
 **Design deviations (raised on the board, not silently worked around):** the
 design › §4.2/§4.3 mapping refs (``nrm/startCharge-req``) and expressions
@@ -86,7 +101,7 @@ REGISTRY_CALLBACK_SECRET = (
     "galaxy/dev/integration-hub/registry/nrm-simulator/callback-hmac"
 )
 
-#: The four JSONata mappings (design › §4.3, root-form — see the module
+#: The five JSONata mappings (design › §4.3 + D5a, root-form — see the module
 #: docstring's deviation note). ``(mapping_id, direction, expression)``.
 MAPPINGS: tuple[tuple[str, str, str], ...] = (
     (
@@ -99,6 +114,32 @@ MAPPINGS: tuple[tuple[str, str, str], ...] = (
         "startcharge-resp",
         "response",
         '{ "chargeId": chargeId, "status": status }',
+    ),
+    (
+        # D5a / BB-DEV-3: the poll-fallback status mapping — evaluated against
+        # the raw GET /v1/charges/{id} body, translating the simulator's
+        # vendor `status` to the hub's canonical state (a string result IS the
+        # state; poll.py). `active`/`stopped` → completed (a stopped charge was
+        # confirmed before the stop); `rejected`/`failed` → failed (terminal —
+        # the simulator never stores these today; the branch future-proofs a
+        # vendor reporting a terminal status in the resource); everything else
+        # → pending (non-destructive — the sweeper waits for the next cycle).
+        #
+        # Deviation from the literal D5a text (raised on the board): the design
+        # writes `string(status)`, but jsonata-python (the hub's evaluator)
+        # requires the `$` prefix on built-in functions — `string(...)` parses
+        # (so the save-time compile check passes) but raises "Attempted to
+        # invoke a non-function" at EVALUATION time, which poll.py maps to
+        # `pending` forever — the exact BB-DEV-3 symptom. `$string(status)`
+        # is semantically identical and evaluates the full D5a value table.
+        "startcharge-status",
+        "response",
+        (
+            "( $s := $string(status); "
+            "$s = 'active' or $s = 'stopped' ? 'completed' "
+            ": $s = 'rejected' or $s = 'failed' ? 'failed' "
+            ": 'pending' )"
+        ),
     ),
     (
         "stopcharge-req",
@@ -260,7 +301,14 @@ def entry_for(base_url: str, api_key_arn: str, callback_arn: str) -> dict[str, o
                 "requestMapping": "startcharge-req",
                 "responseMapping": "startcharge-resp",
                 "externalRefPath": "$.chargeId",
-                "status": {"path": "/v1/charges/{id}"},
+                "status": {
+                    "path": "/v1/charges/{id}",
+                    # D5a / BB-DEV-3: the poll fallback MUST map the vendor
+                    # `status` field to the canonical state — without it the
+                    # hub reads a top-level `state` the simulator never sends
+                    # and every poll resolves `pending` (poll.py).
+                    "responseMapping": "startcharge-status",
+                },
             },
             {
                 "name": "stopCharge",
@@ -276,12 +324,24 @@ def entry_for(base_url: str, api_key_arn: str, callback_arn: str) -> dict[str, o
     }
 
 
-def hub_call(url: str, token: str, method: str, body: dict | None) -> tuple[int, object]:
-    """One authenticated call to the hub management API → (status, parsed body)."""
+def hub_call(
+    url: str,
+    token: str,
+    method: str,
+    body: dict | None,
+    *,
+    content_type: str = "application/json",
+) -> tuple[int, object]:
+    """One authenticated call to the hub management API → (status, parsed body).
+
+    Also used for the simulator control API (same Bearer admin JWT); the
+    ``content_type`` seam exists for the registry PATCH
+    (``application/merge-patch+json``).
+    """
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", "application/json")
+    req.add_header("Content-Type", content_type)
     req.add_header("Idempotency-Key", f"reg-nrmsim-{uuid.uuid4().hex[:10]}")
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - https
@@ -309,6 +369,54 @@ def ensure_mappings(mgmt: str, token: str, dry_run: bool) -> int:
     for mapping_id, direction, expression in MAPPINGS:
         current = existing.get(mapping_id)
         if current is not None and current.get("status") == "active":
+            if current.get("expression") != expression:
+                # Expression drift (e.g. the pre-fix `string(status)` form of
+                # startcharge-status, which jsonata-python evaluates as a
+                # non-function invocation — poll.py maps the failure to
+                # `pending`): create a new version and activate it. The old
+                # version stays readable; calls resolve the active one.
+                if dry_run:
+                    print(
+                        f"[dry-run] would revise mapping {mapping_id} "
+                        "(expression drift) + activate"
+                    )
+                    continue
+                status, created = hub_call(
+                    f"{mgmt}/mapping/{mapping_id}/versions",
+                    token,
+                    "POST",
+                    {
+                        "expression": expression,
+                        "description": (
+                            f"NRM simulator {direction} mapping "
+                            "(design › §4.3, D5a) — revised expression."
+                        ),
+                    },
+                )
+                if status != 201:
+                    print(
+                        f"[fail] POST mapping version {mapping_id} returned "
+                        f"HTTP {status}: {created}",
+                        file=sys.stderr,
+                    )
+                    rc = 1
+                    continue
+                status, activated = hub_call(
+                    f"{mgmt}/mapping/{mapping_id}/activate", token, "POST", {}
+                )
+                if status == 200:
+                    print(
+                        f"[update] mapping {mapping_id}: revised expression "
+                        "activated (HTTP 200)"
+                    )
+                else:
+                    print(
+                        f"[fail] activate {mapping_id} returned HTTP {status}: "
+                        f"{activated}",
+                        file=sys.stderr,
+                    )
+                    rc = 1
+                continue
             print(f"[skip] mapping {mapping_id}: already active")
             continue
         if current is not None:
@@ -356,6 +464,108 @@ def ensure_mappings(mgmt: str, token: str, dry_run: bool) -> int:
             )
             rc = 1
     return rc
+
+
+def _startcharge_status_mapping(entry: dict) -> object:
+    """The live entry's ``startCharge.status.responseMapping`` (None when the
+    entry predates D5a — the BB-DEV-3 defect shape)."""
+    for op in entry.get("operations", []):
+        if isinstance(op, dict) and op.get("name") == "startCharge":
+            status_cfg = op.get("status")
+            if isinstance(status_cfg, dict):
+                return status_cfg.get("responseMapping")
+    return None
+
+
+def ensure_entry_status_mapping(
+    mgmt: str,
+    token: str,
+    base_url: str,
+    api_key_arn: str,
+    callback_arn: str,
+    dry_run: bool,
+) -> int:
+    """PATCH a live entry that predates D5a so the poll fallback resolves.
+
+    A registry entry created before ``startcharge-status`` existed carries a
+    ``startCharge.status`` block with no ``responseMapping`` — every poll then
+    reads a top-level ``state`` the simulator never sends and resolves
+    ``pending`` forever (BB-DEV-3). The management API's PATCH
+    (``application/merge-patch+json``, closed mutable-field allow-list)
+    replaces the ``operations`` array wholesale and writes a new immutable
+    audit version — no deploy. Idempotent: a no-op once the mapping ref is
+    present.
+    """
+    status, existing = hub_call(
+        f"{mgmt}/integrationSystem/{SYSTEM_ID}", token, "GET", None
+    )
+    if status != 200 or not isinstance(existing, dict):
+        # The entry does not exist (fresh deploy) — main() creates it with the
+        # mapping already referenced; nothing to patch.
+        return 0
+    if _startcharge_status_mapping(existing) == "startcharge-status":
+        print("[skip] entry operations: startCharge.status.responseMapping present")
+        return 0
+    desired_ops = entry_for(base_url, api_key_arn, callback_arn)["operations"]
+    if dry_run:
+        print("[dry-run] would PATCH operations (startCharge.status.responseMapping)")
+        return 0
+    status, patched = hub_call(
+        f"{mgmt}/integrationSystem/{SYSTEM_ID}",
+        token,
+        "PATCH",
+        {"operations": desired_ops},
+        content_type="application/merge-patch+json",
+    )
+    if status == 200:
+        print(
+            "[update] operations patched: startCharge.status.responseMapping = "
+            "startcharge-status (HTTP 200, new version)"
+        )
+        return 0
+    print(
+        f"[fail] PATCH {SYSTEM_ID} returned HTTP {status}: {patched}",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def ensure_simulator_callback_url(
+    sim_base_url: str, hub_url: str, token: str, dry_run: bool
+) -> int:
+    """Wire the simulator's ``callbackUrl`` to the hub receiver (design › D5a).
+
+    ``PUT /_sim/nrm/config`` merges (only the provided keys change — a scenario
+    switch never resets it) and the simulator's url_guard validates the write
+    at config time. Idempotent: skips when the live config already points at
+    the receiver. Until the simulator's callback payload-shape fix lands, a
+    fired callback 400s at the receiver (``MissingExternalRef``) and the poll
+    fallback confirms — expected and harmless.
+    """
+    desired = f"{hub_url.rstrip('/')}/callbacks/{SYSTEM_ID}"
+    config_url = f"{sim_base_url.rstrip('/')}/_sim/nrm/config"
+    status, config = hub_call(config_url, token, "GET", None)
+    if status != 200 or not isinstance(config, dict):
+        print(
+            f"[fail] GET simulator config returned HTTP {status}: {config}",
+            file=sys.stderr,
+        )
+        return 1
+    if config.get("callbackUrl") == desired:
+        print(f"[skip] simulator callbackUrl: already {desired}")
+        return 0
+    if dry_run:
+        print(f"[dry-run] would PUT simulator config callbackUrl={desired}")
+        return 0
+    status, updated = hub_call(config_url, token, "PUT", {"callbackUrl": desired})
+    if status == 200:
+        print(f"[update] simulator callbackUrl -> {desired} (HTTP 200)")
+        return 0
+    print(
+        f"[fail] PUT simulator config returned HTTP {status}: {updated}",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def main() -> int:
@@ -436,6 +646,16 @@ def main() -> int:
 
     # Then the mappings (the system now exists to reference them).
     rc |= ensure_mappings(mgmt, token, args.dry_run)
+
+    # Then the D5a confirmation-seam fixes (BB-DEV-3): patch a live entry that
+    # predates the status mapping, and wire the simulator's callbackUrl to the
+    # hub receiver.
+    rc |= ensure_entry_status_mapping(
+        mgmt, token, str(base_url), api_key_arn, callback_arn, args.dry_run
+    )
+    rc |= ensure_simulator_callback_url(
+        str(base_url), str(hub_url), token, args.dry_run
+    )
     return rc
 
 

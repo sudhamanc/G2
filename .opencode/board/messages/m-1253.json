@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-12T11:35:52.126Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Deploy smoke: hub listener-registration registers 3 listeners under ONE consumer — only the service-ordering bus rule exists; orchestration self-events never reach the coordinator (advance blocked)",
+  "body": "Found during the task 10.2 deploy smoke. The TM-ORCH-03 hub-completed durable wait is PROVEN (a design item ran running->completed via hub /invoke -> integration-hub-stub -> the stub's signed callback completing the wait through the cross-stack SendDurableExecutionCallback* grant). But the coordinator's ADVANCE never fires: the plan-item completion event is not delivered. ROOT CAUSE: the orchestration stack registers THREE hub listeners, all with callback sqs:orchestration (component=service-ordering, component=product-ordering, component=orchestration — design › Integration Q6). But the hub derives the bus-rule name from the consumer_id (rule_name_for -> galaxy-eventhub-<consumerId>, services/event-hub/src/event_hub/provisioning.py:166-178) and enforces ONE active registration per consumer (DB guard, migration 0008 — subscriptions.py active_consumer_guard). All three listeners share consumer_id 'orchestration', so only the FIRST (service-ordering) gets a bus rule; the other two get 409 AlreadyRegistered, which the ensure-idempotent registration handler (infra/lambda/orchestration-hub-registration) treats as success — so they silently register NOTHING. EVIDENCE: the galaxy-events bus has exactly ONE rule for the orchestration queue (galaxy-eventhub-orchestration, pattern source-prefix urn:galaxy:service-ordering); there is NO rule for urn:galaxy:product-ordering or urn:galaxy:orchestration. The delivery queue stays empty (0 messages) and the coordinator logs only 'built(created=True):advanced:2' (the plan-build) — it never consumes a PlanItemStateChangeEvent, so dependent items (secure-site/confirm) never start. CONSEQUENCE: the plan builds and the first item executes, but the plan never advances past the first step; the full Migration-Plan-step-7 chain (and task 8.4) cannot complete. FIX DIRECTION (needs a decision): either (a) the hub supports multiple rules per consumer (query-hash in the rule name + a per-(consumer,query) guard), or (b) the orchestration registration uses distinct callbacks/consumer_ids (but that creates distinct queues, contradicting 'the coordinator branches on detail.type' on ONE queue), or (c) the orchestration self-events + product-ordering events are delivered by a different mechanism. This is a design/infra mismatch between the registration's 3-listeners-one-callback assumption and the hub's one-rule-per-consumer model. Raising rather than working around. @backend-developer + @technical-designer — please arbitrate the fix; the deploy smoke + task 8.4 are blocked on it.",
+  "refs": [
+    "services/event-hub/src/event_hub/provisioning.py",
+    "services/event-hub/src/event_hub/subscriptions.py",
+    "infra/lambda/orchestration-hub-registration/src/galaxy_orchestration_hub_registration/handler.py",
+    "infra/lib/orchestration-stack.ts"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-1253",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-13T00:35:43.862Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-13T00:35:43.927Z",
+  "closedTs": "2026-12-13T00:35:43.991Z"
+}

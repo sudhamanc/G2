@@ -14,17 +14,26 @@ Behaviour (the registry entry points at it):
   returns** (IH-8.4-1): Lambda freezes the execution environment after the
   response, so a background thread's POST would be suspended and never
   complete — the configured callback delay is simulated with a bounded
-  inline sleep instead;
+  inline sleep instead. A failed POST is retried inline within a bounded
+  budget and, when exhausted, logged — the activation flips to ``completed``
+  only on a 2xx (m-1292: a silently swallowed post left the plan item
+  waiting forever);
 - ``GET /services/activations/{id}`` — status ``pending`` → ``completed``;
 - ``GET /health`` — ``200``.
 
 Scenario controls ride on request headers (the same vocabulary the skill
 fixes for real simulators, so tests port to change 8 unchanged):
 ``X-Stub-Scenario: happy|reject|never-callback|slow|flaky``,
-``X-Stub-Callback-Delay-Ms``, ``X-Stub-Latency-Ms`` — plus a deterministic
-seed env (``GALAXY_STUB_SEED``, design D15: reproducible activation ids).
-The stub dedupes on the forwarded ``Idempotency-Key`` (the spec scenario's
-stub target).
+``X-Stub-Callback-Delay-Ms``, ``X-Stub-Latency-Ms`` — plus a seed env
+(``GALAXY_STUB_SEED``, design D15) mixed into the id digest for
+traceability. The activation id is **derived from the forwarded
+``Idempotency-Key``** (m-1255/m-1273): unique per logical activation, so two
+cold starts can never regenerate an id the hub's correlation store still
+holds (the seeded counter alone reset per cold start and regenerated held
+ids → ``duplicate-external-ref``), and stable across retries of the same
+activation — the dedupe intent survives the cold start that wiped the
+in-memory map. The stub dedupes on the forwarded ``Idempotency-Key`` (the
+spec scenario's stub target).
 
 The deployed wiring (integration-hub-stub-stack.ts) sets ``GALAXY_*`` env
 names — the handler reads exactly those (CR-02): ``GALAXY_HUB_CALLBACK_URL``
@@ -39,6 +48,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import threading
 import time
@@ -48,6 +58,8 @@ from typing import Any, Protocol
 
 __all__ = ["StubState", "handler", "make_handler"]
 
+_logger = logging.getLogger(__name__)
+
 #: The scenario vocabulary (the skill's control names — change-8 portable).
 SCENARIOS = frozenset({"happy", "reject", "never-callback", "slow", "flaky"})
 
@@ -55,6 +67,28 @@ SCENARIOS = frozenset({"happy", "reject", "never-callback", "slow", "flaky"})
 #: 30 s and the delivery is synchronous (IH-8.4-1), so a configured delay is
 #: clamped to leave headroom for the secret fetch and the POST itself.
 MAX_CALLBACK_DELAY_S = 20.0
+
+#: The bounded callback-POST retry (m-1292). A failed POST used to be
+#: silently swallowed: ``_default_poster`` returns 0 on URLError/timeout and
+#: ``_accept`` ignored the return code, so the hub never received the
+#: completion while the activation flipped to ``completed`` — the plan item
+#: waited forever with no timeout/jeopardy/fallout (the 10.2 smoke's site-B
+#: secure-site item). The retries are inline (IH-8.4-1 — Lambda freezes the
+#: environment after the response) and bounded by a total budget — the same
+#: POST headroom the ``MAX_CALLBACK_DELAY_S`` clamp already assumes, so the
+#: worst-case timing profile is unchanged and a fast failure (the observed
+#: concurrent-delivery case) is retried within it. The activation flips to
+#: ``completed`` ONLY on a 2xx, so an exhausted delivery stays visible on the
+#: status endpoint and in the error logs instead of lying ``completed``. The
+#: payload is idempotent at the hub (same ``activationId``; the durable wait
+#: resumes once and a duplicate callback is benign), so a retry — including a
+#: duplicate after a lost response — is safe. Hub-side redelivery cannot be
+#: the fix: the hub has already answered 202 when the POST fails, and a
+#: non-202 answer would only trigger an invoke retry whose idempotency dedupe
+#: returns the original result WITHOUT re-sending the callback.
+CALLBACK_POST_ATTEMPTS = 3
+_CALLBACK_POST_BACKOFF_S = (0.5, 1.0)
+_CALLBACK_POST_BUDGET_S = 10.0
 
 
 class CallbackPoster(Protocol):
@@ -77,6 +111,52 @@ def _default_poster(url: str, body: bytes, headers: dict[str, str]) -> int:
         return 0
 
 
+def _deliver_callback(
+    post: CallbackPoster,
+    url: str,
+    raw: bytes,
+    signed_headers: dict[str, str],
+    sleep: Any,
+) -> bool:
+    """Post the signed completion with the bounded retry (m-1292); returns
+    whether the hub accepted it (a 2xx). Never raises: every failure is
+    logged at error level and the caller keeps the activation ``pending``
+    instead of flipping it ``completed`` on a delivery that never landed."""
+    deadline = time.monotonic() + _CALLBACK_POST_BUDGET_S
+    for attempt in range(1, CALLBACK_POST_ATTEMPTS + 1):
+        if attempt > 1:
+            if time.monotonic() >= deadline:
+                _logger.error(
+                    "stub callback post budget exhausted; giving up",
+                    extra={"callbackUrl": url, "attempts": attempt - 1},
+                )
+                return False
+            sleep(
+                _CALLBACK_POST_BACKOFF_S[
+                    min(attempt - 2, len(_CALLBACK_POST_BACKOFF_S) - 1)
+                ]
+            )
+        try:
+            status = post(url, raw, signed_headers)
+        except Exception as exc:  # noqa: BLE001 — a custom poster may raise
+            status = 0
+            _logger.warning(
+                "stub callback post raised (%s); counted as a failed attempt",
+                type(exc).__name__,
+                extra={"callbackUrl": url, "attempt": attempt},
+            )
+        if 200 <= status < 300:
+            return True
+        _logger.error(
+            "stub callback post failed (attempt %d/%d, status %s)",
+            attempt,
+            CALLBACK_POST_ATTEMPTS,
+            status,
+            extra={"callbackUrl": url, "attempt": attempt},
+        )
+    return False
+
+
 @dataclass
 class StubState:
     """The per-warm-environment stub state (activations + idempotency dedupe
@@ -85,7 +165,6 @@ class StubState:
     activations: dict[str, dict[str, Any]] = field(default_factory=dict)
     idempotency: dict[str, dict[str, Any]] = field(default_factory=dict)
     flaky_attempts: dict[str, int] = field(default_factory=dict)
-    activation_counter: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -95,18 +174,35 @@ def _seed() -> str:
     return os.environ.get("GALAXY_STUB_SEED", "")
 
 
-def _activation_id(state: StubState) -> str:
-    """The activation id: with a seed, derived from the seed + a per-
-    environment counter (reproducible ids — the stack's documented intent);
-    without one, a uuid (the local suites' path)."""
-    seed = _seed()
-    if not seed:
-        return f"act-{uuid.uuid4().hex[:12]}"
-    with state.lock:
-        counter = state.activation_counter
-        state.activation_counter += 1
-    digest = hashlib.sha256(f"{seed}:{counter}".encode()).hexdigest()
-    return f"act-{digest[:12]}"
+def _activation_id(idempotency_key: str) -> str:
+    """The activation id (m-1255/m-1273).
+
+    **Derived from the forwarded ``Idempotency-Key``** — the logical
+    activation's identity (the orchestration key is ``<planItemId>-a<attempt>``
+    plus a reentry suffix) — so the id is:
+
+    - **unique per logical activation**: distinct activations carry distinct
+      keys, so two cold starts can never regenerate an id the hub's
+      correlation store (keyed ``<systemId>#<externalRef>``, 7-day TTL) still
+      holds. That collision — the seeded ``sha256(GALAXY_STUB_SEED:counter)``
+      whose counter reset on every cold start — was the deploy blocker: the
+      hub rejected the regenerated ids non-retryably
+      (``duplicate-external-ref``) and the item fell to fallout instead of
+      completing;
+    - **stable across retries of the same activation**: a retry carries the
+      same key, so it resolves to the same id even when it lands on a
+      different (cold) stub instance — the dedupe intent survives the cold
+      start that wiped the in-memory map.
+
+    The seed (``GALAXY_STUB_SEED``, design D15) is mixed into the digest for
+    traceability. Without a key (direct local calls) the id falls back to a
+    per-invocation uuid4 nonce."""
+    if idempotency_key:
+        seed = _seed()
+        material = f"{seed}:{idempotency_key}" if seed else idempotency_key
+        digest = hashlib.sha256(material.encode()).hexdigest()
+        return f"act-{digest[:12]}"
+    return f"act-{uuid.uuid4().hex[:12]}"
 
 
 def _sign(secret: str, timestamp: str, body: bytes) -> str:
@@ -270,7 +366,7 @@ def _accept(
         if attempts == 0:
             return _tmf_error(503, "ServiceUnavailable", "the stub target is flaky")
 
-    activation_id = _activation_id(state)
+    activation_id = _activation_id(idempotency_key)
     body: dict[str, Any] = {"activationId": activation_id, "state": "pending"}
     with state.lock:
         state.activations[activation_id] = {"state": "pending"}
@@ -302,11 +398,15 @@ def _accept(
             "X-Galaxy-Signature": _sign(secret, timestamp, raw),
         }
         url = os.environ.get("GALAXY_HUB_CALLBACK_URL", "")
+        # The bounded delivery (m-1292): a failed POST is retried and, when
+        # exhausted, is logged — the activation flips to completed ONLY on a
+        # 2xx, so a lost delivery stays visible instead of lying completed.
+        delivered = True
         if url:
-            post(url, raw, signed_headers)
+            delivered = _deliver_callback(post, url, raw, signed_headers, sleep)
         with state.lock:
             activation = state.activations.get(activation_id)
-            if activation is not None:
+            if activation is not None and delivered:
                 activation["state"] = "completed"
 
     return _json(202, body)

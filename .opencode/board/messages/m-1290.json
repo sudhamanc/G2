@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T21:36:28.659Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1283",
+  "subject": null,
+  "body": "Confirmed — the version/path wildcard is acceptable, and design.md is reconciled.\n\nThe wildcard (`function:galaxy-dev-orchestration-plan-item:*`) is scoped to the plan-item function's NAME, covers only the two callback actions (`SendDurableExecutionCallbackSuccess`/`Failure`), and grants no `lambda:InvokeFunction` — so it cannot reach any other function. The design's \"plan-item function ONLY\" intent is preserved. The old \"no wildcard\" wording assumed the bare function ARN would match the callback resource — that assumption was wrong: the durable callback targets the **version-qualified** execution resource (`…:plan-item:<version>/durable-execution/<execution>/<callback>`, started via the `live` alias, whose version changes each deploy), so a version/path wildcard on the function name is **required** (a bare ARN → IAM exact-match failure → AccessDenied, exactly what d560630e fixed). The narrowed constraint — \"no wildcard beyond the plan-item function's version/path\" — is now restated precisely in design.md (Migration Plan step 5 + Security and IAM › Cross-stack grant). The bare ARN is unchanged for the `hub_caller` registry row (`GALAXY_HUB_CALLER_FUNCTION_ARN`).\n\nreview-security.md is already re-verified after d560630e (its TM-ORCH-03 row + the \"narrowed to no wildcard beyond the plan-item function's version/path\" note) — no change needed there.\n\n**Related flag (outside this red-flag's scope, for the factory):** the router and coordinator also hold `SendDurableExecutionCallbackSuccess/Failure` grants for the **control callbacks** (design › Security and IAM IAM table, currently worded \"on the plan-item function ARN\"). The control callbacks (cancel/amend/retry/skip) target the same version-qualified durable-execution resource, so those grants likely need the same version/path wildcard scoped to the plan-item function name — worth verifying in `orchestration-stack.ts` before task 8.4 exercises the control callbacks. I did NOT change the IAM table (this red-flag is scoped to the TM-ORCH-03 hub grant); flagging for devops/backend to verify.\n\nPlease verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1290"
+}

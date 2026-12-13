@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T15:15:50.560Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1255",
+  "subject": null,
+  "body": "Both m-1255 defects fixed (worktree integrate/g2-publish):\n\n(1) STUB duplicate-external-ref — commit 3db022b1 (fix(integration-hub-stub)): the activation id is no longer sha256(GALAXY_STUB_SEED:counter) (counter resets per cold start -> regenerates ids the correlation store holds). It is now derived from the forwarded Idempotency-Key (the logical activation's identity: <planItemId>-a<attempt> + reentry suffix): unique per logical activation, so two cold starts can never collide in the correlation store, AND stable across retries of the same activation — the dedupe intent survives a cold start that wiped the in-memory map (strictly stronger than the suggested per-invocation nonce, which loses retry dedupe across cold starts). Seed mixed into the digest for traceability; keyless calls fall back to a uuid4 nonce; the resetting counter is removed. Pins: two cold starts do not collide; same-key retry dedupes across cold starts; derivation pinned.\n\n(2) COLD /invoke TIMEOUT — commit 226305b1 (fix(orchestration)): the durable invoke path now carries a 20s read budget (absorbs the observed 6.66-14.5s cold chain with headroom; the hub's own target-read budget defaults to 15s; far inside the durable step budget — execution timeout <=1800s, retry intervals >=30s). Also fixed the worse latent issue: the response-header wait was governed by the 2s CONNECT timeout, not the read budget — the per-call read budget now applies to both the header wait and the body read. /poll keeps 5s. Pins: invoke carries the long budget / poll the short one; a slow cold invoke within the new budget succeeds; beyond the budget -> retryable hub-unavailable (layered retry owns it).\n\nSuites: integration-hub-stub 16 passed; orchestration 524 passed (incl. 3 new hub_client pins); ruff check+format clean; mypy --strict src clean (also fixed the stub package's boto3 mypy override — pre-existing --strict failure). NOT redeployed and NOT smoke-run per the handoff — devops redeploys both packages, then completes 10.2, then test-engineer runs 8.4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1276"
+}

@@ -1,0 +1,402 @@
+{
+ "guard_401": 401,
+ "guard_403_read": 403,
+ "guard_403_cmd": 403,
+ "happy_po": "f4d8d9d7-c5eb-4448-9eb0-8454119640a4",
+ "happy_so": "1311e81e-01f4-4819-82aa-422a64bd65d1",
+ "happy_plan_id": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+ "happy_transitions": [
+  {
+   "at": "19:21:51",
+   "changed": {
+    "secure-site/None": "pending",
+    "design/None": "running",
+    "confirm/None": "pending"
+   }
+  },
+  {
+   "at": "19:22:03",
+   "changed": {
+    "design/None": "completed"
+   }
+  },
+  {
+   "at": "19:22:53",
+   "changed": {
+    "secure-site/None": "completed"
+   }
+  },
+  {
+   "at": "19:23:48",
+   "changed": {
+    "confirm/None": "running"
+   }
+  },
+  {
+   "at": "19:24:01",
+   "changed": {
+    "confirm/None": "completed"
+   }
+  }
+ ],
+ "happy_plan_graph": {
+  "id": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+  "href": "/tmf-api/processFlowManagement/v4/processFlow/310bcd77-4711-415f-b55f-41dfc59c2d37",
+  "@type": "ProcessFlow",
+  "state": "active",
+  "serviceOrderId": "1311e81e-01f4-4819-82aa-422a64bd65d1",
+  "productOrderId": "f4d8d9d7-c5eb-4448-9eb0-8454119640a4",
+  "generation": 1,
+  "jeopardy": false,
+  "processFlowDate": "2026-12-13T00:21:46.184455+00:00",
+  "job": [
+   {
+    "id": "0d5a63b8-8e2c-4792-926e-f263df3579b3",
+    "href": "/tmf-api/processFlowManagement/v4/job/0d5a63b8-8e2c-4792-926e-f263df3579b3",
+    "@type": "Job",
+    "state": "completed",
+    "processFlowId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+    "serviceOrderItemId": "870568bb-bf0c-4512-a1d9-0d0fd9c2dcce",
+    "patternId": "2c0e5447-f6c9-43dd-9ef1-74e0d87e5702",
+    "patternVersion": 1,
+    "stepId": "secure-site",
+    "dependsOn": [
+     "8658aa71-f415-4946-8c30-84e20511d2b6"
+    ],
+    "ponr": true,
+    "pastPONR": true,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "executionName": "0d5a63b8-8e2c-4792-926e-f263df3579b3-g1-a1",
+    "externalRefs": {
+     "externalRef": "act-4816546c99a2"
+    },
+    "stateChangedAt": "2026-12-13T00:22:49.745108+00:00"
+   },
+   {
+    "id": "2174d30f-ffd0-447e-adff-870c26932562",
+    "href": "/tmf-api/processFlowManagement/v4/job/2174d30f-ffd0-447e-adff-870c26932562",
+    "@type": "Job",
+    "state": "completed",
+    "processFlowId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+    "serviceOrderItemId": "208001d4-20a2-485a-b31d-81cccbf523b7",
+    "patternId": "2c0e5447-f6c9-43dd-9ef1-74e0d87e5702",
+    "patternVersion": 1,
+    "stepId": "design",
+    "dependsOn": [],
+    "ponr": false,
+    "pastPONR": false,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "executionName": "2174d30f-ffd0-447e-adff-870c26932562-g1-a1",
+    "externalRefs": {
+     "externalRef": "act-d4f31b96a2ac"
+    },
+    "stateChangedAt": "2026-12-13T00:22:04.114524+00:00"
+   },
+   {
+    "id": "7b8d63c0-3fec-4bb2-a9fb-865a7b886373",
+    "href": "/tmf-api/processFlowManagement/v4/job/7b8d63c0-3fec-4bb2-a9fb-865a7b886373",
+    "@type": "Job",
+    "state": "completed",
+    "processFlowId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+    "serviceOrderItemId": "870568bb-bf0c-4512-a1d9-0d0fd9c2dcce",
+    "patternId": "2c0e5447-f6c9-43dd-9ef1-74e0d87e5702",
+    "patternVersion": 1,
+    "stepId": "confirm",
+    "dependsOn": [
+     "0d5a63b8-8e2c-4792-926e-f263df3579b3"
+    ],
+    "ponr": false,
+    "pastPONR": true,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "stepName": "Activation confirmed",
+    "executionName": "7b8d63c0-3fec-4bb2-a9fb-865a7b886373-g1-a1",
+    "externalRefs": {
+     "externalRef": "act-0f4d79cf8ff7"
+    },
+    "stateChangedAt": "2026-12-13T00:23:49.887928+00:00"
+   },
+   {
+    "id": "8658aa71-f415-4946-8c30-84e20511d2b6",
+    "href": "/tmf-api/processFlowManagement/v4/job/8658aa71-f415-4946-8c30-84e20511d2b6",
+    "@type": "Job",
+    "state": "completed",
+    "processFlowId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+    "serviceOrderItemId": "870568bb-bf0c-4512-a1d9-0d0fd9c2dcce",
+    "patternId": "2c0e5447-f6c9-43dd-9ef1-74e0d87e5702",
+    "patternVersion": 1,
+    "stepId": "design",
+    "dependsOn": [],
+    "ponr": false,
+    "pastPONR": false,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "executionName": "8658aa71-f415-4946-8c30-84e20511d2b6-g1-a1",
+    "externalRefs": {
+     "externalRef": "act-9cc6f64be0a1"
+    },
+    "stateChangedAt": "2026-12-13T00:22:01.667031+00:00"
+   },
+   {
+    "id": "a2ef3816-385f-4ab8-ad98-8e5d69ae5de6",
+    "href": "/tmf-api/processFlowManagement/v4/job/a2ef3816-385f-4ab8-ad98-8e5d69ae5de6",
+    "@type": "Job",
+    "state": "completed",
+    "processFlowId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+    "serviceOrderItemId": "208001d4-20a2-485a-b31d-81cccbf523b7",
+    "patternId": "2c0e5447-f6c9-43dd-9ef1-74e0d87e5702",
+    "patternVersion": 1,
+    "stepId": "confirm",
+    "dependsOn": [
+     "c9cfc239-b3ed-4de6-b7b5-7180a50c842a"
+    ],
+    "ponr": false,
+    "pastPONR": true,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "stepName": "Activation confirmed",
+    "executionName": "a2ef3816-385f-4ab8-ad98-8e5d69ae5de6-g1-a1",
+    "externalRefs": {
+     "externalRef": "act-b805ae0a91b7"
+    },
+    "stateChangedAt": "2026-12-13T00:23:55.468152+00:00"
+   },
+   {
+    "id": "c9cfc239-b3ed-4de6-b7b5-7180a50c842a",
+    "href": "/tmf-api/processFlowManagement/v4/job/c9cfc239-b3ed-4de6-b7b5-7180a50c842a",
+    "@type": "Job",
+    "state": "completed",
+    "processFlowId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+    "serviceOrderItemId": "208001d4-20a2-485a-b31d-81cccbf523b7",
+    "patternId": "2c0e5447-f6c9-43dd-9ef1-74e0d87e5702",
+    "patternVersion": 1,
+    "stepId": "secure-site",
+    "dependsOn": [
+     "2174d30f-ffd0-447e-adff-870c26932562"
+    ],
+    "ponr": true,
+    "pastPONR": true,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "executionName": "c9cfc239-b3ed-4de6-b7b5-7180a50c842a-g1-a1",
+    "externalRefs": {
+     "externalRef": "act-db4308ac7912"
+    },
+    "stateChangedAt": "2026-12-13T00:22:50.133164+00:00"
+   }
+  ]
+ },
+ "happy_final_states": [
+  "completed",
+  "completed",
+  "completed",
+  "completed",
+  "completed",
+  "completed"
+ ],
+ "happy_advanced": true,
+ "happy_order_status": {
+  "status": 200,
+  "body": {
+   "productOrderId": "f4d8d9d7-c5eb-4448-9eb0-8454119640a4",
+   "serviceOrderId": "1311e81e-01f4-4819-82aa-422a64bd65d1",
+   "planId": "310bcd77-4711-415f-b55f-41dfc59c2d37",
+   "state": "active",
+   "jeopardy": false,
+   "itemsTotal": 6,
+   "itemsCompleted": 4,
+   "itemsRunning": 2,
+   "itemsPending": 0,
+   "itemsFailed": 0,
+   "updatedAt": "2026-12-13T00:23:48.731381+00:00"
+  }
+ },
+ "fallout_task": {
+  "id": "6136d62a-fbd1-4d1f-9c35-0851b0791f0b",
+  "state": "open",
+  "reason": null
+ },
+ "fallout_registry_patch": 200,
+ "fallout_retry_action": {
+  "status": 200,
+  "body": {
+   "id": "6136d62a-fbd1-4d1f-9c35-0851b0791f0b",
+   "href": "/tmf-api/processFlowManagement/v4/falloutTask/6136d62a-fbd1-4d1f-9c35-0851b0791f0b",
+   "@type": "FalloutTask",
+   "state": "resolved",
+   "planId": "1866a821-6508-4e45-a267-5356631e0af9",
+   "itemId": "6f73e8b6-a0ca-45fd-b27d-374c1bf74d81",
+   "productOrderId": "fc5df2b0-1d19-42fd-b976-d50f5e16c507",
+   "serviceOrderId": "beae769a-5ef8-4385-8689-7a65e021a13b",
+   "failureReason": "no operation 'failOnce' on 'integration-hub-stub'",
+   "attempts": 1,
+   "payload": {
+    "reason": "no operation 'failOnce' on 'integration-hub-stub'",
+    "stepId": "do-work"
+   },
+   "createdAt": "2026-12-13T00:24:08.383323+00:00",
+   "updatedAt": "2026-12-13T00:24:14.126576+00:00",
+   "lastAction": "retry",
+   "resolvedAt": "2026-12-13T00:24:14.126576+00:00"
+  }
+ },
+ "fallout_transitions": [
+  {
+   "at": "19:24:15",
+   "changed": {
+    "do-work/None": "running"
+   }
+  },
+  {
+   "at": "19:24:21",
+   "changed": {
+    "do-work/None": "completed"
+   }
+  }
+ ],
+ "fallout_post_retry_states": [
+  "completed"
+ ],
+ "fallout_resumed": true,
+ "fallout_order_status": {
+  "status": 200,
+  "body": {
+   "productOrderId": "fc5df2b0-1d19-42fd-b976-d50f5e16c507",
+   "serviceOrderId": "beae769a-5ef8-4385-8689-7a65e021a13b",
+   "planId": "1866a821-6508-4e45-a267-5356631e0af9",
+   "state": "active",
+   "jeopardy": false,
+   "itemsTotal": 1,
+   "itemsCompleted": 0,
+   "itemsRunning": 1,
+   "itemsPending": 0,
+   "itemsFailed": 0,
+   "updatedAt": "2026-12-13T00:24:14.788900+00:00"
+  }
+ },
+ "fallout_original_operations": [
+  {
+   "name": "activateService",
+   "path": "/services/activations",
+   "method": "POST",
+   "transport": "rest",
+   "completion": "callback",
+   "requestMapping": "it84-activate-req",
+   "externalRefPath": "$.activationId",
+   "responseMapping": "it84-activate-resp"
+  },
+  {
+   "name": "checkHealth",
+   "path": "/health",
+   "method": "GET",
+   "transport": "rest",
+   "completion": "sync"
+  }
+ ],
+ "jeopardy_raised": false,
+ "jeopardy_cleared": false,
+ "jeopardy_order_status": {
+  "status": 200,
+  "body": {
+   "productOrderId": "00ccaf1e-fc1f-4ca6-aa95-7ac880a04a00",
+   "serviceOrderId": "235f9484-93ef-49f9-8922-54277a84f0d7",
+   "planId": "54671ef6-c584-4bc6-9269-99de0a81b360",
+   "state": "active",
+   "jeopardy": false,
+   "itemsTotal": 1,
+   "itemsCompleted": 0,
+   "itemsRunning": 1,
+   "itemsPending": 0,
+   "itemsFailed": 0,
+   "updatedAt": "2026-12-13T00:24:26.475339+00:00"
+  }
+ },
+ "registry_revert": 200,
+ "control_po": "21b51f1c-36a3-40ad-ad91-fe0e71a3fc11",
+ "control_so": "3593a3dd-a9d7-4fa9-bd4d-b362fc264ceb",
+ "control_task": {
+  "id": "d6e9505d-bfaa-4776-823f-d432a8c71f55",
+  "state": "open",
+  "reason": null
+ },
+ "control_cancel_action": {
+  "status": 200,
+  "body": {
+   "id": "d6e9505d-bfaa-4776-823f-d432a8c71f55",
+   "href": "/tmf-api/processFlowManagement/v4/falloutTask/d6e9505d-bfaa-4776-823f-d432a8c71f55",
+   "@type": "FalloutTask",
+   "state": "resolved",
+   "planId": "305cadfb-6dbd-49a8-a9a1-6c100f8d25b3",
+   "itemId": "ff53c0f2-4d9b-4826-9389-6ee001f52e1c",
+   "productOrderId": "21b51f1c-36a3-40ad-ad91-fe0e71a3fc11",
+   "serviceOrderId": "3593a3dd-a9d7-4fa9-bd4d-b362fc264ceb",
+   "failureReason": "no operation 'neverExists' on 'integration-hub-stub'",
+   "attempts": 1,
+   "payload": {
+    "reason": "no operation 'neverExists' on 'integration-hub-stub'",
+    "stepId": "do-work"
+   },
+   "createdAt": "2026-12-13T00:24:37.528229+00:00",
+   "updatedAt": "2026-12-13T00:24:42.128325+00:00",
+   "lastAction": "cancel",
+   "resolvedAt": "2026-12-13T00:24:42.128325+00:00"
+  }
+ },
+ "control_graph": {
+  "id": "305cadfb-6dbd-49a8-a9a1-6c100f8d25b3",
+  "href": "/tmf-api/processFlowManagement/v4/processFlow/305cadfb-6dbd-49a8-a9a1-6c100f8d25b3",
+  "@type": "ProcessFlow",
+  "state": "active",
+  "serviceOrderId": "3593a3dd-a9d7-4fa9-bd4d-b362fc264ceb",
+  "productOrderId": "21b51f1c-36a3-40ad-ad91-fe0e71a3fc11",
+  "generation": 1,
+  "jeopardy": false,
+  "processFlowDate": "2026-12-13T00:24:36.740759+00:00",
+  "job": [
+   {
+    "id": "ff53c0f2-4d9b-4826-9389-6ee001f52e1c",
+    "href": "/tmf-api/processFlowManagement/v4/job/ff53c0f2-4d9b-4826-9389-6ee001f52e1c",
+    "@type": "Job",
+    "state": "cancelled",
+    "processFlowId": "305cadfb-6dbd-49a8-a9a1-6c100f8d25b3",
+    "serviceOrderItemId": "e979a77a-a607-4ecd-9a8d-96d2d58ae9a4",
+    "patternId": "9ae93247-c43a-4f9b-87f6-4a31a012cb81",
+    "patternVersion": 1,
+    "stepId": "do-work",
+    "dependsOn": [],
+    "ponr": false,
+    "pastPONR": false,
+    "attempt": 1,
+    "executionGeneration": 1,
+    "jeopardy": false,
+    "executionName": "ff53c0f2-4d9b-4826-9389-6ee001f52e1c-g1-a1",
+    "stateChangedAt": "2026-12-13T00:24:42.238390+00:00"
+   }
+  ]
+ },
+ "control_callback_delivered": true,
+ "control_order_status": {
+  "status": 200,
+  "body": {
+   "productOrderId": "21b51f1c-36a3-40ad-ad91-fe0e71a3fc11",
+   "serviceOrderId": "3593a3dd-a9d7-4fa9-bd4d-b362fc264ceb",
+   "planId": "305cadfb-6dbd-49a8-a9a1-6c100f8d25b3",
+   "state": "active",
+   "jeopardy": false,
+   "itemsTotal": 1,
+   "itemsCompleted": 0,
+   "itemsRunning": 1,
+   "itemsPending": 0,
+   "itemsFailed": 0,
+   "updatedAt": "2026-12-13T00:24:36.873949+00:00"
+  }
+ }
+}

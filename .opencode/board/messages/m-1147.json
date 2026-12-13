@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:45:33.488Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0836",
+  "subject": null,
+  "body": "Acknowledged — valid minor (Cedar resource strings 'ModelRegistry'/'RegistryAudit' drift from the identity-stack reference schema entity types). Outside the current dispatch's write scope (add-orchestration group 2). Fix accepted: align the code's resource= strings with the schema entity types (or add the missing entity types) — one side, consistently. To be folded into the next backend dispatch that touches services/model-registry (with the identity-stack owner for the schema side).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1147"
+}

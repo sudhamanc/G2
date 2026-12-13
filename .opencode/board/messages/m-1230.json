@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:48.242Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1210",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. _make_complete_item now clears the items jeopardy on recovery: when the item was in jeopardy and completes, it sets jeopardy=false (raised_at=null) and writes a PlanJeopardyClearedEvent (reason completed-within-due-date when now <= due_date, else completed). The coordinator roll-up then drops the plan + order-status jeopardy flags naturally (they derive from the item rows). Regression test: test_rc3_jeopardy_clears_on_recovery (an item in jeopardy completes within its due date -> flag cleared + exactly one cleared event). The order-status projection drop is the coordinators roll-up consuming the completed event; the durable test covers the item flag + event.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1230"
+}

@@ -22,6 +22,17 @@ authorizer JWT claims, then ``"anonymous"``.
 body **inside** the decorated function, before Powertools persists it. A
 ``SecretLeakError`` propagates through the decorator (which deletes the
 IN_PROGRESS record, so the key is not consumed) and is mapped to a contained 500.
+
+**Entry-independent record key (RC-1 / m-0943).** Powertools' default record-key
+prefix embeds ``AWS_LAMBDA_FUNCTION_NAME`` (``{function-name}.{qualname}#hash``),
+which differs between the REST router and the async command-consumer Lambdas —
+the same principal-scoped effective key would get two records, and a
+cross-entry duplicate (the same ``Idempotency-Key`` submitted through the other
+entry) would execute again. The gateway therefore configures its persistence
+layer with the fixed :data:`GALAXY_IDEMPOTENCY_KEY_PREFIX`, so **one record per
+effective key exists on every entry** (D6/R12). Records written before this
+change (keyed ``{function-name}.{qualname}#…``) are orphaned — accepted for a
+showcase; they expire with the 24 h retention.
 """
 
 from __future__ import annotations
@@ -55,11 +66,13 @@ from aws_lambda_powertools.utilities.idempotency.persistence.datarecord import (
 )
 
 from galaxy_common.auth import current_caller
+from galaxy_common.invocation import current_lambda_context
 from galaxy_common.secrets import assert_no_secrets
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 __all__ = [
     "GALAXY_IDEMPOTENCY_KEY_FIELD",
+    "GALAXY_IDEMPOTENCY_KEY_PREFIX",
     "IdempotencyGateway",
     "IdempotencySpec",
     "build_effective_key",
@@ -71,6 +84,14 @@ _logger = logging.getLogger(__name__)
 
 #: The event field carrying the stamped effective idempotency key.
 GALAXY_IDEMPOTENCY_KEY_FIELD = "_galaxy_idempotency_key"
+
+#: The fixed record-key prefix (RC-1 / m-0943): the record key is
+#: ``{prefix}#{hash(effective_key)}`` — the Lambda function name is **out** of
+#: the key, so the REST router and the async command-consumer (different
+#: Lambdas) share one record per principal-scoped effective key (D6/R12). The
+#: effective key already scopes per handler + principal (TM-01), so the prefix
+#: cannot collide across components sharing the table.
+GALAXY_IDEMPOTENCY_KEY_PREFIX = "galaxy-idempotency"
 
 #: Header name (case-insensitive) for the caller-supplied idempotency key.
 _IDEMPOTENCY_KEY_HEADER = "idempotency-key"
@@ -212,6 +233,7 @@ class IdempotencyGateway:
         # IDEMPOTENCY_TABLE_NAME fails with a clear RuntimeError at first use
         # rather than an opaque KeyError at import (review-code-4).
         self._decorated: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None
+        self._config: IdempotencyConfig | None = None
 
     def _ensure_decorated(self) -> Callable[[dict[str, Any], Any], dict[str, Any]]:
         """Build the ``@idempotent``-decorated core on first use (review-code-4)."""
@@ -231,8 +253,21 @@ class IdempotencyGateway:
             raise_on_no_idempotency_key=True,
             expires_after_seconds=_EXPIRES_AFTER_SECONDS,
         )
+        self._config = config
+        # Align the persistence layer with the gateway's record key BEFORE the
+        # decorated core ever runs (RC-1 / m-0943): the fixed ``key_prefix``
+        # keeps the record key entry-independent (the Lambda function name
+        # leaves the key), and Powertools' first-configure-wins makes the
+        # decorator's later configure a no-op. Also required by
+        # :meth:`peek_duplicate`, which reads the record before the decorated
+        # core would configure the layer.
+        persistence.configure(config=config, key_prefix=GALAXY_IDEMPOTENCY_KEY_PREFIX)
 
-        @idempotent(persistence_store=persistence, config=config)
+        @idempotent(
+            persistence_store=persistence,
+            config=config,
+            key_prefix=GALAXY_IDEMPOTENCY_KEY_PREFIX,
+        )
         def _decorated(event: dict[str, Any], context: Any) -> dict[str, Any]:
             # The request was parsed once by the handler and carried here via
             # the ContextVar (review-code-3) — the event is not re-parsed.
@@ -285,11 +320,71 @@ class IdempotencyGateway:
         finally:
             _current_request.reset(token)
 
+    def peek_duplicate(
+        self, principal: str, resolved_key: str
+    ) -> dict[str, Any] | None:
+        """Public duplicate pre-check (RC-4 / m-0946): the stored original
+        response when a COMPLETE record exists for this principal-scoped
+        effective key, else ``None``.
+
+        Never executes the command and never writes a record —
+        :meth:`execute` remains the at-most-once guarantee; this is only the
+        fast path so a caller that already resolved the key (e.g. the async
+        command entry) can return the original result without re-entering
+        the decorated core (R12). The record key is aligned by
+        :meth:`_ensure_decorated` (fixed ``key_prefix`` — entry-independent,
+        RC-1), so the pre-check reads exactly the record :meth:`execute`
+        writes — on every entry.
+        """
+        self._ensure_decorated()
+        persistence = self._persistence
+        if persistence is None:  # pragma: no cover - unreachable by construction
+            raise RuntimeError("idempotency persistence layer is not initialised")
+        effective = build_effective_key(self.handler_name, principal, resolved_key)
+        stamped = {GALAXY_IDEMPOTENCY_KEY_FIELD: effective}
+        try:
+            record = persistence.get_record(stamped)
+        except IdempotencyItemNotFoundError:
+            return None
+        if record is not None and record.status == STATUS_CONSTANTS["COMPLETED"]:
+            stored: dict[str, Any] | None = record.response_json_as_dict()
+            if stored is not None:
+                return stored
+        return None
+
     def _invoke(self, event: dict[str, Any], context: Any) -> dict[str, Any]:
         decorated = self._ensure_decorated()
+        # A seam below the handler's parsed-request core may not have the
+        # Lambda context (it calls ``execute(event, None, request)``); fall
+        # back to the invocation context the handler stamped (test-1). The
+        # effective context is what the decorator registers for the
+        # in-progress expiry — passing ``None`` there would strand the record.
+        effective = context
+        if effective is None:
+            effective = current_lambda_context()
+        self._register_lambda_context(effective)
         # The @idempotent decorator is loosely typed; bridge the return once.
-        result: dict[str, Any] = decorated(event, context)
+        result: dict[str, Any] = decorated(event, effective)
         return result
+
+    def _register_lambda_context(self, context: Any) -> None:
+        """Give the idempotency config the invocation's Lambda context (test-1).
+
+        Powertools stamps ``save_inprogress`` records with an
+        ``in_progress_expiry_timestamp`` = *now + the invocation's remaining
+        time* only when a context is registered; without it the record carries
+        no in-progress expiry, a killed invocation strands the key IN_PROGRESS
+        for the full 24 h TTL, and every same-key re-dispatch is blocked
+        (test-1 root cause, §10.14). With it, a stranded record self-heals:
+        the persistence layer's conditional write treats an IN_PROGRESS record
+        whose in-progress expiry has passed as expired, so the next
+        re-dispatch re-invokes instead of 503ing.
+        """
+        config = self._config
+        if config is None:
+            return
+        if callable(getattr(context, "get_remaining_time_in_millis", None)):
+            config.register_lambda_context(context)
 
     def _wait_for_duplicate(
         self, stamped: dict[str, Any], context: Any
@@ -298,9 +393,18 @@ class IdempotencyGateway:
 
         Polls ``get_record`` every ~0.5 s (jittered) until: record COMPLETE →
         return the stored original response; record gone (the first execution
-        failed and cleared its lock) → re-invoke once; budget
+        failed and cleared its lock) → re-invoke once; record IN_PROGRESS but
+        **stale** (its ``in_progress_expiry_timestamp`` — the first execution's
+        own invocation deadline — has passed, so that invocation is provably
+        dead) → re-invoke instead of polling the full budget (test-1: a killed
+        invocation used to strand the key until the record TTL); budget
         ``GALAXY_IDEMPOTENCY_WAIT_SECONDS`` (default 30 s) exceeded → 503
         ``CommandInProgress``.
+
+        A record without an in-progress expiry (written before the context
+        registration above, or by a caller without a Lambda context) cannot be
+        proven dead, so it keeps the conservative behaviour: poll until the
+        budget, then 503 — re-invoking could double-execute a live command.
         """
         budget = float(os.environ.get("GALAXY_IDEMPOTENCY_WAIT_SECONDS", "30"))
         # _wait_for_duplicate is only reached after _invoke -> _ensure_decorated,
@@ -326,7 +430,20 @@ class IdempotencyGateway:
                 stored: dict[str, Any] | None = record.response_json_as_dict()
                 if stored is not None:
                     return stored
-            # Still IN_PROGRESS (or no response yet): keep polling.
+            in_progress_expiry = record.in_progress_expiry_timestamp
+            if (
+                in_progress_expiry is not None
+                and int(time.time() * 1000) > in_progress_expiry
+            ):
+                # Stale IN_PROGRESS record: the first execution's own deadline
+                # has passed, so it is dead — the record is stranded, not in
+                # flight. Re-invoke (the conditional write overwrites the
+                # expired IN_PROGRESS record) instead of polling the budget.
+                try:
+                    return self._invoke(stamped, context)
+                except IdempotencyAlreadyInProgressError:
+                    continue  # another duplicate grabbed it first; keep waiting
+            # Still in flight (or no expiry to judge by): keep polling.
         raise TmfApiError(
             TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="CommandInProgress"
         )

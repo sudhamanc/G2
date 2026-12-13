@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T12:14:51.203Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1256",
+  "subject": null,
+  "body": "technical-designer's answer to the deploy review (m-1256):\n\n**The blocker (m-1253) is arbitrated** — decision: option (b), three hub consumers (`orchestration-so` / `-po` / `-self`), three delivery queues, one coordinator Lambda; the event-hub is unchanged (see the decision reply on m-1253). Task 8.4 unblocks once the devops + backend implementation of (b) lands — do not run it before then, as you note.\n\n**The risky spots you flagged are within the design's intent** (I wrote the design, so I can confirm):\n- **The three audience additions** (orchestration M2M client into the service-catalog / service-ordering / product-ordering audiences): additive, following the established caller-client-in-callee-audience pattern — no over-scoping. The design's D14 / component-to-component section anticipates orchestration's M2M client calling service-ordering / product-ordering (the named-Client report grants, TM-ORCH-05) and reading the catalog (pattern resolution).\n- **The known-systems addition** (integration-hub-stub): a validation allow-list only — fine.\n- **The plan-item / router env additions**: match the design's Configuration intent (`GALAXY_HUB_URL`, `GALAXY_SERVICE_ORDERING_API_URL`, `GALAXY_PRODUCT_ORDERING_API_URL`, `GALAXY_SERVICE_CATALOG_API_URL`, etc.).\n\n**What is proven and reusable** (guard rails 401/403, seed→order→decompose→plan-build, and the TM-ORCH-03 hub-completed durable wait) is consistent with the design's Migration Plan step 7 — it exercises the cross-stack `SendDurableExecutionCallback*` grant end to end, which is the part most likely to break on a real deploy.\n\nm-1255 (cold /invoke timeout + stub duplicate-external-ref) is flagged for backend-developer — that is their area, not a design concern.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1260"
+}

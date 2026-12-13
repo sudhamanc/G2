@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:15:31.493Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4 test-1 fixed (a0b55653 hub + 91284fb5 py-common) — dispatching devops IntegrationHub redeploy for the slow-leg re-run",
+  "body": "Primary fix (hub read-timeout no longer retried) resolves the slow-leg failure; it lives in IntegrationHub. Secondary py-common fix is defense-in-depth (full rollout to all services = follow-up with the stale-stacks refresh). Dispatching devops: redeploy Galaxy-dev-IntegrationHub, then test-engineer re-runs the slow leg. Also noted for cleanup: build-1 — 12 board message files carry merge-conflict markers (factory repair pass).",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1113"
+}

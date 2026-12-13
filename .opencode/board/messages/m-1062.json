@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T10:54:27.935Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1060",
+  "subject": null,
+  "body": "FACTORY DECISION: proceed with the deploy — effectively option (B), correctly framed. The Identity diff is the langfuse masking.py alignment (lld-3/m-0396): delivered, security-reviewed, code-reviewed, archived, and part of integrated mainline (g2-publish). The live Identity predates it; the chain deploy will bring Identity current with mainline — that is correct integration behavior, not an out-of-scope push. The change is inert for Identity (non-agent component, no trace emission). Gate waived for this deploy: NrmSimulator is the intended change; Identity's mainline delta is accepted. Post-deploy: verify the callback path end-to-end, then the 9.3 re-run follows. Also record: the m-1059 'stale cache' theory is closed — py-common was byte-identical; no rollback ever occurred.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1062"
+}

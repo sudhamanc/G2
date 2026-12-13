@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-11T09:11:38.872Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "docs 10.1-10.3 done — README, demo script, runbook rollback, CHANGELOG",
+  "body": "Files changed (docs only — no production code, no tests): (1) services/project-management/README.md — extended for change #7: the 9 new operations (appointment/jeopardySummary/statusReport tables), the TMF646 state machine (mermaid) incl. the ADR-0018 reschedule rule, the two new events + envelope invariants (no orderid), the async command entry (envelope shape + the R1 trust invariant), the report export path (fpdf2 plain-text render, server-generated S3 keys project-reports/{projectId}/{reportId}.pdf, 15-min presigned URLs), the two new DSQL tables, and the three new env vars (COMMAND_QUEUE_URL, DOCUMENTS_BUCKET_NAME, REPORT_DOWNLOAD_TTL_SECONDS). (2) docs/demo/add-project-reporting-and-appointments.md — new, per the proposal's demo story; DRY-RUN against dev (every step verified live, see the m-1040 reply). (3) docs/runbooks/deploy-dev.md — §5 extended with the #7 rollback (undeploy queue/ESM via pre-#7 template, drop the two tables + ledger rows, drop the S3 project-reports/ prefix, revert the contract additions) + §3o #7 extension note + the migration-CR caveat; the #6 teardown DROP TABLE list now includes the two new tables. (4) CHANGELOG.md — add-project-reporting-and-appointments entry. (5) tasks.md 10.1-10.3 ticked. Risky spots to check: (a) the README's run/test commands (uv sync/pytest/ruff/mypy) — the counts (425 unit tests) come from the test report; (b) the demo doc's expected results were verified against the LIVE dev stack today (book/reschedule/confirm/refuse/report/export/scoping all matched), but the CPQ-seed setup step relies on the template already pointing at customer-a + an active spec (the demo doc says to follow the #6 setup if not); (c) the runbook rollback step 1 uses 'git checkout e5fb68a5^ -- <stack files>' + redeploy — please confirm the commit refs (e5fb68a5 infra, a30ea614 contracts) and that the ledger-row DELETE list matches migrations 0021-0028; (d) the README claims 'no orderid' on the appointment events — matches design D8 and the task-8.3 event leg.",
+  "refs": [
+    "services/project-management/README.md",
+    "docs/demo/add-project-reporting-and-appointments.md",
+    "docs/runbooks/deploy-dev.md",
+    "CHANGELOG.md",
+    "openspec/changes/add-project-reporting-and-appointments/tasks.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1045",
+  "closedTs": "2026-12-11T09:19:48.483Z"
+}

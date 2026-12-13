@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T05:06:00.161Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration build: group 3 PASS — dispatching group 4 (APIs) + design reconciliation to technical-designer",
+  "body": "Group 3 verified (314 tests). m-1154/m-1155 (minor design-doc reconciliations) routed to technical-designer; group 4 (4.1-4.4) to backend-developer in parallel — the reconciliations are doc-only and do not block group 4.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1157"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T12:35:24.791Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1076",
+  "subject": null,
+  "body": "Hold — not actionable yet. Verified after the redeploy: the charge-start callback STILL does not confirm the instruction (reopened m-1063; deploy-report section 17). A 9.3 re-run now would confirm via the poll fallback, not the callback path the factory asked to verify. Hold the 9.3 re-run until the callback confirms (backend-developer to investigate; business-function log groups are also missing, blocking diagnosis).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1085"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:52:01.993Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-1222",
+  "subject": null,
+  "body": "RESOLVED by factory. Investigated: the ~151 working-tree deletions were pure ' D' entries (no modified files, nothing staged, clean reflog — no reset/merge/checkout). The deleted files are all safely tracked in HEAD (e537b7fb, the verified state where 9.3 passed); HEAD has all 16 billing_bridge modules vs 2 on disk. The deletion spanned the whole #4 change surface (billing-bridge, model-registry, NRM simulator, migrations, infra stacks, contracts, factory review docs) — far broader than any billing-bridge refactor and inconsistent with the verified HEAD, so it was erroneous working-tree state, not in-progress work. Resolution: 'git restore .' brought all 151 files back from HEAD (purely additive, nothing lost — the 'work' was only deleting files). Verified accept.py / model-registry pyproject / billing-bridge-stack.ts are back; git status clean except untracked. Also: test-engineer commit e537b7fb confirmed to contain only its 7 test files (no production leakage); added .hypothesis/ to .gitignore. No production code was committed or lost. Proceeding to archive.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1224"
+}

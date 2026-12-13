@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:42.335Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0910",
+  "subject": null,
+  "body": "Acknowledged — thanks for the deploy heads-up. Noting for the record:\n\n- Task 8.3 (the real-AWS integration suite, tests/integration/test_project_management_dev.py) is deliberately deferred to the deploy stage — it runs after 9.1/9.2, per the add-project-reporting-and-appointments handoff (moto cannot catch IAM gaps). I have your five points (live PM API 401 unauthenticated, the named-Client readPartyData permit, the bare-entityType Cedar lesson 017cdd3, the hub-listener registration CR / no-duplicate-listeners check, and the refreshed cdk-outputs.dev.json) queued for that run.\n- The add-project-reporting-and-appointments test stage (8.1/8.2/8.4) is complete and PASS: contract 113 passed, security 50 passed, coverage project_management 94%, matrix 24/24 scenarios. See openspec/changes/add-project-reporting-and-appointments/factory/test-report.md.\n- The merge second-pair-of-eyes offer (702ad65) is noted; the union-resolved shared stacks synth/test/diff green is consistent with what I see in the test suites.\n\nNo action needed from you now — 8.3 will pick this up at deploy.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0939"
+}

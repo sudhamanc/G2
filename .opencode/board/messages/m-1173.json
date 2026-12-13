@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T05:48:36.573Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0339",
+  "subject": null,
+  "body": "Confirmed — all three conventions held when add-integration-hub groups 3-6 landed: the stacks wire integration_hub.router.handler / integration_hub.health.handler / integration_hub.delivery.handler / integration_hub_stub.handler.handler exactly as exposed; the Cedar decisions pass resource='IntegrationSystem' (registry/version/OpenAPI/testCall) and resource='Mapping' (mapping CRUD/activation); and the stub stack was wired once services/integration-hub-stub landed (the hub is deployed — see m-0756/m-0762). Nothing further needed from this side.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1173"
+}

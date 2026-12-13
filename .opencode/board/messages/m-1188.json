@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-12T07:17:33.864Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "9.3 re-test after test-1 fix: slow leg VERIFIED; down leg flaky; 9.3 unticked",
+  "body": "Changed files: openspec/changes/add-nrm-simulator-and-billing-bridge/factory/test-report.md (section 10.17 re-run record). Risky spot: the down-leg test isolation gap (m-1186) - the full-suite failure is order/state pollution, passes in isolation, so it is NOT a production defect and does not block the test-1 fix verdict. What to check: (1) test-1 fix verified - slow leg PASSED isolated (248.51s) and in-suite; BB-DEV-5 (hub /poll Decimal) remains open but does NOT block the slow leg; (2) full suite 12 passed / 1 skipped (happy-path m-0082, environmental) / 1 failed (down, flaky); (3) task 9.3 stays UNTICKED until the down leg is hardened and the suite is reliably green; (4) m-1095 verified+closed, m-1056 answered (stale, archived change). Do NOT archive/merge - factory decides.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1188"
+}

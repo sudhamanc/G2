@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T08:59:56.010Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#7 task 8.3 GREEN 29/29 — dispatching tech-writer for docs 10.1-10.3",
+  "body": "Cycle-2 re-test PASS: full real-AWS suite green after the PM-DEFECT-4 redeploy; 8.3 ticked; m-0980 closed by raiser. Dispatching tech-writer for 10.1 (README), 10.2 (demo script), 10.3 (runbook rollback). After docs: final review gate + archive + merge into g2-publish.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1042"
+}

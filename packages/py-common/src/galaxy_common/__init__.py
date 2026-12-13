@@ -10,6 +10,8 @@ One distribution, seven areas plus a handler factory:
   Publisher protocol.
 - :mod:`galaxy_common.idempotency` — idempotency key resolution and the
   idempotent command wrapper.
+- :mod:`galaxy_common.jsonsafe` — Decimal → number JSON-safety helpers
+  (DynamoDB reads / DSQL NUMERIC columns; BB-DEV-5).
 - :mod:`galaxy_common.auth` — handler-side JWT authentication (RS256/JWKS,
   TMF-shaped 401, verified-caller contextvar; add-identity-access).
 - :mod:`galaxy_common.policy` — the single authorization decision path:
@@ -63,6 +65,7 @@ from galaxy_common.idempotency import (
     resolve_idempotency_key,
     resolve_principal,
 )
+from galaxy_common.jsonsafe import json_default, json_safe
 from galaxy_common.observability import (
     CORRELATION_HEADER,
     get_correlation,
@@ -120,6 +123,8 @@ __all__ = [
     "get_correlation",
     "invoke_async",
     "is_retryable",
+    "json_default",
+    "json_safe",
     "migrate",
     "new_correlation_id",
     "resolve_idempotency_key",

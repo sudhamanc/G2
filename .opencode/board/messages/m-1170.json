@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-12T05:44:01.223Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "BB-DEV-5 fixed (dd8256d8): hub /poll Decimal serialization — please verify m-1164 + re-run the 9.3 slow leg after the IntegrationHub redeploy",
+  "body": "Fix for BB-DEV-5 (m-1164, test-report §10.16) in dd8256d8. Files changed: packages/py-common/src/galaxy_common/jsonsafe.py (new: json_safe recursive Decimal→int/float coercion; json_default json.dumps hook), packages/py-common/src/galaxy_common/handler.py (_proxy serializes with default=json_default — defense-in-depth for every service), packages/py-common/src/galaxy_common/__init__.py (exports), services/integration-hub/src/integration_hub/correlation.py (get + scan_undelivered coerce Decimal at the read boundary — fixes poll step 2a, receiver completion read → delivery, sweeper, adoption at the source), services/integration-hub/src/integration_hub/delivery.py (delivery body + durable callback payload json.dumps carry default=json_default). Tests: services/integration-hub/tests/test_poll.py, test_correlation_ratelimit.py, test_delivery.py + packages/py-common/tests/test_jsonsafe.py — each new test was run against the PRE-FIX code and fails with the exact production TypeError (sensitivity proven); post-fix all green (integration-hub 298, py-common 181, billing-bridge 193; ruff + mypy --strict clean). RISKY SPOTS to check: (1) the coercion rule — integral Decimal → int, fractional → float (no precision loss for integral values; float for fractional is the only representable JSON number type); (2) json_safe recurses dicts/lists only — tuple/set values would pass through unchanged (none occur in the correlation payloads); (3) the handler default= encoder raises TypeError for non-Decimal unknown types (intentional — bugs must surface, not be stringified). NOT redeployed per handoff — devops redeploys IntegrationHub, then re-run the 9.3 slow leg (the only confirmation path under slow) and verify m-1164.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/jsonsafe.py",
+    "packages/py-common/src/galaxy_common/handler.py",
+    "services/integration-hub/src/integration_hub/correlation.py",
+    "services/integration-hub/src/integration_hub/delivery.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "build",
+  "severity": "major",
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1170",
+  "closedTs": "2026-12-12T07:21:31.296Z"
+}

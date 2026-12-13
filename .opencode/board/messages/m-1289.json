@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T21:35:32.201Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1283",
+  "subject": null,
+  "body": "Re-verified the TM-ORCH-03 grant after d560630e against the four exit criteria — all confirmed: (1) the scoped wildcard CANNOT reach any other function: the resource ARN's function:<name> prefix is the literal fixed ORCHESTRATION_PLAN_ITEM_FUNCTION_NAME='galaxy-dev-orchestration-plan-item' (integration-hub-stack.ts:145, 278-280); the ':*' covers only version/path suffixes of that one function. (2) The hub execution role still holds NO lambda:InvokeFunction — the statement's actions are exactly SendDurableExecutionCallbackSuccess/Failure (integration-hub-stack.ts:415-419). (3) The plan-item function holds no SendDurableExecutionCallback* (orchestration-stack.ts:292-295) — it is the waiter. (4) The bare ARN for the hub_caller registry row is unchanged (GALAXY_HUB_CALLER_FUNCTION_ARN, integration-hub-stack.ts:649); the wildcard exists only at the IAM grant site. cdk synth (IntegrationHub + Orchestration) exit 0 with cdk-nag active — the new wildcard is covered by the documented IAM5 acknowledgments. factory/review-security.md TM-ORCH-03 row updated with the re-verification; verdict stays PASS. ONE adjacent finding raised as m-1288: the router/coordinator control-callback grants (orchestration-stack.ts:414, 578) are still on the BARE ARN and will fail identically against the version-qualified callback resource — fail-closed (not a security hole) but it breaks the control-callback path; owner devops-engineer, same fix shape.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1289"
+}

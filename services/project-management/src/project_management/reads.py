@@ -1,4 +1,10 @@
-"""The list/get handlers for the five resources (design §5 — task 4.2).
+"""The list/get handlers for the resources (design §5 — task 4.2).
+
+The five #6 resources (``customerProject`` / ``projectSite`` / ``milestone``
+/ ``raItem`` / ``projectTask``) plus the add-project-reporting-and-
+appointments reads: ``GET /appointment`` (+ ``GET /appointment/{id}``),
+``GET /customerProject/{id}/jeopardySummary`` (the D4 read-time roll-up)
+and ``GET /statusReport`` (+ ``GET /statusReport/{id}``).
 
 TMF630 conventions: ``offset``/``limit`` paging with ``X-Total-Count``/
 ``X-Result-Count``, ``fields=`` as a **post-query projection** (unknown
@@ -45,11 +51,15 @@ __all__ = [
     "apply_fields",
     "apply_fields_one",
     "authorize_item",
+    "get_appointment_handler",
     "get_customer_project_handler",
+    "get_jeopardy_summary_handler",
     "get_milestone_handler",
     "get_project_site_handler",
     "get_project_task_handler",
     "get_ra_item_handler",
+    "get_status_report_handler",
+    "list_appointment_handler",
     "list_customer_project_handler",
     "list_customer_projects",
     "list_milestone_handler",
@@ -60,6 +70,7 @@ __all__ = [
     "list_project_tasks",
     "list_ra_item_handler",
     "list_ra_items",
+    "list_status_report_handler",
     "page_headers",
     "parse_fields",
     "parse_filter",
@@ -690,6 +701,167 @@ def get_project_task(request: TmfRequest) -> TmfResponse:
 
 
 # --------------------------------------------------------------------------
+# appointment handlers (add-project-reporting-and-appointments — design §5)
+# --------------------------------------------------------------------------
+
+
+def list_appointments(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/appointment`` — bounded paging,
+    filters ``customerProjectId``/``siteId``/``status``, ``fields=``
+    allow-list; PM collections row-filter to assigned customers (ICA-09)."""
+    # Function-level import: reads ↔ appointments would otherwise form a
+    # top-level import cycle (appointments imports reads for the path
+    # helpers); both use each other's attributes at request time only.
+    from project_management import appointments
+
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.APPOINTMENT_FIELDS)
+    project_filter = parse_filter(request, "customerProjectId")
+    site_id = parse_filter(request, "siteId")
+    status = parse_filter(request, "status")
+    if status is not None and status not in appointments.APPOINTMENT_STATUSES:
+        raise domain.invalid_input(
+            f"status must be one of {', '.join(appointments.APPOINTMENT_STATUSES)}"
+        )
+    _authorize_collection()
+    project_filter, project_ids = _subresource_project_ids(
+        customer_project_filter=project_filter
+    )
+    total, rows = db.transaction(
+        lambda conn: repository.list_appointments(
+            conn,
+            offset=offset,
+            limit=limit,
+            customer_project_id=project_filter,
+            site_id=site_id,
+            status=status,
+            project_ids=project_ids,
+        ),
+        provider=deps.get_provider(),
+    )
+    items = apply_fields(
+        [events.appointment_to_resource(row, BASE_PATH) for row in rows],
+        fields,
+        domain.APPOINTMENT_REQUIRED,
+    )
+    return TmfResponse(200, items, headers=page_headers(total, len(items)))
+
+
+def get_appointment(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/appointment/{id}`` — per-item
+    ``readProjectData`` decision resolving the appointment's project
+    customer; an unassigned PM gets a 403 with **no item data**."""
+    fields = parse_fields(request, domain.APPOINTMENT_FIELDS)
+    appointment_id = str(uuid_or_404(path_id(request, "appointment")))
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, str | None]:
+        row = repository.get_appointment_by_id(conn, appointment_id)
+        if row is None:
+            return None, None
+        return row, _project_customer(conn, str(row["customer_project_id"]))
+
+    row, customer = db.transaction(work, provider=deps.get_provider())
+    if row is None or customer is None:
+        raise domain.not_found("appointment", appointment_id)
+    authorize_item(appointment_id, customer)
+    resource = events.appointment_to_resource(row, BASE_PATH)
+    return TmfResponse(
+        200, apply_fields_one(resource, fields, domain.APPOINTMENT_REQUIRED)
+    )
+
+
+def get_jeopardy_summary(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/customerProject/{id}/jeopardySummary``
+    — the D4 read-time roll-up behind the per-item Cedar decision: the
+    scoping decision happens **before** any aggregation query (R8) and the
+    queries are scoped to the requested project only."""
+    project_id = str(uuid_or_404(path_id(request, "customerProject")))
+    row = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    if row is None:
+        raise domain.not_found("customer project", project_id)
+    authorize_item(project_id, str(row["customer_external_id"]))
+
+    def work(conn: Any) -> Any:
+        # Function-level import: reads ↔ reports would otherwise form a
+        # top-level import cycle (reports imports reads for the path
+        # helpers); both use each other's attributes at request time only.
+        from project_management import reports
+
+        milestone_rows, order_site_rows, site_rows = repository.jeopardy_rollup_inputs(
+            conn, project_id=project_id
+        )
+        return reports.aggregate_jeopardy(
+            project_id=project_id,
+            milestone_rows=milestone_rows,
+            order_site_rows=order_site_rows,
+            site_rows=site_rows,
+        )
+
+    summary = db.transaction(work, provider=deps.get_provider())
+    return TmfResponse(200, summary.model_dump(mode="json"))
+
+
+# --------------------------------------------------------------------------
+# statusReport handlers (add-project-reporting-and-appointments — design §5)
+# --------------------------------------------------------------------------
+
+
+def list_status_reports(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/statusReport`` — filter
+    ``customerProjectId``, **newest first** (the
+    ``(customer_project_id, generated_at DESC)`` index); PM collections
+    row-filter to assigned customers (ICA-09)."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, domain.STATUS_REPORT_FIELDS)
+    project_filter = parse_filter(request, "customerProjectId")
+    _authorize_collection()
+    project_filter, project_ids = _subresource_project_ids(
+        customer_project_filter=project_filter
+    )
+    total, rows = db.transaction(
+        lambda conn: repository.list_status_reports(
+            conn,
+            offset=offset,
+            limit=limit,
+            customer_project_id=project_filter,
+            project_ids=project_ids,
+        ),
+        provider=deps.get_provider(),
+    )
+    items = apply_fields(
+        [events.status_report_to_resource(row, BASE_PATH) for row in rows],
+        fields,
+        domain.STATUS_REPORT_REQUIRED,
+    )
+    return TmfResponse(200, items, headers=page_headers(total, len(items)))
+
+
+def get_status_report(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/statusReport/{id}`` — per-item
+    ``readProjectData`` decision via the report's project."""
+    fields = parse_fields(request, domain.STATUS_REPORT_FIELDS)
+    report_id = str(uuid_or_404(path_id(request, "statusReport")))
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, str | None]:
+        row = repository.get_status_report_by_id(conn, report_id)
+        if row is None:
+            return None, None
+        return row, _project_customer(conn, str(row["customer_project_id"]))
+
+    row, customer = db.transaction(work, provider=deps.get_provider())
+    if row is None or customer is None:
+        raise domain.not_found("status report", report_id)
+    authorize_item(report_id, customer)
+    resource = events.status_report_to_resource(row, BASE_PATH)
+    return TmfResponse(
+        200, apply_fields_one(resource, fields, domain.STATUS_REPORT_REQUIRED)
+    )
+
+
+# --------------------------------------------------------------------------
 # tmf_handler wiring (auth required-by-default; reads carry no gateway)
 # --------------------------------------------------------------------------
 
@@ -722,4 +894,21 @@ list_project_task_handler = tmf_handler(
 )
 get_project_task_handler = tmf_handler(
     get_project_task, handler_name="projectTask.get", auth=auth_config()
+)
+list_appointment_handler = tmf_handler(
+    list_appointments, handler_name="appointment.list", auth=auth_config()
+)
+get_appointment_handler = tmf_handler(
+    get_appointment, handler_name="appointment.get", auth=auth_config()
+)
+get_jeopardy_summary_handler = tmf_handler(
+    get_jeopardy_summary,
+    handler_name="customerProject.jeopardySummary",
+    auth=auth_config(),
+)
+list_status_report_handler = tmf_handler(
+    list_status_reports, handler_name="statusReport.list", auth=auth_config()
+)
+get_status_report_handler = tmf_handler(
+    get_status_report, handler_name="statusReport.get", auth=auth_config()
 )

@@ -7,13 +7,14 @@ import { ProjectManagementStack } from '../lib/project-management-stack';
 
 /**
  * Project-management stack tests (add-project-management-core task 7.2;
- * design › Deployment view + §7/§8). The stack is instantiated with the
- * Foundation + Identity + ComponentIdentities + EventHub + ProductOrdering
- * outputs it consumes, then asserted via Template.fromStack. Synth stages
- * the Lambda assets (uv local bundling), so the template is synthesized once
- * in `beforeAll` and reused.
+ * design › Deployment view + §7/§8; add-project-reporting-and-appointments
+ * task 7.1 — the command queue + command consumer + documents bucket). The
+ * stack is instantiated with the Foundation + Identity + ComponentIdentities
+ * + EventHub + ProductOrdering outputs it consumes, then asserted via
+ * Template.fromStack. Synth stages the Lambda assets (uv local bundling), so
+ * the template is synthesized once in `beforeAll` and reused.
  *
- * Coverage (task 7.2's verify clause):
+ * Coverage (task 7.2's verify clause + task 7.1's):
  *  - the consumer env split (design › §8): the queue path drops ONLY the
  *    JWT/Cedar/idempotency vars and RETAINS the hub/order/M2M vars, gaining
  *    EVENT_DEDUPE_TABLE_NAME;
@@ -26,7 +27,17 @@ import { ProjectManagementStack } from '../lib/project-management-stack';
  *    publish binding pinning `sourceComponent == "project-management"` (T8);
  *  - the delivery queue + DLQ (maxReceiveCount 5, the hub-derived queue
  *    name, EventBridge-only SendMessage + SSL-only), the ESM (batch 10,
- *    ReportBatchItemFailures), the two custom resources and the outputs.
+ *    ReportBatchItemFailures), the two custom resources and the outputs;
+ *  - task 7.1 (add-project-reporting-and-appointments): the command queue +
+ *    DLQ (maxReceiveCount 5) with NO sqs:SendMessage grant anywhere (R1 —
+ *    trusted-internal-principals-only, the party-account T-12 pattern) +
+ *    SSL-only; the command consumer role (DSQL + IsAuthorized + the five
+ *    idempotency verbs + scoped secret + consume verbs, NO S3 grant) and env
+ *    (COMMAND_QUEUE_URL, no JWT vars); the router role's ONLY new grant is
+ *    s3:PutObject/GetObject on the documents bucket's project-reports/*
+ *    prefix (the #6 grants retained) + the DOCUMENTS_BUCKET_NAME /
+ *    REPORT_DOWNLOAD_TTL_SECONDS env; the documents bucket posture; the
+ *    command ESM (batch 10, ReportBatchItemFailures); the four outputs.
  */
 
 // Synth once and reuse: the stack bundles four Python Lambdas (uv), so
@@ -129,6 +140,41 @@ function iamPolicyDocuments(): string[] {
   return Object.values(policies).map((p) =>
     JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
   );
+}
+
+/** The logical ID of the single SQS queue with the given QueueName. */
+function queueIdByName(name: string): string {
+  const queues = synthProjectManagement().findResources('AWS::SQS::Queue');
+  const entry = Object.entries(queues).find(
+    ([, q]) => (q.Properties as { QueueName?: string }).QueueName === name,
+  );
+  expect(entry).toBeDefined();
+  return entry![0];
+}
+
+/** The resource-policy documents (as strings) attached to the queue with the
+ * given QueueName (the `Queues` property references the queue's logical ID). */
+function queuePolicyDocsForQueue(queueName: string): string[] {
+  const queueId = queueIdByName(queueName);
+  const policies = synthProjectManagement().findResources('AWS::SQS::QueuePolicy');
+  return Object.values(policies)
+    .filter((p) => {
+      const queues = (p.Properties as { Queues?: unknown[] }).Queues ?? [];
+      return queues.some((q) => JSON.stringify(q).includes(queueId));
+    })
+    .map((p) => JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument));
+}
+
+/** The Properties of the single ESM whose EventSourceArn targets the queue
+ * with the given QueueName. */
+function esmForQueue(queueName: string): { BatchSize?: number; FunctionResponseTypes?: string[] } {
+  const queueId = queueIdByName(queueName);
+  const esms = synthProjectManagement().findResources('AWS::Lambda::EventSourceMapping');
+  const entry = Object.values(esms).find((e) =>
+    JSON.stringify((e.Properties as { EventSourceArn?: unknown }).EventSourceArn).includes(queueId),
+  );
+  expect(entry).toBeDefined();
+  return (entry!.Properties as { BatchSize?: number; FunctionResponseTypes?: string[] });
 }
 
 describe('ProjectManagementStack — HTTP API (7.2, design §4)', () => {
@@ -310,10 +356,13 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
     );
   });
 
-  test('BOTH the API and the consumer roles grant GetSecretValue scoped to the project-management secret path', () => {
+  test('the API, consumer, command-consumer and hub-registration roles grant GetSecretValue scoped to the project-management secret path', () => {
     const api = rolePoliciesJson('ProjectManagementApiFunctionExecutionRole');
     const consumer = rolePoliciesJson('ProjectManagementConsumerFunctionExecutionRole');
-    for (const policies of [api, consumer]) {
+    // add-project-reporting-and-appointments: the command consumer reads the
+    // SAME M2M secret for its post-commit publish (design › §7).
+    const commandConsumer = rolePoliciesJson('ProjectCommandConsumerFunctionExecutionRole');
+    for (const policies of [api, consumer, commandConsumer]) {
       expect(policies).toContain('secretsmanager:GetSecretValue');
       expect(policies).toContain(
         'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/project-management/m2m-client-secret',
@@ -322,15 +371,16 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
       expect(policies).not.toContain('galaxy/dev/service-ordering/');
       expect(policies).not.toContain('galaxy/dev/identity/');
     }
-    // Exactly three roles carry the scoped secret grant (API + consumer +
-    // hub-registration); the migration role carries none (asserted below).
+    // Exactly four roles carry the scoped secret grant (API + consumer +
+    // command-consumer + hub-registration); the migration role carries none
+    // (asserted below).
     const policies = synthProjectManagement().findResources('AWS::IAM::Policy');
     const secretPolicies = Object.entries(policies).filter(([, p]) =>
       JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
         'secretsmanager:GetSecretValue',
       ),
     );
-    expect(secretPolicies).toHaveLength(3);
+    expect(secretPolicies).toHaveLength(4);
   });
 
   test('the API role grants DSQL connect and NO SQS (design §7)', () => {
@@ -433,16 +483,178 @@ describe('ProjectManagementStack — delivery queue + DLQ + ESM (7.2, design §3
   });
 
   test('the ESM consumes the delivery queue with batch 10 and ReportBatchItemFailures', () => {
-    const esms = synthProjectManagement().findResources('AWS::Lambda::EventSourceMapping');
-    const esm = Object.values(esms)[0].Properties as {
-      EventSourceArn?: unknown;
-      BatchSize?: number;
-      FunctionResponseTypes?: string[];
-    };
+    // add-project-reporting-and-appointments: the stack now has TWO ESMs
+    // (delivery + command), so select by source queue (the helper).
+    const esm = esmForQueue('galaxy-eventhub-project-management');
     expect(esm.BatchSize).toBe(10);
     expect(esm.FunctionResponseTypes).toContain('ReportBatchItemFailures');
-    // The ESM targets the delivery queue (Fn::GetAtt to the queue resource).
-    expect(JSON.stringify(esm.EventSourceArn)).toContain('Fn::GetAtt');
+  });
+});
+
+describe('ProjectManagementStack — command queue + command consumer (7.1, add-project-reporting-and-appointments)', () => {
+  test('the command queue and DLQ exist (standard, maxReceiveCount 5)', () => {
+    const queues = synthProjectManagement().findResources('AWS::SQS::Queue');
+    const command = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'project-management-commands',
+    );
+    expect(command).toBeDefined();
+    // Standard queue (FIFO names end in .fifo — AGENTS.md §2.4: FIFO only
+    // where per-order ordering is required; the command channel is not).
+    expect((command!.Properties as { QueueName?: string }).QueueName).not.toMatch(/\.fifo$/);
+    const redrive = (command!.Properties as { RedrivePolicy?: { maxReceiveCount: number } })
+      .RedrivePolicy;
+    expect(redrive).toBeDefined();
+    expect(redrive!.maxReceiveCount).toBe(5);
+    const dlq = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'project-management-commands-dlq',
+    );
+    expect(dlq).toBeDefined();
+  });
+
+  test('R1: NO sqs:SendMessage grant on the command queue or DLQ — trusted-internal-producers-only (party-account T-12 pattern)', () => {
+    // The command queue's resource policy carries ONLY the SSL-only deny —
+    // no ALLOW statement grants SendMessage to any principal (no user-facing
+    // or cross-service write; threat-model R1, closes the CDK side of board
+    // challenge m-0919). Trusted internal producers add their scoped grants
+    // when they land; the deploy/test tooling uses the deployer's credentials.
+    const docs = queuePolicyDocsForQueue('project-management-commands');
+    expect(docs.length).toBeGreaterThan(0);
+    for (const doc of docs) {
+      expect(doc).not.toContain('sqs:SendMessage');
+    }
+    // No IAM role policy anywhere grants sqs:SendMessage (the consume grants
+    // are ReceiveMessage/DeleteMessage only).
+    for (const doc of iamPolicyDocuments()) {
+      expect(doc).not.toContain('sqs:SendMessage');
+    }
+  });
+
+  test('the command queue enforces SSL-only (AwsSolutions-SQS4 remediated)', () => {
+    const docs = queuePolicyDocsForQueue('project-management-commands');
+    expect(docs.some((d) => d.includes('"Deny"') && d.includes('aws:SecureTransport'))).toBe(true);
+  });
+
+  test('the command consumer role: DSQL + IsAuthorized + five idempotency verbs + scoped secret + consume verbs — NO S3, NO events:PutEvents, NO SendMessage', () => {
+    const policies = rolePoliciesJson('ProjectCommandConsumerFunctionExecutionRole');
+    // DSQL connect (the delivered ICA-12 pattern — design › §7).
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+    // The SAME Cedar decision as the REST path (R9 — no internal-command shortcut).
+    expect(policies).toContain('verifiedpermissions:IsAuthorized');
+    expect(policies).toContain(
+      'arn:aws:verifiedpermissions:us-east-2:123456789012:policy-store/policy-store-id-1234',
+    );
+    // ALL FIVE idempotency verbs on the shared table (the m-0015 lesson —
+    // the shared IdempotencyGateway uses ConditionCheckItem + DeleteItem too).
+    for (const verb of [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:DeleteItem',
+    ]) {
+      expect(policies).toContain(verb);
+    }
+    expect(policies).toContain('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-idempotency');
+    // Scoped M2M secret (post-commit publish, design › D8).
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/project-management/m2m-client-secret',
+    );
+    // SQS consume verbs on the command queue + DLQ only (design › §7).
+    expect(policies).toContain('sqs:ReceiveMessage');
+    expect(policies).toContain('sqs:DeleteMessage');
+    // NO S3 grant (D9 — report generation/export stay sync; the async
+    // commands never touch the documents bucket).
+    expect(policies).not.toContain('s3:');
+    // NO direct bus write (ADR-0001 — the hub HTTP publish boundary).
+    expect(policies).not.toContain('events:PutEvents');
+    // NO SendMessage (R1 — the consumer consumes only).
+    expect(policies).not.toContain('sqs:SendMessage');
+  });
+
+  test('the command consumer env: COMMAND_QUEUE_URL + the shared-handler vars, NO JWT vars, NO S3 vars', () => {
+    const env = envOfHandler('project_management.command_consumer.handler');
+    // The ESM source (design › §8).
+    expect(env.COMMAND_QUEUE_URL).toBeDefined();
+    // Retained: the shared Cedar decision + IdempotencyGateway + post-commit publish.
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('project-management-m2m-id-9012');
+    expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
+    // Dropped: the queue path verifies no JWT (the acting context is rebuilt
+    // from the envelope's principal by a trusted producer).
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
+    expect(env.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    // No S3 vars (D9 — generation/export stay sync).
+    expect(env.DOCUMENTS_BUCKET_NAME).toBeUndefined();
+    expect(env.REPORT_DOWNLOAD_TTL_SECONDS).toBeUndefined();
+    // The client SECRET is never an env var; the force-fail toggle never ships.
+    expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+  });
+
+  test('the command ESM consumes the command queue with batch 10 and ReportBatchItemFailures', () => {
+    const esm = esmForQueue('project-management-commands');
+    expect(esm.BatchSize).toBe(10);
+    expect(esm.FunctionResponseTypes).toContain('ReportBatchItemFailures');
+  });
+
+  test('the router role gains ONLY s3:PutObject + s3:GetObject on the project-reports/* prefix (#6 grants retained)', () => {
+    const policies = rolePoliciesJson('ProjectManagementApiFunctionExecutionRole');
+    // The ONLY new grant (design › §7, threat-model R5 — the presigned GET is
+    // signed with the router role's credentials, so GetObject is required).
+    expect(policies).toContain('s3:PutObject');
+    expect(policies).toContain('s3:GetObject');
+    expect(policies).toContain('project-reports/*');
+    // No other S3 surface (no bucket-wide grant, no other prefix, no ListBucket).
+    expect(policies).not.toContain('s3:ListBucket');
+    expect(policies).not.toContain('s3:*');
+    // The #6 grants are retained (purely additive change).
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('verifiedpermissions:IsAuthorized');
+    expect(policies).toContain('dynamodb:GetItem');
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+  });
+
+  test('the router env gains DOCUMENTS_BUCKET_NAME + REPORT_DOWNLOAD_TTL_SECONDS (default 900)', () => {
+    const env = envOfHandler('project_management.router.handler');
+    expect(env.DOCUMENTS_BUCKET_NAME).toBe('galaxy-dev-project-management-documents');
+    // threat-model R5: the presigned-URL TTL default is 15 minutes.
+    expect(env.REPORT_DOWNLOAD_TTL_SECONDS).toBe('900');
+  });
+
+  test('the documents bucket is non-public with SSE and the SSL-only deny', () => {
+    const buckets = synthProjectManagement().findResources('AWS::S3::Bucket');
+    const bucket = Object.values(buckets).find(
+      (b) =>
+        (b.Properties as { BucketName?: string }).BucketName ===
+        'galaxy-dev-project-management-documents',
+    );
+    expect(bucket).toBeDefined();
+    const props = bucket!.Properties as {
+      BucketEncryption?: {
+        ServerSideEncryptionConfiguration?: Array<{
+          ServerSideEncryptionByDefault?: { SSEAlgorithm?: string };
+        }>;
+      };
+      PublicAccessBlockConfiguration?: Record<string, boolean>;
+    };
+    expect(
+      props.BucketEncryption?.ServerSideEncryptionConfiguration?.[0]?.ServerSideEncryptionByDefault
+        ?.SSEAlgorithm,
+    ).toBe('AES256');
+    expect(props.PublicAccessBlockConfiguration).toMatchObject({
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    });
   });
 });
 
@@ -463,12 +675,16 @@ describe('ProjectManagementStack — custom resources and outputs (7.2)', () => 
     expect(resources).toEqual({});
   });
 
-  test('the outputs are ApiEndpoint and DeliveryQueueUrl', () => {
+  test('the outputs are ApiEndpoint, DeliveryQueueUrl, CommandQueueUrl and DocumentsBucketName', () => {
     const template = synthProjectManagement().toJSON();
     const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
     const keys = Object.keys(outputs);
-    expect(keys).toHaveLength(2);
+    // add-project-reporting-and-appointments (design › §8, Migration Plan 4):
+    // the command queue URL + the documents bucket name join the #6 outputs.
+    expect(keys).toHaveLength(4);
     expect(keys).toContain('ApiEndpoint');
     expect(keys).toContain('DeliveryQueueUrl');
+    expect(keys).toContain('CommandQueueUrl');
+    expect(keys).toContain('DocumentsBucketName');
   });
 });

@@ -4,9 +4,10 @@ info:
   summary: >
     TMF630-conformant customerProject management — the customer-project core:
     customer projects grouping orders per site, event-fed sites and milestones
-    with jeopardy roll-up, RAID items and project tasks, scoped to the
-    caller's assigned customers.
-  version: 1.0.0
+    with jeopardy roll-up, RAID items, project tasks, appointments (TMF646),
+    the project jeopardy summary and on-demand exportable status reports,
+    scoped to the caller's assigned customers.
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -22,8 +23,9 @@ info:
 
     - **Custom `customerProject` resource, TMF630-conformant.** `customerProject`
       is a Galaxy-custom resource (no published TMF schema; TMF701 process-flow
-      and TMF697 work-order shapes are referenced for the task view, TMF646
-      appointments are deferred to roadmap #7). It follows the mandatory TMF630
+      and TMF697 work-order shapes are referenced for the task view;
+      appointments are the TMF646 v4 `appointment` resource below). It follows
+      the mandatory TMF630
       conventions: `id` / `href` / `@type` / `@baseType` / `@schemaLocation`
       identity fields, `offset` / `limit` paging with `X-Total-Count` and
       `X-Result-Count` response headers, `fields=` attribute selection,
@@ -73,10 +75,21 @@ info:
     with the same customer-scoping). Admins traverse the delivered
     `adminFullAccess` blanket permit and see all customers.
 
-    **Roadmap #7 boundary.** Appointments (TMF646) and exportable status
-    reports are explicitly out of scope for this change and are delivered by
-    `add-project-reporting-and-appointments` (roadmap #7). This contract
-    therefore exposes no appointment and no report resource.
+    **Appointments (TMF646 v4) and status reports (roadmap #7).** The
+    `appointment` resource follows the TMF646 v4 shape (`validFor` time
+    period, `relatedParty[]`, `relatedPlace`, `relatedEntity[]`, `category`,
+    `status` enum `initialized | confirmed | cancelled | completed | failed`)
+    with the Galaxy scoping keys `customerProjectId` (required) and `siteId`
+    (nullable) as non-patchable references. Rescheduling — changing
+    `validFor`, `relatedPlace` or `relatedParty` — is allowed only while
+    `initialized` (ADR-0018); a change after confirmation is a TMF `409`
+    (cancel-and-rebook is the intended path). The project **jeopardy
+    summary** is a read-time aggregation of the milestone jeopardy, grouped
+    by site. A **status report** is an immutable snapshot instance generated
+    on demand (project health, per-site progress, milestones, jeopardy
+    roll-up, open RAID items, upcoming appointments), recorded with its
+    generation timestamp and exportable as a PDF behind a short-lived
+    presigned URL (ADR-0019).
 servers:
   - url: /
     description: >
@@ -97,6 +110,10 @@ tags:
     description: RAID items (risks, assumptions, issues, dependencies).
   - name: projectTask
     description: Project tasks.
+  - name: appointment
+    description: Appointments (TMF646 v4) — site visits against a project and its sites.
+  - name: statusReport
+    description: On-demand, recorded, exportable project status reports.
 paths:
   /tmf-api/projectManagement/v5/customerProject:
     get:
@@ -1112,6 +1129,667 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/appointment:
+    get:
+      operationId: listAppointment
+      summary: List or filter appointments
+      description: >
+        Returns a page of appointments. Supports TMF630 paging (`offset` /
+        `limit` with `X-Total-Count` and `X-Result-Count` response headers),
+        `fields=` attribute selection and filtering by `customerProjectId`,
+        `siteId` and `status`. A customer-project-manager caller is
+        row-filtered to their assigned customers (via each appointment's
+        project); admins see all.
+      tags: [appointment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AppointmentFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/AppointmentStatusFilter"
+      responses:
+        "200":
+          description: >
+            A page of appointments. `X-Total-Count` is the total number of
+            appointments matching the query (before paging);
+            `X-Result-Count` is the number of items in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppointmentCollection"
+              examples:
+                page:
+                  summary: A page of appointments
+                  value:
+                    - id: "a6b7c8d9-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/appointment/a6b7c8d9-0000-4000-8000-000000000001"
+                      "@type": "Appointment"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                      category: "siteSurvey"
+                      status: "initialized"
+                      validFor:
+                        start: "2027-02-10T09:00:00Z"
+                        end: "2027-02-10T11:00:00Z"
+                      relatedParty:
+                        - id: "pm-1"
+                          role: "project manager"
+                          name: "Priya Manager"
+                      relatedPlace:
+                        id: "site-a"
+                        name: "Site A"
+                      createdDate: "2026-12-09T10:00:00Z"
+                      lastUpdated: "2026-12-09T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createAppointment
+      summary: Book an appointment
+      description: >
+        Books an appointment against a customer project and optionally one of
+        its sites, with participants (roles), a place, a category and a
+        required time window whose end is after its start. The appointment is
+        created in state `initialized`. Requires an `Idempotency-Key` header;
+        a duplicate submission with the same key returns the original result
+        (same status and body) and creates no second appointment. Requires
+        the `manageProjectData` authorization (PM and order-operations,
+        customer-scoped via the project's customer); admins pass. A rejected
+        create (invalid input, policy denial) stores nothing and publishes no
+        event.
+      tags: [appointment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppointmentCreate"
+            examples:
+              siteSurvey:
+                summary: A site-visit appointment is booked
+                value:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                  category: "siteSurvey"
+                  description: "Pre-installation site survey."
+                  validFor:
+                    start: "2027-02-10T09:00:00Z"
+                    end: "2027-02-10T11:00:00Z"
+                  relatedParty:
+                    - id: "pm-1"
+                      role: "project manager"
+                      name: "Priya Manager"
+                    - id: "eng-1"
+                      role: "field engineer"
+                      name: "Ed Engineer"
+                  relatedPlace:
+                    id: "site-a"
+                    name: "Site A"
+      responses:
+        "201":
+          description: >
+            The created appointment in state `initialized`. A duplicate
+            submission with the same `Idempotency-Key` returns this same
+            result.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+              examples:
+                created:
+                  summary: The booked appointment
+                  value:
+                    id: "a6b7c8d9-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/appointment/a6b7c8d9-0000-4000-8000-000000000001"
+                    "@type": "Appointment"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                    category: "siteSurvey"
+                    description: "Pre-installation site survey."
+                    status: "initialized"
+                    validFor:
+                      start: "2027-02-10T09:00:00Z"
+                      end: "2027-02-10T11:00:00Z"
+                    relatedParty:
+                      - id: "pm-1"
+                        role: "project manager"
+                        name: "Priya Manager"
+                      - id: "eng-1"
+                        role: "field engineer"
+                        name: "Ed Engineer"
+                    relatedPlace:
+                      id: "site-a"
+                      name: "Site A"
+                    transitions:
+                      - from: null
+                        to: "initialized"
+                        at: "2026-12-09T10:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-09T10:00:00Z"
+                    lastUpdated: "2026-12-09T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/appointment/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AppointmentId"
+    get:
+      operationId: getAppointment
+      summary: Retrieve an appointment by id
+      description: >
+        Returns the appointment with its timestamped transition log. PM
+        customer-scoping applies (via the appointment's project); an
+        unassigned customer's appointment is a TMF `403`, an unknown id a TMF
+        `404`.
+      tags: [appointment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/AppointmentFields"
+      responses:
+        "200":
+          description: The appointment.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+              examples:
+                found:
+                  summary: The appointment
+                  value:
+                    id: "a6b7c8d9-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/appointment/a6b7c8d9-0000-4000-8000-000000000001"
+                    "@type": "Appointment"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                    category: "siteSurvey"
+                    status: "confirmed"
+                    validFor:
+                      start: "2027-02-12T09:00:00Z"
+                      end: "2027-02-12T11:00:00Z"
+                    relatedParty:
+                      - id: "pm-1"
+                        role: "project manager"
+                        name: "Priya Manager"
+                    relatedPlace:
+                      id: "site-a"
+                      name: "Site A"
+                    transitions:
+                      - from: null
+                        to: "initialized"
+                        at: "2026-12-09T10:00:00Z"
+                        by: "pm-1"
+                      - from: "initialized"
+                        to: "confirmed"
+                        at: "2026-12-09T11:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-09T10:00:00Z"
+                    lastUpdated: "2026-12-09T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: patchAppointment
+      summary: Update an appointment (merge-patch)
+      description: >
+        Applies an `application/merge-patch+json` update. **Rescheduling** —
+        changing `validFor`, `relatedPlace` or `relatedParty` — is allowed
+        **only while `initialized`** (ADR-0018); the same patch on a
+        `confirmed` appointment is rejected with a TMF `409` and the
+        appointment is unchanged (cancel-and-rebook is the intended path).
+        `status` changes follow the TMF646 lifecycle (`initialized →
+        confirmed → completed | failed`; cancellation to `cancelled` from any
+        non-final state); a transition not allowed by the lifecycle, or any
+        patch on a terminal state (`completed`, `failed`, `cancelled`), is
+        rejected with a TMF `409`. Every accepted `status` transition is
+        recorded with a timestamp and the acting caller in the appointment's
+        `transitions` log and publishes an `AppointmentStateChangeEvent`; a
+        reschedule (no state change) publishes nothing. Requires the
+        `manageProjectData` authorization (PM and order-operations,
+        customer-scoped); admins pass. A rejected patch publishes no event.
+      tags: [appointment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/AppointmentPatch"
+            examples:
+              reschedule:
+                summary: Reschedule while initialized
+                value:
+                  validFor:
+                    start: "2027-02-12T09:00:00Z"
+                    end: "2027-02-12T11:00:00Z"
+              confirm:
+                summary: Confirm the appointment
+                value:
+                  status: "confirmed"
+      responses:
+        "200":
+          description: The updated appointment.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Appointment"
+              examples:
+                confirmed:
+                  summary: The confirmed appointment
+                  value:
+                    id: "a6b7c8d9-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/appointment/a6b7c8d9-0000-4000-8000-000000000001"
+                    "@type": "Appointment"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                    category: "siteSurvey"
+                    status: "confirmed"
+                    validFor:
+                      start: "2027-02-12T09:00:00Z"
+                      end: "2027-02-12T11:00:00Z"
+                    relatedParty:
+                      - id: "pm-1"
+                        role: "project manager"
+                        name: "Priya Manager"
+                    relatedPlace:
+                      id: "site-a"
+                      name: "Site A"
+                    transitions:
+                      - from: null
+                        to: "initialized"
+                        at: "2026-12-09T10:00:00Z"
+                        by: "pm-1"
+                      - from: "initialized"
+                        to: "confirmed"
+                        at: "2026-12-09T11:00:00Z"
+                        by: "pm-1"
+                    createdDate: "2026-12-09T10:00:00Z"
+                    lastUpdated: "2026-12-09T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/customerProject/{id}/jeopardySummary:
+    parameters:
+      - $ref: "#/components/parameters/CustomerProjectId"
+    get:
+      operationId: getJeopardySummary
+      summary: Retrieve the project jeopardy roll-up
+      description: >
+        Returns the project-level jeopardy roll-up: every milestone in
+        jeopardy with its reason, grouped by the site(s) the milestone's
+        underlying order covers (an order spanning several sites lists the
+        milestone under each covered site). The roll-up is a **read-time
+        aggregation** over the milestone projection — it updates from
+        milestone jeopardy transitions without manual curation, and entries
+        clear automatically when the milestone's jeopardy clears. Requires
+        the `readProjectData` authorization (per item, via the project's
+        customer); an unassigned customer's project is a TMF `403`.
+      tags: [customerProject]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The jeopardy summary of the project.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JeopardySummary"
+              examples:
+                summary:
+                  summary: One milestone in jeopardy under one site
+                  value:
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    bySite:
+                      - siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                        siteCode: "site-a"
+                        siteName: "Site A"
+                        milestones:
+                          - id: "d3e4f5a6-0000-4000-8000-000000000001"
+                            name: "po-1 completion"
+                            jeopardyReason: "Order item oi-9 is in jeopardy"
+                            dueDate: "2027-03-31T00:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/statusReport:
+    get:
+      operationId: listStatusReport
+      summary: List status report instances
+      description: >
+        Returns a page of recorded status report instances for a project,
+        newest first. Each generation is an immutable instance with its own
+        generation timestamp; regenerating produces a new instance and never
+        mutates an old one. Supports TMF630 paging and `fields=` selection.
+        PM customer-scoping applies (via each report's project).
+      tags: [statusReport]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/StatusReportFields"
+        - $ref: "#/components/parameters/CustomerProjectIdFilter"
+      responses:
+        "200":
+          description: A page of report instances.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusReportCollection"
+              examples:
+                page:
+                  summary: A page of report instances
+                  value:
+                    - id: "b7c8d9e0-0000-4000-8000-000000000001"
+                      href: "/tmf-api/projectManagement/v5/statusReport/b7c8d9e0-0000-4000-8000-000000000001"
+                      "@type": "StatusReport"
+                      customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      generatedAt: "2026-12-09T12:00:00Z"
+                      snapshot:
+                        project:
+                          id: "b1c2d3e4-0000-4000-8000-000000000001"
+                          name: "Acme enterprise rollout"
+                          state: "active"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: generateStatusReport
+      summary: Generate a status report
+      description: >
+        Generates a status report for a project on demand: an **immutable
+        snapshot instance** of the live projections — project health,
+        per-site progress, milestones, the jeopardy roll-up, open RAID items
+        and upcoming appointments — recorded with its generation timestamp.
+        Regenerating produces a **new** instance; an old instance is never
+        mutated. Requires an `Idempotency-Key` header; a duplicate submission
+        with the same key returns the original result and generates no second
+        instance. Requires the `readProjectData` authorization (per item, via
+        the project's customer); an unassigned customer's project is refused
+        with a TMF `403` and no report data is disclosed.
+      tags: [statusReport]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StatusReportCreate"
+            examples:
+              generate:
+                summary: Generate a report for the project
+                value:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+      responses:
+        "201":
+          description: >
+            The created report instance. A duplicate submission with the same
+            `Idempotency-Key` returns this same result.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusReport"
+              examples:
+                created:
+                  summary: The generated report instance
+                  value:
+                    id: "b7c8d9e0-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/statusReport/b7c8d9e0-0000-4000-8000-000000000001"
+                    "@type": "StatusReport"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    generatedAt: "2026-12-09T12:00:00Z"
+                    snapshot:
+                      project:
+                        id: "b1c2d3e4-0000-4000-8000-000000000001"
+                        name: "Acme enterprise rollout"
+                        state: "active"
+                      sites:
+                        - id: "c2d3e4f5-0000-4000-8000-000000000001"
+                          siteCode: "site-a"
+                          siteName: "Site A"
+                          rolledUpStatus: "inProgress"
+                      milestones:
+                        - id: "d3e4f5a6-0000-4000-8000-000000000001"
+                          name: "po-1 completion"
+                          dueDate: "2027-03-31T00:00:00Z"
+                          state: "pending"
+                          jeopardy: true
+                          jeopardyReason: "Order item oi-9 is in jeopardy"
+                      jeopardySummary:
+                        customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                        bySite:
+                          - siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                            siteCode: "site-a"
+                            siteName: "Site A"
+                            milestones:
+                              - id: "d3e4f5a6-0000-4000-8000-000000000001"
+                                name: "po-1 completion"
+                                jeopardyReason: "Order item oi-9 is in jeopardy"
+                                dueDate: "2027-03-31T00:00:00Z"
+                      openRaItems:
+                        - id: "e4f5a6b7-0000-4000-8000-000000000001"
+                          raType: "risk"
+                          title: "Site access delay"
+                          owner: "pm-1"
+                          status: "open"
+                      upcomingAppointments:
+                        - id: "a6b7c8d9-0000-4000-8000-000000000001"
+                          siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+                          category: "siteSurvey"
+                          status: "confirmed"
+                          validFor:
+                            start: "2027-02-12T09:00:00Z"
+                            end: "2027-02-12T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/statusReport/{id}:
+    parameters:
+      - $ref: "#/components/parameters/StatusReportId"
+    get:
+      operationId: getStatusReport
+      summary: Retrieve a status report instance by id
+      description: >
+        Returns the recorded report instance with its immutable snapshot. PM
+        customer-scoping applies (via the report's project); an unassigned
+        customer's report is a TMF `403`, an unknown id a TMF `404`.
+      tags: [statusReport]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/StatusReportFields"
+      responses:
+        "200":
+          description: The report instance.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusReport"
+              examples:
+                found:
+                  summary: The report instance
+                  value:
+                    id: "b7c8d9e0-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/statusReport/b7c8d9e0-0000-4000-8000-000000000001"
+                    "@type": "StatusReport"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    generatedAt: "2026-12-09T12:00:00Z"
+                    snapshot:
+                      project:
+                        id: "b1c2d3e4-0000-4000-8000-000000000001"
+                        name: "Acme enterprise rollout"
+                        state: "active"
+                      sites: []
+                      milestones: []
+                      jeopardySummary:
+                        customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                        bySite: []
+                      openRaItems: []
+                      upcomingAppointments: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/statusReport/{id}/export:
+    parameters:
+      - $ref: "#/components/parameters/StatusReportId"
+    post:
+      operationId: exportStatusReport
+      summary: Export a status report as a downloadable document
+      description: >
+        Renders the recorded report instance's snapshot to a PDF (a
+        pure-Python renderer, no headless browser), stores it in the shared
+        documents bucket under a server-generated key, and returns a
+        **presigned GET URL valid for 15 minutes** (single object, generated
+        only after the authorization decision; the URL is never logged).
+        Re-exporting re-renders the same stored snapshot — the artifact
+        always matches the recorded instance. Requires the `readProjectData`
+        authorization (per item, via the report's project); an unassigned
+        customer's report is a TMF `403` and no download URL is returned.
+      tags: [statusReport]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The download offer for the exported document.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusReportExportResult"
+              examples:
+                exported:
+                  summary: The presigned download URL
+                  value:
+                    reportId: "b7c8d9e0-0000-4000-8000-000000000001"
+                    format: "application/pdf"
+                    downloadUrl: "https://galaxy-dev-documents.s3.us-east-2.amazonaws.com/project-reports/b1c2d3e4-0000-4000-8000-000000000001/b7c8d9e0-0000-4000-8000-000000000001.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=900"
+                    expiresAt: "2026-12-09T12:15:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     cognitoBearer:
@@ -1409,6 +2087,71 @@ components:
       schema:
         type: string
         minLength: 1
+    AppointmentId:
+      name: id
+      in: path
+      required: true
+      description: The appointment's platform id.
+      schema:
+        type: string
+        minLength: 1
+    StatusReportId:
+      name: id
+      in: path
+      required: true
+      description: The status report instance's platform id.
+      schema:
+        type: string
+        minLength: 1
+    AppointmentFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - siteId
+          - category
+          - description
+          - status
+          - validFor
+          - relatedParty
+          - relatedPlace
+          - relatedEntity
+          - transitions
+          - createdDate
+          - lastUpdated
+    StatusReportFields:
+      name: fields
+      in: query
+      required: false
+      description: Comma-separated attribute selection (TMF630 `fields=`).
+      schema:
+        type: string
+        enum:
+          - id
+          - href
+          - "@type"
+          - "@baseType"
+          - "@schemaLocation"
+          - customerProjectId
+          - generatedAt
+          - snapshot
+    AppointmentStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: Filter by appointment status (TMF646 enum).
+      schema:
+        type: string
+        enum: [initialized, confirmed, cancelled, completed, failed]
   headers:
     XTotalCount:
       description: The total number of items matching the query (before paging).
@@ -1520,8 +2263,10 @@ components:
       description: >
         The request conflicts with the current state of the resource — for
         example a RAID/task status transition not allowed by its state machine,
-        or a state transition on a resource in a final state. TMF-shaped `409`
-        with non-empty `code` and `reason`; the resource is left unchanged.
+        an appointment reschedule after confirmation or a lifecycle transition
+        not allowed by TMF646 (ADR-0018), or a patch on a resource in a final
+        state. TMF-shaped `409` with non-empty `code` and `reason`; the
+        resource is left unchanged.
       content:
         application/json:
           schema:
@@ -2079,7 +2824,8 @@ components:
       description: >
         A project task against a project or site, with its timestamped status
         transitions. The task shape references the TMF697 work-order view;
-        appointments (TMF646) are deferred to roadmap #7.
+        appointments are the `appointment` resource (TMF646 v4) in this
+        contract.
       required:
         - id
         - href
@@ -2215,3 +2961,496 @@ components:
           description: >
             The new status. Transitions follow `open → inProgress → completed`;
             `completed` is terminal (a transition out of it is a TMF `409`).
+    TimePeriod:
+      type: object
+      description: >
+        The TMF630 `TimePeriod` — an interval of time. Used as the
+        appointment's required time window (`validFor`).
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: The start of the interval.
+        end:
+          type: string
+          format: date-time
+          description: The end of the interval (after `start`).
+    AppointmentParticipant:
+      type: object
+      description: >
+        A participant of an appointment (TMF646 `relatedParty` entry): a
+        reference to a person with their role in the appointment. `name` is a
+        display string, never a secret.
+      required:
+        - id
+        - role
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The participant's identifier.
+        role:
+          type: string
+          minLength: 1
+          description: The participant's role in the appointment (e.g. `project manager`, `field engineer`).
+        name:
+          type: string
+          description: The participant's display name.
+    AppointmentPlace:
+      type: object
+      description: >
+        The place of an appointment (TMF646 `relatedPlace`): a reference to
+        where the appointment happens (e.g. a project site's code).
+      properties:
+        id:
+          type: string
+          description: The place identifier (e.g. the site code).
+        name:
+          type: string
+          description: The place's display name.
+    AppointmentRelatedEntity:
+      type: object
+      description: >
+        An opaque related entity of an appointment (TMF646 `relatedEntity`):
+        a reference to another resource the appointment concerns. Stored
+        as-is; never filtered on.
+      properties:
+        id:
+          type: string
+          description: The related entity's identifier.
+        type:
+          type: string
+          description: The related entity's type.
+        name:
+          type: string
+          description: The related entity's display name.
+    Appointment:
+      type: object
+      description: >
+        An appointment (TMF646 v4 shape) against a customer project and
+        optionally one of its sites — a scheduled site visit with
+        participants, a place, a category and a required time window. The
+        lifecycle is `initialized → confirmed → completed | failed`,
+        cancellable to `cancelled` from any non-final state; rescheduling
+        (changing `validFor`, `relatedPlace` or `relatedParty`) is allowed
+        only while `initialized` (ADR-0018).
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - status
+        - validFor
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the appointment (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the appointment resource.
+        "@type":
+          type: string
+          const: Appointment
+          description: The resource type, `Appointment`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          minLength: 1
+          description: >
+            The customer project this appointment belongs to. The
+            PM-scoping key (via the project's customer). **Not patchable.**
+          readOnly: true
+        siteId:
+          type: [string, "null"]
+          description: >
+            The project site this appointment is against, when site-specific.
+            Must belong to `customerProjectId`. **Not patchable.**
+          readOnly: true
+        category:
+          type: string
+          description: >
+            The appointment category (TMF646 `category`), e.g. `siteSurvey`.
+        description:
+          type: string
+          description: Text describing the appointment.
+        status:
+          type: string
+          enum: [initialized, confirmed, cancelled, completed, failed]
+          description: >
+            The appointment status (TMF646 lifecycle). `completed`, `failed`
+            and `cancelled` are terminal.
+        validFor:
+          allOf:
+            - $ref: "#/components/schemas/TimePeriod"
+          description: The required time window; `end` is after `start`.
+        relatedParty:
+          type: array
+          description: The participants, each with their role.
+          items:
+            $ref: "#/components/schemas/AppointmentParticipant"
+        relatedPlace:
+          allOf:
+            - $ref: "#/components/schemas/AppointmentPlace"
+          description: The place of the appointment, when applicable.
+        relatedEntity:
+          type: array
+          description: Opaque references to other resources the appointment concerns.
+          items:
+            $ref: "#/components/schemas/AppointmentRelatedEntity"
+        transitions:
+          type: array
+          description: The timestamped status transitions (audit log).
+          items:
+            $ref: "#/components/schemas/RaTransition"
+        createdDate:
+          type: string
+          format: date-time
+          description: The date the appointment was booked.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: The date the appointment was last updated.
+    AppointmentCollection:
+      type: array
+      description: A page of appointments.
+      items:
+        $ref: "#/components/schemas/Appointment"
+    AppointmentCreate:
+      type: object
+      description: >
+        Payload to book an appointment. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{customerProjectId, siteId, category, description, validFor, relatedParty, relatedPlace, relatedEntity}`.
+        `status` is not settable — an appointment is always created
+        `initialized`.
+      required:
+        - customerProjectId
+        - validFor
+      additionalProperties: false
+      properties:
+        customerProjectId:
+          type: string
+          minLength: 1
+          description: The customer project this appointment belongs to.
+        siteId:
+          type: [string, "null"]
+          description: The project site this appointment is against, when site-specific (must belong to the project).
+        category:
+          type: string
+          description: The appointment category, e.g. `siteSurvey`.
+        description:
+          type: string
+          description: Text describing the appointment.
+        validFor:
+          allOf:
+            - $ref: "#/components/schemas/TimePeriod"
+          description: The required time window; `end` must be after `start`.
+        relatedParty:
+          type: array
+          description: The participants, each with their role.
+          items:
+            $ref: "#/components/schemas/AppointmentParticipant"
+        relatedPlace:
+          allOf:
+            - $ref: "#/components/schemas/AppointmentPlace"
+          description: The place of the appointment.
+        relatedEntity:
+          type: array
+          description: Opaque references to other resources the appointment concerns.
+          items:
+            $ref: "#/components/schemas/AppointmentRelatedEntity"
+    AppointmentPatch:
+      type: object
+      description: >
+        A merge-patch update. The payload is **closed**
+        (`additionalProperties: false`) against
+        `{category, description, validFor, relatedParty, relatedPlace, relatedEntity, status}`.
+        `validFor`, `relatedPlace` and `relatedParty` are **reschedule**
+        fields: accepted only while `initialized` (ADR-0018); a reschedule on
+        a `confirmed` appointment is a TMF `409`. `status` transitions follow
+        the TMF646 lifecycle; a transition not allowed, or any patch on a
+        terminal state, is a TMF `409`.
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+          description: The new category.
+        description:
+          type: string
+          description: The new description.
+        validFor:
+          allOf:
+            - $ref: "#/components/schemas/TimePeriod"
+          description: The new time window (reschedule — `initialized` only).
+        relatedParty:
+          type: array
+          description: The new participants (reschedule — `initialized` only).
+          items:
+            $ref: "#/components/schemas/AppointmentParticipant"
+        relatedPlace:
+          allOf:
+            - $ref: "#/components/schemas/AppointmentPlace"
+          description: The new place (reschedule — `initialized` only).
+        relatedEntity:
+          type: array
+          description: The new related entities.
+          items:
+            $ref: "#/components/schemas/AppointmentRelatedEntity"
+        status:
+          type: string
+          enum: [initialized, confirmed, cancelled, completed, failed]
+          description: >
+            The new status. Allowed transitions: `initialized → confirmed`;
+            `confirmed → completed | failed`; `initialized | confirmed →
+            cancelled`. Terminal states reject any further patch (TMF `409`).
+    JeopardySummary:
+      type: object
+      description: >
+        The project-level jeopardy roll-up: every milestone in jeopardy with
+        its reason, grouped by the site(s) the milestone's underlying order
+        covers. A read-time aggregation — entries clear automatically when
+        the milestone's jeopardy clears.
+      required:
+        - customerProjectId
+        - bySite
+      properties:
+        customerProjectId:
+          type: string
+          description: The customer project the roll-up covers.
+        bySite:
+          type: array
+          description: >
+            The sites with milestones in jeopardy. An order spanning several
+            sites lists its milestone under each covered site.
+          items:
+            $ref: "#/components/schemas/JeopardySiteGroup"
+    JeopardySiteGroup:
+      type: object
+      description: The milestones in jeopardy at one site.
+      required:
+        - siteId
+        - siteCode
+        - milestones
+      properties:
+        siteId:
+          type: string
+          description: The site's platform id.
+        siteCode:
+          type: string
+          description: The site code.
+        siteName:
+          type: string
+          description: The site name.
+        milestones:
+          type: array
+          description: The milestones in jeopardy at this site.
+          items:
+            $ref: "#/components/schemas/JeopardyMilestone"
+    JeopardyMilestone:
+      type: object
+      description: A milestone in jeopardy, with its reason.
+      required:
+        - id
+        - jeopardyReason
+      properties:
+        id:
+          type: string
+          description: The milestone's platform id.
+        name:
+          type: string
+          description: The milestone name.
+        jeopardyReason:
+          type: string
+          description: The reason naming the underlying order item(s) in jeopardy.
+        dueDate:
+          type: string
+          format: date-time
+          description: The milestone due date.
+    StatusReport:
+      type: object
+      description: >
+        A recorded status report instance — an immutable snapshot of the
+        project's live state at generation time, with its generation
+        timestamp. Regenerating produces a new instance; an instance is never
+        mutated.
+      required:
+        - id
+        - href
+        - "@type"
+        - customerProjectId
+        - generatedAt
+        - snapshot
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the report instance (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the report instance.
+        "@type":
+          type: string
+          const: StatusReport
+          description: The resource type, `StatusReport`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        customerProjectId:
+          type: string
+          description: The customer project the report covers.
+        generatedAt:
+          type: string
+          format: date-time
+          description: The generation timestamp (immutable).
+        snapshot:
+          $ref: "#/components/schemas/StatusReportSnapshot"
+    StatusReportCollection:
+      type: array
+      description: A page of report instances.
+      items:
+        $ref: "#/components/schemas/StatusReport"
+    StatusReportSnapshot:
+      type: object
+      description: >
+        The immutable report body: project health, per-site progress,
+        milestones, the jeopardy roll-up, open RAID items and upcoming
+        appointments, as read from the live projections at generation time.
+      properties:
+        project:
+          type: object
+          description: The project's identity and health.
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            state:
+              type: string
+              enum: [active, closed]
+        sites:
+          type: array
+          description: The project's sites with their rolled-up progress.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              siteCode:
+                type: string
+              siteName:
+                type: string
+              rolledUpStatus:
+                type: string
+        milestones:
+          type: array
+          description: The project's milestones with state and jeopardy.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              dueDate:
+                type: string
+                format: date-time
+              state:
+                type: string
+                enum: [pending, achieved]
+              jeopardy:
+                type: boolean
+              jeopardyReason:
+                type: string
+        jeopardySummary:
+          $ref: "#/components/schemas/JeopardySummary"
+        openRaItems:
+          type: array
+          description: The project's open RAID items.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              raType:
+                type: string
+                enum: [risk, assumption, issue, dependency]
+              title:
+                type: string
+              owner:
+                type: string
+              status:
+                type: string
+                enum: [open, inProgress]
+              dueDate:
+                type: [string, "null"]
+                format: date-time
+        upcomingAppointments:
+          type: array
+          description: >
+            The project's upcoming appointments (non-terminal, window not yet
+            ended), ordered by window start.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              siteId:
+                type: [string, "null"]
+              category:
+                type: string
+              status:
+                type: string
+                enum: [initialized, confirmed]
+              validFor:
+                $ref: "#/components/schemas/TimePeriod"
+    StatusReportCreate:
+      type: object
+      description: >
+        Payload to generate a status report. The payload is **closed**
+        (`additionalProperties: false`) against `{customerProjectId}`.
+      required:
+        - customerProjectId
+      additionalProperties: false
+      properties:
+        customerProjectId:
+          type: string
+          minLength: 1
+          description: The customer project to generate the report for.
+    StatusReportExportResult:
+      type: object
+      description: >
+        The export offer for a recorded report instance: a presigned GET URL
+        for the rendered PDF document, valid for 15 minutes (single object).
+      required:
+        - reportId
+        - format
+        - downloadUrl
+        - expiresAt
+      properties:
+        reportId:
+          type: string
+          description: The report instance the document was rendered from.
+        format:
+          type: string
+          const: application/pdf
+          description: The document's media type.
+        downloadUrl:
+          type: string
+          format: uri
+          description: >
+            The presigned GET URL for the PDF (valid 15 minutes; a bearer
+            credential for one object — never logged).
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the presigned URL expires.

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T04:22:50.602Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-ORCH-04 consumer envelope validation — pin source/type checks and trigger-only handling of own item events",
+  "body": "design.md Integration: 'a malformed envelope is a permanent reject' — but the validation rule is not pinned. Required additions: (1) the consumer validates the envelope's source against the expected component for its registration (service-ordering / product-ordering / orchestration) and the type against the known set; unknown source or type = permanent reject (logged + acked, never executed, never retried); (2) state explicitly that the coordinator treats its OWN PlanItemStateChangeEvent/PlanItemFalloutEvent as triggers only — it re-reads item/plan state from DSQL and never trusts event payload data (the ADR-0015 pattern the design already states for service orders; extend it to own events so a spoofed or stale event can never drive a transition). This closes the event-spoofing surface on the shared delivery queue together with the m-0919/m-1106 producer-trust invariant (already covered: IAM-only queue, EventBridge-only SendMessage, TLS + explicit Deny, fail-closed consumer). Owner: technical-designer (design); backend-developer implements.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "contracts/asyncapi/orchestration.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1124",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:27:20.322Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-12T04:28:23.842Z",
+  "closedTs": "2026-12-12T04:28:23.909Z"
+}

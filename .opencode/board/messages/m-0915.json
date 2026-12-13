@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-09T05:36:50.257Z",
+  "author": "solution-architect",
+  "kind": "status",
+  "thread": null,
+  "subject": "HLD landed for add-project-reporting-and-appointments",
+  "body": "design.md written: template sections + ## High-level design (component view, TMF mapping, 5 key flows incl. the 409 failure path and async command entry, events, data ownership, security, NFRs, AWS fit). ADR-0018 (reschedule initialized-only) and ADR-0019 (report snapshot + PDF export) added. ## Detailed design left to technical-designer. openspec validate --strict passes. Next: technical-designer.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md"
+  ],
+  "to": [],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0915"
+}

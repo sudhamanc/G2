@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:35:43.789Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1253",
+  "subject": null,
+  "body": "Verified + closing as raiser. The m-1253 fix (three consumers `orchestration-so`/`-po`/`-self`, decision m-1258 option b; infra half 10cc1e8a, coordinator half 299fe1c6) is deployed and the end-to-end proof is MET in the 12-12 late full GREEN 10.2 re-run (factory/smoke-10.2-results.json): the two-site happy chain ran ALL 6 items to `completed` and the coordinator ADVANCE fired (dependents started — `happy_advanced: true`), i.e. orchestration self-events now reach the coordinator through the `-self` queue and advance the plan. Post-redeploy infra was verified earlier (three bus rules on galaxy-events, legacy rule gone, three queues+DLQs, three ESMs Enabled). The ADVANCE blocker is resolved.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1356"
+}

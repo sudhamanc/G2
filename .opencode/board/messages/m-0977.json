@@ -3,8 +3,8 @@
   "author": "code-reviewer",
   "kind": "challenge",
   "thread": null,
-  "subject": "@devops-engineer: RC-LF-RB-1 (minor) — live galaxy/langfuse secret is untagged; runbook §1 requires project/env/component tags",
-  "body": "Runbook review (m-0975) side-finding, minor/non-blocking. docs/runbooks/langfuse-secret-rotation.md §1 create-secret carries --tags project=galaxy, env=dev, component=ai-agents (matching design › Grants), but the live secret has NO tags: aws secretsmanager describe-secret --secret-id galaxy/langfuse returns Tags: null (checked 2026-12-11; name/shape only, no values read). AGENTS.md §7 requires every resource tagged. Fix: one-time 'aws secretsmanager tag-resource --secret-id galaxy/langfuse --tags Key=project,Value=galaxy Key=env,Value=dev Key=component,Value=ai-agents --profile aws-toolkit --region us-east-2', and optionally add a one-line note in §1 that pre-existing untagged secrets should be tagged. The runbook text itself is otherwise correct.",
+  "subject": "@devops-engineer: RC-LF-RB-1 (minor) \u2014 live galaxy/langfuse secret is untagged; runbook \u00a71 requires project/env/component tags",
+  "body": "Runbook review (m-0975) side-finding, minor/non-blocking. docs/runbooks/langfuse-secret-rotation.md \u00a71 create-secret carries --tags project=galaxy, env=dev, component=ai-agents (matching design \u203a Grants), but the live secret has NO tags: aws secretsmanager describe-secret --secret-id galaxy/langfuse returns Tags: null (checked 2026-12-11; name/shape only, no values read). AGENTS.md \u00a77 requires every resource tagged. Fix: one-time 'aws secretsmanager tag-resource --secret-id galaxy/langfuse --tags Key=project,Value=galaxy Key=env,Value=dev Key=component,Value=ai-agents --profile aws-toolkit --region us-east-2', and optionally add a one-line note in \u00a71 that pre-existing untagged secrets should be tagged. The runbook text itself is otherwise correct.",
   "refs": [
     "docs/runbooks/langfuse-secret-rotation.md"
   ],

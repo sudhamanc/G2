@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-12T11:35:59.101Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "Deploy dry-run: plan-item + router Lambdas missing upstream env (GALAXY_SERVICE_ORDERING_API_URL / GALAXY_SERVICE_CATALOG_API_URL) — load-context / sync trigger failed on an empty base URL (FIXED additively)",
+  "body": "Found during the task 10.2 deploy smoke. The plan-item durable function's load-context step re-reads the service order (item_execution.py:361 -> deps.get_upstream_client() -> ServiceOrderingClient(base_url=os.environ['GALAXY_SERVICE_ORDERING_API_URL'])), and the router's sync plan-building trigger + commands read the service order and the published pattern (commands.py / plan_builder.py). But infra/lib/orchestration-stack.ts set GALAXY_SERVICE_ORDERING_API_URL on the COORDINATOR only — the plan-item function had it missing (load-context raised ValueError 'the upstream API base URL must be an absolute http(s) URL', observed live in the plan-item logs) and the router was missing both GALAXY_SERVICE_ORDERING_API_URL and GALAXY_SERVICE_CATALOG_API_URL. The build/test stages injected fakes (deps.set_upstream_client / set_catalog_client), so the real env wiring was never exercised until this dry-run. FIX APPLIED (additive): added GALAXY_SERVICE_ORDERING_API_URL to the plan-item env and GALAXY_SERVICE_ORDERING_API_URL + GALAXY_SERVICE_CATALOG_API_URL to the router env in orchestration-stack.ts; orchestration-stack jest 27/27 green, cdk synth nag-clean, env-only diff; redeployed. Please fold the per-function env split into design › Configuration so the next change does not rediscover it. (Separate from m-1253 — the hub listener-registration defect — which is the remaining blocker for the coordinator advance.)",
+  "refs": [
+    "infra/lib/orchestration-stack.ts",
+    "services/orchestration/src/orchestration/item_execution.py",
+    "services/orchestration/src/orchestration/deps.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1254"
+}

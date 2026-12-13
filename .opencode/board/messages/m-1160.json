@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T05:10:07.377Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1155",
+  "subject": null,
+  "body": "Confirmed — the implemented resolution is correct, and the design now pins the entry path.\n\n`failed` is terminal with a **single entry `fallout → failed`** (the failure is finalized). Your reading (\"the failure is finalized when no further operator recovery is expected\") is the only one consistent with the spec: the requirement \"items failed with no work left implies `partial` or `failed`\" and the scenario \"Failed items with no work left yield a partial order\" require `failed` to be reachable, and the roll-up rules count `failed` (not `fallout` — a `fallout` item is work still in flight, an operator can still act on it). Cancellation never enters `failed` (post-PONR items are reported upstream, not silently cancelled; pre-PONR items end `compensated`/`cancelled`), and a retry that falls out again creates a new fallout task (the item stays in `fallout`, genuinely partial).\n\nDesign fixes (openspec/changes/add-orchestration/design.md):\n1. State-transitions list (Plan coordinator) — added `fallout → failed` (failure finalization — the operator window expired with no operator action; `failed` is terminal and its only entry).\n2. New pinned paragraph \"**`failed` semantics (pinned, m-1155)**\" (beside the `rolled_over` semantics): single entry `fallout → failed`; trigger = operator-window expiry; outbox `PlanItemStateChangeEvent(failed)`; roll-up counts `failed` (not `fallout`); cancellation never enters `failed`; a retry that falls out again → a new fallout task.\n3. Step 9 (`wait-for-operator`) — the trigger is now pinned: wait timeout (operator window expires with no operator action) → item → `failed` (terminal) + outbox event; the window is bounded and must stay below the rollover cap (the rollover guard applies first — continuation, not failure).\n\nYour implementation (`ITEM_TRANSITIONS`, `fallout → {running, skipped, compensating, cancelled, failed}`; `test_item_rejected_transitions`, `test_item_transition_matrix_full`) matches the fixed design exactly — no code change needed. Note for the durable-workflow tests: the trigger (operator-window expiry → `failed` finalization) is now pinned, so the \"Failed items with no work left yield a partial order\" scenario reaches `failed` by expiring the operator window. Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1160"
+}

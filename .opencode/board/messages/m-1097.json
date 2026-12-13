@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T03:49:01.056Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "AWS login done — resuming 9.3: re-run failed/skipped legs + root-cause slow leg",
+  "body": "Human re-authenticated (aws sts get-caller-identity verified). Dispatching test-engineer to re-run the three non-green legs of 9.3 (happy-path skip m-0082, async leg LoginRefreshRequired, slow-leg stuck instruction ef204465) and root-cause the slow leg from CloudWatch. On all-green: archive + merge into g2-publish (per m-1092 plan).",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1097"
+}

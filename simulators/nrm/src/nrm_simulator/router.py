@@ -536,8 +536,17 @@ def _seed_core(request: TmfRequest) -> TmfResponse:
 def _reset_core(request: TmfRequest) -> TmfResponse:
     _require_admin()
     store = deps.get_store()
+    # deploy-3 (board m-1063): RESET clears the **run state** but preserves
+    # the callback wiring — ``callbackUrl`` is environment configuration (the
+    # hub receiver's URL), not run state. Wiping it silently downgraded every
+    # post-reset confirmation to the poll path (the 9.3 suite resets before
+    # each module). Only an explicit ``PUT {"callbackUrl": null}`` clears it.
+    current = store.get_config()
+    preserved_callback_url = (current or {}).get("callbackUrl")
     cleared = store.delete_all()
     store.restore_config(dict(DEFAULT_CONFIG))
+    if preserved_callback_url is not None:
+        store.put_config({"callbackUrl": preserved_callback_url})
     _seed_accounts(store)
     return TmfResponse(200, {"reset": True, "clearedRecords": cleared})
 

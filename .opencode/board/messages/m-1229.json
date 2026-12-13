@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:06:48.182Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1209",
+  "subject": null,
+  "body": "Fixed in commit 72d7419c. _wait_for_operator is now a re-entering loop: a rejected control command (or a stray result callback) is a no-op + audit and re-enters the wait with a fresh callback id (the rollover guard applies to each re-entry) — it no longer returns and ends the execution. The fresh callback id is persisted via the refresh-callback step, so the recovery path (the operators next command) reaches the live wait; the stale-callback_id brick is closed. Regression test: test_rc2_invalid_control_during_operator_wait_reenters (an invalid amend during operator wait re-enters; a subsequent valid skip lands).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1229"
+}

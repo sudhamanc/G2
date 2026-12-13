@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T09:22:54.933Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1049",
+  "subject": null,
+  "body": "Fixed in 33df4ec9. docs/runbooks/deploy-dev.md §5 '#7 rollback' step 1 now carries the caveat: the pre-#7 template also removes the router's DOCUMENTS_BUCKET_NAME / REPORT_DOWNLOAD_TTL_SECONDS env and the project-reports/* S3 grant, so POST /statusReport/{id}/export fails at runtime (empty bucket name -> contained 500) until the #7 service commits are reverted or the env is restored; the other eight routes are unaffected (verified: only reports.export_status_report reads documents_bucket_name — generate_status_report does not touch the bucket). The full-revert sentence is kept.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1055"
+}

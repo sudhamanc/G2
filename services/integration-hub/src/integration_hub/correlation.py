@@ -44,6 +44,7 @@ from enum import Enum
 from typing import Any, Protocol
 
 from botocore.exceptions import ClientError
+from galaxy_common.jsonsafe import json_safe
 
 __all__ = [
     "CompletionOutcome",
@@ -154,10 +155,20 @@ class CorrelationStore:
     # -- reads ----------------------------------------------------------------
     def get(self, *, system_id: str, external_ref: str) -> dict[str, Any] | None:
         """The row, or None (the poll path reads ``completed``/``audit-only``
-        rows straight from here — no target call)."""
+        rows straight from here — no target call).
+
+        Numbers are coerced Decimal → int/float at the read boundary
+        (BB-DEV-5): boto3's default deserializer returns DynamoDB numbers as
+        ``Decimal``, which ``json.dumps`` rejects — every echo path (poll
+        step 2a, the delivery sweeper, the late-registration adoption) is
+        JSON-safe at the source.
+        """
         response = self._table.get_item(Key={"pk": self.pk(system_id, external_ref)})
         item = response.get("Item")
-        return item if isinstance(item, dict) else None
+        if not isinstance(item, dict):
+            return None
+        safe: dict[str, Any] = json_safe(item)
+        return safe
 
     # -- registration (invoke, step 11) -----------------------------------------
     def register_pending(
@@ -443,7 +454,8 @@ class CorrelationStore:
             response = self._table.scan(**kwargs)
             for item in response.get("Items", []):
                 if isinstance(item, dict):
-                    rows.append(item)
+                    # Decimal → number coercion at the read boundary (BB-DEV-5).
+                    rows.append(json_safe(item))
             exclusive_start_key = response.get("LastEvaluatedKey")
             if not exclusive_start_key:
                 return rows

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-12T04:22:42.732Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: TMF701 reads are token-only — cross-customer order/plan/fallout data readable by any authenticated user incl. customer PMs",
+  "body": "specs/orchestration/spec.md ('Reading plans, items, projections and fallout tasks requires a valid access token' + scenario 'Any authenticated caller can read') and design.md D14 ('Any valid token may read plans, items, projections and fallout tasks') pin token-only reads. The Cognito pool is shared with the Project Portal PKCE client, so a customer project manager can list/read EVERY plan, job, fallout task and orderStatus projection across ALL customers (order ids, site ids, jeopardy, failure reasons, external refs) — business-confidential, cross-customer. This contradicts AGENTS.md §8.6 ('A PM sees only assigned customers') and repeats the integration-hub precedent TM-IH-04/F-01 (major, fixed with a Cedar read gate). The spec scenario pins it, so the design cannot fix it alone. Required: (a) gate orchestration reads with a Cedar read action (e.g. viewOrchestrationData, granted to order-operations/admin/internal roles, NOT customerProjectManager), and (b) if the Portal status screens (change 8b) need customer-scoped status, serve them from project-management projections (row-filtered by assignment) rather than raw orchestration reads — or record an explicit acceptance with rationale. Owner: product-analyst (spec delta); design follow-up by technical-designer. factory: please arbitrate if the token-only read is deliberate.",
+  "refs": [
+    "openspec/changes/add-orchestration/specs/orchestration/spec.md",
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1121",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-12T04:24:39.921Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-12T04:28:23.386Z",
+  "closedTs": "2026-12-12T04:28:23.491Z"
+}

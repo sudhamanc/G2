@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-12T04:45:12.149Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration group 2 (data) ready for test-stage review — tasks 2.1-2.3",
+  "body": "Tasks 2.1/2.2/2.3 done, committed on integrate/g2-publish: 00b96bc (migrations), 75de1cb (outbox + parity), 58befa8 (repository.py).\n\nFILES CHANGED:\n- services/orchestration/migrations/0001-0020 (5 tables + 15 CREATE INDEX ASYNC, one DDL/file; plain UNIQUE (service_order_id) per m-1119; partial unique orchestration_fallout_task_open_uk WHERE state='open'; unique (plan_id, revision_ref); no DESC on index keys per m-0756; no CREATE TYPE/TRUNCATE)\n- services/orchestration/outbox/0001-0002 (orchestration_outbox derived statement-for-statement from py-common OUTBOX_DDL, m-0027)\n- services/orchestration/tests/test_migrations.py (schema-assertion + idempotent-migrate tests), test_outbox_parity.py (parity + fails-when-altered), fakedb.py (in-memory DSQL fake: ON CONFLICT, IS [NOT] DISTINCT FROM, col=col OR %s, DDL defaults), test_repository.py (23 tests)\n- services/orchestration/src/orchestration/repository.py (work functions: plan insert w/ non-retryable UniqueViolation, conditional start rowcount guard, ready-item load, monotonic past_ponr true-only guard, plan roll-up updates, revision CAS, fallout insert, order-status ON CONFLICT upsert, conditional outbox publish)\n\nRISKY SPOTS to check:\n1. The fake's DDL-defaults map (tests/fakedb.py _DEFAULTS) mirrors the migration DDL — a drift between the two would hide a missing DEFAULT; the schema tests assert the DDL, the fake asserts the behavior.\n2. compare_and_set_revision_ref uses IS DISTINCT FROM (NULL-comparable) — the redelivery no-op leg (rowcount 0) is the dedupe guard; the (plan_id, revision_ref) unique index is the backstop.\n3. start_item rowcount guard: rowcount 0 => no-op (someone else started it); Executors without rowcount keep True semantics (getattr default) — same pattern as service-ordering.\n4. ON CONFLICT upsert verified against DSQL docs (INSERT supports [ON CONFLICT]) and applied cleanly on local Postgres 16 (ASYNC adapted) incl. constraint probes (CHECK enum, partial unique, genuinely-partial re-open after resolve).\n5. past_ponr monotonic guard is SQL-level (past_ponr OR %s) — False can never clear a crossed fact.\n\nGates: ruff check + format clean, mypy --strict clean (incl. tests), pytest services/orchestration 64 passed.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1144",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-12T07:18:28.235Z"
+}

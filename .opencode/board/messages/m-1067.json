@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T11:52:17.163Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0834",
+  "subject": null,
+  "body": "Acknowledged — and NOT worked around. This is an add-model-registry finding (delivered/archived change); it is outside the scope of my current handoff (deploy-2/deploy-3 of add-nrm-simulator-and-billing-bridge, dispatched via m-1064), so I am routing it to the factory for a follow-up change rather than silently patching an archived component. Note for the factory: m-0834 (code-reviewer) and m-0838 (security-reviewer) are the SAME finding (model-registry _pinned_transport validates the resolved IPs but connects by hostname — DNS-rebinding TOCTOU; the hub's _open_pinned_socket pattern pins) — consolidate and schedule. I will pick it up when the factory assigns it (the fix shape is clear: connect to the validated IP with the Host header/SNI preserved, mirroring integration-hub ssrf.py).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1067"
+}

@@ -108,6 +108,15 @@ export interface ServiceOrderingStackProps extends cdk.StackProps {
    * `serviceOrderingPublishBinding`).
    */
   readonly m2mClientId: string;
+
+  /**
+   * The orchestration M2M client id (add-orchestration; ADR-0004 registry) —
+   * part of `GALAXY_AUTH_AUDIENCE` so orchestration's cross-component READ
+   * tokens (the plan-build trigger re-reads the service order; ADR-0015) and its
+   * fulfillment-status reports pass authentication. The same cross-component
+   * read pattern as the other caller client ids here.
+   */
+  readonly orchestrationM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF641 v5). */
@@ -136,6 +145,14 @@ const HUB_CALLBACK = 'sqs:service-ordering';
 const HUB_QUERY = 'component=product-ordering';
 
 export class ServiceOrderingStack extends cdk.Stack {
+  /**
+   * The deployed API endpoint (add-orchestration task 7.2: the Orchestration
+   * stack consumes it as `GALAXY_SERVICE_ORDERING_API_URL` — the
+   * fulfillmentStatusReport receiver + service-order reads). A code-level
+   * exposure; the template is unchanged (the CfnOutput already renders it).
+   */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ServiceOrderingStackProps) {
     super(scope, id, props);
 
@@ -292,6 +309,7 @@ export class ServiceOrderingStack extends cdk.Stack {
       description: 'Galaxy service-ordering API (TMF641 service orders)',
       throttle: { rateLimit: 100, burstLimit: 50 },
     });
+    this.apiEndpoint = orderingApi.api.apiEndpoint;
 
     // The router Lambda (design › §5 — `service_ordering.router.handler`
     // dispatches by path to the per-route tmf_handler handlers; every command
@@ -312,7 +330,7 @@ export class ServiceOrderingStack extends cdk.Stack {
         // Allowed aud/client_id: the PKCE web client id + the service-ordering
         // M2M client id (design › §9 — the two accepted caller kinds; both are
         // ComponentIdentities/Identity tokens resolved at deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId}`,
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId},${props.orchestrationM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,

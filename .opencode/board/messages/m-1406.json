@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T02:06:06.933Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1360",
+  "subject": null,
+  "body": "Superseded — closing as raiser. This review-request predates the final redeploy (12-13). The two caveats it raised (m-1292 multi-site callback race, m-1353 cold plan-build timeout) are now fixed + deployed + verified, and the target stacks are converged. See the fresh review-request to test-engineer for the current, post-redeploy task 8.4 hand-off.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1406"
+}

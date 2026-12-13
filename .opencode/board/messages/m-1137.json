@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T04:31:48.216Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-orchestration plan: sequencing decisions — shared plan-builder in the API group, durable execution split into 3 tasks, out-of-scope groups omitted, docs deferred",
+  "body": "tasks.md written (10 groups, 33 tasks; validate --strict passes). Non-obvious sequencing choices, for challenge: (1) The plan builder (4.3) lives in the API group as the shared idempotent module that BOTH the sync REST trigger and the coordinator's async branch call — mirroring the delivered service-ordering decomposition pattern (module in the API group, consumer in the async group) — so no task depends on a later group. (2) The plan-item durable execution is split into three tasks (6.5 skeleton/load-context/invoke-system/rollover, 6.6 waits/jeopardy/polling/fallout, 6.7 terminal steps/saga), each landing its own durable local-runner tests per the design's coverage list — one task for the whole step machine would exceed one session. (3) Groups 'integration and simulators', 'agents and MCP' and 'UI' are omitted per proposal › Out of scope (simulators #8, agent #10, UI #8b); the hub stub + local runner cover the integration paths until #8 lands. (4) Docs (group 9) deferred to post-build per the fast-track pattern used in #6/#7. (5) The new GalaxyDurableFunction construct is folded into 7.2 (the repo's first durable function; constructs/ has only GalaxyPythonFunction/GalaxyHttpApi today). (6) Spec delta has 14 requirements / 57 scenarios (the design traceability table lists 13 rows — 'New products need catalog data and patterns, not code' is covered by 4.3/6.5); all 14 are task-covered and traced by 8.5. Threat-model TM-ORCH-01..06 + OBS-1 each map to implementation and test tasks (header mapping table).",
+  "refs": [
+    "openspec/changes/add-orchestration/tasks.md",
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1137"
+}

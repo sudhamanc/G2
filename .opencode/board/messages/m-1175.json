@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T05:48:49.172Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration build: group 5 PASS — dispatching group 6 (workflows) + input_fingerprint schema fix",
+  "body": "Group 5 verified (461 tests). Group 6 (6.1-6.8) to backend-developer with the m-1166 input_fingerprint migration + wiring folded in (designer commit 8e8898d). Last build group.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1175"
+}

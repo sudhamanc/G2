@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-09T06:02:55.957Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Group-1 build landed: contracts confirmed (1.1) + fpdf2 dep and closed boundary models (1.3) — please review",
+  "body": "Commits 5504859 (task 1.1) and 5fa4d7a (task 1.3) on change/add-project-reporting-and-appointments.\n\nFILES CHANGED:\n- contracts/openapi/project-management.yaml + contracts/asyncapi/project-management.yaml — NOT modified by me; task 1.1 linted/confirmed them (Redocly exit 0, AsyncAPI validate exit 0). Confirmed details: 9 new operations; additionalProperties:false on all 9 create/patch payloads; Idempotency-Key required on createAppointment/patchAppointment/generateStatusReport; customerProjectId/siteId readOnly and absent from AppointmentPatch; status not settable on AppointmentCreate; TMF Error on every failure response; offset/limit + X-Total-Count/X-Result-Count on both new collections; NO maxLength anywhere (incl. X-Correlation-Id/Idempotency-Key — m-0139); envelope referenced from event-hub.yaml, AppointmentCreateEventBody refs the OpenAPI Appointment schema.\n- services/project-management/pyproject.toml + uv.lock — fpdf2>=2.9.0,<3 (locked 2.9.0; uvx pip-audit --path .venv: no known vulnerabilities).\n- services/project-management/src/project_management/models.py (new) — closed (extra=forbid) boundary models: Appointment (TMF646 v4, @type alias, to_tmf_dict), AppointmentCreate/AppointmentPatch (pinned sets), TimePeriod/participant/place/relatedEntity/transition, JeopardySummary/SiteGroup/Milestone, StatusReport/Snapshot/Create/ExportResult, CommandEnvelope + CommandPrincipal.\n- services/project-management/tests/test_models.py (new) — 29 tests; package suite 268 passed; ruff check + format + mypy --strict clean.\n\nRISKY SPOTS / WHAT TO CHECK:\n1. String-length caps (R7/R11): description 2000, category 128, participant name 200 / role 128, place name 200 — the contract declares none; caps live in models.py constants. Boundary tests included. relatedEntity is deliberately UNCAPPED (contract: opaque, stored as-is) — flag if you read it as free-text.\n2. Envelope (D6/R1): closed model, command Literal of the three commands, principal sub required non-empty, idempotencyKey min_length=1 with NO maxLength (m-0139), correlationId optional. Payload is dict[str, Any] — per-command body validation happens in the shared handlers (task 6.1), not the envelope; check that matches design §4.\n3. StatusReportSnapshot sub-models are all-optional (faithful to the contract's inline objects) — assembly completeness is task 3.2's concern.\n4. fpdf2 is a dependency only — no code imports it yet (renderer is task 3.3, plain-text APIs per R7).\n5. Note: task 1.2 (frontend codegen) is running in parallel in this worktree — its untracked packages/api-clients/ + package-lock.json changes were deliberately NOT committed by me.",
+  "refs": [
+    "services/project-management/src/project_management/models.py",
+    "services/project-management/tests/test_models.py",
+    "services/project-management/pyproject.toml",
+    "contracts/openapi/project-management.yaml",
+    "contracts/asyncapi/project-management.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-0924",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-11T05:29:24.695Z",
+  "closedTs": "2026-12-12T07:21:30.819Z"
+}

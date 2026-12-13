@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-12T04:22:54.897Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-ORCH-06 extend the no-secrets rule to external_refs and callback result data persisted from external systems",
+  "body": "design.md already states 'no secrets or PII in step results or callback payloads' and redacts fallout payloads (assert_no_secrets before insert). Two persistence paths are not covered explicitly: (1) orchestration_plan_item.external_refs (jsonb) — opaque refs returned by the hub from external-system callbacks, written by the execution; (2) the wait_for_callback result payload {kind: result, data, error} — the SDK checkpoints it as a step result, and data originates from the external system via the hub mapping. Required: state that assert_no_secrets (the delivered py-common redaction check) runs before persisting external_refs and before logging any callback/result payload, and that the hub mapping is the control keeping secrets out of result data (mappings evaluate data only — delivered hub rule). Owner: technical-designer (design); backend-developer implements.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1126",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:27:23.222Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-12T04:28:24.130Z",
+  "closedTs": "2026-12-12T04:28:24.196Z"
+}

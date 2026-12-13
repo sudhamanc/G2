@@ -35,6 +35,8 @@ from typing import Any
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 __all__ = [
+    "APPOINTMENT_FIELDS",
+    "APPOINTMENT_REQUIRED",
     "CUSTOMER_PROJECT_FIELDS",
     "CUSTOMER_PROJECT_PATCHABLE",
     "CUSTOMER_PROJECT_REQUIRED",
@@ -50,6 +52,8 @@ __all__ = [
     "RA_ITEM_REQUIRED",
     "RA_STATUSES",
     "RA_TYPES",
+    "STATUS_REPORT_FIELDS",
+    "STATUS_REPORT_REQUIRED",
     "TASK_STATUSES",
     "JeopardySignal",
     "is_permanent",
@@ -212,6 +216,48 @@ RA_ITEM_REQUIRED = frozenset(
     {"customerProjectId", "raType", "title", "owner", "status"}
 )
 PROJECT_TASK_REQUIRED = frozenset({"customerProjectId", "title", "owner", "status"})
+
+#: add-project-reporting-and-appointments (design › §1): the ``appointment``
+#: and ``statusReport`` ``fields=`` allow-lists (contract ›
+#: AppointmentFields / StatusReportFields — every attribute; an unknown
+#: attribute is a 400) and the contract ``required`` attributes (identity
+#: excluded) of the two resources.
+APPOINTMENT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "siteId",
+        "category",
+        "description",
+        "status",
+        "validFor",
+        "relatedParty",
+        "relatedPlace",
+        "relatedEntity",
+        "transitions",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+APPOINTMENT_REQUIRED = frozenset({"customerProjectId", "status", "validFor"})
+
+STATUS_REPORT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "customerProjectId",
+        "generatedAt",
+        "snapshot",
+    }
+)
+STATUS_REPORT_REQUIRED = frozenset({"customerProjectId", "generatedAt", "snapshot"})
 
 #: The order states that are cancelled (excluded from the active roll-up —
 #: the spec's cancellation scenario).

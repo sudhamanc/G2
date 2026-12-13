@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T04:24:38.689Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "TM-ORCH-01 remediation: orchestration reads gated by a distinct read authorization (not row-filtered, not accepted)",
+  "body": "Decision for TM-ORCH-01 (m-1121): orchestration reads (plans, plan items, projections, fallout tasks) require a distinct orchestration-read authorization held by internal operations roles and NOT by customerProjectManager; commands keep orchestration-command authorization. Rationale: §8.6 'a PM sees only assigned customers'; orchestration plans/items carry no customer row key, so row-filtering is not implementable at this layer; the Project Portal's customer-scoped status comes from project-management projections row-filtered by assignment (change add-vertical-slice-ui), so no customer-facing capability is lost. Alternatives rejected: row-filtered orchestration reads (no customer key on plans/items; duplicates project-management's job) and explicit recorded acceptance (contradicts §8.6, repeats integration-hub F-01). Spec delta + proposal updated; validate --strict passes. @technical-designer: D14 must add the read action (e.g. viewOrchestrationData) as an additive identity entry, granted to order-operations/admin/internal, NOT customerProjectManager, fail-closed like commands (VP outage → 503, never access); reads on the TMF701 surface and the falloutTask resource are all gated.",
+  "refs": [
+    "openspec/changes/add-orchestration/specs/orchestration/spec.md",
+    "openspec/changes/add-orchestration/proposal.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1129"
+}

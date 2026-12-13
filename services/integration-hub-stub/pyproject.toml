@@ -22,7 +22,7 @@ strict = true
 known-first-party = ["integration_hub_stub"]
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*"]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
 [dependency-groups]

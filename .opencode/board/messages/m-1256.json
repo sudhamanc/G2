@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-12T11:36:22.333Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-orchestration deploy stage (10.1 PASS, 10.2 partial): review the deploy + smoke; task 8.4 is BLOCKED by m-1253 — do not run it until the hub listener-registration defect is fixed",
+  "body": "Deploy stage done to the extent the environment allows. Files changed (all committed): infra/lib/orchestration-stack.ts (plan-item + router upstream env — m-1254), infra/lib/service-catalog-stack.ts + service-ordering-stack.ts + product-ordering-stack.ts + bin/galaxy.ts (orchestration M2M client in the three audiences — m-1252; integration-hub-stub in the known-systems vocabulary — m-1251), infra/test/{service-catalog,service-ordering,product-ordering}-stack.test.ts (prop + audience/known-systems assertions), infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/sql/0002_orchestration_plan_item.sql (re-synced bundled copy — the parity test caught the input_fingerprint drift), openspec/changes/add-orchestration/factory/deploy-report.md, docs/demo/add-orchestration.md (status note), tasks.md (10.1 ticked). RISKY SPOTS to check: (1) the three audience additions are additive (caller-client-in-callee-audience, the established pattern) — confirm no over-scoping; (2) the known-systems addition is a validation allow-list only; (3) the plan-item/router env additions match the design's Configuration intent. TASK 8.4 STATUS: BLOCKED — do NOT run tests/integration/test_orchestration_dev.py yet. The hub listener-registration registers all three orchestration listeners under ONE consumer (sqs:orchestration), but the hub provisions one bus rule per consumer, so only the component=service-ordering rule exists; the orchestration self-events (PlanItemStateChangeEvent) never reach the coordinator queue, so the plan never advances past its first step (root cause + evidence: board m-1253, deploy-report › Blockers). 8.4 will hit the same wall. What IS proven and reusable: guard rails (401/403), seed->order->decompose->plan-build, and the TM-ORCH-03 hub-completed durable wait (a design item ran running->completed via the stub's signed callback). Once m-1253 is fixed, 8.4 can run. Also flagged for backend-developer: m-1255 (cold /invoke timeout + stub duplicate-external-ref).",
+  "refs": [
+    "openspec/changes/add-orchestration/factory/deploy-report.md",
+    "infra/lib/orchestration-stack.ts",
+    "infra/lib/service-ordering-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1256",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-12T12:29:02.536Z"
+}

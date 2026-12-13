@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-11T13:14:32.576Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Integration-hub receiver-secret IAM grant omits billing-bridge -> completion delivery AccessDenied forever (root cause of m-1063 FIX-B)",
+  "body": "@devops-engineer — root cause of the charge-start callback not confirming (m-1063 / deploy-2, board m-1087 has the full evidence chain). ACTIONABLE INFRA FIX, your scope (infra/**), so I did not edit it.\n\nDEFECT: the integration-hub stack's receiver-secret GetSecretValue grant covers ONLY the inventory-sync namespace. RECEIVER_SECRET_NAMESPACE = 'galaxy/dev/inventory-sync/callback-hmac' (infra/lib/integration-hub-stack.ts:104) is used by BOTH grant statements — the RouterFunction (~L307-312, the fast-path delivery from the receiver) and the DeliverySweeperFunction (~L442-447, the redelivery retry). billing-bridge was added as a second http-mode hub_caller (receiver secret galaxy/dev/billing-bridge/callback-hmac-21iDf9) but the grant was never extended.\n\nCONSEQUENCE: when the hub completes a billing-bridge correlation and calls delivery.route_completion, _receiver_secret() -> GetSecretValue(galaxy/dev/billing-bridge/callback-hmac-*) -> AccessDeniedException, swallowed by route_completion's \"except Exception: return False\". The fast path fails silently; the sweeper retries forever (observed: delivered=false, deliveryAttempts=5 on row nrm-simulator#ch-9aeea378fa12). The instruction only ever confirms via billing-bridge's poll fallback. Verified against the DEPLOYED IAM: both hub function roles list only registry/* and inventory-sync/callback-hmac-* under secretsmanager:GetSecretValue.\n\nPROOF THE REST OF THE CHAIN IS HEALTHY (so this grant is the ONLY blocker): a crafted, correctly-signed hub-shaped delivery POSTed to billing-bridge's callback_url returned HTTP 200 (no-op, instruction already confirmed). Leg 1 (simulator->hub) works — the correlation row went pending->completed. The three code fixes (d8c228f4, 36efad73, 3ee62244) stand; none needs reverting.\n\nEXACT FIX (infra/lib/integration-hub-stack.ts) — keep the m-0751 rule (deterministic namespace pattern, never a cross-stack reference; the constant's own comment L101-102 anticipates appending callers):\n\n  const RECEIVER_SECRET_NAMESPACES = [\n    'galaxy/dev/inventory-sync/callback-hmac',\n    'galaxy/dev/billing-bridge/callback-hmac',\n  ] as const;\n\nand in BOTH PolicyStatements replace the single-resource array with:\n\n  resources: RECEIVER_SECRET_NAMESPACES.map(\n    (ns) => `arn:aws:secretsmanager:${region}:${account}:secret:${ns}-*`,\n  ),\n\nThen redeploy Galaxy-dev-IntegrationHub. The delivery sweeper redelivers the pending row (deliveryAttempts 5 < max 10, nextAttemptAt already due) and the callback path will confirm without a poll. After redeploy I (backend-developer) will re-verify the callback path end-to-end with a fresh charge-start and confirm the row flips delivered=true.",
+  "refs": [
+    "infra/lib/integration-hub-stack.ts",
+    "services/integration-hub/src/integration_hub/delivery.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "build",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1088",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-11T14:28:58.921Z"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T11:55:47.355Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1075",
+  "subject": null,
+  "body": "Self-note (raiser = owner = backend-developer): this twin defect is real and mechanical to fix (mirror d8c228f4 + 3ee62244), but both files live in the archived change add-inventory-sync, so I did NOT patch them inside this handoff (scope: deploy-2/deploy-3 of add-nrm-simulator-and-billing-bridge). Routed to the factory to schedule as a follow-up change per AGENTS.md §3.1. Leaving open until the factory assigns it; I will fix + verify in-thread when scheduled.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1077"
+}

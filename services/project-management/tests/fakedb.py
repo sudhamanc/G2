@@ -33,7 +33,19 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: The jsonb columns of this schema. psycopg deserializes jsonb to Python
 #: objects on read, so the fake parses the JSON string on write — a SELECT then
 #: returns a dict/list, exactly as the real DSQL connector does.
-_JSONB_COLUMNS = frozenset({"transitions", "place_ref", "payload"})
+_JSONB_COLUMNS = frozenset(
+    {
+        "transitions",
+        "place_ref",
+        "payload",
+        # add-project-reporting-and-appointments (design §2): the TMF646
+        # opaque parts and the report snapshot.
+        "related_party",
+        "related_place",
+        "related_entity",
+        "snapshot",
+    }
+)
 
 _INSERT_RE = re.compile(
     r"INSERT INTO (?P<table>\w+)\s*\((?P<cols>[^)]*)\)\s*VALUES\s*\((?P<ph>[^)]*)\)",
@@ -101,37 +113,68 @@ def _sort_key(value: Any) -> tuple[int, object]:
     return (0, str(value))
 
 
+def _match_single(
+    row: dict[str, Any], condition: str, params: tuple[Any, ...], idx: int
+) -> tuple[bool, int]:
+    """Evaluate one simple condition (``col op %s`` / ``col op 'literal'`` /
+    ``col op ANY(%s)`` / ``col IS [NOT] NULL``) against a row; returns the
+    match and the advanced param cursor."""
+    match = _WHERE_COND_RE.search(condition)
+    assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
+    col = match.group("col")
+    rhs = match.group(0)
+    if match.group("op") is None:
+        # IS [NOT] NULL — consumes no parameter.
+        is_null = match.group("not") is None
+        value = row.get(col)
+        return (value is None if is_null else value is not None), idx
+    op = match.group("op")
+    if match.group("literal") is not None:
+        # A quoted string literal (``source = 'orderFeed'``) — no parameter.
+        return _compare(row.get(col), op, match.group("literal")), idx
+    value = params[idx]
+    idx += 1
+    if re.search(r"ANY", rhs, re.IGNORECASE):
+        allowed = {str(item) for item in value}
+        return str(row.get(col)) in allowed, idx
+    return _compare(row.get(col), op, value), idx
+
+
+def _match_condition(
+    row: dict[str, Any], condition: str, params: tuple[Any, ...], idx: int
+) -> tuple[bool, int]:
+    """Evaluate one AND-joined condition, which may be a **parenthesized OR
+    group** (``(export_key IS NULL OR export_key = %s)`` — the conditional
+    export-key set). Every OR side is evaluated (deterministic param
+    consumption — no short-circuit); the results are OR-ed."""
+    condition = condition.strip()
+    if condition.startswith("(") and condition.endswith(")"):
+        condition = condition[1:-1].strip()
+    if re.search(r"\s+OR\s+", condition, flags=re.IGNORECASE):
+        matches = False
+        for side in re.split(r"\s+OR\s+", condition, flags=re.IGNORECASE):
+            side_match, idx = _match_single(row, side, params, idx)
+            matches = matches or side_match
+        return matches, idx
+    return _match_single(row, condition, params, idx)
+
+
 def _apply_where(
     rows: list[dict[str, Any]], where: str, params: tuple[Any, ...]
 ) -> tuple[list[dict[str, Any]], int]:
     """Apply an AND-joined WHERE clause; returns the rows and the param cursor."""
     idx = 0
     for condition in re.split(r"\s+AND\s+", where, flags=re.IGNORECASE):
-        match = _WHERE_COND_RE.search(condition)
-        assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
-        col = match.group("col")
-        rhs = match.group(0)
-        if match.group("op") is None:
-            # IS [NOT] NULL — consumes no parameter.
-            is_null = match.group("not") is None
-            if is_null:
-                rows = [row for row in rows if row.get(col) is None]
-            else:
-                rows = [row for row in rows if row.get(col) is not None]
-            continue
-        op = match.group("op")
-        if match.group("literal") is not None:
-            # A quoted string literal (``source = 'orderFeed'``) — no parameter.
-            literal = match.group("literal")
-            rows = [row for row in rows if _compare(row.get(col), op, literal)]
-            continue
-        value = params[idx]
-        idx += 1
-        if re.search(r"ANY", rhs, re.IGNORECASE):
-            allowed = {str(item) for item in value}
-            rows = [row for row in rows if str(row.get(col)) in allowed]
-        else:
-            rows = [row for row in rows if _compare(row.get(col), op, value)]
+        stripped = condition.strip()
+        if stripped.startswith("(") and stripped.endswith(")"):
+            stripped = stripped[1:-1].strip()
+        # Param consumption is static per condition (each side carries at
+        # most one ``%s``), so the cursor advances the same for every row.
+        start = idx
+        idx += stripped.count("%s")
+        rows = [
+            row for row in rows if _match_condition(row, stripped, params, start)[0]
+        ]
     return rows, idx
 
 

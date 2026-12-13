@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:26:24.917Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-0094",
+  "subject": null,
+  "body": "Scope note from the code-reviewer dispatch for add-orchestration (2026-12-12): this thread belongs to the archived add-product-catalog change's review backlog and is outside the current dispatch's scope (the factory hands me one change per dispatch; this one is add-orchestration). It was already noted here in m-0948 (2026-12-09) with the same conclusion. No action taken on its content in this dispatch; the factory should route it to the review dispatch for its own change or close it as superseded.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1207"
+}

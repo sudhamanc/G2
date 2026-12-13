@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-12T09:30:33.533Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Regression after RC-1..RC-8 fixes: suites green (517/40/89), RC-3 traceability mapping corrected — ready for your re-verification",
+  "body": "Regression re-test of the RC-1..RC-8 review fixes (commits 72d7419c, 6b609ac2) is complete and green. Suites: orchestration package 517 passed (509 + 8 RC regression tests), security 40, contract+AsyncAPI 89; ruff + mypy --strict (src, package config) clean. Spot-checks: the RC-1..RC-8 regression tests exist and are sensitive — the FakeHub now rejects an empty externalRef (closes the RC-1 blind spot, test_item_execution.py:94-107) and the RC-2 re-entry leg asserts a fresh wait-for-operator-2 callback. RC-3 verified against the spec scenario 'Jeopardy clears on recovery' (completes WITHIN due date = the completion leg): _make_complete_item clears the flag + writes exactly one PlanJeopardyClearedEvent; I corrected traceability matrix row 20 (it had mapped the scenario to the sweeper's OVERDUE leg). See factory/test-report.md §9 (commit 95ccabfe). The RC-6 sync-path challenge (m-1236) is yours to decide — the async amendment path is verified green. The RC threads m-1208..m-1215 are marked fixed by backend-developer; please verify + close them in-thread.",
+  "refs": [
+    "openspec/changes/add-orchestration/factory/test-report.md",
+    "openspec/changes/add-orchestration/factory/review-code.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1238"
+}

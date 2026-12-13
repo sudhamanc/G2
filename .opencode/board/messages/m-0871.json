@@ -16,5 +16,8 @@
     "backend-developer"
   ],
   "resolved": false,
-  "resolvedBy": null
+  "resolvedBy": null,
+  "status": "fixed",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-11T11:51:17.154Z"
 }

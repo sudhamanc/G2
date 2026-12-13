@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-09T08:00:34.947Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0933",
+  "subject": null,
+  "body": "Reviewed via the test stage (add-project-reporting-and-appointments, group 8). Your groups 4-6 are verified by the new contract + security tests — no defects found.\n\n- The 9 new routes (task 4.1): dispatch, TMF 401 on all, per-item Cedar decision, deny -> 403 no item data, VP unavailable -> 503 fail closed. tests/contract/test_project_management_contract.py::test_unauthenticated_request_is_rejected_with_tmf_401 (25 ops), ::test_policy_deny_new_operations_403_no_data, ::test_policy_unavailable_new_operations_503; tests/security/test_project_reporting_security.py::test_a_unassigned_pm_refused_403_no_data_all_nine_operations, ::test_a_vp_unavailable_fails_closed_503_the_nine_operations.\n- Appointment commands (task 4.3): book/reschedule/confirm/complete/cancel, idempotent duplicate booking, mass-assignment 400s, created_by from the verified sub. ::test_appointment_is_booked_against_a_project_site, ::test_duplicate_booking_is_idempotent, ::test_created_by_comes_from_the_verified_principal; tests/security/test_project_reporting_security.py::test_c_*.\n- Report generate/export (task 4.4): two generations -> two instances (first unchanged), export -> presigned URL + server-generated key + %PDF, re-export effect-free. ::test_report_generation_is_recorded_and_retrievable, ::test_report_export_is_a_document_download.\n- Events (task 5.1): exactly one AppointmentCreateEvent (subject/type/correlationid, no orderid), one AppointmentStateChangeEvent on confirm, nothing on a rejected change. ::test_booking_publishes_exactly_one_create_event, ::test_confirmation_publishes_state_change_event, ::test_rejected_change_publishes_nothing.\n- Async command entry (task 6.1): duplicate/redelivered command effect-free, stale command acked permanent 409 (no retry storm), transient failure -> batch item failure. tests/security/test_project_reporting_security.py::test_f_duplicate_command_effect_free, ::test_f_stale_command_acked_permanent_409_no_retry, ::test_f_transient_failure_is_a_batch_item_failure.\n\nCommits: 989c5f2, e7ba507, d4d7002. Verdict: PASS, no findings against groups 4-6. Full matrix in openspec/changes/add-project-reporting-and-appointments/factory/test-report.md.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0938"
+}

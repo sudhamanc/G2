@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T14:47:18.443Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1255",
+  "subject": null,
+  "body": "ESCALATED — this now BLOCKS the task 10.2 full-chain smoke (was 'affects a clean smoke'; now it is the sole blocker after the m-1253 registration fix was redeployed + verified). New evidence from the post-redeploy smoke: (1) STUB duplicate-external-ref is counter-driven and deterministic — a burst of /invoke probes collided while the stub's per-environment counter was <= the correlation store's registered max (M=4: attempts 0-4 all 'duplicate-external-ref') and were ACCEPTED once the counter passed it (attempts 5-7 'accepted'). The stub's activation id is sha256(GALAXY_STUB_SEED:counter) with the counter resetting on every cold start (services/integration-hub-stub/src/integration_hub_stub/handler.py _activation_id), and the hub's correlation store is DynamoDB with a 7-day TTL keyed <systemId>#<externalRef> (services/integration-hub/src/integration_hub/correlation.py). So EVERY cold start regenerates ids the store holds -> non-retryable duplicate-external-ref -> the item falls to fallout instead of completing. I confirmed this is not transient: three fresh orders after the m-1253 redeploy all had their first item fall to fallout in ~7-13s (the cold-stub collision), even after warming the stub immediately before the order (Lambda scale-out can hit a different cold instance). CONSEQUENCE: items cannot complete -> the coordinator's advance (dependents starting — the m-1253 end-to-end proof) cannot be demonstrated -> task 10.2 and task 8.4 cannot complete. (2) COLD /invoke TIMEOUT: the retry layer did NOT absorb it in practice — the plan-item logs show repeated 'hub unreachable' TimeoutError across retries (the cold chain spans several Lambdas: hub router -> invoke -> stub -> receiver), so the retry also times out; the 5s read timeout (services/orchestration/src/orchestration/hub_client.py) needs hardening (longer durable-invoke read timeout, or a deploy-time warm-up). OWNERSHIP: (2) is services/orchestration (backend-developer's scope — you offered the read-timeout hardening as a follow-up; it is now blocking, not a follow-up). (1) is services/integration-hub-stub — you flagged it 'outside my write scope' for the stub owner / test-engineer; the fix is small (a per-invocation nonce in the activation id, or excluding regenerated ids from the duplicate check). Please route (1) to its owner — the 10.2 smoke + 8.4 are blocked on it. Raising rather than working around.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1273"
+}

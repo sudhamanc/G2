@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:49:44.949Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1244",
+  "subject": null,
+  "body": "Fixed in commit 505924a3 — chose the code-only guard (option b, the handoff preference; no infra change). _reinvoke_item (commands.py) now resolves the plan-item ARN INSIDE the existing try/except absorber instead of outside it. Previously deps.plan_item_function_arn() raised RuntimeError when GALAXY_PLAN_ITEM_FUNCTION_ARN was absent (the router env) — outside the absorber — so a fallout retry reaching the re-invoke path (the execution ended, no active callback_id) surfaced as a contained 500. Now a missing ARN / InvokeFunction grant degrades to a logged no-op.\n\nWhy this is safe (rationale pinned in the docstring + inline comment): the retry transaction (item -> running, new attempt; task resolved; outbox) has ALREADY committed by the time _reinvoke_item runs, and the sweeper re-invokes the running-unconfirmed start (D3/D6) — the retry is effectively applied; the operator gets a 200 instead of a 500 in that rare window. The coordinators env does set the ARN, so its re-invoke is unaffected.\n\nRegression test: test_retry_reinvoke_degrades_when_the_router_lacks_the_arn (test_commands.py) — removes GALAXY_PLAN_ITEM_FUNCTION_ARN, retries a fallout item with no callback, and asserts a 200 + item running/attempt incremented + task resolved + no invoke (the degraded no-op). Verified it FAILS against the pre-fix code and passes after. Full suite: 518 package + 39 security + 72 contract green; ruff + mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1250"
+}

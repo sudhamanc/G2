@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-12T04:20:54.380Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: durable-execution mechanics — stable-tuple invoke payload for execution-name idempotency; boto3 self-invoke rollover; wait_for_callback + wait_for_condition",
+  "body": "Verified against current AWS docs (Lambda durable-functions guide + SDK reference; Lambda invoke API DurableExecutionName; CDK durableConfig). (1) Execution name <planItemId>-g<executionGeneration>-a<attempt> is the idempotency key via the invoke API's DurableExecutionName: same name+same payload -> idempotent start; same name+different payload -> DurableExecutionAlreadyStartedException; closed+same payload -> existing result. Therefore the invoke payload is the STABLE TUPLE {planItemId, executionGeneration, attempt} only — a per-trigger value (correlation id, timestamp) would break idempotency, so the execution reads everything else from DSQL in load-context. The coordinator catches DurableExecutionAlreadyStartedException as a benign no-op (state guard is the primary defense). (2) Started asynchronously (InvocationType=Event, qualified alias live) — allows up to the 1-year durable limit; sync/ESM would require ExecutionTimeout<=1800s. Durable execution enabled at creation (CDK durableConfig), AWSLambdaBasicDurableExecutionRolePolicy. (3) One active callback per wait carries {kind:result} (hub durable completion via callbackId, ADR-0017) or {kind:control, command} (coordinator/fallout via SendDurableExecutionCallbackSuccess); first wins. (4) Rollover: before each wait cap = 365d - elapsed - 7d margin; if exceeded, persist resume_state + increment execution_generation, boto3 lambda.invoke self (InvocationType=Event, DurableExecutionName g+1, execution role lambda:InvokeFunction on itself), finish rolled_over. (5) Saga compensations = named steps compensate-<stepId> in reverse order. (6) wait_for_condition polls hub /poll at pollInterval until step timeout. Alternatives rejected: payload with correlation id (breaks execution-name idempotency); SDK context.invoke for rollover (it waits for the result — would chain the execution lifetimes); polling-only completion (breaks the callback promise + demo).",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "docs/adr/0020-plan-item-durable-execution-lifecycle.md"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1118"
+}

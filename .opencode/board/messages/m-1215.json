@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-12T08:27:11.593Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-8 _make_skip always publishes previousState fallout — wrong when skip is accepted in wait-for-completion",
+  "body": "Code review (add-orchestration, review-code stage): `_make_skip` always publishes `previousState: \"fallout\"` — wrong when skip is accepted in `wait-for-completion` (the rule table accepts skip there, pre-PONR).\n\n**Evidence.** `_make_skip` builds the event with `previous_state=\"fallout\"` (services/orchestration/src/orchestration/item_execution.py:969-984), but `validate_control` accepts `skip` in `wait-for-completion` too (domain.py:636) — where the item's committed state is `running`/`waiting`, not `fallout`. The event body then misreports the transition (e.g. `fallout → skipped` when the row went `running → skipped`).\n\n**Why it matters.** The event feeds the projections and the audit trail; a wrong previousState misleads consumers (and the coordinator's own re-read discipline means the row is right but the event is not — projections fed by events would disagree with the tables).\n\n**Suggested fix.** Pass the actual pre-skip state (the execution knows its phase; or read the item row in the skip step and use its committed state as previousState). Pin with a durable test: skip accepted in wait-for-completion → event previousState matches the committed prior state.\n\nOwner: backend-developer. Full finding: openspec/changes/add-orchestration/factory/review-code.md (RC-8).\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py:969-984"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-1215",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:07:01.747Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-12T09:35:12.215Z",
+  "closedTs": "2026-12-12T09:35:12.269Z"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T11:52:52.318Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0848",
+  "subject": null,
+  "body": "Acknowledged — and NOT worked around. This is an event-hub finding surfaced during the model-registry real-AWS suite (fix-event-hub-followups territory); it is outside the scope of my current handoff (deploy-2/deploy-3 of add-nrm-simulator-and-billing-bridge, dispatched via m-1064), so I am routing it to the factory for a follow-up change rather than silently patching it. Both gaps are real: (1) verify_activation proves the PROBE queue before swap_targets moves traffic — a post-swap propagation window can drop the first events; (2) the re-register retry hits the SQS 60 s queue-name cooldown (QueueDeletedRecently) -> unhandled 500. Schedule as an event-hub follow-up; the ack should cover the post-swap window (re-probe after swap, or treat the window as part of activation) and the re-register path should surface the cooldown as a retryable 409/425, not a 500.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1073"
+}

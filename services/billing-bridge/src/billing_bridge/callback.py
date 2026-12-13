@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -110,7 +111,14 @@ def verify_callback_signature(
     *, signature: str | None, timestamp: str | None, raw_body: str | None
 ) -> None:
     """Raise :class:`TmfApiError` (401 ``InvalidSignature``) unless the
-    callback carries a valid, fresh, constant-time-verified signature."""
+    callback carries a valid, fresh, constant-time-verified signature.
+
+    ``X-Galaxy-Timestamp`` is accepted as **Unix epoch seconds** (the format
+    the hub's delivery signs with — integration-hub design §4.4, the platform
+    convention the hub's own receiver pins; deploy-2, board m-1063) **or** as
+    ISO 8601 (the format this API's contract documents). The signature covers
+    the exact header value, so accepting two parse formats does not weaken
+    the check; a value that parses as neither is a malformed signature."""
     invalid = TmfApiError(
         TmfErrorKind.AUTHENTICATION,
         reason="InvalidSignature",
@@ -120,14 +128,20 @@ def verify_callback_signature(
         raise invalid
     # The timestamp is part of the signed input; parse it for the replay
     # window (a malformed timestamp is a malformed signature).
+    signed_at_s: float
     try:
-        # Python 3.11+ parses the trailing "Z" natively.
-        signed_at = datetime.fromisoformat(timestamp)
+        # The hub's delivery convention: Unix epoch seconds (integer string).
+        signed_at_s = int(timestamp)
     except ValueError:
-        raise invalid from None
-    if signed_at.tzinfo is None:
-        signed_at = signed_at.replace(tzinfo=UTC)
-    age_s = (datetime.now(UTC) - signed_at).total_seconds()
+        try:
+            # Python 3.11+ parses the trailing "Z" natively.
+            signed_at = datetime.fromisoformat(timestamp)
+        except ValueError:
+            raise invalid from None
+        if signed_at.tzinfo is None:
+            signed_at = signed_at.replace(tzinfo=UTC)
+        signed_at_s = signed_at.timestamp()
+    age_s = time.time() - signed_at_s
     if age_s > CONFIRMATION_REPLAY_WINDOW_S or age_s < -CONFIRMATION_REPLAY_WINDOW_S:
         raise invalid
     expected = hmac.new(

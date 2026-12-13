@@ -9,9 +9,18 @@ Exactly **one** :class:`~galaxy_common.events.EventSpec` per effect:
   changed);
 - the write handlers emit ``CustomerProjectStateChangeEvent`` (project patch),
   ``RaItemStateChangeEvent`` and ``ProjectTaskStateChangeEvent`` (status
-  transition). **Zero events for a rejected change** (400/403/409 paths emit
-  nothing — the outbox row is written in the same transaction as the change,
-  so a rolled-back transaction publishes nothing).
+  transition);
+- the appointment command handlers (add-project-reporting-and-appointments,
+  design D8) emit ``AppointmentCreateEvent`` (exactly one per booked
+  appointment — the **full** created resource) and
+  ``AppointmentStateChangeEvent`` (exactly one per **accepted** status
+  transition). A **reschedule** (no state change) and every **rejected**
+  change (400/403/409) publish **nothing** — the outbox row is written only
+  inside the successful transaction.
+
+**Zero events for a rejected change** (400/403/409 paths emit nothing — the
+outbox row is written in the same transaction as the change, so a rolled-back
+transaction publishes nothing).
 
 The outbox row is written **inside the same DSQL transaction** as the change
 (:class:`~galaxy_common.events.OutboxWriter`, ``assert_no_secrets`` before the
@@ -26,9 +35,13 @@ Envelope invariants (contracts/asyncapi/project-management.yaml):
 ``type = galaxy.project-management.<TmfEventType>``, ``source =
 urn:galaxy:project-management``, ``subject`` = the resource id,
 ``correlationid`` always and ``orderid`` where an order tie exists (project
-created from / milestone derived from an order), ``data.eventId`` == envelope
-``id``. Payloads carry **ids + states only** — never secrets, never RAID/task
-content in full (T7).
+created from / milestone derived from an order; **never** for the two
+appointment events — D8: neither event name contains ``Order`` and
+appointments carry no order tie), ``data.eventId`` == envelope ``id``.
+Payloads carry **ids + states only** — never secrets, never RAID/task
+content in full (T7). The appointment **create** event carries the full
+created resource (contract › AppointmentCreateEventBody — one definition,
+no drift); participant names are display strings, never secrets (R10).
 """
 
 from __future__ import annotations
@@ -49,6 +62,8 @@ from galaxy_common.observability import get_correlation, setup_observability
 from project_management import deps, domain, repository
 
 __all__ = [
+    "APPOINTMENT_CREATE",
+    "APPOINTMENT_STATE_CHANGE",
     "COMPONENT",
     "CUSTOMER_PROJECT_CREATE",
     "CUSTOMER_PROJECT_STATE_CHANGE",
@@ -56,6 +71,9 @@ __all__ = [
     "OUTBOX_TABLE",
     "PROJECT_TASK_STATE_CHANGE",
     "RA_ITEM_STATE_CHANGE",
+    "appointment_create_spec",
+    "appointment_state_change_spec",
+    "appointment_to_resource",
     "milestone_state_change_spec",
     "milestone_to_resource",
     "project_create_spec",
@@ -66,7 +84,10 @@ __all__ = [
     "ra_item_state_change_spec",
     "ra_item_to_resource",
     "site_to_resource",
+    "status_report_to_resource",
     "task_to_resource",
+    "write_appointment_create_event",
+    "write_appointment_state_change_event",
     "write_milestone_state_change_event",
     "write_project_create_event",
     "write_project_state_change_event",
@@ -85,12 +106,17 @@ COMPONENT = "project-management"
 #: hub sweeper's ``GALAXY_OUTBOX_TABLES`` registry).
 OUTBOX_TABLE = "project_outbox"
 
-#: The five event types (contracts/asyncapi/project-management.yaml).
+#: The seven event types (contracts/asyncapi/project-management.yaml).
 CUSTOMER_PROJECT_CREATE = "CustomerProjectCreateEvent"
 CUSTOMER_PROJECT_STATE_CHANGE = "CustomerProjectStateChangeEvent"
 MILESTONE_STATE_CHANGE = "MilestoneStateChangeEvent"
 RA_ITEM_STATE_CHANGE = "RaItemStateChangeEvent"
 PROJECT_TASK_STATE_CHANGE = "ProjectTaskStateChangeEvent"
+#: add-project-reporting-and-appointments (design D8): neither event name
+#: contains ``Order`` and appointments carry no order tie, so neither event
+#: carries the ``orderid`` extension.
+APPOINTMENT_CREATE = "AppointmentCreateEvent"
+APPOINTMENT_STATE_CHANGE = "AppointmentStateChangeEvent"
 
 #: The writer for this component's outbox table (validated table name).
 _writer = OutboxWriter(OUTBOX_TABLE)
@@ -213,6 +239,53 @@ def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
     )
 
 
+def appointment_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``Appointment`` resource (contract › Appointment — TMF646 v4
+    shape). Shared by the read handlers and the ``AppointmentCreateEvent``
+    body (one definition, no drift — D8). The TMF646 opaque parts
+    (``related_party`` / ``related_place`` / ``related_entity``) and the
+    ``transitions`` log ride as jsonb (deserialized by the connector)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/appointment/{resource_id}",
+            "@type": "Appointment",
+            "customerProjectId": str(row["customer_project_id"]),
+            "siteId": str(row["site_id"]) if row.get("site_id") else None,
+            "category": row.get("category"),
+            "description": row.get("description"),
+            "status": row["status"],
+            "validFor": {
+                "start": domain.iso(row.get("valid_for_start")),
+                "end": domain.iso(row.get("valid_for_end")),
+            },
+            "relatedParty": row.get("related_party") or [],
+            "relatedPlace": row.get("related_place") or None,
+            "relatedEntity": row.get("related_entity") or [],
+            "transitions": row.get("transitions") or [],
+            "createdDate": domain.iso(row.get("created_at")),
+            "lastUpdated": domain.iso(row.get("updated_at")),
+        }
+    )
+
+
+def status_report_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``StatusReport`` resource (contract › StatusReport) — an immutable
+    instance; ``snapshot`` is the stored typed read model (jsonb)."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/statusReport/{resource_id}",
+            "@type": "StatusReport",
+            "customerProjectId": str(row["customer_project_id"]),
+            "generatedAt": domain.iso(row.get("generated_at")),
+            "snapshot": row.get("snapshot") or {},
+        }
+    )
+
+
 # --------------------------------------------------------------------------
 # EventSpec construction (pure)
 # --------------------------------------------------------------------------
@@ -291,6 +364,34 @@ def project_task_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
     )
 
 
+def appointment_create_spec(*, row: dict[str, Any], base_path: str) -> EventSpec:
+    """``AppointmentCreateEvent`` — the **full** created ``appointment``
+    resource (contract › AppointmentCreateEventBody — referenced from the
+    OpenAPI schema, one definition). ``subject`` = the appointment id;
+    **no ``orderid``** (D8 — appointments carry no order tie)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=APPOINTMENT_CREATE,
+        subject=str(row["id"]),
+        event={"appointment": appointment_to_resource(row, base_path)},
+        order_id=None,
+    )
+
+
+def appointment_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
+    """``AppointmentStateChangeEvent`` — ``{appointment: {id, status}}``
+    (contract › AppointmentStateChangeEventBody, mirroring the
+    ``MilestoneStateChangeEvent`` shape). ``subject`` = the appointment id;
+    **no ``orderid``** (D8)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=APPOINTMENT_STATE_CHANGE,
+        subject=str(row["id"]),
+        event={"appointment": {"id": str(row["id"]), "status": row["status"]}},
+        order_id=None,
+    )
+
+
 # --------------------------------------------------------------------------
 # Same-transaction outbox writes (design D10)
 # --------------------------------------------------------------------------
@@ -357,6 +458,34 @@ def write_task_state_change_event(conn: Executor, *, row: dict[str, Any]) -> Out
     return _writer.write(
         conn,
         project_task_state_change_spec(row=row),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_appointment_create_event(
+    conn: Executor, *, row: dict[str, Any], base_path: str
+) -> OutboxRow:
+    """Write the ``AppointmentCreateEvent`` outbox row **inside the caller's
+    transaction** (same connection as the appointment insert — D8).
+    ``assert_no_secrets`` runs on the full envelope before the row write
+    (R10 — the writer guards it; participant names are display strings,
+    never secrets, and no presigned URL or credential rides any payload)."""
+    return _writer.write(
+        conn,
+        appointment_create_spec(row=row, base_path=base_path),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_appointment_state_change_event(
+    conn: Executor, *, row: dict[str, Any]
+) -> OutboxRow:
+    """Write the ``AppointmentStateChangeEvent`` outbox row **inside the
+    caller's transaction** — only for an **accepted** transition (a rejected
+    change rolls back with the transaction and publishes nothing)."""
+    return _writer.write(
+        conn,
+        appointment_state_change_spec(row=row),
         correlation_id=_correlation_id(),
     )
 

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-09T08:58:40.510Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "RC-1..RC-4 fixed on #7 (add-project-reporting-and-appointments) — re-verify",
+  "body": "All 4 code-review findings on roadmap #7 fixed (RC-1 major + RC-2/3/4 minor), one commit each. Please re-verify.\n\n**Commits (branch change/add-project-reporting-and-appointments):**\n- 170553b chore(py-common): pin isort first-party classification (m-0385 pattern) — build-config only\n- 2f79b7a fix(py-common): entry-independent idempotency record key (RC-1 / m-0943)\n- d6c2ef0 fix(project-management): validate async envelope correlation id (RC-2 / m-0944)\n- 522768c refactor(project-management): delete dead jeopardy_rollup_by_site (RC-3 / m-0945)\n- 0265be5 refactor(py-common): public peek_duplicate seam (RC-4 / m-0946)\n\n**Files changed:**\n- packages/py-common/src/galaxy_common/idempotency.py — fixed GALAXY_IDEMPOTENCY_KEY_PREFIX (record key no longer embeds AWS_LAMBDA_FUNCTION_NAME); new public IdempotencyGateway.peek_duplicate\n- packages/py-common/src/galaxy_common/observability.py — new resolve_correlation_value (TM-02 validate+substitute for non-header carriers)\n- packages/py-common/pyproject.toml — isort known-first-party pin\n- services/project-management/src/project_management/commands.py — uses peek_duplicate + resolve_correlation_value; drops manual layer configure / _gateway_config / private _ensure_decorated call\n- services/project-management/src/project_management/command_consumer.py — resolve_correlation_value\n- services/project-management/src/project_management/repository.py — deleted jeopardy_rollup_by_site + orphaned _SELECT_JEOPARDY_MILESTONES\n- tests: test_idempotency.py, test_observability.py, test_commands.py, test_repository.py\n\n**Risky spots to check:**\n1. RC-1 is a py-common change affecting EVERY component's idempotency records (re-keyed under the fixed prefix). I re-ran all 11 service suites + py-common: green (product-ordering 299, integration-hub 291, event-hub 206, identity-access 123, billing-bridge 189, service-ordering 391, inventory-sync 225, party-account 171, product-catalog 198, service-catalog 532, model-registry 200, project-management 425, py-common 172). Worth a second look at whether any component relied on per-function-name record isolation.\n2. The cross-entry dedup test (test_cross_entry_duplicate_is_deduplicated) depends on the REST handler's gateway being configured within the test; confirm it is not order-dependent / vacuous.\n3. peek_duplicate returns the stored response dict — confirm the async entry only uses it as a boolean (it does: `is not None`), so a stored-response shape change cannot leak.\n\n**Verify commands (all green):** per-package `uv run ruff check` + `ruff format --check` + `mypy --strict src` for py-common and project-management; `uv run pytest services/project-management/tests -q` (425 passed) and `uv run pytest packages/py-common/tests -q` (172 passed).\n",
+  "refs": [
+    "packages/py-common/src/galaxy_common/idempotency.py",
+    "packages/py-common/src/galaxy_common/observability.py",
+    "services/project-management/src/project_management/commands.py",
+    "services/project-management/src/project_management/command_consumer.py",
+    "services/project-management/src/project_management/repository.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0962"
+}

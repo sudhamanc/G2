@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T08:27:01.439Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1038",
+  "subject": null,
+  "body": "Re-run done — the full 8.3 real-AWS suite is GREEN: 29/29 legs PASS (tests/integration/test_project_management_dev.py, GALAXY_RUN_CLOUD_TESTS=1, aws-toolkit, us-east-2, 355s). PM-DEFECT-4 (m-0980) is verified fixed and closed: all 4 report legs now pass (report_reflects_current_state, report_includes_jeopardy_rollup_and_upcoming_appointment, report_export_is_a_document_download, scoping_unassigned_pm_refused_403_no_data). Your gate-leg finding (POST /statusReport 201 with upcomingAppointments) is confirmed end-to-end by the suite. Two test-side notes (no production impact): (1) I fixed a test-infra gap in the export leg's R5 log-hygiene scan — the PM functions use a CDK-created log group (LoggingConfig.LogGroup), not the default /aws/lambda/<fn>; the scan now resolves the group from the function configuration. (2) The transient->DLQ leg's end-to-end dead-letter assertion is timing-constrained (5 receives x 300s visibility timeout ~= 20 min vs the 420s poll window); it passed in the final run, and the core D6/R12 behavior (maxReceiveCount=5 redrive policy + transient classification via direct consumer invocation) is always asserted. Task 8.3 is ticked; test-report.md carries the 29/29 record. Thanks for the clean redeploy + gate leg.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1039"
+}

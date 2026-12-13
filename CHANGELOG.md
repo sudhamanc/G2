@@ -72,6 +72,166 @@ spec folders (AGENTS.md §2.1).
   `docs/runbooks/intake-routing-and-agreement.md` (rule configuration,
   registry repoint-to-live, troubleshooting); demo
   `docs/demo/add-intake-routing-and-agreement.md`.
+## add-orchestration (2026-12-12)
+
+### Added
+
+- **orchestration** (§2.1 capability — roadmap #6, the catalog-driven
+  orchestration core; new `services/orchestration` component and the new
+  `Galaxy-dev-Orchestration` stack — the repository's **first Lambda Durable
+  Functions** use, ADR-0020):
+  - **Plan building** — each created service order becomes a persisted
+    orchestration plan (the dependency graph of plan items) by expanding each
+    service item's **published** fulfillment-pattern version with the shared
+    pure expander (`galaxy_fulfillment_dsl.expand()` — the same function the
+    catalog dry run uses, so preview and execution cannot drift), including
+    per-site fan-out. Triggered asynchronously from the
+    `ServiceOrderCreateEvent` and synchronously over REST, sharing **one
+    idempotent handler** keyed on the service order id (one plan per service
+    order; a duplicate returns the original and publishes nothing further).
+    **New products need catalog data and patterns, not code.**
+  - **Plan-item durable executions** — one long-lived durable execution per
+    plan item (never one at order level, so orders stay open past 12 months):
+    invoke the target system through the integration hub, wait for a callback
+    with a polling fallback, honour the one-year rollover guard (persist state
+    and restart as a fresh generation `g+1`, `rolled_over` continuation), and
+    run saga compensations in reverse order before PONR. Named-execution
+    idempotency + the coordinator's state guard make duplicate starts
+    structurally impossible.
+  - **Plan coordinator** — a plain, event-driven Lambda (SQS ESM) that starts
+    newly eligible items, rolls plan/order state up from committed rows
+    (OCC-retried, outbox-committed), diffs revisions and cancellations against
+    the running plan (generation increment, PONR-aware), and reports progress
+    upstream. **Events are triggers, not data sources** — every branch re-reads
+    state from DSQL; envelope validation is pinned (TM-ORCH-04).
+  - **Upstream reporting** — orchestration **reports, never writes**, order
+    state: `fulfillmentStatusReport` signals (`firstActivity`, `workComplete`,
+    `workPartial`/`workFailed`, `workMustStop` → `assessmentComplete` →
+    `cancellationConfirmed`) with per-item PONR facts and an `Idempotency-Key`;
+    a `409` is retried via redelivery, never fatal (the owning component's
+    state machine is the authority).
+  - **Amendments and cancellation** — on a revision, diff against the running
+    plan (unchanged items untouched, new items added, pre-PONR items amended or
+    cancelled in place via control callbacks, post-PONR changes realized as
+    follow-on items or rejected with a TMF-shaped report); on cancellation,
+    stop the plan, cancelling pre-PONR items in place and **reporting post-PONR
+    items rather than silently dropping them**.
+  - **Jeopardy and fallout** — jeopardy raised on step timers and a scheduled
+    sweeper (rate 5 min), cleared on recovery, rolled up to plan and order;
+    items that exhaust their step retries become fallout tasks with retry /
+    skip / compensate / cancel actions (idempotent, `Idempotency-Key`
+    required). Retries are layered (durable step retries → SQS redelivery →
+    fallout), never doubled.
+  - **Control-callback validation** — every control callback is re-validated by
+    the execution against its own phase and PONR position on receipt (the PONR
+    TOCTOU rule, TM-ORCH-02); an invalid command is a no-op + audit, never a
+    state change.
+  - **TMF701 exposure** — plans as `processFlow` resources and plan items as
+    `job` resources under `/tmf-api/processFlowManagement/v4` (TMF701 v4,
+    TMF630 conventions), with Galaxy-extension commands (plan-building trigger,
+    amendment, cancellation, hold/unhold, `falloutTask` + actions). **14
+    operations**; reads gated by the new `viewOrchestrationData` Cedar action
+    and commands by `orchestrationCommand` (both fail closed; reads
+    deliberately **not** granted to customerProjectManager — m-1129/TM-ORCH-01).
+  - **Seven events** (`galaxy.orchestration.*`: plan create/state change, item
+    state change, fallout, jeopardy raised/cleared, milestone reached) in the
+    platform convention — CloudEvents 1.0, `source=urn:galaxy:orchestration`,
+    `correlationid` **and** `orderid` always, outbox-committed in the same
+    transaction as the change; status served from event-fed projections, never
+    by querying executions.
+  - **Security** — external-origin data redacted before persistence/logging
+    (TM-ORCH-06); named-Client report grants (never a blanket `principal is
+    Client`, TM-ORCH-05); the cross-stack hub→plan-item callback grant is
+    ARN-only (TM-ORCH-03); the delivery queue follows the producer-trust
+    invariant (m-0919/m-1119).
+
+## add-project-reporting-and-appointments (2026-12-11)
+
+### Added
+
+- **project-management** (§2.1 capability — roadmap #7, additive extension of
+  the delivered customer-project core; `services/project-management`,
+  `Galaxy-dev-ProjectManagement` extended additively — no new stack):
+  - **Appointments (TMF646 v4)** — a TMF630-conformant `appointment`
+    resource under `/tmf-api/projectManagement/v5` (list/get/create/patch),
+    booked against a customer project and optionally one of its sites, with
+    participants, place, category and a required time window. The TMF646
+    lifecycle (`initialized → confirmed → completed | failed`, cancellable
+    before completion) is validated **inside** the DSQL transaction with
+    whole-transaction OCC retry; every accepted transition appends a
+    server-side `{from, to, at, by}` entry and sets its timestamp column.
+    **ADR-0018:** rescheduling (`validFor`/`relatedPlace`/`relatedParty`) is
+    allowed **only while `initialized`** — on `confirmed` it is a clean 409
+    `StateConflict` (cancel-and-rebook is the intended path); terminal states
+    reject any patch. Commands are idempotent under `Idempotency-Key`;
+    `created_by` comes from the verified JWT `sub`, never the payload;
+    `customerProjectId`/`siteId` are non-patchable (mass-assignment 400).
+  - **Project jeopardy roll-up** — `GET /customerProject/{id}/jeopardySummary`:
+    a **read-time aggregation** over #6's milestone jeopardy (no new table, no
+    new event), grouping every milestone in jeopardy with its reason by the
+    site(s) its order covers (multi-site order → milestone under each covered
+    site); entries clear automatically on recovery.
+  - **Exportable status reports** — `POST /statusReport` (Idempotency-Key
+    required) records an **immutable snapshot instance** (project health,
+    per-site progress, milestones, jeopardy roll-up, open RAID, upcoming
+    appointments); regenerating produces a new instance, never a mutation.
+    `POST /statusReport/{id}/export` renders the stored snapshot with
+    **fpdf2 plain-text APIs only** (never `write_html` on untrusted strings;
+    Pydantic length caps on every free-text field) and returns a **presigned
+    GET URL (15-min TTL, single object, never logged)** for the PDF stored
+    under the **server-generated key `project-reports/{projectId}/{reportId}.pdf`**
+    (ids UUID-validated before key construction — no caller-influenced key, no
+    SSRF surface). Re-export is effect-free.
+  - **Async command entry (sync + async on every edge)** — the SQS command
+    queue `project-management-commands` (+ DLQ, `maxReceiveCount` 5, ESM,
+    batch 10, `ReportBatchItemFailures`) and a command-consumer Lambda
+    invoking the **same** handlers the REST router uses through the **shared**
+    principal-scoped idempotency gateway (entry-independent record key). The
+    closed envelope carries `command`/`payload`/`idempotencyKey`/
+    `correlationId`/`principal`; the **R1 trust invariant** (the envelope
+    `principal` is an assertion by a trusted producer — `sqs:SendMessage` is
+    CDK-restricted to trusted internal principals) is stated in `commands.py`
+    and pinned with a test; the consumer **fails closed** on malformed
+    envelopes and makes the **same Cedar decision on every message** (no
+    internal-command shortcut). Permanent outcomes are acked; transient
+    failures redeliver → DLQ after 5.
+  - **Events:** two new `galaxy.project-management.*` types —
+    `AppointmentCreateEvent` (full created resource) and
+    `AppointmentStateChangeEvent` (`{appointment: {id, status}}`) — through
+    the existing `project_outbox`, committed in the same DSQL transaction;
+    envelope invariants: `subject` = the appointment id, `correlationid`
+    always, **no `orderid`** (appointments carry no order tie),
+    `data.eventId` == envelope `id`; a rejected change or a reschedule
+    publishes nothing.
+  - **Scoping extended** to appointments and reports (no new Cedar actions):
+    collection row-filter + per-item `readProjectData`/`manageProjectData`
+    decisions; an unassigned PM gets a clean TMF 403 with **no data** on all
+    nine new operations; fail-closed 503 when the policy service is
+    unavailable.
+  - **Data:** two DSQL tables (`project_appointment`, `project_status_report`;
+    migrations `0021`–`0028`, typed filter/sort columns + `CREATE INDEX ASYNC`,
+    `jsonb` only for opaque payloads) — no existing table changes.
+  - Infrastructure: additive entries to `Galaxy-dev-ProjectManagement` —
+    command queue + DLQ + ESM, command-consumer Lambda + least-privilege role,
+    documents bucket `galaxy-dev-project-management-documents`
+    (`project-reports/` prefix, `autoDeleteObjects`), router env
+    (`DOCUMENTS_BUCKET_NAME`, `REPORT_DOWNLOAD_TTL_SECONDS` default 900) +
+    `project-reports/*` S3 grant. No new stack, no new secret, no VPC, no
+    hourly-charged service; idle cost ≈ $0.
+  - Docs: `services/project-management/README.md` (extended),
+    `docs/demo/add-project-reporting-and-appointments.md`,
+    `docs/runbooks/deploy-dev.md` (§3o #7 extension note, §5 #7 rollback).
+
+### Changed
+
+- **project-management** (planned baseline → delivered): the "Status reports
+  are generated from live data" requirement moves from planned baseline to
+  delivered, exportable behavior (snapshot incl. jeopardy roll-up + upcoming
+  appointments); the assigned-customer scoping requirement is extended to name
+  appointments and reports. The #6 README's "hard #7 boundary" is lifted — the
+  API surface is now 25 operations. Portal screens (#22–23) and the
+  project-status agent (#13) consume the delivered APIs/events/contract
+  without rework.
 
 ## add-project-management-core (2026-12-09)
 

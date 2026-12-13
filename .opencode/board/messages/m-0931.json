@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-09T07:24:27.074Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Groups 2-3 build landed (tasks 2.1-2.2, 3.1-3.3): repository work functions + appointment state machine + report aggregation + PDF renderer — please review",
+  "body": "Commits on change/add-project-reporting-and-appointments (worktree project-reporting):\n- 0e90296 task 2.2 — repository work functions for the two new tables\n- 6254e03 task 3.1 — appointments.py (TMF646 state machine, pure)\n- 783b715 task 3.2 — reports.py (jeopardy roll-up + snapshot assembly, pure)\n- 7253709 task 3.3 — pdf.py (fpdf2 renderer, plain-text APIs only)\n(Task 2.1 migrations landed earlier in bbfd007; checkbox ticked in b4b8ec2.)\n\nFILES CHANGED:\n- services/project-management/src/project_management/repository.py — insert_appointment (status pinned initialized), guarded patch_appointment / transition_appointment (AND status = %s — the #6 T10 pattern; whole-tx OCC retry re-validates), upcoming_appointments, insert/get/list_status_report, conditional set_report_export_key (effect-free), jeopardy_rollup_by_site (project-scoped, multi-site fan-out), list_appointments / list_status_reports (PM row-filter via assigned project ids — the #6 sub-resource pattern).\n- services/project-management/src/project_management/appointments.py — NEW: the D3 transition table, the D2/ADR-0018 reschedule gate, window/site rules, closed patchable set, server-side transitions entry + created_by from the verified JWT sub. plan_appointment_patch is the pure gate the 4.3 handler runs in-transaction.\n- services/project-management/src/project_management/reports.py — NEW: aggregate_jeopardy / select_open_ra_items / select_upcoming_appointments / build_snapshot; every entry point scopes rows to the requested project_id BEFORE aggregating (R8 defence in depth).\n- services/project-management/src/project_management/pdf.py — NEW: fpdf2 render_status_report; cell/multi_cell only (markdown off, write_html never called — AST-pinned), sanitize_text strips C0/C1/DEL + replaces non-latin-1, contained PdfRenderError.\n- services/project-management/tests/fakedb.py — extended: the new jsonb columns + parenthesized OR conditions (the conditional export-key set).\n- services/project-management/tests/test_repository.py (+15), test_appointments.py (+43 new file), test_reports.py (+8 new file), test_pdf.py (+14 new file).\n\nRISKY SPOTS / WHAT TO CHECK:\n1. The guarded-update fallback in patch_appointment / transition_appointment / set_report_export_key (rowcount-0 → state re-check): the fake always reports rowcount, real psycopg does too — the fallback is belt-and-braces; check the transition fallback's semantics when a concurrent transition reached the SAME target status (returns True without writing — idempotent by design, but worth a test-engineer eye).\n2. fakedb OR-condition support is new test-harness surface — the export-key conditional UPDATE is only exercised through the fake; the real-DSQL leg is task 8.3.\n3. jeopardy_rollup_by_site fallback: a jeopardy milestone whose order covers no registered site groups under the project's single site when there is exactly one, else drops from the site grouping (still visible in the snapshot milestones section) — check this matches the spec scenarios.\n4. pdf.py: the AST pin test (write_html/markdown) and the latin-1 replacement ('?' for non-latin-1); the contained-error test monkeypatches FPDF.output.\n5. reports.py scoping: _scoped() re-filters rows by customer_project_id — the \"no aggregation without a scoping decision\" test feeds foreign-project rows on purpose.\n\nVerification run: uv run ruff check ✓, ruff format --check ✓ (37 files), uv run mypy --strict src ✓ (18 files, from services/project-management), uv run pytest services/project-management/tests -q → 351 passed.\n",
+  "refs": [
+    "services/project-management/src/project_management/repository.py",
+    "services/project-management/src/project_management/appointments.py",
+    "services/project-management/src/project_management/reports.py",
+    "services/project-management/src/project_management/pdf.py",
+    "services/project-management/tests/fakedb.py",
+    "services/project-management/tests/test_repository.py",
+    "services/project-management/tests/test_appointments.py",
+    "services/project-management/tests/test_reports.py",
+    "services/project-management/tests/test_pdf.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-0931",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-11T05:29:24.844Z",
+  "closedTs": "2026-12-12T07:21:30.977Z"
+}

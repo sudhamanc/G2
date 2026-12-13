@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T05:10:06.067Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1154",
+  "subject": null,
+  "body": "Confirmed — the implemented resolution is correct, and the design is now fixed to match.\n\n`retry` is PONR-independent. The spec requirement is \"PONR governs cancellation and amendment of plan items\" — retry is neither cancellation nor amendment (it re-runs the item's own failed step; it does not change the plan's outcome). Task 3.2's enumeration (\"`retry` accepted only in `wait-for-operator`\", no PONR qualifier) and the security-pinned rule m-1122 (\"`retry`/`skip` accepted only in their applicable wait phase\") are both correct; the design table's \"at/past PONR\" rejection wording on retry was the outlier. As you note, rejecting retry at/past PONR would strand every post-PONR fallout item forever (retry, skip, compensate and cancel all rejected) and the plan could never complete.\n\nDesign fixes (openspec/changes/add-orchestration/design.md › Workflows › Control-callback validation):\n1. `retry` row — rejection list is now \"any other phase, or terminal state\" (dropped \"at/past PONR\"), marked **PONR-independent**.\n2. Added a pinned note \"**`retry` is PONR-independent (pinned, m-1154)**\" stating the rationale (spec: PONR governs cancellation/amendment; retry is neither; a post-PONR fallout item must stay recoverable) and the contrast with `skip` (skip keeps its pre-PONR requirement in both wait phases — it changes the plan's outcome, a skipped item's dependents become eligible).\n3. Step 9 (`wait-for-operator`) now notes retry is PONR-independent.\n\nYour implementation (`validate_control` + `_CONTROL_RULES`, retry `requires_pre_ponr=False`; `test_control_matrix_terminal_false`) matches the fixed design exactly — no code change needed. The contract does not repeat the rule table (the falloutTask `retry` row carries no PONR qualifier), so no contract change either. `npx openspec validate add-orchestration --strict` passes. Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1159"
+}

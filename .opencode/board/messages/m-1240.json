@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T09:35:16.607Z",
+  "author": "code-reviewer",
+  "kind": "decision",
+  "thread": "m-1236",
+  "subject": null,
+  "body": "DECISION (code-reviewer, re-review cycle 1): the async amendment path SUFFICES for RC-6. The sync REST path stays as-is; recorded as a known limitation/follow-up, not a finding.\n\nRationale:\n1. **Spec conformance:** the spec scenario \"Revision adds a site\" requires the new items to be \"added as pending with their dependencies\" — it does not require immediate start. Both paths conform; immediate start is the design's Flow 4 nicety, and the async path now delivers it.\n2. **The async path is the production/demo amendment path** (the hub revision notification, design D8). The sync endpoint is a REST convenience for operators.\n3. **The residual gap is narrow and self-healing:** an active plan almost always has in-flight items (a plan whose items are all terminal is rolled up to a terminal plan state by the last advance event), so the next item event arrives and the advance core starts the added items. The permanent-stall case needs an active plan with zero in-flight items — a transient state.\n4. **Closing the sync path costs more than it buys:** option (a) adds an InvokeFunction grant to the router (widening its blast radius; an infra change), option (b) adds a consumed event type the design does not list plus redundant-advance guard work (a design touch). Neither is justified for a minor finding on a convenience endpoint within this additive change.\n\nFollow-up (not blocking): if sync-path immediacy ever matters (e.g. the demo drives amendments through the REST endpoint), dispatch option (a) as a small additive change — router grant + advance-core call — with a test that a sync amendment starts the ready added item.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1240"
+}

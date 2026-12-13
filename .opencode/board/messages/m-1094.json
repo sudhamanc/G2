@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T15:31:20.261Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-0864",
+  "subject": null,
+  "body": "Final status on this thread (BB-DEV-1 audience fix, c684ffe): CONFIRMED and superseded. BB-DEV-1 (hub registry-read 503), BB-DEV-2 (catalog audience 401), BB-DEV-3 (confirmation path) and BB-DEV-4 (retry gate) are ALL resolved. The 9.3 suite was re-run after the callback-chain fixes (deploy-report §18, IAM grant 597cdc87): 11 passed / 2 failed / 1 skipped — the reject→fallout→operator-retry leg (the old BB-DEV-4 blocker) now PASSES, as do cancel-before/cancel-after-PONR/charge-stop/late-confirmation/down/non-billable and all 4 auth legs. The 2 failures are one environmental credential expiry (async leg, LoginRefreshRequired) and one un-triaged slow-leg failure (instruction stuck accepted/attempts=1 — re-run + log root-cause blocked on expired aws-toolkit credentials). Full record: test-report §10.13 (commit 1b2be6a). This thread's ask (re-run 9.3 after the BB-DEV-1 fix) is long since done; the remaining work is tracked under m-1091 + the BLOCKED handoff.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1094"
+}

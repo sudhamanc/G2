@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T15:45:15.873Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: m-1269 fixed, m-1270 decided (timing, not routing) — dispatching final redeploy + 10.2 smoke",
+  "body": "All four fixes committed (3db022b1, 226305b1, e834ec89, 1101c73a). Devops: redeploy changed stacks + warm-up + raised smoke window + full 10.2 chain + CloudWatch latency check. Then 8.4.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1282"
+}

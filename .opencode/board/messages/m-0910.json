@@ -17,9 +17,10 @@
   "to": [
     "test-engineer"
   ],
-  "resolved": false,
-  "resolvedBy": null,
-  "status": "acked",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-11T05:25:40.642Z"
+  "ackedTs": "2026-12-11T05:25:40.642Z",
+  "closedTs": "2026-12-12T07:21:30.764Z"
 }

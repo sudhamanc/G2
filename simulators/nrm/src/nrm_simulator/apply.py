@@ -29,9 +29,12 @@ contract's example); the charge is then **activated** (status ``active``,
 ``activatedAt`` set) so the hub's poll status read (``GET /v1/charges/{id}``)
 resolves it — the polling fallback the ``late-confirmation`` scenario
 exercises. The signed callback is the confirmation *notification*, delivered
-after ``callbackDelayMs``. A charge stop moves the charge to ``stopped``
-(``stoppedAt`` set); the stop response **is** the confirmation (sync
-completion).
+after ``callbackDelayMs``; its body is the **vendor charge resource**
+(``{chargeId, status: "active", activatedAt, …}`` — D5a item 3: the hub
+receiver evaluates the operation's ``externalRefPath`` (``$.chargeId``)
+against the payload root and validates the response mapping against it). A
+charge stop moves the charge to ``stopped`` (``stoppedAt`` set); the stop
+response **is** the confirmation (sync completion).
 
 **Lambda mechanics (recorded):** the callback-mode delays are sleeps inside
 the invocation (the simulator has no queue and no M2M client — it is a
@@ -225,17 +228,16 @@ def start_charge(
     # The stored charge is activated (the poll status read resolves it — the
     # `late-confirmation` platform path); the response carries the pending
     # acceptance snapshot (the contract's example).
-    store.put_charge(
-        {
-            "chargeId": charge_id,
-            "status": "active",
-            "billingAccountId": billing_account_id,
-            "orderItemRef": order_item_ref,
-            "chargeStartDate": charge_start_date,
-            "chargeType": charge_type,
-            "activatedAt": now_iso,
-        }
-    )
+    stored_charge: dict[str, Any] = {
+        "chargeId": charge_id,
+        "status": "active",
+        "billingAccountId": billing_account_id,
+        "orderItemRef": order_item_ref,
+        "chargeStartDate": charge_start_date,
+        "chargeType": charge_type,
+        "activatedAt": now_iso,
+    }
+    store.put_charge(stored_charge)
     store.write_record(
         {
             "id": charge_id,
@@ -251,7 +253,14 @@ def start_charge(
     store.put_idempotency_record(idempotency_key, status=201, body=response_body)
 
     # The signed callback (the confirmation notification) — happy and
-    # late-confirmation deliver it after callbackDelayMs.
+    # late-confirmation deliver it after callbackDelayMs. D5a item 3
+    # (BB-DEV-3): the body is the **vendor charge resource** (contract ›
+    # Charge) — the hub receiver evaluates the operation's externalRefPath
+    # (`$.chargeId`) against the payload ROOT and validates the payload
+    # against the response mapping (`startcharge-resp` = {chargeId,
+    # status}). The hub→caller delivery envelope
+    # ({externalRef, confirmationId, result}) is the hub's OWN delivery
+    # shape (delivery.py) and is never sent by a vendor.
     if (
         callback_url
         and callback_sender is not None
@@ -259,18 +268,7 @@ def start_charge(
     ):
         delay_s = callback_delay_ms / 1000.0
         sleep(delay_s)
-        callback_sender(
-            {
-                "externalRef": charge_id,
-                "confirmationId": charge_id,
-                "result": {
-                    "status": "confirmed",
-                    "data": {"chargeId": charge_id, "status": "active"},
-                    "completedAt": _now_iso(),
-                },
-            },
-            delay_s,
-        )
+        callback_sender(_charge_body(stored_charge), delay_s)
 
     return ApplyOutcome(201, response_body)
 

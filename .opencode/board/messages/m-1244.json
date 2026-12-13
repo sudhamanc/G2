@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-12T09:44:15.042Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: router fallout-retry re-invoke path needs GALAXY_PLAN_ITEM_FUNCTION_ARN + InvokeFunction (rare edge case) — verify",
+  "body": "Found while writing services/orchestration/README.md (task 9.1) and verifying the env-var split against infra/lib/orchestration-stack.ts.\n\nObservation: the router Lambda's env (orchestration-stack.ts:321-341) does NOT set GALAXY_PLAN_ITEM_FUNCTION_ARN, and its IAM grants (orchestration-stack.ts:342-390) give it lambda:SendDurableExecutionCallbackSuccess/Failure on the plan-item ARN but NOT lambda:InvokeFunction. However, commands.py (shared by router + coordinator) actOnFalloutTask retry path reaches _reinvoke_item (commands.py:858-860) when the item carries no active callback_id (the execution ended), and _reinvoke_item calls deps.plan_item_function_arn() (commands.py:231) — which raises RuntimeError when the env var is absent (deps.py:227-230), OUTSIDE the try/except that absorbs invoke failures.\n\nReachability: only when the router handles a fallout retry while the item is in 'fallout' AND the execution has ended without an active callback (e.g. the execution crashed after the item fell out but before wait-for-operator created the callback). In the normal case the execution is still waiting (callback_id present) and the router takes the control-callback path (no ARN needed).\n\nImpact (limited): the retry transaction (item -> running, new attempt; task resolved; outbox) commits BEFORE _reinvoke_item, so the item state is correct and the sweeper re-invokes the running-unconfirmed start (D3/D6 safety net) — the retry is effectively applied; the operator just gets a contained 500 instead of a 200 in that rare window.\n\nPossible fixes (owner's call): (a) add GALAXY_PLAN_ITEM_FUNCTION_ARN + lambda:InvokeFunction on the plan-item alias to the router, or (b) guard _reinvoke_item so a missing ARN degrades to a logged no-op (the sweeper reconciles) instead of raising. Flagging for verification — it may be intentional that the router never re-invokes. Not blocking docs; README documents the env split as the stack actually sets it.",
+  "refs": [
+    "services/orchestration/src/orchestration/commands.py",
+    "services/orchestration/src/orchestration/deps.py",
+    "infra/lib/orchestration-stack.ts",
+    "services/orchestration/README.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-orchestration",
+  "stage": "docs",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1244",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-12T09:49:45.014Z"
+}

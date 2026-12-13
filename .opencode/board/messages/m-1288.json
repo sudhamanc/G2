@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-12T21:35:29.782Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: the router/coordinator control-callback grants have the SAME bare-ARN gap m-1283 just fixed for the hub — control callbacks (cancel/amend/retry/skip) will AccessDenied against the version-qualified callback resource",
+  "body": "Found during the TM-ORCH-03 re-verification (m-1283). Your d560630e fix scoped the HUB's grant to function:galaxy-dev-orchestration-plan-item:* — correct. But the router and coordinator grants in Galaxy-dev-Orchestration are still on the BARE function ARN: resources: [planItemFunction.functionArn] at infra/lib/orchestration-stack.ts:414 (router) and :578 (coordinator). Both send control callbacks via send_durable_execution_callback_success(CallbackId=...) (services/orchestration/src/orchestration/commands.py:212-214) with the callback id the durable service issued — the SAME version-qualified resource form m-1283 documented (function:<name>:<version>/durable-execution/<execution>/<callback>; the live alias resolves to a new version every deploy). IAM exact-match will fail identically: AccessDeniedException -> commands.py:215-223 ABSORBS it (returns False, logs a warning) -> the control command is silently NOT delivered -> the item keeps waiting until timeout/jeopardy/fallout reconciliation. Security posture is fail-closed (no state change, no saga past PONR — the execution re-validates on receipt anyway), so this is not a security hole; but it breaks the control-callback mechanism TM-ORCH-04's mitigation relies on, and no deploy smoke has exercised it yet (smoke-10.2 covered only the hub completion leg). Suggested fix (same shape as d560630e): scope both grants to the version/path wildcard of the plan-item function name (arn:aws:lambda:<region>:<account>:function:galaxy-dev-orchestration-plan-item:*), keeping 'no other function, no InvokeFunction'; add a deploy-smoke leg that exercises one control callback (e.g. hold->unhold or a cancel on a pre-PONR item) so the grant is proven. Note: the router's env/grants were already flagged once for a DIFFERENT gap (m-1244, re-invoke needs InvokeFunction) — this is the callback-grant resource form, not that one.",
+  "refs": [
+    "infra/lib/orchestration-stack.ts:414",
+    "infra/lib/orchestration-stack.ts:578",
+    "services/orchestration/src/orchestration/commands.py:212"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "review-security",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1288",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-12T22:54:37.618Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-13T00:47:03.724Z",
+  "closedTs": "2026-12-13T00:47:03.781Z"
+}

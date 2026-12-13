@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-12T05:05:29.807Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "TM-ORCH-02 rule table: retry 'at/past PONR' rejection contradicts task text + m-1122 — implemented retry as PONR-independent",
+  "body": "Design › Workflows › Control-callback validation pins retry's rejection list as 'any other phase, at/past PONR, or terminal state'. But task 3.2's own enumeration says 'retry accepted only in wait-for-operator' (no PONR qualifier), and the security-pinned rule (board m-1122) says 'retry/skip accepted only in their applicable wait phase' — also no PONR condition on retry. The spec requirement is 'PONR governs cancellation and amendment of plan items' — retry is neither cancellation nor amendment. Consequence of the design-table wording as written: a post-PONR item in fallout could never be retried, skipped, compensated or cancelled (all four rejected at/past PONR) — stuck forever, plan never completes. RESOLUTION PROCEEDED (non-blocking): validate_control implements retry as accepted in wait-for-operator regardless of PONR position (task text + m-1122); cancel/compensate/amend/skeep keep the pre-PONR requirement. See services/orchestration/src/orchestration/domain.py validate_control + _CONTROL_RULES (retry requires_pre_ponr=False) and the matrix test test_control_matrix_terminal_false. Please reconcile the design table's retry row (drop 'at/past PONR' from its rejection list, or state the intended post-PONR-fallout recovery path). Code is committed and green either way; this is a design-doc reconciliation, not a build blocker.",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md",
+    "openspec/changes/add-orchestration/tasks.md",
+    "services/orchestration/src/orchestration/domain.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1154",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T05:10:06.137Z"
+}

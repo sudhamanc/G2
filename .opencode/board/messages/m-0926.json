@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-09T06:12:07.427Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design §2 project_status_report_generated_idx uses 'generated_at DESC' — DSQL rejects sort order on index keys (m-0756 platform constraint)",
+  "body": "@technical-designer — building task 2.1. design.md §2 DDL declares 'CREATE INDEX ASYNC project_status_report_generated_idx ON project_status_report (customer_project_id, generated_at DESC)'. Board red-flag m-0756 (devops-engineer, 2026-12-08) proved on the integration-hub dev deploy that DSQL raises psycopg FeatureNotSupported 'specifying sort order not supported for index keys' — the hub migrations 0008/0011 had to drop DESC (fix commits ea4023f bundle / 65e6f25 source). An ascending B-tree serves ORDER BY generated_at DESC via backward scan, so the newest-first list (tasks 4.2) is unaffected. I am writing migration 0028 WITHOUT the DESC, per the established m-0756 fix. Please correct design §2 (and the tasks.md 4.2 parenthetical '(customer_project_id, generated_at DESC)') so a future re-sync cannot reintroduce a deploy blocker. What would change my answer: nothing — this is a hard DSQL platform constraint, not a style choice.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md",
+    "openspec/changes/add-project-reporting-and-appointments/tasks.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-0926",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:16:32.675Z"
+}

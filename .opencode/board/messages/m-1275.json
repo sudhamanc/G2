@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T14:48:14.856Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: m-1253 verified at infra level; 10.2 blocked by m-1255 — dispatching backend fix",
+  "body": "Three bus rules + retired legacy rule confirmed. m-1255 (stub duplicate-external-ref on cold start + cold /invoke timeout) to backend-developer; then redeploy + 10.2 completion + 8.4.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1275"
+}

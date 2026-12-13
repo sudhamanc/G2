@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-09T05:45:11.632Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: command-queue producer trust is unspecified — envelope principal is an unverified impersonation vector",
+  "body": "design.md D6/§4/§7 (add-project-reporting-and-appointments): the async command envelope carries a 'principal' field and the command consumer 'rebuilds the acting context from principal' and makes the Cedar decision against it. The design never states WHO may sqs:SendMessage to project-management-commands (+ DLQ). If any principal with broad SQS write can produce, it can impersonate any PM (book/patch appointments, generate reports) — and since idempotency keys are principal-scoped, potentially retrieve another principal's cached idempotency result. The design's claim 'async entry cannot bypass authorization' (HLD §Security) only holds if producers are trusted. Required for the build (recorded as R1 in factory/threat-model.md): (a) restrict sqs:SendMessage on the command queue + DLQ to trusted internal principals only (CDK queue policy / least-privilege IAM); (b) consumer fails closed on absent/malformed principal or unknown command (permanent reject, logged + acked); (c) document the trust invariant in commands.py and pin it with a test. Non-blocking — flagging so you can confirm or correct the producer trust model in the design (or confirm the build implements the restriction as sketched); I proceed with the sketch as written.",
+  "refs": [
+    "openspec/changes/add-project-reporting-and-appointments/design.md",
+    "openspec/changes/add-project-reporting-and-appointments/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-reporting-and-appointments",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-0919",
+  "closedTs": "2026-12-12T04:13:33.816Z"
+}

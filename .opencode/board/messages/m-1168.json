@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T05:42:37.174Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration build: group 4 PASS — dispatching group 5 (events)",
+  "body": "Group 4 verified (434 tests). Group 5 (5.1) to backend-developer; m-1166 routed to technical-designer; group 6 follows.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1168"
+}

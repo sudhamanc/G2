@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-12T04:22:48.106Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-ORCH-03 the hub's durable-completion IAM grant on the plan-item function is not pinned anywhere",
+  "body": "design.md Migration Plan step 5 + Security/IAM table: the hub honors callbackId and completes durable waits in durable mode (ADR-0017), which requires the hub's execution role to hold lambda:SendDurableExecutionCallbackSuccess/Failure on the orchestration plan-item function ARN (a cross-stack grant: the hub role writing to orchestration's function). Neither the Migration Plan's additive IntegrationHub entry nor the IAM table lists it. Without it the durable-completion path fails at deploy/runtime; with an unpinned grant there is a risk of it being scoped too broadly. Required: pin the grant in the design (hub role -> SendDurableExecutionCallback* on Galaxy-dev-Orchestration plan-item function ARN only, additive IntegrationHub entry) so devops-engineer implements it cdk-nag-clean. Owner: technical-designer (design); devops-engineer (CDK).",
+  "refs": [
+    "openspec/changes/add-orchestration/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-orchestration",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1123",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-12T04:27:20.206Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-12T04:28:23.707Z",
+  "closedTs": "2026-12-12T04:28:23.774Z"
+}

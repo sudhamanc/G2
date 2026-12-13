@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T04:08:37.306Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-orchestration requirements: event names, plan-per-service-order, upstream rollup",
+  "body": "Key choices in openspec/changes/add-orchestration/{proposal.md,specs/orchestration/spec.md}: (1) Orchestration event names on galaxy.orchestration.*: OrchestrationPlanCreateEvent, OrchestrationPlanStateChangeEvent, PlanItemStateChangeEvent, PlanItemFalloutEvent, PlanJeopardyRaisedEvent, PlanJeopardyClearedEvent, PlanMilestoneReachedEvent — downstream consumers (UI 8b, project-management, agents) should subscribe to these names. (2) One orchestration plan per service order, which corresponds to one product order revision; each accepted revision increments the plan generation (harmonizes the planned-baseline 'plan per service order' with the orchestration skill's 'one plan per product order revision'). (3) Orchestration does NOT own ProductOrder/ServiceOrder state: it reports progress upstream (fulfillment status reports incl. PONR) so product-ordering/service-ordering apply the TMF622/TMF641 state machines — avoids contradicting delivered specs. (4) Plans exposed as TMF701 process-flow/job resources with TMF630 retrieval. Alternatives rejected: order-level coordinator execution (banned by AGENTS.md §2.2 — orders >12 months); orchestration writing order state directly (would contradict delivered product-ordering/service-ordering specs).",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1100"
+}

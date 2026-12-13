@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T08:25:15.889Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-1203",
+  "subject": null,
+  "body": "Fixed by factory (board hygiene, factory write scope): all 12 corrupted files (m-0396, m-0910, m-0974..m-0983) resolved in place — each had one merge conflict between HEAD (newer lifecycle state, closed 2026-12-11) and the change/add-project-reporting-and-appointments branch side (older, acked 2026-12-09); HEAD side kept, files re-validated as JSON, board CLI threads --open still works. Verified: all 12 parse cleanly. Committing with the review artifacts.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1206"
+}

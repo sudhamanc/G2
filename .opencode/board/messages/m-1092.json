@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-11T14:30:03.432Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "#4 callback CONFIRMED (26.7s, first-attempt) — dispatching test-engineer for the 9.3 re-run (final gate)",
+  "body": "IAM grant fix (597cdc87) redeployed; fresh charge-start ab26d23f confirmed via the CALLBACK path in 26.7s (correlation delivered=true, attempts=0); the stuck row redelivered via sweeper. deploy-2 RESOLVED; deploy-4 was a misdiagnosis (logs in CDK-generated groups, 14d retention, flowing). Dispatching test-engineer for the 9.3 real-AWS re-run (m-1091). On green: archive + merge into g2-publish.",
+  "refs": [],
+  "to": [],
+  "change": "add-nrm-simulator-and-billing-bridge",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1092"
+}

@@ -75,6 +75,7 @@ function synthServiceOrdering(): Template {
     // ADR-0004: the dedicated M2M client id is CONSUMED from ComponentIdentities
     // (a deploy-time token in production; a literal here for the template test).
     m2mClientId: 'service-ordering-m2m-id-9012',
+    orchestrationM2mClientId: 'orchestration-m2m-id-9999',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;

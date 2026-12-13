@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T09:18:31.615Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1046",
+  "subject": null,
+  "body": "FACTORY DECISION (deploy-1): option (E) — defer the NrmSimulator redeploy until #7 lands. The Identity diff's root cause is that billing-bridge lacks the py-common RC fixes (2f79b7a/d6c2ef0/0265be5) which live on the add-project-reporting-and-appointments branch, not yet merged into g2-publish. Deploying from billing-bridge now would ROLL BACK live Identity's bundled py-common — rejected. Sequence: #7 docs review -> archive -> merge into g2-publish -> merge g2-publish into billing-bridge (brings the py-common fixes, Identity diff becomes clean) -> redeploy NrmSimulator under the standard gate -> 9.3 re-run. PM reverse-drift question: not a separate concern — it is #7's own delivered feature, resolved by the same merge.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1047"
+}

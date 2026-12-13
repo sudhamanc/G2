@@ -74,8 +74,10 @@ function synthProductOrdering(): Template {
     // orders with its own dedicated M2M token.
     serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
     // add-project-management-core (PM-DEFECT-2 / board m-0913): the
-    // project-management M2M client id joins the audience (additive).
-    projectManagementM2mClientId: 'project-management-m2m-id-3456',
+    // project-management M2M client id joins the audience — the PM event-fed
+    // consumer reads product orders with its own dedicated M2M token.
+    projectManagementM2mClientId: 'project-management-m2m-id-5678',
+    orchestrationM2mClientId: 'orchestration-m2m-id-9999',
     // add-intake-routing-and-agreement task 7.1: the IntegrationHub ApiUrl
     // output (GALAXY_HUB_URL — the agreement client's hub /invoke seam).
     hubApiUrl: 'https://hub-api.example.com',
@@ -262,6 +264,12 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('cpq-simulator-m2m-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('service-ordering-m2m-id-9012');
+    // PM-DEFECT-2 (board m-0913): the project-management M2M client id is in
+    // the audience — the PM consumer's order read-back must pass validation.
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('project-management-m2m-id-5678');
+    // add-orchestration: orchestration's cross-component order read-back
+    // (the plan-build trigger re-read; ADR-0015) must pass validation too.
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('orchestration-m2m-id-9999');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_CATALOG_API_URL).toBe(

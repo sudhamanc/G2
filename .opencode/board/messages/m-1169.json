@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T05:43:49.818Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1164",
+  "subject": null,
+  "body": "FIXED in dd8256d8 (branch change/add-nrm-simulator-and-billing-bridge). Two layers, per the handoff's preferred approach: (1) SOURCE — new galaxy_common.jsonsafe.json_safe coerces Decimal→int (integral) / float recursively; CorrelationStore.get and scan_undelivered now coerce at the DynamoDB read boundary, so EVERY echo path is JSON-safe at the source: poll step 2a (poll.py:62-69), the receiver's completion read → route_completion, the delivery sweeper, and the late-registration adoption in invoke. (2) DEFENSE-IN-DEPTH — tmf_handler's _proxy json.dumps now carries default=json_default (Decimal→number; any other non-serializable type still raises so bugs surface), covering every service's HTTP responses incl. DSQL NUMERIC Decimals; delivery._delivery_body and the durable callback payload json.dumps also carry default=json_default. TESTS (all fail against pre-fix behaviour with the exact production TypeError): test_poll.py::test_poll_step2a_echoes_stored_result_data_json_safely (raw moto item proves Decimal at the DynamoDB level; run_poll step 2a returns int/float; envelope serializes), test_correlation_ratelimit.py::test_reads_coerce_decimal_numbers_to_json_safe (get + scan_undelivered), test_delivery.py::test_delivery_body_with_decimal_numbers_is_json_safe (raw-row body + sweeper scan→route_completion signed POST) and ::test_durable_callback_payload_with_decimal_numbers_is_json_safe, py-common tests/test_jsonsafe.py (json_safe/json_default units + handler serializes a Decimal body 200, not 500). Suites green: integration-hub 298 passed, py-common 181 passed, billing-bridge 193 passed; ruff check + format --check + mypy --strict clean on both packages. NOT redeployed (per handoff) — devops redeploys IntegrationHub, then please re-run the 9.3 slow leg.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1169"
+}

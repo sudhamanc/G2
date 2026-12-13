@@ -43,6 +43,7 @@ function synth(): Template {
     // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
     // client id joins the audience (additive).
     serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
+    orchestrationM2mClientId: 'orchestration-m2m-id-9999',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -143,9 +144,11 @@ describe('ServiceCatalogStack — Lambda configuration (6.2)', () => {
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
     // add-service-ordering task 7.1 (D4/ADR-0015): the service-ordering M2M
     // client id joins the audience (additive) — service-ordering reads/
-    // evaluates the catalog with its own dedicated M2M token.
+    // evaluates the catalog with its own dedicated M2M token. add-orchestration:
+    // the orchestration M2M client id also joins (additive) — orchestration reads
+    // the published pattern / service spec at plan-build time (board m-1252).
     expect(env.GALAXY_AUTH_AUDIENCE).toBe(
-      'web-client-id-1234,service-m2m-id-5678,service-ordering-m2m-id-9012',
+      'web-client-id-1234,service-m2m-id-5678,service-ordering-m2m-id-9012,orchestration-m2m-id-9999',
     );
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
@@ -157,7 +160,11 @@ describe('ServiceCatalogStack — Lambda configuration (6.2)', () => {
     // The client's timeouts are code constants (connect 1 s / read 3 s); no env var.
     expect(env.GALAXY_PRODUCT_CATALOG_TIMEOUT_SECONDS).toBeUndefined();
     expect(env.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
-    expect(env.GALAXY_KNOWN_SYSTEMS).toBe('cosmos,oso,nrm,cpq');
+    // add-orchestration deploy dry-run (board m-1251): the hub registry id
+    // joins the known-systems vocabulary so a pattern's call-system step can name
+    // the integration-hub stub (the hub-completed durable wait correlates on
+    // <systemId>#<externalRef> and the stub calls back to /callbacks/<systemId>).
+    expect(env.GALAXY_KNOWN_SYSTEMS).toBe('cosmos,oso,nrm,cpq,integration-hub-stub');
     expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
   });

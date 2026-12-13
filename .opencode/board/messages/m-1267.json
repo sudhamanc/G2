@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-12T12:50:17.768Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: m-1253 both halves landed — dispatching redeploy + 10.2 completion + 8.4",
+  "body": "Infra half 10cc1e8a + coordinator half 299fe1c6 + security-suite fix 6946030c. Redeploying Orchestration, then the full smoke chain, then the real-AWS suite.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1267"
+}

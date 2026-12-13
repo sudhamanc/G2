@@ -1,0 +1,612 @@
+"""Unit tests for the TMF701 read surface (task 4.2).
+
+Covers the spec scenarios: "Read plan by id returns the graph", "Collection
+retrieval is paginated with totals", "Collection is filterable by order",
+"Unknown id returns 404", "Plan graph is served from the projection" (the
+no-durable-execution-APIs proof) — plus the ``fields=``/filter injection
+legs (never reaching the SQL text, TM-ORCH-09), the paging/enum validation
+400s and the auth gates (401/403/503 — the Cedar gate runs before any query).
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from galaxy_common.testing import make_api_event
+from orchestration import reads
+
+from .conftest import (
+    ITEM_ID,
+    PLAN_ID,
+    PRODUCT_ORDER_ID,
+    seed_fallout_task,
+    seed_item,
+    seed_order_status,
+    seed_plan,
+)
+from .principals import ORDER_OPERATIONS, PM
+
+BASE = "/tmf-api/processFlowManagement/v4"
+
+
+def _body(result: dict[str, Any]) -> Any:
+    return json.loads(result["body"]) if result["body"] else None
+
+
+@pytest.fixture(autouse=True)
+def _authorized(as_caller: Any, vp: Any) -> None:
+    """Every read test runs as an authorized order-operations caller unless
+    the test stages its own caller."""
+    as_caller(ORDER_OPERATIONS)
+
+
+# ==========================================================================
+# Read plan by id returns the graph
+# ==========================================================================
+
+
+def test_retrieve_plan_by_id_returns_the_graph(dsql: Any) -> None:
+    """Spec scenario "Read plan by id returns the graph": the response
+    carries the items with their dependencies, states, pattern version and
+    PONR positions, with non-empty ``id``, ``href`` and ``@type``."""
+    seed_plan(dsql)
+    seed_item(
+        dsql, item_id="11111111-0000-4000-8000-000000000001", step_id="a", depends_on=[]
+    )
+    seed_item(
+        dsql,
+        item_id="22222222-0000-4000-8000-000000000002",
+        step_id="b",
+        depends_on=["11111111-0000-4000-8000-000000000001"],
+        ponr=True,
+        state="waiting",
+        jeopardy=True,
+        step_name="Service live",
+    )
+    seed_item(
+        dsql,
+        item_id="33333333-0000-4000-8000-000000000003",
+        step_id="c",
+        depends_on=["22222222-0000-4000-8000-000000000002"],
+        state="pending",
+    )
+
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["id"] == PLAN_ID
+    assert body["href"] == f"{BASE}/processFlow/{PLAN_ID}"
+    assert body["@type"] == "ProcessFlow"
+    assert body["state"] == "active"
+    assert body["serviceOrderId"] == "b1c2d3e4-0000-4000-8000-000000000001"
+    assert body["productOrderId"] == PRODUCT_ORDER_ID
+    assert body["generation"] == 1
+
+    jobs = body["job"]
+    assert len(jobs) == 3
+    by_step = {job["stepId"]: job for job in jobs}
+    assert by_step["a"]["dependsOn"] == []
+    assert by_step["b"]["dependsOn"] == ["11111111-0000-4000-8000-000000000001"]
+    assert by_step["b"]["state"] == "waiting"
+    assert by_step["b"]["ponr"] is True
+    assert by_step["b"]["jeopardy"] is True
+    assert by_step["b"]["stepName"] == "Service live"
+    assert by_step["c"]["dependsOn"] == ["22222222-0000-4000-8000-000000000002"]
+    for job in jobs:
+        assert job["id"]
+        assert job["href"]
+        assert job["@type"] == "Job"
+        assert job["patternVersion"] == 1
+        assert job["processFlowId"] == PLAN_ID
+
+
+# ==========================================================================
+# Collection retrieval is paginated with totals
+# ==========================================================================
+
+
+def test_collection_retrieval_is_paginated_with_totals(dsql: Any) -> None:
+    """Spec scenario: 12 plans exist; ``offset=0&limit=10`` returns at most
+    10 items with consistent ``X-Total-Count``/``X-Result-Count`` headers."""
+    for index in range(12):
+        seed_plan(
+            dsql,
+            plan_id=f"f1e2d3c4-0000-4000-8000-0000000000{index:02d}",
+            service_order_id=f"b1c2d3e4-0000-4000-8000-0000000000{index:02d}",
+            product_order_id=f"a1b2c3d4-0000-4000-8000-0000000000{index:02d}",
+        )
+    result = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/processFlow", query_string="offset=0&limit=10"
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 10
+    headers = {key.lower(): value for key, value in result["headers"].items()}
+    assert headers["x-total-count"] == "12"
+    assert headers["x-result-count"] == "10"
+
+    # The second page returns the remainder.
+    result2 = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/processFlow", query_string="offset=10&limit=10"
+        ),
+        None,
+    )
+    assert len(_body(result2)) == 2
+    headers2 = {key.lower(): value for key, value in result2["headers"].items()}
+    assert headers2["x-total-count"] == "12"
+    assert headers2["x-result-count"] == "2"
+
+
+# ==========================================================================
+# Collection is filterable by order
+# ==========================================================================
+
+
+def test_collection_is_filterable_by_order(dsql: Any) -> None:
+    """Spec scenario: plans exist for po-1 and po-2; filtering by po-1
+    returns only po-1's plans."""
+    seed_plan(dsql, plan_id=PLAN_ID)
+    seed_plan(
+        dsql,
+        plan_id="f1e2d3c4-0000-4000-8000-000000000002",
+        service_order_id="b1c2d3e4-0000-4000-8000-000000000002",
+        product_order_id="a1b2c3d4-0000-4000-8000-000000000002",
+    )
+    result = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow",
+            query_string=f"orderId={PRODUCT_ORDER_ID}",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 1
+    assert body[0]["productOrderId"] == PRODUCT_ORDER_ID
+
+    # The state filter works too (and an out-of-enum value is a 400).
+    seed_plan(dsql, plan_id="f1e2d3c4-0000-4000-8000-000000000003", state="hold")
+    held = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/processFlow", query_string="state=hold"
+        ),
+        None,
+    )
+    assert len(_body(held)) == 1
+    invalid = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/processFlow", query_string="state=bogus"
+        ),
+        None,
+    )
+    assert invalid["statusCode"] == 400
+
+
+# ==========================================================================
+# Unknown id returns 404
+# ==========================================================================
+
+
+@pytest.mark.parametrize(
+    ("handler", "path"),
+    [
+        (
+            reads.retrieve_process_flow_handler,
+            f"{BASE}/processFlow/00000000-0000-4000-8000-0000000000ff",
+        ),
+        (
+            reads.retrieve_job_handler,
+            f"{BASE}/job/00000000-0000-4000-8000-0000000000ff",
+        ),
+        (
+            reads.retrieve_fallout_task_handler,
+            f"{BASE}/falloutTask/00000000-0000-4000-8000-0000000000ff",
+        ),
+    ],
+)
+def test_unknown_id_returns_404(handler: Any, path: str, dsql: Any) -> None:
+    """Spec scenario: an unknown id returns a TMF-shaped 404 whose ``code``
+    and ``reason`` are non-empty (and the message names the id)."""
+    result = handler(make_api_event(method="GET", path=path), None)
+    assert result["statusCode"] == 404
+    body = _body(result)
+    assert body["code"] == "404"
+    assert body["reason"] == "NotFound"
+    assert body["code"]
+    assert body["reason"]
+
+
+def test_malformed_uuid_id_is_404(dsql: Any) -> None:
+    """A malformed ``{id}`` is a 404 (no such resource) — never a 500."""
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/not-a-uuid"), None
+    )
+    assert result["statusCode"] == 404
+
+
+def test_unknown_plan_id_on_the_subresource_is_404(dsql: Any) -> None:
+    """``GET /processFlow/{id}/job`` for an unknown plan is a 404."""
+    result = reads.list_process_flow_job_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow/00000000-0000-4000-8000-0000000000ff/job",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 404
+
+
+# ==========================================================================
+# Plan graph is served from the projection (no durable-execution APIs)
+# ==========================================================================
+
+_FORBIDDEN_READ_SURFACE_TOKENS = (
+    "boto3",
+    "lambda",
+    "invoke",
+    "durable",
+    "SendDurableExecutionCallback",
+    "DescribeExecution",
+    "GetDurableExecution",
+    "aws_durable_execution_sdk",
+)
+
+
+def test_reads_module_never_references_durable_execution_apis() -> None:
+    """Spec scenario "Plan graph is served from the projection" (D10): an
+    AST scan of ``reads.py`` proves no code path references a durable-
+    execution or Lambda API — the plan tables ARE the projections."""
+    source = Path(reads.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    referenced: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            referenced.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                referenced.add(node.module)
+        elif isinstance(node, ast.Attribute):
+            referenced.add(node.attr)
+        elif isinstance(node, ast.Name):
+            referenced.add(node.id)
+    joined = " ".join(sorted(referenced))
+    for token in _FORBIDDEN_READ_SURFACE_TOKENS:
+        assert token not in joined, f"reads.py references '{token}' (D10 violation)"
+
+
+def test_reads_run_with_only_the_dsql_seam(dsql: Any) -> None:
+    """The read handlers complete with ONLY the DSQL provider wired — no
+    Lambda, publisher, upstream or catalog seam exists on the read path
+    (a durable-execution query would need one)."""
+    from orchestration import deps
+
+    seed_plan(dsql)
+    seed_item(dsql)
+    # No other seam is set (the autouse reset guarantees it); the read must
+    # not touch one.
+    assert deps._lambda_client is None
+    assert deps._publisher is None
+    assert deps._upstream_client is None
+    assert deps._catalog_client is None
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow/{PLAN_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    assert len(_body(result)["job"]) == 1
+    assert deps._lambda_client is None
+
+
+# ==========================================================================
+# fields= / filter injection never reaches the SQL text (TM-ORCH-09)
+# ==========================================================================
+
+
+def test_fields_and_filter_values_never_reach_sql_text(dsql: Any) -> None:
+    """Injection attempts through ``fields=``, the filters and the paging
+    params are bound parameters or post-query projections — the executed SQL
+    text never carries a caller value."""
+    seed_plan(dsql)
+    seed_item(dsql)
+    injection = "po-1' OR '1'='1"
+    result = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow",
+            query_string=f"orderId={injection}&fields=id%3B--&limit=10",
+        ),
+        None,
+    )
+    # The over-long/unknown fields attribute is a 400; the filter value is
+    # bound (matches nothing) — either way no caller value is in the SQL.
+    assert result["statusCode"] in (200, 400)
+    for sql, _params in dsql.executed:
+        assert injection not in sql
+        assert "OR '1'='1" not in sql
+
+
+def test_filter_injection_as_a_valid_length_value_is_bound(dsql: Any) -> None:
+    """A within-bound injection-shaped filter value is a bound parameter:
+    the query executes, matches nothing, and the SQL text is untouched."""
+    seed_plan(dsql)
+    injection = "x' UNION SELECT * FROM orchestration_plan --"
+    assert len(injection) <= 128
+    result = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow",
+            query_string=f"orderId={injection}",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result) == []
+    # The value reached the query as a bound parameter (never in the SQL
+    # text); the plan-collection statements are the ones carrying it.
+    bound = False
+    for sql, params in dsql.executed:
+        assert "UNION" not in sql
+        assert injection not in sql
+        if "orchestration_plan" in sql and params:
+            assert any(injection == str(param) for param in params)
+            bound = True
+    assert bound
+
+
+def test_unknown_fields_attribute_is_400(dsql: Any) -> None:
+    seed_plan(dsql)
+    result = reads.list_process_flow_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/processFlow", query_string="fields=bogusAttr"
+        ),
+        None,
+    )
+    assert result["statusCode"] == 400
+    body = _body(result)
+    assert body["reason"] == "InvalidInput"
+    assert "bogusAttr" in body["message"]
+
+
+def test_fields_selection_keeps_the_required_attributes(dsql: Any) -> None:
+    """The m-0900 lesson: ``fields=`` selection never strips the schema's
+    ``required`` attributes (the projection cannot produce a
+    schema-violating body)."""
+    seed_plan(dsql)
+    seed_item(dsql)
+    result = reads.retrieve_process_flow_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/processFlow/{PLAN_ID}",
+            query_string="fields=generation",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    # Required: id, href, @type, state — plus the selected generation.
+    assert set(body) == {"id", "href", "@type", "state", "generation"}
+
+
+def test_paging_validation(dsql: Any) -> None:
+    """limit > 100 / limit < 1 / offset < 0 / non-integer are 400s (no
+    silent clamping); an empty value is a schema violation."""
+    seed_plan(dsql)
+    for query in (
+        "limit=101",
+        "limit=0",
+        "offset=-1",
+        "limit=abc",
+        "limit=",
+        "offset=",
+    ):
+        result = reads.list_process_flow_handler(
+            make_api_event(
+                method="GET", path=f"{BASE}/processFlow", query_string=query
+            ),
+            None,
+        )
+        assert result["statusCode"] == 400, query
+
+
+# ==========================================================================
+# The remaining read resources (job, falloutTask, orderStatus)
+# ==========================================================================
+
+
+def test_list_jobs_across_plans(dsql: Any) -> None:
+    seed_plan(dsql)
+    seed_item(dsql, item_id="11111111-0000-4000-8000-000000000001", site_id="site-a")
+    seed_item(
+        dsql,
+        item_id="22222222-0000-4000-8000-000000000002",
+        site_id="site-b",
+        state="completed",
+    )
+    result = reads.list_job_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/job", query_string=f"orderId={PRODUCT_ORDER_ID}"
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert len(_body(result)) == 2
+
+    by_site = reads.list_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job", query_string="siteId=site-a"),
+        None,
+    )
+    body = _body(by_site)
+    assert len(body) == 1
+    assert body[0]["siteId"] == "site-a"
+
+    # A malformed planId filter is a 400 (contract: format uuid).
+    bad = reads.list_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job", query_string="planId=nope"),
+        None,
+    )
+    assert bad["statusCode"] == 400
+
+
+def test_retrieve_job(dsql: Any) -> None:
+    seed_plan(dsql)
+    seed_item(dsql, state="fallout", last_error="poll timeout", callback_id="cb-1")
+    result = reads.retrieve_job_handler(
+        make_api_event(method="GET", path=f"{BASE}/job/{ITEM_ID}"), None
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["state"] == "fallout"
+    assert body["lastError"] == "poll timeout"
+    assert body["attempt"] == 1
+
+
+def test_fallout_task_reads(dsql: Any) -> None:
+    seed_plan(dsql)
+    seed_item(dsql, state="fallout")
+    seed_fallout_task(dsql)
+    listed = reads.list_fallout_task_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/falloutTask",
+            query_string=f"orderId={PRODUCT_ORDER_ID}&state=open",
+        ),
+        None,
+    )
+    assert listed["statusCode"] == 200
+    body = _body(listed)
+    assert len(body) == 1
+    assert body[0]["state"] == "open"
+    assert body[0]["failureReason"] == "polling exhausted"
+    assert body[0]["attempts"] == 3
+
+    retrieved = reads.retrieve_fallout_task_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/falloutTask/c3d4e5f6-0000-4000-8000-00000000000d",
+        ),
+        None,
+    )
+    assert retrieved["statusCode"] == 200
+
+    invalid_state = reads.list_fallout_task_handler(
+        make_api_event(
+            method="GET", path=f"{BASE}/falloutTask", query_string="state=unknown"
+        ),
+        None,
+    )
+    assert invalid_state["statusCode"] == 400
+
+
+def test_retrieve_order_status(dsql: Any) -> None:
+    """Spec scenario "Status reflects events, not execution queries": the
+    roll-up projection is served from the ``orchestration_order_status``
+    row."""
+    seed_order_status(dsql, jeopardy=True)
+    result = reads.retrieve_order_status_handler(
+        make_api_event(method="GET", path=f"{BASE}/orderStatus/{PRODUCT_ORDER_ID}"),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["productOrderId"] == PRODUCT_ORDER_ID
+    assert body["planId"] == PLAN_ID
+    assert body["state"] == "active"
+    assert body["jeopardy"] is True
+    assert body["itemsTotal"] == 3
+    assert body["lastSignal"] == "firstActivity"
+
+    missing = reads.retrieve_order_status_handler(
+        make_api_event(method="GET", path=f"{BASE}/orderStatus/no-such-order"), None
+    )
+    assert missing["statusCode"] == 404
+
+
+# ==========================================================================
+# The read gate (D14, m-1129 / TM-ORCH-01) — the full auth legs are proven
+# in test_router.py; here the gate is pinned per read resource.
+# ==========================================================================
+
+
+@pytest.mark.parametrize(
+    ("handler", "path"),
+    [
+        (reads.list_process_flow_handler, f"{BASE}/processFlow"),
+        (reads.retrieve_process_flow_handler, f"{BASE}/processFlow/{PLAN_ID}"),
+        (
+            reads.list_process_flow_job_handler,
+            f"{BASE}/processFlow/{PLAN_ID}/job",
+        ),
+        (reads.list_job_handler, f"{BASE}/job"),
+        (reads.retrieve_job_handler, f"{BASE}/job/{ITEM_ID}"),
+        (reads.list_fallout_task_handler, f"{BASE}/falloutTask"),
+        (
+            reads.retrieve_fallout_task_handler,
+            f"{BASE}/falloutTask/c3d4e5f6-0000-4000-8000-00000000000d",
+        ),
+        (reads.retrieve_order_status_handler, f"{BASE}/orderStatus/{PRODUCT_ORDER_ID}"),
+    ],
+)
+def test_customer_project_manager_is_denied_every_read(
+    handler: Any, path: str, as_caller: Any, vp: Any, dsql: Any
+) -> None:
+    """Spec scenario "Caller without read authorization cannot read": a
+    customerProjectManager-role caller gets 403 TMF-shaped on EVERY read
+    (the Cedar deny) and no plan, item, projection or fallout data is
+    returned."""
+    seed_plan(dsql)
+    seed_item(dsql)
+    seed_fallout_task(dsql)
+    seed_order_status(dsql)
+    vp.decision = "IMPLICIT_DENY"
+    as_caller(PM)
+    result = handler(make_api_event(method="GET", path=path), None)
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+
+
+def test_vp_unavailable_fails_closed_503(as_caller: Any, vp: Any, dsql: Any) -> None:
+    """VP outage → 503 ServiceUnavailable, never access (fail closed)."""
+    seed_plan(dsql)
+    vp.raises = TimeoutError("vp timeout")
+    as_caller(ORDER_OPERATIONS)
+    result = reads.list_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow"), None
+    )
+    assert result["statusCode"] == 503
+    body = _body(result)
+    assert body["code"] == "503"
+    # The delivered fail-closed reason (py-common policy.authorize): the
+    # TMF Error schema requires only a non-empty reason.
+    assert body["reason"] == "PolicyServiceUnavailable"
+
+
+def test_missing_token_is_401_tmf_shape(
+    dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client without a token is rejected 401 TMF-shaped on every read."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    def raise_401(event: Any, config: Any) -> Any:
+        raise TmfApiError(TmfErrorKind.AUTHENTICATION, reason="MissingToken")
+
+    monkeypatch.setattr("galaxy_common.handler.authenticate", raise_401)
+    result = reads.list_process_flow_handler(
+        make_api_event(method="GET", path=f"{BASE}/processFlow"), None
+    )
+    assert result["statusCode"] == 401
+    body = _body(result)
+    assert body["code"]
+    assert body["reason"]

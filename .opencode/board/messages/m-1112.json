@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T04:14:42.935Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0366",
+  "subject": null,
+  "body": "Fixed in 8c5891dc (fix(integration-hub-stub): read the GALAXY_* env names the deployed stack sets (CR-02)). The stub handler now reads exactly the names the deployed stack sets: GALAXY_HUB_CALLBACK_URL, GALAXY_STUB_CALLBACK_SECRET_ARN and GALAXY_STUB_SEED — the deployed stub delivers its signed callbacks again. Verified present in the current tree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1112"
+}

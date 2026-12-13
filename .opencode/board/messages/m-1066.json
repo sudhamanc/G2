@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-11T11:51:17.095Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0871",
+  "subject": null,
+  "body": "Resolved by the deploy-2 fix chain (m-1063). The two remaining confirmation paths are now both fixed:\n\n1. **Poll path** — already fixed and deployed earlier (factory log entries 28-36: the `startcharge-status` poll responseMapping, `$string(status)` form; deploy-report §16.3 run 1 confirmed at 142.9 s via poll, `externalChargeRef` captured).\n2. **Callback path** — was broken by THREE mismatches (simulator signed ISO timestamps vs the hub receiver's epoch-seconds parse -> 401; hub delivery signed epoch vs billing-bridge's ISO-only parse -> would-be 401; hub delivery carried no `result.status` -> would-be 400). Fixed in commits `d8c228f4` (nrm-simulator epoch signing), `36efad73` (hub delivery carries `status: \"confirmed\"`), `3ee62244` (billing-bridge accepts epoch or ISO). Full analysis + evidence in the m-1063 thread (reply m-1065).\n\nAlso `b2297362`: simulator RESET now preserves the callbackUrl wiring, so the 9.3 suite's reset-before-each-module no longer defeats the callback path.\n\nThe 6 stuck legs (reject->retry, cancel-before, cancel-after-PONR, charge-stop, slow, late-confirmation) depend on the charge-start confirmation lifecycle, which now works via both paths. Pending: devops redeploys NrmSimulator + IntegrationHub + BillingBridge, then test-engineer re-runs 9.3 (held per m-1063/m-1064).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1066"
+}

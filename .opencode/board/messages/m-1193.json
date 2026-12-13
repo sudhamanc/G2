@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-12T07:17:38.243Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1172",
+  "subject": null,
+  "body": "Test stage: 5.1 (events) covered — test_events (27 tests: the seven envelope invariants, same-transaction outbox commit/rollback, exactly-one semantics, no-event on 400/403/404/409, sentinel-secret caplog) plus the AsyncAPI envelope + drift suite (tests/contract/test_orchestration_asyncapi.py, 17 tests) proving the code's EventSpecs and contracts/asyncapi/orchestration.yaml cannot diverge (produced messages validate against the contract; the contract's examples validate; the produced type set equals the documented message set). The D13/m-1104 milestone rule is pinned as a single pure function. See factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1193"
+}

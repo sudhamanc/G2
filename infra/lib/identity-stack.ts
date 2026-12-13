@@ -296,6 +296,34 @@ export class IdentityStack extends cdk.Stack {
       // productOrderingPublishBinding / partyAccountPublishBinding pattern).
       modelRegistryRead:
         'permit(principal, action == GalaxyIdentity::Action::"readModelRegistry", resource);',
+      // add-orchestration (task 7.1; design › D14 / Migration Plan 2,
+      // m-1129 / TM-ORCH-01): the orchestration command grant —
+      // `orchestrationCommand` for the orderOperations role (admin rides the
+      // delivered adminFullAccess blanket). Fail closed: no other principal
+      // is granted the action (VP outage → 503, never access; unauthorized →
+      // 403 TMF-shaped, no state change). Same ICA-08 principal-type guard
+      // as the other role-keyed policies. The client-id-pinned policies
+      // (registerHub, the publish binding, the named-Client report grants —
+      // TM-ORCH-05) live in the Galaxy-dev-Orchestration stack, NOT here:
+      // they interpolate the orchestration M2M client id, which
+      // ComponentIdentities provisions AFTER Identity — a reference here
+      // would close a CFN cycle (board m-1143; the delivered
+      // serviceOrderingCommand / serviceOrderingRegisterHub /
+      // serviceOrderingPublishBinding precedent).
+      orchestrationCommandAccess:
+        'permit(principal, action == GalaxyIdentity::Action::"orchestrationCommand", resource) ' +
+        'when { principal is User && principal.roles.contains("orderOperations") };',
+      // add-orchestration (task 7.1; design › D14, m-1129 / TM-ORCH-01): the
+      // orchestration READ grant — `viewOrchestrationData` for
+      // order-operations + internal (integrationEngineer); admin rides the
+      // delivered blanket. customerProjectManager is DELIBERATELY ABSENT (a
+      // PM sees only assigned customers via the project-management
+      // projections — orchestration plans carry no customer row key). Fail
+      // closed exactly like the command grant.
+      orchestrationReadAccess:
+        'permit(principal, action == GalaxyIdentity::Action::"viewOrchestrationData", resource) ' +
+        'when { principal is User && (principal.roles.contains("orderOperations") ' +
+        '|| principal.roles.contains("integrationEngineer")) };',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -962,6 +990,39 @@ function buildCedarSchema(): Record<string, unknown> {
         readModelRegistryAudit: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['ModelRegistryAudit'] },
         },
+        // add-orchestration (task 7.1; design › D14 / Migration Plan 2,
+        // m-1129 / TM-ORCH-01): the orchestration command action —
+        // order-operations write (admin rides the delivered adminFullAccess
+        // blanket). User principals only: the orchestration M2M client
+        // publishes events and submits fulfillment reports, it never calls
+        // the TMF701 API. Reference-only (validation is OFF); the resource
+        // types match the backend's authorize() resource= strings (task
+        // 4.1 — the design does not pin them; the policies below use the
+        // bare `resource` slot, so they match any of these types).
+        orchestrationCommand: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask'],
+          },
+        },
+        // add-orchestration (task 7.1; design › D14, m-1129 / TM-ORCH-01):
+        // the NEW orchestration READ action — every read on the TMF701
+        // surface and the falloutTask resource requires it. Granted to
+        // order-operations + internal (integrationEngineer) and
+        // DELIBERATELY NOT to customerProjectManager: orchestration
+        // plans/items carry no customer row key, so row-filtering is not
+        // implementable at this layer, and token-only reads would expose
+        // every customer's plans to any authenticated caller (the Portal's
+        // customer-scoped status comes from the project-management
+        // projections, row-filtered by assignment — add-vertical-slice-ui).
+        // Both actions fail closed (VP outage → 503, never access). User
+        // principals only. Reference-only (validation is OFF).
+        viewOrchestrationData: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus'],
+          },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -1027,6 +1088,15 @@ function buildCedarSchema(): Record<string, unknown> {
         ModelProfile: entityType(),
         AgentModelBinding: entityType(),
         ModelRegistryAudit: entityType(),
+        // add-orchestration (task 7.1; design › D14): the orchestration
+        // decision resources (the delivered service passes
+        // `resource="ProcessFlow"` / `"PlanItem"` / `"FalloutTask"` /
+        // `"OrderStatus"` — task 4.1 authorize() calls; the reference schema
+        // matches the code).
+        ProcessFlow: entityType(),
+        PlanItem: entityType(),
+        FalloutTask: entityType(),
+        OrderStatus: entityType(),
       },
     },
   };
