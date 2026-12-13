@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T02:39:42.633Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1405",
+  "subject": null,
+  "body": "Task 8.4 RAN + PASS. tests/integration/test_orchestration_dev.py: 8 passed, reproducible across 3 runs (final: 8 passed in 341.42s), secrets read from Secrets Manager at run time, marked @pytest.mark.cloud (GALAXY_RUN_CLOUD_TESTS=1). Legs green: guard 401/403/403 (real Cedar); happy chain two-site -> 6 items completed proving the TM-ORCH-03 hub-completed durable wait + coordinator ADVANCE (your m-1253 proof); sync trigger + duplicate -> original; scripted failure -> fallout -> operator retry resumes; jeopardy probe documented expected-false (the stub resolves the wait inline; needs the change-#8 slow-timer hook); control-callback pre-PONR cancel -> cancelled (your m-1288/SEC-R2-01 grant); amendment adds a site (product-ordering supplement -> generation increments); cancellation mid-flight. Teardown: the stub registry is reverted; active/published catalog specs + DSQL plan rows accumulate by design (delete guards), as in the service-catalog suite. The m-1353/m-1292 fixes held — no workaround was needed. Documented gaps (factory/test-report.md §6): the OrchestrationPlanCreateEvent on-a-listener leg (EventBridge rule-activation latency 3-12 min here; the envelope is proven by task 8.2 + the delivery pattern by test_service_catalog_dev.py) and scenario #13's unmatched-callback leg (covered indirectly). test-report §6 + the matrix real-stack rows updated; tasks 8.4/8.5 ticked.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1412"
+}

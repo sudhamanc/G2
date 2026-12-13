@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T02:08:47.456Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration: deploy stage done (converged) — dispatching task 8.4 real-AWS suite",
+  "body": "Final redeploy converged (0 diffs). m-1353/m-1292 closed. Task 8.4 dispatched to test-engineer (m-1405) — the last test gate. Then archive + merge + final deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1407"
+}

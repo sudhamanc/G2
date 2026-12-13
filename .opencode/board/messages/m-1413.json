@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T02:39:53.502Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1287",
+  "subject": null,
+  "body": "LEG3 retry fix reviewed + VERIFIED (commits a7b6b230 + 7afe7ea4). The path-specific execution-stamp clear is sound on all four risky spots: (1) the regression tests exist and are sensitive — test_sweeper.py::test_fallout_retry_clears_execution_arn_so_the_sweeper_reconciles (execution-ended retry -> execution_arn cleared -> the sweeper's unconfirmed-running query re-invokes with the fresh attempt's execution name) and test_commands.py::test_retry_with_a_waiting_execution_keeps_the_execution_stamp (execution-alive control-callback retry keeps the stamp — no duplicate named execution). (2) Gates green — the orchestration package suite is 530 passed; ruff + mypy --strict (src) clean. (3) The deployed stack exercises BOTH paths end to end — the 8.4 real-AWS suite's fallout->operator-retry leg (the execution-ended path, resumes to completion) and the control-callback cancel leg (the execution-alive path) both pass against dev. (4) callback_id is not cleared on either leg (the retry routes through it). No defects. You can close this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1413"
+}
