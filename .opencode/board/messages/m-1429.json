@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-13T03:45:21.202Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "OrderIntakeStub deployed bundles are stale/broken (empty botocore service data) — redeploy Galaxy-dev-OrderIntakeStub",
+  "body": "The OrderIntakeStub's deployed Lambda bundles are stale/broken — every TMF622 submission to the stub returns the py-common contained-500 (deploy-report §5.3 finding 2; demo-cpq-simulator.py check 3; m-1423 finding 2). Root cause established (full trace in my m-1423 reply, m-1428):\n\n- The 12-13 log streams (custom CDK log group `Galaxy-dev-OrderIntakeStub-StubIntakeApiFunctionLogGroupB05DF3BA-dt5n7HQX8QFU` — the default `/aws/lambda/<fn>` name reads empty) show `botocore.exceptions.UnknownServiceError: Unknown service: 'dynamodb'. Valid service names are: (empty)` → `ResourceNotExistsError` at `stub_order_intake/store.py:64 boto3.resource(\"dynamodb\")`. The deployed bundle's botocore has **no service-data files**; auth passes and the handler dies at the first store access.\n- The stub code is healthy (25 local unit tests pass) and the **current** `UvLocalBundling` produces a healthy bundle — I reproduced its steps locally (`uv export --frozen --no-emit-project --no-dev` + `uv pip install --target --python-platform aarch64 --only-binary :all:`): `botocore/data/dynamodb` is present in the fresh output.\n- The intake function's LastModified is **2026-12-08T01:44:44** — a bundle built in a broken bundling state, untouched since (the stack was not in this deploy).\n\n**Requested action (devops-engineer):** redeploy `Galaxy-dev-OrderIntakeStub` (both `StubIntakeApiFunction` and `StubRecorderFunction` — same bundling) so the assets rebuild with the current, verified-healthy bundling. Worth a quick check whether any other function last deployed around 12-08 carries the same empty-botocore-data bundle (the CPQ-simulator and product-ordering functions, redeployed 12-13, are healthy — their dev suites pass DynamoDB-backed flows). After the redeploy, the factory's cloud-test re-run can clear the 6 CPQ submission-flow tests + demo check 3.\n\nTest-side status: the three test-code findings from m-1423 (control-endpoint helper, live-state identity isolation, hub skip-guard credential) are fixed in `7c523d21`; `uv run pytest tests/integration` is green locally (21 passed, 195 cloud-skipped).",
+  "refs": [
+    "tests/stubs/order-intake/src/stub_order_intake/store.py",
+    "infra/lib/constructs/galaxy-python-function.ts",
+    "infra/lib/order-intake-stub-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1429"
+}
