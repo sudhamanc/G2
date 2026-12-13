@@ -160,6 +160,75 @@ def test_config_fails_closed(
         _config_from_env()
 
 
+# ------------------------------------------------------- sync-read caller (7.2)
+
+
+def test_config_reads_the_sync_read_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    # add-intake-routing-and-agreement task 7.2: product-ordering's agreement
+    # read is synchronous — mode http with callback_url/receiver_secret_arn
+    # NULL (the hub returns the result in the invoke response).
+    monkeypatch.delenv("GALAXY_HUB_CALLER_CALLBACK_URL", raising=False)
+    monkeypatch.delenv("GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN", raising=False)
+    monkeypatch.setenv("GALAXY_HUB_CALLER_COMPONENT", "product-ordering")
+    monkeypatch.setenv("GALAXY_HUB_CALLER_CLIENT_ID", "product-ordering-m2m-id-1234")
+    monkeypatch.setenv("GALAXY_HUB_CALLER_MODE", "http")
+    monkeypatch.setenv("GALAXY_HUB_CALLER_SYNC_READ", "true")
+    from galaxy_integration_hub_seed.handler import _config_from_env
+
+    config = _config_from_env()
+    assert config["component"] == "product-ordering"
+    assert config["mode"] == "http"
+    assert config["callback_url"] is None
+    assert config["receiver_secret_arn"] is None
+
+
+def test_sync_read_rejects_a_delivery_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Fail closed: a sync-read caller carrying a callback URL / receiver secret
+    # is a wiring bug (the hub would never POST to it).
+    _env(monkeypatch, GALAXY_HUB_CALLER_SYNC_READ="true")
+    from galaxy_integration_hub_seed.handler import _config_from_env
+
+    with pytest.raises(SeedConfigError, match="sync-read caller"):
+        _config_from_env()
+
+
+def test_sync_read_requires_http_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    _env(
+        monkeypatch,
+        GALAXY_HUB_CALLER_MODE="durable",
+        GALAXY_HUB_CALLER_FUNCTION_ARN="arn:aws:lambda:us-east-2:1:function:x",
+        GALAXY_HUB_CALLER_SYNC_READ="true",
+    )
+    from galaxy_integration_hub_seed.handler import _config_from_env
+
+    with pytest.raises(SeedConfigError, match="requires GALAXY_HUB_CALLER_MODE=http"):
+        _config_from_env()
+
+
+def test_handler_seeds_the_sync_read_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GALAXY_HUB_CALLER_CALLBACK_URL", raising=False)
+    monkeypatch.delenv("GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN", raising=False)
+    monkeypatch.setenv("GALAXY_HUB_CALLER_COMPONENT", "product-ordering")
+    monkeypatch.setenv("GALAXY_HUB_CALLER_CLIENT_ID", "product-ordering-m2m-id-1234")
+    monkeypatch.setenv("GALAXY_HUB_CALLER_MODE", "http")
+    monkeypatch.setenv("GALAXY_HUB_CALLER_SYNC_READ", "true")
+    conn = FakeConn()
+    monkeypatch.setattr("galaxy_integration_hub_seed.handler._connect", lambda: conn)
+
+    response = lambda_handler({"RequestType": "Create"}, None)
+
+    assert response["Data"]["status"] == "seeded"
+    assert response["Data"]["component"] == "product-ordering"
+    assert len(conn.statements) == 1
+    # The NULL delivery target is bound as a parameter (never dropped from the
+    # column list — the upsert keeps the row in sync on a re-deploy).
+    params = conn.params[0]
+    assert params[3] is None  # callback_url
+    assert params[4] is None  # receiver_secret_arn
+
+
 # --------------------------------------------------------------------- handler
 
 

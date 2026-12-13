@@ -95,6 +95,63 @@ const componentIdentities = new ComponentIdentitiesStack(app, 'Galaxy-dev-Compon
   userPoolArn: identity.userPoolArn,
 });
 
+// 4c-ter. The integration-hub stack (add-integration-hub task 7.2; design ›
+// §8): the system registry + generic connector hub — HTTP API (authorizer seam
+// unset — handler-side auth) with F-07 per-route throttling, the router
+// Lambda, the health + delivery sweepers (two 1-minute Scheduler rules), the
+// DSQL migration custom resource, the DynamoDB correlation + rate-limit
+// tables and the OpenAPI S3 bucket. The `hub_caller` seed lives in the
+// standalone HubSeed stack (board m-0744 → m-0745 arbitration: the seed
+// references InventorySync outputs while task 10.3's seam flip references
+// this stack's API output from InventorySync — keeping the seed here would
+// form a CFN stack cycle).
+//
+// CONSTRUCTION MOVED HERE (add-intake-routing-and-agreement; board m-1333):
+// Galaxy-dev-ProductOrdering consumes this stack's `apiEndpoint` as
+// `GALAXY_HUB_URL` (the agreement client's hub `/invoke` seam — design ›
+// Configuration) and seeds the product-ordering `hub_caller` row (the
+// billing-bridge pattern; the table is created by this stack's migrations CR,
+// so ProductOrdering carries a stack-level dependency on this stack). The
+// edge is ONE-WAY (ProductOrdering → IntegrationHub): this stack's audience
+// gate references ComponentIdentities client-id tokens, never ProductOrdering,
+// so it cannot close a CFN cycle. Construction order in this file does not
+// change the deploy order (CloudFormation orders stacks by dependencies).
+//
+// The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
+// below once the hub stack exists: it consumes this stack's API endpoint as
+// `hubApiEndpoint` (the stub signs its callbacks to the hub receiver), so the
+// deploy order is IntegrationHub → IntegrationHubStub.
+const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // The seam's M2M audience gate (design › D11): the CALLER components' M2M
+  // client ids, comma-joined. The first caller is inventory-sync, whose
+  // dedicated client is registered by change/add-inventory-sync in
+  // ComponentIdentities (merged — D16 coordination point resolved);
+  // billing-bridge onboarded as the second caller (change/add-nrm-simulator-
+  // and-billing-bridge; board m-0857 / BB-DEV-1: without its client id here
+  // the bridge's registry read is rejected 401 InvalidAudience);
+  // add-intake-routing-and-agreement task 7.2: product-ordering onboarded as
+  // the THIRD caller (the agreement read's hub `/invoke` seam — without its
+  // client id here the seam rejects product-ordering's bearer 401
+  // InvalidAudience; the matching `hub_caller` row is seeded by the
+  // ProductOrdering stack, board m-1333). Add further caller ids as they
+  // onboard.
+  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId},${componentIdentities.productOrderingClientId}`,
+  // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
+  // receiver-secret grants are deterministic ARN strings built inside the
+  // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
+  // references to the InventorySync secret export — so task 10.3's seam flip
+  // (InventorySync GALAXY_HUB_URL from this stack's apiUrl output) cannot
+  // close the two stacks into a CFN cycle.
+});
+
 // 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
 // the TMF688 hub, the dedupe/fault tables, the hub HTTP API (authorizer seam
 // unset — handler-side auth; explicit stage throttle), the outbox sweeper, the
@@ -260,7 +317,21 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
   // service-ordering precedent), so its client id must pass audience
   // validation. Additive.
   projectManagementM2mClientId: componentIdentities.projectManagementClientId,
+  // add-intake-routing-and-agreement task 7.1 (design › Configuration):
+  // GALAXY_HUB_URL — the IntegrationHub ApiUrl output (the agreement client's
+  // hub `/invoke` seam base; one-way edge ProductOrdering → IntegrationHub,
+  // board m-1333). The billing-bridge precedent.
+  hubApiUrl: integrationHub.apiEndpoint,
 });
+// add-intake-routing-and-agreement task 7.2 (board m-1333): the product-ordering
+// `hub_caller` seed (in this stack, the billing-bridge pattern) inserts into the
+// `hub_caller` table created by the IntegrationHub stack's migrations custom
+// resource — the stack-level dependency orders ProductOrdering after
+// IntegrationHub (the HubSeedStack ordering precedent).
+productOrdering.addStackDependency(
+  integrationHub,
+  'ProductOrdering seeds the hub_caller row created by IntegrationHub migrations',
+);
 
 // 4j. The service-ordering stack (add-service-ordering task 7.2; design › §8):
 // the TMF641 decomposition edge — HTTP API + router Lambda, SQS delivery queue
@@ -425,57 +496,6 @@ new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
   // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
   // (the delivered derivation — same shape as the party-account stack).
   authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
-});
-
-// 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10)
-// is constructed AFTER the integration-hub stack below: the D16 seam flip
-// (add-integration-hub task 10.3, resolving board red-flag m-0345) wires its
-// `hubApiUrl` prop from this app's IntegrationHub `apiEndpoint` — a one-way
-// cross-stack reference (InventorySync → IntegrationHub; the hub's
-// receiver-secret grants are deterministic ARNs per board m-0751, so the edge
-// cannot close a CFN cycle).
-
-// 4j. The integration-hub stack (add-integration-hub task 7.2; design › §8):
-// the system registry + generic connector hub — HTTP API (authorizer seam
-// unset — handler-side auth) with F-07 per-route throttling, the router
-// Lambda, the health + delivery sweepers (two 1-minute Scheduler rules), the
-// DSQL migration custom resource, the DynamoDB correlation + rate-limit
-// tables and the OpenAPI S3 bucket. The `hub_caller` seed lives in the
-// standalone HubSeed stack below (board m-0744 → m-0745 arbitration: the seed
-// references InventorySync outputs while task 10.3's seam flip references
-// this stack's API output from InventorySync — keeping the seed here would
-// form a CFN stack cycle). Deploy order: Foundation → Identity →
-// ComponentIdentities → EventHub → … → IntegrationHub → InventorySync →
-// HubSeed (IntegrationHubStub deploys after IntegrationHub).
-//
-// The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
-// below once the hub stack exists: it consumes this stack's API endpoint as
-// `hubApiEndpoint` (the stub signs its callbacks to the hub receiver), so the
-// deploy order is IntegrationHub → IntegrationHubStub.
-const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub', {
-  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
-  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
-  dsqlClusterArn: foundation.cluster.attrResourceArn,
-  idempotencyTableName: foundation.idempotencyTable.tableName,
-  policyStoreId: identity.policyStoreId,
-  policyStoreArn: identity.policyStoreArn,
-  userPoolId: identity.userPoolId,
-  webClientClientId: identity.webClientClientId,
-  // The seam's M2M audience gate (design › D11): the CALLER components' M2M
-  // client ids, comma-joined. The first caller is inventory-sync, whose
-  // dedicated client is registered by change/add-inventory-sync in
-  // ComponentIdentities (merged — D16 coordination point resolved);
-  // billing-bridge onboarded as the second caller (change/add-nrm-simulator-
-  // and-billing-bridge; board m-0857 / BB-DEV-1: without its client id here
-  // the bridge's registry read is rejected 401 InvalidAudience). Add further
-  // caller ids as they onboard.
-  hubAudienceClientIds: `${componentIdentities.inventorySyncClientId},${componentIdentities.billingBridgeClientId}`,
-  // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
-  // receiver-secret grants are deterministic ARN strings built inside the
-  // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
-  // references to the InventorySync secret export — so task 10.3's seam flip
-  // (InventorySync GALAXY_HUB_URL from this stack's apiUrl output) cannot
-  // close the two stacks into a CFN cycle.
 });
 
 // 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):

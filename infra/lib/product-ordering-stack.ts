@@ -52,6 +52,17 @@ import type { Construct } from 'constructs';
  * principal with `sqs:SendMessage` could submit orders as any `externalId`;
  * accepted for the showcase with the queue policy as the control (design › §9
  * trust note; threat model T-17).
+ *
+ * **add-intake-routing-and-agreement (tasks 7.1/7.2, additive):** the
+ * default-rule ContentSeed CR (the service-catalog pattern —
+ * `product_ordering.seed.lambda_handler`), the `catalogManagerManageIntakeRules`
+ * Cedar policy (the `catalogManagerManageProductSpecification` pattern),
+ * `GALAXY_HUB_URL` + `GALAXY_AGREEMENT_SYSTEM_ID` on BOTH functions (the
+ * shared accept module's agreement client — design › Configuration), and the
+ * product-ordering `hub_caller` seed CR (the billing-bridge pattern; board
+ * m-1333 — NOT the ComponentIdentities stack, which would form a CFN cycle).
+ * The stack now depends on IntegrationHub (`hubApiUrl` prop + the stack-level
+ * dependency in `bin/galaxy.ts` for the `hub_caller` table).
  */
 export interface ProductOrderingStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -118,6 +129,16 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
    * service-ordering precedent) pass audience validation. Additive.
    */
   readonly projectManagementM2mClientId: string;
+  /**
+   * The IntegrationHub stack's `ApiUrl` output (add-intake-routing-and-agreement
+   * task 7.1; design › Configuration) — `GALAXY_HUB_URL` on BOTH functions: the
+   * shared accept module's agreement client calls the hub `/invoke` seam on the
+   * sync AND the queue path (one accept module, D2). The billing-bridge
+   * precedent. A one-way cross-stack reference (ProductOrdering →
+   * IntegrationHub); the hub's audience gate references ComponentIdentities,
+   * never this stack, so the edge cannot close a CFN cycle.
+   */
+  readonly hubApiUrl: string;
 }
 
 /** The deployed API base path (contract › servers; TMF622 v5). */
@@ -131,6 +152,15 @@ const PRODUCT_CATALOG_API_BASE = '/tmf-api/productCatalogManagement/v5';
 const M2M_SECRET_NAME = 'galaxy/dev/product-ordering/m2m-client-secret';
 /** The async intake queue + DLQ naming (design › §6). */
 const INTAKE_QUEUE_NAME = 'galaxy-dev-product-ordering-intake';
+/**
+ * The agreement registry-entry id (add-intake-routing-and-agreement task 7.1;
+ * design › Configuration — a deploy-time constant). The agreement client
+ * resolves the system by this configured id through the hub `/invoke` seam
+ * (`GALAXY_AGREEMENT_SYSTEM_ID`); the entry itself is seeded by
+ * `scripts/register-agreement-simulator.py` (the NRM/inventory precedent),
+ * NOT by CDK.
+ */
+const AGREEMENT_SYSTEM_ID = 'agreement-system';
 
 export class ProductOrderingStack extends cdk.Stack {
   /**
@@ -184,6 +214,27 @@ export class ProductOrderingStack extends cdk.Stack {
       definition: { static: { statement: publishBindingStatement } },
     });
 
+    // add-intake-routing-and-agreement task 7.1 (design › Security and IAM):
+    // the `manageIntakeRules` action — rule configuration is granted to the
+    // `catalogManager` role (product ops) and admins (the delivered
+    // `adminFullAccess` blanket permit covers admins; it requires
+    // `principal is User`, which this role-keyed permit matches). The
+    // `catalogManagerManageProductSpecification` pattern (product-catalog
+    // stack). Rule READS are auth-only (no policy) — consistent with the
+    // delivered read posture. The action + the two resource types
+    // (`IntakeRoutingRule`, `ContractedValueValidationRule`) are registered in
+    // the Identity stack's reference schema (validation OFF); a
+    // customer-project-manager gets no permit → implicit deny → 403.
+    const intakeRulesStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageIntakeRules", resource) ' +
+      'when { principal is User && principal.roles.contains("catalogManager") };';
+
+    new verifiedpermissions.CfnPolicy(this, 'CatalogManagerManageIntakeRules', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/catalogManagerManageIntakeRules',
+      definition: { static: { statement: intakeRulesStatement } },
+    });
+
     // ------------------------------------------------- DSQL migrations (CR)
     // Applies the bundled product-ordering migrations (product_order,
     // product_order_item, product_order_item_relationship,
@@ -192,7 +243,8 @@ export class ProductOrderingStack extends cdk.Stack {
     // OUTBOX_DDL) — byte-identical copies of
     // `services/product-ordering/migrations/` + `services/product-ordering/outbox/`,
     // proven by the lambda's parity test. Idempotent (`schema_migrations`
-    // ledger). No seed custom resource: this stack inserts no role rows.
+    // ledger). The two seed custom resources below (the default-rule ContentSeed
+    // and the hub_caller row) are ordered after this resource.
     const migrationFunction = new GalaxyPythonFunction(this, 'MigrationFunction', {
       component: 'product-ordering',
       entry: path.join(__dirname, '..', 'lambda', 'product-ordering-migrations'),
@@ -218,11 +270,111 @@ export class ProductOrderingStack extends cdk.Stack {
     const migrationProvider = new cr.Provider(this, 'MigrationProvider', {
       onEventHandler: migrationFunction,
     });
-    new cdk.CustomResource(this, 'Migrations', {
+    const migrationResource = new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyProductOrderingMigrations',
       // No properties: the migration set is bundled in the asset, so CFN never
       // re-invokes this resource on a no-change re-deploy (idempotent).
+      properties: {},
+    });
+
+    // ------------------------------------------- default-rule seed CR (7.1)
+    // add-intake-routing-and-agreement task 7.1 (design › Data model — D8): the
+    // shipped default rule set (five routing rules + two contracted-value
+    // validation rules) seeded as DSQL data through the service-catalog
+    // `ContentSeed` pattern — the service package's idempotent
+    // `product_ordering.seed` module (deterministic UUIDv5 ids from a fixed
+    // namespace, `ON CONFLICT DO NOTHING`, `seeded = true`; a re-seed never
+    // clobbers a product-ops edit). The handler `product_ordering.seed.lambda_handler`
+    // is a CFN Provider onEvent handler (owned by backend-developer, task 1.2).
+    // DSQL admin connect only — no secrets, no VP, no DynamoDB. Ordered after
+    // the migrations resource (the rule tables must exist first).
+    const contentSeedFunction = new GalaxyPythonFunction(this, 'ContentSeedFunction', {
+      component: 'product-ordering',
+      entry: path.join(__dirname, '..', '..', 'services', 'product-ordering'),
+      handler: 'product_ordering.seed.lambda_handler',
+      description:
+        'Galaxy product-ordering default-rule seed custom resource (add-intake-routing-and-agreement)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const contentSeedProvider = new cr.Provider(this, 'ContentSeedProvider', {
+      onEventHandler: contentSeedFunction,
+    });
+    const contentSeedResource = new cdk.CustomResource(this, 'ContentSeed', {
+      serviceToken: contentSeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProductOrderingContentSeed',
+      properties: {},
+    });
+    contentSeedResource.node.addDependency(migrationResource);
+
+    // --------------------------------------------- hub_caller seed CR (7.2)
+    // add-intake-routing-and-agreement task 7.2 (design › Configuration —
+    // ComponentIdentities entry; board m-1333: the billing-bridge pattern, NOT
+    // the ComponentIdentities stack, which would form a CFN cycle — the
+    // hub_caller table is created by the IntegrationHub migrations CR while
+    // IntegrationHub's audience gate references ComponentIdentities): the
+    // `hub_caller` row for product-ordering — { component: 'product-ordering',
+    // client_id: <its M2M client id>, mode: 'http', callback_url: NULL (the
+    // agreement read is synchronous — no callback delivery),
+    // receiver_secret_arn: NULL, enabled: true }. The seed reuses the delivered
+    // integration-hub-seed asset with the sync-read flag
+    // (GALAXY_HUB_CALLER_SYNC_READ=true — the handler's http-mode validation
+    // requires a callback URL otherwise). The row is the seam's hub_caller
+    // gate (the hub resolves the caller by client_id, enabled=true); the
+    // product-ordering client id ALSO joins the hub's GALAXY_AUTH_AUDIENCE
+    // (bin/galaxy.ts hubAudienceClientIds — the BB-DEV-1/m-0857 lesson: without
+    // it the /invoke bearer is rejected 401 InvalidAudience).
+    //
+    // Ordering: the `hub_caller` table is created by the IntegrationHub stack's
+    // migrations custom resource; `bin/galaxy.ts` carries a stack-level
+    // dependency on IntegrationHub (the HubSeedStack/billing-bridge ordering
+    // precedent), so the migrations CR completes before this stack deploys.
+    const hubCallerSeedFunction = new GalaxyPythonFunction(this, 'HubCallerSeedFunction', {
+      component: 'product-ordering',
+      entry: path.join(__dirname, '..', 'lambda', 'integration-hub-seed'),
+      handler: 'galaxy_integration_hub_seed.handler.lambda_handler',
+      description:
+        'Galaxy product-ordering hub_caller seed custom resource (add-intake-routing-and-agreement)',
+      timeout: Duration.minutes(5),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        GALAXY_HUB_CALLER_COMPONENT: 'product-ordering',
+        GALAXY_HUB_CALLER_CLIENT_ID: props.m2mClientId,
+        GALAXY_HUB_CALLER_MODE: 'http',
+        // The agreement read is synchronous (rest-sync, completion sync): the
+        // hub returns the result in the invoke response — no callback delivery,
+        // so callback_url/receiver_secret_arn stay NULL (design › Integration).
+        GALAXY_HUB_CALLER_SYNC_READ: 'true',
+      },
+      policyStatements: [
+        // DSQL write on the shared cluster ONLY (the seed inserts/updates one
+        // `hub_caller` row — no Secrets Manager, no DynamoDB, no VP, no queues).
+        // ICA-12: the `admin` role requires DbConnectAdmin.
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+      ],
+    });
+    const hubCallerSeedProvider = new cr.Provider(this, 'HubCallerSeedProvider', {
+      onEventHandler: hubCallerSeedFunction,
+    });
+    new cdk.CustomResource(this, 'HubCallerSeed', {
+      serviceToken: hubCallerSeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProductOrderingHubCallerSeed',
       properties: {},
     });
 
@@ -278,6 +430,13 @@ export class ProductOrderingStack extends cdk.Stack {
         // (read at run time by m2m.py, never an env var).
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // add-intake-routing-and-agreement task 7.1 (design › Configuration):
+        // the hub `/invoke` seam base (the agreement client's fixed outbound
+        // target — no SSRF surface; the hub owns the guard) + the agreement
+        // registry-entry id (a deploy-time constant; the entry is seeded by
+        // scripts/register-agreement-simulator.py, not CDK).
+        GALAXY_HUB_URL: props.hubApiUrl,
+        GALAXY_AGREEMENT_SYSTEM_ID: AGREEMENT_SYSTEM_ID,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -399,6 +558,12 @@ export class ProductOrderingStack extends cdk.Stack {
         GALAXY_CATALOG_API_URL: `${props.catalogApiEndpoint}${PRODUCT_CATALOG_API_BASE}`,
         GALAXY_M2M_CLIENT_ID: props.m2mClientId,
         GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // add-intake-routing-and-agreement task 7.1 (design › Configuration):
+        // the shared accept module runs routing → catalog → agreement on the
+        // queue path too (one idempotent handler, D2), so the consumer carries
+        // the SAME hub-seam vars as the API function.
+        GALAXY_HUB_URL: props.hubApiUrl,
+        GALAXY_AGREEMENT_SYSTEM_ID: AGREEMENT_SYSTEM_ID,
         // DROPPED (the queue path has no JWT/Cedar/idempotency step):
         // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
         // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME.
@@ -529,7 +694,13 @@ export class ProductOrderingStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/product-ordering ' +
       'secret path (design › §8; TM-PO-01).';
 
-    for (const fn of [migrationFunction, apiFunction, consumerFunction]) {
+    for (const fn of [
+      migrationFunction,
+      apiFunction,
+      consumerFunction,
+      contentSeedFunction,
+      hubCallerSeedFunction,
+    ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
@@ -548,8 +719,10 @@ export class ProductOrderingStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
-    Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
-    Validations.of(migrationProvider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
+    for (const provider of [migrationProvider, contentSeedProvider, hubCallerSeedProvider]) {
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
+      Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });
+    }
   }
 }

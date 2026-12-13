@@ -105,8 +105,11 @@ def test_applies_all_bundled_migrations_in_order() -> None:
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
     assert (
-        len(expected) == 14
+        len(expected) == 21
     )  # five product_order* tables + seven async indexes + outbox + its index
+    # + add-intake-routing-and-agreement: intake_routing_rule +
+    # contracted_value_validation_rule + product_order_intake + their two
+    # async indexes + the two intake_path constraint files (0013–0019)
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -120,7 +123,9 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == 14
+    # 14 CREATE TABLE/INDEX statements + the four new ones (0013/0014 tables,
+    # 0016/0017 async indexes); 0015/0018/0019 are ALTER TABLE (not counted).
+    assert len(ddl_statements) == 18
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -163,10 +168,10 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # The eight async-index migrations (0006–0012 + the outbox published_at
-    # index) each return a job id that is waited on before the version is
-    # recorded.
-    assert len(waits) == 8
+    # The ten async-index migrations (0006–0012 + the outbox published_at
+    # index + 0016/0017 from add-intake-routing-and-agreement) each return a
+    # job id that is waited on before the version is recorded.
+    assert len(waits) == 10
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -278,7 +283,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 14}
+    assert response["Data"] == {"status": "migrated", "applied": 21}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 

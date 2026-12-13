@@ -73,6 +73,12 @@ function synthProductOrdering(): Template {
     // client id joins the audience (additive) — service-ordering reads product
     // orders with its own dedicated M2M token.
     serviceOrderingM2mClientId: 'service-ordering-m2m-id-9012',
+    // add-project-management-core (PM-DEFECT-2 / board m-0913): the
+    // project-management M2M client id joins the audience (additive).
+    projectManagementM2mClientId: 'project-management-m2m-id-3456',
+    // add-intake-routing-and-agreement task 7.1: the IntegrationHub ApiUrl
+    // output (GALAXY_HUB_URL — the agreement client's hub /invoke seam).
+    hubApiUrl: 'https://hub-api.example.com',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -184,9 +190,25 @@ describe('ProductOrderingStack — Cedar policies (7.2, design §5)', () => {
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('both policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('catalogManagerManageIntakeRules grants catalogManager, denies everyone else (7.1)', () => {
+    // add-intake-routing-and-agreement task 7.1 (design › Security and IAM):
+    // the catalogManagerManageProductSpecification pattern — a role-keyed
+    // permit for catalogManager; admins traverse the delivered adminFullAccess
+    // blanket (a separate policy in the Identity stack). A
+    // customer-project-manager gets no permit → implicit deny → 403.
+    const policy = cedarPolicies().find((p) => p.name === 'name/catalogManagerManageIntakeRules');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('manageIntakeRules');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('roles.contains(\\"catalogManager\\")');
+    // No client principal (rule configuration is a human role action) and no
+    // blanket permit.
+    expect(policy!.statementJson).not.toContain('principal is Client');
+  });
+
+  test('all policy names carry the name/ prefix (the delivered ICA fix)', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(2);
+    expect(names).toHaveLength(3);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
@@ -207,6 +229,11 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     expect(env.GALAXY_CATALOG_API_URL).toBe(
       `${CATALOG_API_ENDPOINT}/tmf-api/productCatalogManagement/v5`,
     );
+    // add-intake-routing-and-agreement task 7.1 (design › Configuration): the
+    // hub /invoke seam base + the agreement registry-entry id (a deploy-time
+    // constant; the entry is seeded by scripts/register-agreement-simulator.py).
+    expect(env.GALAXY_HUB_URL).toBe('https://hub-api.example.com');
+    expect(env.GALAXY_AGREEMENT_SYSTEM_ID).toBe('agreement-system');
   });
 
   test('the consumer DROPS only the JWT/Cedar/idempotency vars', () => {
@@ -242,6 +269,10 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     );
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('product-ordering-m2m-id-1234');
     expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
+    // add-intake-routing-and-agreement task 7.1 (design › Configuration): the
+    // hub /invoke seam base + the agreement registry-entry id.
+    expect(env.GALAXY_HUB_URL).toBe('https://hub-api.example.com');
+    expect(env.GALAXY_AGREEMENT_SYSTEM_ID).toBe('agreement-system');
     // The client SECRET is never an env var.
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
   });
@@ -419,9 +450,45 @@ describe('ProductOrderingStack — custom resources and outputs (7.2)', () => {
     synthProductOrdering().hasResourceProperties('Custom::GalaxyProductOrderingMigrations', {});
   });
 
-  test('the stack has no seed custom resource (no role rows to insert)', () => {
-    const resources = synthProductOrdering().findResources('Custom::GalaxyProductOrderingSeed');
-    expect(resources).toEqual({});
+  test('the default-rule ContentSeed CR is wired to its provider (7.1)', () => {
+    // add-intake-routing-and-agreement task 7.1 (design › Data model — D8):
+    // the shipped default rule set seeds through the service-catalog
+    // ContentSeed pattern — `product_ordering.seed.lambda_handler`.
+    const seeds = synthProductOrdering().findResources(
+      'Custom::GalaxyProductOrderingContentSeed',
+    );
+    expect(Object.keys(seeds)).toHaveLength(1);
+    expect(functionIdsByHandler(['product_ordering.seed.lambda_handler'])).toHaveLength(1);
+  });
+
+  test('the hub_caller seed CR is wired to the integration-hub-seed asset (7.2)', () => {
+    // add-intake-routing-and-agreement task 7.2 (board m-1333 — the
+    // billing-bridge pattern): the product-ordering `hub_caller` row, mode
+    // http with a NULL callback (the agreement read is synchronous).
+    const seeds = synthProductOrdering().findResources(
+      'Custom::GalaxyProductOrderingHubCallerSeed',
+    );
+    expect(Object.keys(seeds)).toHaveLength(1);
+    const env = envOfHandler('galaxy_integration_hub_seed.handler.lambda_handler');
+    expect(env.GALAXY_HUB_CALLER_COMPONENT).toBe('product-ordering');
+    expect(env.GALAXY_HUB_CALLER_CLIENT_ID).toBe('product-ordering-m2m-id-1234');
+    expect(env.GALAXY_HUB_CALLER_MODE).toBe('http');
+    expect(env.GALAXY_HUB_CALLER_SYNC_READ).toBe('true');
+    // The synchronous read carries NO callback delivery target.
+    expect(env.GALAXY_HUB_CALLER_CALLBACK_URL).toBeUndefined();
+    expect(env.GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN).toBeUndefined();
+  });
+
+  test('the seed roles grant DSQL connect ONLY (no secrets, no SQS, no VP)', () => {
+    for (const fragment of ['ContentSeedFunctionExecutionRole', 'HubCallerSeedFunctionExecutionRole']) {
+      const policies = rolePoliciesJson(fragment);
+      expect(policies).toContain('dsql:DbConnect');
+      expect(policies).toContain('dsql:DbConnectAdmin');
+      expect(policies).not.toContain('secretsmanager:');
+      expect(policies).not.toContain('sqs:');
+      expect(policies).not.toContain('verifiedpermissions:');
+      expect(policies).not.toContain('dynamodb:');
+    }
   });
 
   test('the outputs are ApiEndpoint, IntakeQueueUrl and IntakeQueueArn', () => {

@@ -8,6 +8,13 @@ http-mode caller (inventory-sync, add-integration-hub task 7.2 remainder / D16)
 — and returns a small non-secret status. On **Delete** it is a no-op (the
 seeded row is removed with the DSQL cluster on teardown).
 
+The asset is env-driven (one row per function instance), so later callers reuse
+it: billing-bridge (add-nrm-simulator-and-billing-bridge) and product-ordering
+(add-intake-routing-and-agreement task 7.2 — a **sync-read** caller:
+``GALAXY_HUB_CALLER_SYNC_READ=true`` seeds ``mode: http`` with
+``callback_url``/``receiver_secret_arn`` NULL, because the agreement read is
+synchronous and the hub returns the result in the invoke response).
+
 The seed is an UPSERT (``INSERT ... ON CONFLICT (component) DO UPDATE``), not
 the ``DO NOTHING`` of the event-hub seed: ``hub_caller`` is deploy-time
 configuration OWNED BY CDK (0005_hub_caller.sql: "Deploy-time configuration,
@@ -74,6 +81,13 @@ def _config_from_env() -> dict[str, Any]:
     callback_url = os.environ.get("GALAXY_HUB_CALLER_CALLBACK_URL", "")
     receiver_secret_arn = os.environ.get("GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN", "")
     function_arn = os.environ.get("GALAXY_HUB_CALLER_FUNCTION_ARN", "")
+    # add-intake-routing-and-agreement (task 7.2): the synchronous-read caller
+    # (product-ordering's agreement read — rest-sync, completion sync). The
+    # hub returns the result in the invoke response; there is NO callback
+    # delivery, so callback_url/receiver_secret_arn stay NULL. Explicit opt-in
+    # (fail closed against a typo'd http-mode row silently losing its delivery
+    # target).
+    sync_read = os.environ.get("GALAXY_HUB_CALLER_SYNC_READ", "").lower() == "true"
 
     if not component:
         raise SeedConfigError("GALAXY_HUB_CALLER_COMPONENT is required")
@@ -81,17 +95,34 @@ def _config_from_env() -> dict[str, Any]:
         raise SeedConfigError("GALAXY_HUB_CALLER_CLIENT_ID is required")
     if mode not in _VALID_MODES:
         raise SeedConfigError(f"GALAXY_HUB_CALLER_MODE must be one of {_VALID_MODES}")
+    if sync_read and mode != "http":
+        # The sync-read flag only describes an http-mode caller's completion
+        # shape; a durable row with the flag set is a wiring bug.
+        raise SeedConfigError(
+            "GALAXY_HUB_CALLER_SYNC_READ requires GALAXY_HUB_CALLER_MODE=http"
+        )
     if mode == "http":
-        # The http-mode delivery target (design › §4.4): the signed POST lands
-        # on the caller's receiver URL, authenticated with the receiver secret.
-        if not callback_url:
-            raise SeedConfigError(
-                "GALAXY_HUB_CALLER_CALLBACK_URL is required for http mode"
-            )
-        if not receiver_secret_arn:
-            raise SeedConfigError(
-                "GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN is required for http mode"
-            )
+        if sync_read:
+            # A synchronous caller must NOT carry a delivery target — setting
+            # one would be a wiring bug (the hub would never POST to it).
+            if callback_url or receiver_secret_arn:
+                raise SeedConfigError(
+                    "GALAXY_HUB_CALLER_CALLBACK_URL/"
+                    "GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN must be empty for a "
+                    "sync-read caller"
+                )
+        else:
+            # The http-mode delivery target (design › §4.4): the signed POST
+            # lands on the caller's receiver URL, authenticated with the
+            # receiver secret.
+            if not callback_url:
+                raise SeedConfigError(
+                    "GALAXY_HUB_CALLER_CALLBACK_URL is required for http mode"
+                )
+            if not receiver_secret_arn:
+                raise SeedConfigError(
+                    "GALAXY_HUB_CALLER_RECEIVER_SECRET_ARN is required for http mode"
+                )
     else:
         # durable mode (change 6 seeds the orchestration row); not used by this
         # change, but validated so the handler stays honest for change 6.

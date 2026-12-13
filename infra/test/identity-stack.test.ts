@@ -372,6 +372,35 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     }
   });
 
+  test('registers GalaxyIdentity::Action manageIntakeRules (add-intake-routing-and-agreement 7.1)', () => {
+    // design › Security and IAM: the intake-rule configuration action. User
+    // principals ONLY (catalogManager via the ProductOrdering stack's
+    // catalogManagerManageIntakeRules permit; admins via the delivered blanket
+    // permit; a customer-project-manager gets no permit → implicit deny →
+    // 403). Rule reads are auth-only (no action). The resource types match
+    // the design's appliesTo.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as {
+      Schema?: { CedarJson?: string };
+    };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.manageIntakeRules;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual([
+      'IntakeRoutingRule',
+      'ContractedValueValidationRule',
+    ]);
+    for (const r of action.appliesTo.resourceTypes) {
+      expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+    }
+  });
+
   test('registers the four integration-hub actions (add-integration-hub 7.1, F-01)', () => {
     // design › D11 / §8.1: manageIntegrationSystem + manageMapping (commands)
     // and viewIntegrationSystem + viewMapping (reads — F-01). User principals

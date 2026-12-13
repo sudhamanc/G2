@@ -803,6 +803,22 @@ function buildCedarSchema(): Record<string, unknown> {
         manageProductOrder: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrder'] },
         },
+        // add-intake-routing-and-agreement (task 7.1; design › Security and
+        // IAM): the intake-rule configuration action. User principals ONLY —
+        // granted to the catalogManager role by the ProductOrdering stack's
+        // `catalogManagerManageIntakeRules` permit (the
+        // catalogManagerManageProductSpecification pattern) and to admins via
+        // the delivered adminFullAccess blanket; a customer-project-manager
+        // gets no permit → implicit deny → 403 (fail closed). Rule READS are
+        // auth-only (no action). Reference-only (validation is OFF); the
+        // resource types match the design's appliesTo (IntakeRoutingRule,
+        // ContractedValueValidationRule).
+        manageIntakeRules: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['IntakeRoutingRule', 'ContractedValueValidationRule'],
+          },
+        },
         // add-integration-hub (task 7.1; design › D11 / §8.1, threat-model F-01):
         // the four integration-hub management actions. `manageIntegrationSystem`
         // (registry CRUD, mode switch, OpenAPI upload, test call) and
@@ -965,6 +981,11 @@ function buildCedarSchema(): Record<string, unknown> {
         // delivered service passes `resource="ProductOrder"` — orders.py
         // `_MANAGE_RESOURCE`; the reference schema matches the code).
         ProductOrder: entityType(),
+        // add-intake-routing-and-agreement (task 7.1; design › Security and
+        // IAM): the two intake-rule decision resources (the `manageIntakeRules`
+        // action's appliesTo). Reference-only (validation is OFF).
+        IntakeRoutingRule: entityType(),
+        ContractedValueValidationRule: entityType(),
         // add-integration-hub (task 7.1; design › D11 / §8.1): the two
         // integration-hub decision resources. The router passes
         // `resource="IntegrationSystem"` (registry entries, version history,

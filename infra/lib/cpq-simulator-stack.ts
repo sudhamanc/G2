@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -37,6 +38,16 @@ import type { Construct } from 'constructs';
  * m-0120 CFN-Provider-onEvent precedent). The handler
  * `cpq_simulator.seed.lambda_handler` is a thin CFN wrapper around
  * `cpq_simulator.seed.seed_all` (owned by backend-developer; see board).
+ *
+ * **add-intake-routing-and-agreement (task 7.3, additive):** the TMF651
+ * agreement read surface — a second route
+ * `/tmf-api/agreementManagement/v5/{proxy+}` on the SAME API + Lambda (the
+ * handler enforces `X-Api-Key` independently of the control surface's admin
+ * JWT, threat-model build-verification point 5), the
+ * `galaxy/dev/cpq-simulator/api-key` secret (generated placeholder; the
+ * registration script mirrors it into the hub-managed registry namespace) and
+ * the function role's `GetSecretValue` scoped to THAT secret's exact ARN
+ * (no wildcard — build-verification point 7; no new execution roles).
  */
 export interface CpqSimulatorStackProps extends cdk.StackProps {
   /** The Cognito user pool id (Identity) — the control-API JWT issuer. */
@@ -71,8 +82,28 @@ export interface CpqSimulatorStackProps extends cdk.StackProps {
 const STATE_TABLE = 'cpq-simulator-state';
 /** The dedicated M2M client secret path (least-privilege `GetSecretValue` scope). */
 const M2M_SECRET_NAME = 'galaxy/dev/cpq-simulator/m2m-client-secret';
+/**
+ * The agreement-surface API-key secret (add-intake-routing-and-agreement task
+ * 7.3; design › Security and IAM — D15). The TMF651 agreement read surface
+ * authenticates with `X-Api-Key`; the key lives ONLY in this secret (the
+ * simulator verifies the header against the secret value, and
+ * `scripts/register-agreement-simulator.py` mirrors it into the hub-managed
+ * registry namespace for the outbound call). Created with a generated
+ * placeholder value (galaxy-aws-deploy skill — immediately functional; a human
+ * rotates it via Studio/console).
+ */
+const API_KEY_SECRET_NAME = 'galaxy/dev/cpq-simulator/api-key';
 /** The control-API base path (design › §1; ADR-0008 decision 1 — `/_sim/<system>`). */
 const CONTROL_API_BASE = '/_sim/cpq';
+/**
+ * The TMF651 agreement-surface base path (add-intake-routing-and-agreement
+ * task 7.3; contracts/openapi/simulators/cpq.yaml 1.1.0 —
+ * `GET /tmf-api/agreementManagement/v5/agreement[/{id}]`). A second route on
+ * the SAME API + Lambda as the control surface; the two auth schemes
+ * (`X-Api-Key` vs admin JWT) are enforced independently in the handler
+ * (threat-model build-verification point 5 — no auth fall-through).
+ */
+const AGREEMENT_API_BASE = '/tmf-api/agreementManagement/v5';
 
 export class CpqSimulatorStack extends cdk.Stack {
   /** The simulator control-API endpoint (the stub's `targetUrl` points at the stub, not this). */
@@ -110,6 +141,25 @@ export class CpqSimulatorStack extends cdk.Stack {
     });
 
     const stateTableArn = `arn:aws:dynamodb:${region}:${account}:table/${STATE_TABLE}`;
+
+    // ------------------------------------------------- agreement API-key secret
+    // add-intake-routing-and-agreement task 7.3 (design › Configuration — "the
+    // stack creates the galaxy/dev/cpq-simulator/api-key secret"): the TMF651
+    // agreement surface's `X-Api-Key` value. Generated placeholder (the NRM
+    // simulator precedent — the hub + simulator read whatever value is present,
+    // so it is immediately functional; a human rotates it via Studio/console).
+    // The registration script mirrors it into the hub-managed registry
+    // namespace (`galaxy/dev/integration-hub/registry/agreement-system/api-key`).
+    const apiKeySecret = new secretsmanager.Secret(this, 'ApiKeySecret', {
+      secretName: API_KEY_SECRET_NAME,
+      description:
+        'Galaxy cpq-simulator agreement-surface API key (X-Api-Key) — placeholder; ' +
+        'set the real one via Studio/console (add-intake-routing-and-agreement)',
+      generateSecretString: {
+        excludePunctuation: true,
+        passwordLength: 64,
+      },
+    });
 
     // ------------------------------------------------------- control API (CR)
     // The authorizer seam is deliberately UNSET (handler-side Cognito JWT +
@@ -194,6 +244,17 @@ export class CpqSimulatorStack extends cdk.Stack {
             `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
           ],
         }),
+        // add-intake-routing-and-agreement task 7.3 (threat-model
+        // build-verification point 7): the agreement-surface API-key secret —
+        // `GetSecretValue` scoped to THAT secret's ARN ONLY, no wildcard. The
+        // secret is created in this stack, so `apiKeySecret.secretArn` is the
+        // exact deploy-time ARN (a Ref/GetAtt token — it resolves to the real
+        // ARN including Secrets Manager's random suffix); no new execution
+        // role.
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [apiKeySecret.secretArn],
+        }),
         // The config-driven EventBridge async channel (design › §5.3): the bus
         // ARN is runtime configuration, so the grant is account+region-scoped
         // (`event-bus/*`) — the one documented wildcard (TM-CPQ-06, IAM5
@@ -209,6 +270,17 @@ export class CpqSimulatorStack extends cdk.Stack {
     const integration = new HttpLambdaIntegration('CpqSimulatorIntegration', apiFunction);
     controlApi.api.addRoutes({
       path: `${CONTROL_API_BASE}/{proxy+}`,
+      methods: [HttpMethod.ANY],
+      integration,
+    });
+    // add-intake-routing-and-agreement task 7.3 (design › Configuration —
+    // "a second API route /tmf-api/agreementManagement/v5/{proxy+} → the same
+    // Lambda"): the TMF651 agreement read surface. The handler enforces the
+    // `X-Api-Key` scheme on this route INDEPENDENTLY of the control surface's
+    // admin JWT (threat-model build-verification point 5 — no auth
+    // fall-through in either direction).
+    controlApi.api.addRoutes({
+      path: `${AGREEMENT_API_BASE}/{proxy+}`,
       methods: [HttpMethod.ANY],
       integration,
     });
@@ -301,6 +373,21 @@ export class CpqSimulatorStack extends cdk.Stack {
         'Point-in-time Recovery is off in dev (galaxy-aws-deploy skill); the table holds ' +
         'ephemeral simulator run state (30-day-TTL submission records + seeded config / ' +
         'templates / scenarios), not durable records (ADR-0008 decision 2).',
+    });
+
+    // SMG4 — the agreement API-key secret is a static placeholder (no rotation
+    // target: not a rotatable RDS/Aurora secret; the simulator and the
+    // hub-managed registry copy read the value as-is). Automatic rotation is
+    // out of scope for the showcase; a human sets/rotates it via Studio or the
+    // console (galaxy-aws-deploy skill; the NRM simulator precedent).
+    Validations.of(apiKeySecret).acknowledge({
+      id: 'AwsSolutions-SMG4',
+      reason:
+        'The secret is a static placeholder secret (no rotation target - not a rotatable ' +
+        'RDS/Aurora secret); the simulator and the hub-managed registry copy read the ' +
+        'value as-is. Automatic rotation is out of scope for the showcase; a human sets ' +
+        'or rotates it via Studio or the console (galaxy-aws-deploy skill; ' +
+        'add-intake-routing-and-agreement task 7.3).',
     });
 
     const l1Reason =

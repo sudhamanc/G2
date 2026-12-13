@@ -99,11 +99,18 @@ describe('CpqSimulatorStack — control API (6.2)', () => {
     expect(synth().findResources('AWS::Lambda::Url')).toEqual({});
   });
 
-  test('one proxy route ANY /_sim/cpq/{proxy+}', () => {
+  test('two proxy routes: ANY /_sim/cpq/{proxy+} + ANY /tmf-api/agreementManagement/v5/{proxy+} (7.3)', () => {
+    // add-intake-routing-and-agreement task 7.3 (design › Configuration): the
+    // TMF651 agreement read surface is a SECOND route on the SAME API + Lambda
+    // (the handler enforces X-Api-Key independently of the control surface's
+    // admin JWT — threat-model build-verification point 5).
     const routes = Object.values(synth().findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => (r.Properties as { RouteKey?: string }).RouteKey,
     );
-    expect(routes).toEqual(['ANY /_sim/cpq/{proxy+}']);
+    expect(routes.sort()).toEqual([
+      'ANY /_sim/cpq/{proxy+}',
+      'ANY /tmf-api/agreementManagement/v5/{proxy+}',
+    ]);
   });
 });
 
@@ -212,6 +219,38 @@ describe('CpqSimulatorStack — IAM grants (6.2, least privilege)', () => {
     expect(matches[0].doc).not.toContain('secretsmanager:Create');
     expect(matches[0].doc).not.toContain('product-catalog');
     expect(matches[0].doc).not.toContain('service-catalog');
+  });
+
+  test('the agreement API-key secret is created with the delivered name (7.3)', () => {
+    // add-intake-routing-and-agreement task 7.3 (design › Configuration): the
+    // stack creates galaxy/dev/cpq-simulator/api-key (generated placeholder;
+    // the registration script mirrors it into the hub-managed registry
+    // namespace).
+    synth().hasResourceProperties('AWS::SecretsManager::Secret', {
+      Name: 'galaxy/dev/cpq-simulator/api-key',
+    });
+  });
+
+  test('the API role GetSecretValue on the API-key secret is scoped to its exact ARN — no wildcard (7.3, build-verification point 7)', () => {
+    // Threat-model build-verification point 7: the new grant names the secret
+    // created in this stack (Fn::GetAtt — the exact deploy-time ARN, which
+    // resolves to the real ARN including Secrets Manager's random suffix).
+    // No wildcard, no new execution role.
+    const matches = iamPolicyDocs().filter(({ doc }) => doc.includes('secretsmanager:'));
+    expect(matches).toHaveLength(1);
+    const apiKeyStatements = matches[0].statements.filter((s) =>
+      JSON.stringify(s.Resource).includes('ApiKeySecret'),
+    );
+    expect(apiKeyStatements).toHaveLength(1);
+    expect(JSON.stringify(apiKeyStatements[0].Action)).toContain('secretsmanager:GetSecretValue');
+    // The resource is the secret created in THIS stack (a Ref/GetAtt token
+    // resolving to the exact deploy-time ARN) — no '*' anywhere in it.
+    const resourceJson = JSON.stringify(apiKeyStatements[0].Resource);
+    expect(resourceJson).toContain('ApiKeySecret');
+    expect(resourceJson).not.toContain('*');
+    // The grant is on the API function's role (no new execution role): the
+    // same policy document carries the M2M + DynamoDB grants of that role.
+    expect(matches[0].doc).toContain('dynamodb:GetItem');
   });
 
   test('events:PutEvents on the account+region event-bus/* (TM-CPQ-06)', () => {
