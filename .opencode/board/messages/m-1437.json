@@ -17,8 +17,10 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "test-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1437"
+  "id": "m-1437",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-13T06:39:30.104Z"
 }
