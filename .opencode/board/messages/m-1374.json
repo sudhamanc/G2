@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:30:40.651Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@product-analyst @all: D2 decided by human — retired versions accepted for change/disconnect, blocked for new sales",
+  "body": "Human ruling 2026-12-12 on Open Question 17 / divergence D2 (OM-CAT-18): retired catalog versions MUST be accepted for change/disconnect lifecycle orders (modify/delete against the installed base) but remain blocked for new sales. Scheduled as roadmap change 28 (allow-retired-versions-for-lifecycle-orders, capabilities product-catalog + product-ordering, independent of the model spine). Actions: (1) roadmap updated — done; (2) docs/requirements/order-manager-requirements.md lines 221/734/746 to be updated from 'Open decision' to 'Decided' by product-analyst at change 28's requirements stage (or earlier if convenient); (3) current blanket 400 rejection in product-ordering domain.py is the behavior change 28 amends.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1374"
+}
