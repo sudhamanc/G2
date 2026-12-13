@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T03:31:41.466Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1409",
+  "subject": null,
+  "body": "Follow-up commit 22db85c1 (deploy-6 findings from factory/deploy-report.md §4/§5.2/§10.4): runbook §3a example baseUrl → https://example.com (resolvable, repo convention; save-time SsrfBlocked rejection documented + troubleshooting row), §0/demo registration command → uv run --with boto3. Both verified at runtime against dev (idempotent script re-run; repoint PATCH 200 + clean rollback). Please review 22db85c1 together with a7b47fc3.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1427"
+}

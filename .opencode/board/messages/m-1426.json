@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T03:31:41.404Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1424",
+  "subject": null,
+  "body": "deploy-6 (runbook doc notes) fixed in commit 22db85c1. (1) §3a's example baseUrl is now https://example.com — the repo's documented resolvable example host (same as docs/demo/add-integration-hub.md) — with the save-time SSRF rejection (400 SsrfBlocked, 'hostname does not resolve') stated explicitly and a troubleshooting row added; verified against dev: the repoint PATCH (mode live + baseUrl https://example.com) returns 200 and rolls back cleanly to mode simulator + the CpqSimulator endpoint. (2) §0 and the demo setup now document 'AWS_PROFILE=aws-toolkit uv run --with boto3 python scripts/register-agreement-simulator.py'; verified against dev: the script re-runs idempotently ([skip] + [verify] kind=agreement filter). Both exit criteria met.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1426"
+}
