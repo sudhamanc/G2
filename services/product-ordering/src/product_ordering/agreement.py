@@ -316,7 +316,9 @@ class AgreementClient:
             )
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             # Never echo the exception detail (it may carry request context).
-            raise _unavailable(f"the hub seam is unreachable ({type(exc).__name__})") from None
+            raise _unavailable(
+                f"the hub seam is unreachable ({type(exc).__name__})"
+            ) from None
         if not 200 <= status < 300:
             # A transport-level hub fault — retryable (D13).
             raise _unavailable(f"the hub seam answered HTTP {status}")
@@ -335,7 +337,9 @@ class AgreementClient:
             return self._parse_agreement(result.get("data"), agreement_id=agreement_id)
         if status == "failed":
             error = result.get("error")
-            retryable = bool(error.get("retryable")) if isinstance(error, dict) else True
+            retryable = (
+                bool(error.get("retryable")) if isinstance(error, dict) else True
+            )
             code = error.get("code") if isinstance(error, dict) else None
             if retryable:
                 raise _unavailable("the agreement system could not be read")
@@ -364,7 +368,9 @@ class AgreementClient:
             agreement = Agreement.model_validate(data)
         except ValidationError as exc:
             # Never echo the validation detail (it may quote the payload).
-            raise _unavailable("the agreement system returned a malformed agreement") from exc
+            raise _unavailable(
+                "the agreement system returned a malformed agreement"
+            ) from exc
         if agreement.id != agreement_id:
             # The read was by id; a different id is unusable data.
             raise _unavailable("the agreement system returned a different agreement")

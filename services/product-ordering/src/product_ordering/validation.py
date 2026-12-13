@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
 from product_ordering.agreement import Agreement, AgreementItem
 
 __all__ = [
@@ -42,7 +43,12 @@ COMPARISONS = frozenset({"lte", "gte", "eq", "between", "in"})
 
 #: The ordered-value selector kinds (contract › OrderedValueSelector).
 ORDERED_KINDS = frozenset(
-    {"itemQuantity", "itemCharacteristic", "requestedStartDate", "requestedCompletionDate"}
+    {
+        "itemQuantity",
+        "itemCharacteristic",
+        "requestedStartDate",
+        "requestedCompletionDate",
+    }
 )
 
 
@@ -75,7 +81,9 @@ def _equals(left: Any, right: Any) -> bool:
     """Type-aware equality (booleans never equal numbers; date-time strings
     compare by parsed instant)."""
     if isinstance(left, bool) or isinstance(right, bool):
-        return isinstance(left, bool) and isinstance(right, bool) and bool(left == right)
+        return (
+            isinstance(left, bool) and isinstance(right, bool) and bool(left == right)
+        )
     if _is_number(left) and _is_number(right):
         return bool(left == right)
     if isinstance(left, str) and isinstance(right, str):
@@ -149,10 +157,7 @@ def _item_characteristic(item: Mapping[str, Any], name: str) -> Any:
     if not isinstance(characteristics, list):
         return None
     for characteristic in characteristics:
-        if (
-            isinstance(characteristic, Mapping)
-            and characteristic.get("name") == name
-        ):
+        if isinstance(characteristic, Mapping) and characteristic.get("name") == name:
             return characteristic.get("value")
     return None
 
@@ -182,7 +187,9 @@ def _contracted_item_value(
     """The contracted value from a matched agreement item (``_MISSING`` when
     the agreement item does not carry it)."""
     if kind == "agreementItemQuantity":
-        return agreement_item.quantity if agreement_item.quantity is not None else _MISSING
+        return (
+            agreement_item.quantity if agreement_item.quantity is not None else _MISSING
+        )
     # agreementItemCharacteristic
     name = characteristic_name or ""
     for characteristic in agreement_item.productCharacteristic or []:
@@ -227,7 +234,11 @@ def validate_contracted_values(
     """
     violations: list[ValidationViolation] = []
     checks: list[dict[str, Any]] = []
-    items = [item for item in (order.get("productOrderItem") or []) if isinstance(item, Mapping)]
+    items = [
+        item
+        for item in (order.get("productOrderItem") or [])
+        if isinstance(item, Mapping)
+    ]
 
     for rule in rules:
         rule_id = str(rule.get("id", ""))
@@ -370,7 +381,9 @@ def validate_contracted_values(
                 continue
             period = agreement.agreementPeriod
             contracted = (
-                period.endDateTime if contracted_kind == "agreementPeriodEnd" else period.startDateTime
+                period.endDateTime
+                if contracted_kind == "agreementPeriodEnd"
+                else period.startDateTime
             )
             if contracted is None:
                 violations.append(

@@ -641,7 +641,7 @@ def test_async_misrouted_submission_is_rejected_the_same_way(
     )
     assert result.outcome == "routing-rejected"
     assert result.response.status == 400
-    assert _body(result.response)["reason"] == "IntakeRoutingRejected"
+    assert result.response.body["reason"] == "IntakeRoutingRejected"
     assert dsql.tables.get("product_order", []) == []
 
 
@@ -708,10 +708,9 @@ def test_revision_crossing_the_threshold_is_rejected_original_unchanged(
     assert result["statusCode"] == 400
     error = _body(result)
     assert error["reason"] == "IntakeRoutingRejected"
-    # The original order is unchanged (no revision row, state untouched).
-    assert dsql.tables.get("product_order", []) == [
-        row for row in dsql.tables.get("product_order", [])
-    ]
+    # The original order is unchanged: still the only row, state untouched,
+    # and no revision link was created.
+    assert len(dsql.tables.get("product_order", [])) == 1
     stored = next(row for row in dsql.tables["product_order"] if row["id"] == original)
     assert stored["state"] == "inProgress"
     assert dsql.tables.get("product_order_revision", []) == []
@@ -732,7 +731,11 @@ def _agreement_payload(**overrides: Any) -> dict[str, Any]:
         },
         "engagedParty": [{"id": "cust-1"}],
         "agreementItem": [
-            {"id": "ai-1", "productSpecification": {"id": ACTIVE_VERSION_ID}, "quantity": 5}
+            {
+                "id": "ai-1",
+                "productSpecification": {"id": ACTIVE_VERSION_ID},
+                "quantity": 5,
+            }
         ],
     }
     payload.update(overrides)
@@ -750,6 +753,15 @@ def _agreement_path_body(**overrides: Any) -> dict[str, Any]:
             "@type": "AgreementRef",
         },
     )
+    # D14: the required path governs — the agreement read happens iff a rule
+    # fires with targetPath=agreement. The custom-product characteristic
+    # fires the custom-product rule, putting the order on the agreement path.
+    body["productOrderItem"][0]["product"]["productCharacteristic"].append(
+        {"name": "customProduct", "value": True}
+    )
+    # The seeded quantity rule compares the ordered quantity (3, within the
+    # contracted 5) against the agreement item's contracted quantity.
+    body["productOrderItem"][0]["quantity"] = 3
     body.update(overrides)
     return body
 

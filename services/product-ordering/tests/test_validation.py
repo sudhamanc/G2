@@ -163,8 +163,14 @@ def test_fully_contracted_order_records_every_passing_check() -> None:
     characteristic_rule = {
         "id": "cvr-bandwidth",
         "name": "Bandwidth matches the contracted bandwidth",
-        "ordered_value": {"kind": "itemCharacteristic", "characteristicName": "bandwidthMbps"},
-        "contracted_value": {"kind": "agreementItemCharacteristic", "characteristicName": "bandwidthMbps"},
+        "ordered_value": {
+            "kind": "itemCharacteristic",
+            "characteristicName": "bandwidthMbps",
+        },
+        "contracted_value": {
+            "kind": "agreementItemCharacteristic",
+            "characteristicName": "bandwidthMbps",
+        },
         "comparison": "eq",
     }
     results = validation.validate_contracted_values(
@@ -281,10 +287,16 @@ def test_all_violations_are_enumerated() -> None:
         ("eq", 4, 5, False),
     ],
 )
-def test_comparison_semantics(comparison: str, ordered: Any, contracted: Any, holds: bool) -> None:
+def test_comparison_semantics(
+    comparison: str, ordered: Any, contracted: Any, holds: bool
+) -> None:
     agreement = _agreement(
         agreementItem=[
-            {"id": "ai-1", "productSpecification": {"id": "ps-1"}, "quantity": contracted}
+            {
+                "id": "ai-1",
+                "productSpecification": {"id": "ps-1"},
+                "quantity": contracted,
+            }
         ]
     )
     order = _order()
@@ -334,7 +346,10 @@ def test_pair_comparisons_on_characteristics(
         {
             "id": "cvr-tier",
             "name": "Tier within the contracted tiers",
-            "ordered_value": {"kind": "itemCharacteristic", "characteristicName": "tier"},
+            "ordered_value": {
+                "kind": "itemCharacteristic",
+                "characteristicName": "tier",
+            },
             "contracted_value": {
                 "kind": "agreementItemCharacteristic",
                 "characteristicName": "tier",
@@ -364,14 +379,18 @@ def test_between_with_a_non_pair_contracted_value_is_a_violation() -> None:
     order["productOrderItem"][0]["quantity"] = 5
     with pytest.raises(TmfApiError):
         validation.validate_contracted_values(
-            order=order, agreement=agreement, rules=[_quantity_rule(comparison="between")]
+            order=order,
+            agreement=agreement,
+            rules=[_quantity_rule(comparison="between")],
         )
 
 
 def test_invalid_stored_comparison_fails_closed() -> None:
     with pytest.raises(TmfApiError) as excinfo:
         validation.validate_contracted_values(
-            order=_order(), agreement=_agreement(), rules=[_quantity_rule(comparison="neq")]
+            order=_order(),
+            agreement=_agreement(),
+            rules=[_quantity_rule(comparison="neq")],
         )
     assert excinfo.value.reason == "ContractedValueViolation"
 

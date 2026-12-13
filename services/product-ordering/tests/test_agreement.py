@@ -23,7 +23,10 @@ class FakeTransport:
     """Scripted hub-seam transport: records the request, returns the script."""
 
     def __init__(
-        self, status: int = 200, body: dict[str, Any] | None = None, raises: Exception | None = None
+        self,
+        status: int = 200,
+        body: dict[str, Any] | None = None,
+        raises: Exception | None = None,
     ) -> None:
         self.status = status
         self.body = body
@@ -40,7 +43,13 @@ class FakeTransport:
         timeout_s: float,
     ) -> tuple[int, str]:
         self.calls.append(
-            {"method": method, "url": url, "headers": headers, "body": body, "timeout_s": timeout_s}
+            {
+                "method": method,
+                "url": url,
+                "headers": headers,
+                "body": body,
+                "timeout_s": timeout_s,
+            }
         )
         if self.raises is not None:
             raise self.raises
@@ -53,7 +62,10 @@ def _agreement_payload(**overrides: Any) -> dict[str, Any]:
         "@type": "Agreement",
         "name": "Enterprise agreement",
         "status": "active",
-        "agreementPeriod": {"startDateTime": "2026-01-01T00:00:00Z", "endDateTime": "2027-06-30T00:00:00Z"},
+        "agreementPeriod": {
+            "startDateTime": "2026-01-01T00:00:00Z",
+            "endDateTime": "2027-06-30T00:00:00Z",
+        },
         "engagedParty": [{"id": "cust-1", "@type": "RelatedParty"}],
         "agreementItem": [
             {
@@ -71,8 +83,13 @@ def _completed(data: Any) -> dict[str, Any]:
     return {"status": "completed", "data": data}
 
 
-def _failed(retryable: bool, code: str, message: str = "target responded 404") -> dict[str, Any]:
-    return {"status": "failed", "error": {"retryable": retryable, "code": code, "message": message}}
+def _failed(
+    retryable: bool, code: str, message: str = "target responded 404"
+) -> dict[str, Any]:
+    return {
+        "status": "failed",
+        "error": {"retryable": retryable, "code": code, "message": message},
+    }
 
 
 def _client(transport: FakeTransport) -> agreement.AgreementClient:
@@ -84,7 +101,9 @@ def _client(transport: FakeTransport) -> agreement.AgreementClient:
     )
 
 
-def _read(client: agreement.AgreementClient, agreement_id: str = "agr-1") -> agreement.Agreement:
+def _read(
+    client: agreement.AgreementClient, agreement_id: str = "agr-1"
+) -> agreement.Agreement:
     return client.read(
         agreement_id=agreement_id,
         idempotency_key="agreement-read:key-1",
@@ -167,8 +186,16 @@ def test_missing_config_fails_cleanly_with_503() -> None:
         ("missing-path-param", TmfErrorKind.DOWNSTREAM_UNAVAILABLE),
     ],
 )
-def test_every_hub_error_code_maps_per_d13(code: str, expected_kind: TmfErrorKind) -> None:
-    retryable = code in ("target-timeout", "target-5xx", "target-429", "connection-error", "rate-limited")
+def test_every_hub_error_code_maps_per_d13(
+    code: str, expected_kind: TmfErrorKind
+) -> None:
+    retryable = code in (
+        "target-timeout",
+        "target-5xx",
+        "target-429",
+        "connection-error",
+        "rate-limited",
+    )
     transport = FakeTransport(body=_failed(retryable, code))
     client = _client(transport)
     with pytest.raises(TmfApiError) as excinfo:
@@ -329,9 +356,7 @@ def test_verify_rejects_an_order_with_no_customer_party() -> None:
 
 
 def test_verify_accepts_when_any_customer_party_is_engaged() -> None:
-    payload = _agreement_payload(
-        engagedParty=[{"id": "cust-9"}, {"id": "cust-1"}]
-    )
+    payload = _agreement_payload(engagedParty=[{"id": "cust-9"}, {"id": "cust-1"}])
     client = _client(FakeTransport(body=_completed(payload)))
     agreement_model = _read(client)
     agreement.verify_agreement(agreement=agreement_model, order=_order("cust-1"))
