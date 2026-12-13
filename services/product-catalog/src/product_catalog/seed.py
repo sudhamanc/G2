@@ -1,0 +1,180 @@
+"""Idempotent seed of the demo product specification the agreement path needs
+(design › Test design hooks — the catalog-validation seed; deploy-2).
+
+The CPQ agreement-path templates and demo agreements reference a product
+specification that must exist in the published catalog as an **active**
+version, so agreement-path orders pass product-ordering's catalog validation
+(ADR-0009 — product-ordering reads the catalog synchronously). Without this
+seed the agreement-path submission is rejected ``400 InvalidInput`` ("product
+specification version '<id>' does not exist in the published catalog").
+
+This is the service-catalog / product-ordering ``ContentSeed`` pattern: a
+deterministic UUIDv5 id from a fixed namespace, ``ON CONFLICT DO NOTHING``, so
+a re-run is a no-op and never clobbers an edit. The spec is created **active**
+at version 1 with the characteristics the agreement-path templates submit
+(``bandwidthMbps`` integer 10–1000, ``ottSecurity`` boolean).
+
+The deterministic id is the one ``simulators/cpq`` references
+(``AGREEMENT_DEMO_PRODUCT_SPEC_ID``); the two derive it the same way
+(``uuid5(SEED_NAMESPACE, "product-spec:agreement-demo-bundle")``) and must stay
+in sync — the derivation is recorded in both modules.
+
+The CloudFormation custom-resource handler (:func:`lambda_handler`) runs the
+seed in one transaction on Create/Update and is a no-op on Delete (the rows go
+with the DSQL cluster); the stack wiring is the deploy stage's (devops).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import uuid
+from typing import Any
+
+from galaxy_common.db import Executor
+
+__all__ = [
+    "DEMO_PRODUCT_SPEC_ID",
+    "SEED_NAMESPACE",
+    "lambda_handler",
+    "seed",
+    "seed_ids",
+]
+
+_logger = logging.getLogger(__name__)
+
+#: The fixed UUIDv5 namespace for the demo catalog seed's deterministic ids
+#: (the ContentSeed pattern — stable ids make the seed idempotent).
+SEED_NAMESPACE = uuid.UUID("f1a2b3c4-d5e6-4f70-8192-a3b4c5d6e7f8")
+
+#: The canonical name the deterministic spec id is derived from. ``simulators/
+#: cpq`` (``AGREEMENT_DEMO_PRODUCT_SPEC_ID``) references the same id — keep the
+#: derivation ``uuid5(SEED_NAMESPACE, DEMO_SPEC_NAME)`` in sync.
+DEMO_SPEC_NAME = "product-spec:agreement-demo-bundle"
+
+#: The demo product specification id the agreement-path templates + agreements
+#: reference (design › Test design hooks: the catalog-validation seed).
+#: Deterministic UUIDv5 — ``2649e528-4c24-5fdf-a6b7-995c8d204650``.
+DEMO_PRODUCT_SPEC_ID = str(uuid.uuid5(SEED_NAMESPACE, DEMO_SPEC_NAME))
+
+
+def seed_ids() -> dict[str, str]:
+    """The deterministic ids (UUIDv5 over fixed names)."""
+    names = {
+        "spec": DEMO_SPEC_NAME,
+        "char_bandwidth": "product-characteristic:agreement-demo-bundle:bandwidthMbps",
+        "char_ott": "product-characteristic:agreement-demo-bundle:ottSecurity",
+    }
+    return {k: str(uuid.uuid5(SEED_NAMESPACE, v)) for k, v in names.items()}
+
+
+_INSERT_SPEC = (
+    "INSERT INTO product_specification "
+    "(id, family_key, family_name, version_number, name, description, "
+    "lifecycle_status) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"
+)
+_INSERT_CHARACTERISTIC = (
+    "INSERT INTO product_characteristic "
+    "(id, specification_id, name, value_type, required, min_cardinality, "
+    "max_cardinality, value_constraints) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"
+)
+
+
+def seed(conn: Executor) -> None:
+    """Seed the demo product specification in the caller's transaction.
+
+    Idempotent: every insert is ``ON CONFLICT DO NOTHING`` keyed on the
+    deterministic id, so a re-run is a no-op. The spec is created **active**
+    at version 1 with the characteristics the agreement-path templates submit
+    (``bandwidthMbps`` integer required 10–1000, ``ottSecurity`` boolean), so
+    catalog validation passes for the demo orders.
+    """
+    ids = seed_ids()
+    conn.execute(
+        _INSERT_SPEC,
+        (
+            ids["spec"],
+            "agreement-demo-bundle",
+            "Agreement Demo Bundle",
+            1,
+            "OTT Security + DIA bundle",
+            (
+                "Demo product specification the agreement-path templates "
+                "reference (catalog-validation seed; "
+                "add-intake-routing-and-agreement)."
+            ),
+            "active",
+        ),
+    )
+    conn.execute(
+        _INSERT_CHARACTERISTIC,
+        (
+            ids["char_bandwidth"],
+            ids["spec"],
+            "bandwidthMbps",
+            "integer",
+            True,
+            1,
+            1,
+            json.dumps({"minValue": 10, "maxValue": 1000}),
+        ),
+    )
+    conn.execute(
+        _INSERT_CHARACTERISTIC,
+        (
+            ids["char_ott"],
+            ids["spec"],
+            "ottSecurity",
+            "boolean",
+            False,
+            0,
+            None,
+            json.dumps({}),
+        ),
+    )
+
+
+def _connect() -> Any:
+    """Build the DSQL admin connection (lazy import; tests never need the
+    runtime — the service-catalog / product-ordering seed precedent)."""
+    from aurora_dsql_psycopg import connect
+
+    conn = connect(
+        host=os.environ["GALAXY_DSQL_HOST"],
+        region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
+        user=os.environ.get("GALAXY_DSQL_USER", "admin"),
+    )
+    # DSQL has no SAVEPOINT: with autocommit each transaction() is a real
+    # BEGIN/COMMIT.
+    conn.autocommit = True
+    return conn
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """CloudFormation Provider ``onEvent`` handler for the ContentSeed resource.
+
+    Create/Update run the idempotent :func:`seed` in one transaction; Delete is
+    a no-op (the rows go with the DSQL cluster). Returns
+    ``{PhysicalResourceId, Data}``; failures are logged in full and re-raised
+    generically so no internal detail reaches the CloudFormation ``Reason``.
+    """
+    physical_id = event.get("PhysicalResourceId") or "product-catalog-demo-seed"
+    if event.get("RequestType") == "Delete":
+        return {"PhysicalResourceId": physical_id}
+    try:
+        conn = _connect()
+        with conn.transaction():
+            seed(conn)
+    except Exception:
+        _logger.exception("product-catalog demo seed failed")
+        raise RuntimeError(
+            "Product-catalog demo seed failed (see CloudWatch Logs)"
+        ) from None
+    _logger.info("product-catalog demo seed completed (spec %s)", DEMO_PRODUCT_SPEC_ID)
+    return {
+        "PhysicalResourceId": physical_id,
+        "Data": {"status": "seeded", "specId": DEMO_PRODUCT_SPEC_ID},
+    }

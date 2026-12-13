@@ -238,6 +238,16 @@ class FakeDSQL:
                 param_idx += 1
             else:
                 row[col] = _parse_literal(expr)
+        # ``ON CONFLICT DO NOTHING`` (the idempotent seed pattern): skip when
+        # a row with the same ``id`` already exists (the fake has no real
+        # unique constraints, so the seed's conflict target is honoured here).
+        if "on conflict do nothing" in match.string.lower() and "id" in cols:
+            existing = self.tables.get(table, [])
+            if any(
+                str(existing_row.get("id")) == str(row.get("id"))
+                for existing_row in existing
+            ):
+                return _Result([])
         self.tables.setdefault(table, []).append(row)
         return _Result([])
 

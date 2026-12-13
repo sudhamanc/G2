@@ -22,7 +22,9 @@ packages = ["src/product_catalog"]
 strict = true
 
 # These ship no py.typed markers; the library wraps them behind small protocols
-# (same overrides as packages/py-common).
+# (same overrides as packages/py-common). aurora_dsql_psycopg is the DSQL
+# connector the seed's _connect() imports lazily (the service-catalog /
+# product-ordering seed precedent).
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*"]
+module = ["boto3.*", "botocore.*", "aurora_dsql_psycopg.*"]
 ignore_missing_imports = true

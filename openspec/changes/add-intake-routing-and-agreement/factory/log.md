@@ -110,3 +110,8 @@ deploy-6 fixed + runtime-verified against dev: §3a example host now resolvable 
 - Artifacts: docs/runbooks/intake-routing-and-agreement.md
 - Issues: none
 - Decision: docs fix cycle item 1/3 done; awaiting backend (deploy-2/4) and test-engineer (deploy-3).
+## 23. test · test-engineer · PASS · 2026-12-13T03:47:46Z
+deploy-3 resolved: 3 test-code fixes (control-endpoint helper, per-run-unique simulator identities, management-API skip-guard credential) + stub contained-500 root-caused (stale deployed bundle with empty botocore service data — NOT a code defect) and routed to devops as redeploy of Galaxy-dev-OrderIntakeStub (m-1429). Agreement-path dev test skips with specific ps-1-gap reason until deploy-2 lands. tests/integration green: 21 passed, 195 cloud-skipped. Bonus: test_integration_hub_local.py fixed (was red on arrival).
+- Artifacts: tests/integration/test_product_ordering_dev.py,tests/integration/test_cpq_simulator_dev.py,tests/integration/test_integration_hub_dev.py
+- Issues: test-3 (devops-engineer, major: redeploy Galaxy-dev-OrderIntakeStub — stale bundle, blocks 6 cloud tests + demo check 3)
+- Decision: Awaiting backend (deploy-2/4); then one devops dispatch: stub redeploy + agreement-path smoke re-run + cloud-test re-run. Redeploy deferred until the tree is quiet to avoid synthesizing half-finished backend edits.
