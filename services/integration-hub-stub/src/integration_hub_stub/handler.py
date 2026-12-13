@@ -14,7 +14,10 @@ Behaviour (the registry entry points at it):
   returns** (IH-8.4-1): Lambda freezes the execution environment after the
   response, so a background thread's POST would be suspended and never
   complete — the configured callback delay is simulated with a bounded
-  inline sleep instead;
+  inline sleep instead. A failed POST is retried inline within a bounded
+  budget and, when exhausted, logged — the activation flips to ``completed``
+  only on a 2xx (m-1292: a silently swallowed post left the plan item
+  waiting forever);
 - ``GET /services/activations/{id}`` — status ``pending`` → ``completed``;
 - ``GET /health`` — ``200``.
 
@@ -45,6 +48,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import threading
 import time
@@ -54,6 +58,8 @@ from typing import Any, Protocol
 
 __all__ = ["StubState", "handler", "make_handler"]
 
+_logger = logging.getLogger(__name__)
+
 #: The scenario vocabulary (the skill's control names — change-8 portable).
 SCENARIOS = frozenset({"happy", "reject", "never-callback", "slow", "flaky"})
 
@@ -61,6 +67,28 @@ SCENARIOS = frozenset({"happy", "reject", "never-callback", "slow", "flaky"})
 #: 30 s and the delivery is synchronous (IH-8.4-1), so a configured delay is
 #: clamped to leave headroom for the secret fetch and the POST itself.
 MAX_CALLBACK_DELAY_S = 20.0
+
+#: The bounded callback-POST retry (m-1292). A failed POST used to be
+#: silently swallowed: ``_default_poster`` returns 0 on URLError/timeout and
+#: ``_accept`` ignored the return code, so the hub never received the
+#: completion while the activation flipped to ``completed`` — the plan item
+#: waited forever with no timeout/jeopardy/fallout (the 10.2 smoke's site-B
+#: secure-site item). The retries are inline (IH-8.4-1 — Lambda freezes the
+#: environment after the response) and bounded by a total budget — the same
+#: POST headroom the ``MAX_CALLBACK_DELAY_S`` clamp already assumes, so the
+#: worst-case timing profile is unchanged and a fast failure (the observed
+#: concurrent-delivery case) is retried within it. The activation flips to
+#: ``completed`` ONLY on a 2xx, so an exhausted delivery stays visible on the
+#: status endpoint and in the error logs instead of lying ``completed``. The
+#: payload is idempotent at the hub (same ``activationId``; the durable wait
+#: resumes once and a duplicate callback is benign), so a retry — including a
+#: duplicate after a lost response — is safe. Hub-side redelivery cannot be
+#: the fix: the hub has already answered 202 when the POST fails, and a
+#: non-202 answer would only trigger an invoke retry whose idempotency dedupe
+#: returns the original result WITHOUT re-sending the callback.
+CALLBACK_POST_ATTEMPTS = 3
+_CALLBACK_POST_BACKOFF_S = (0.5, 1.0)
+_CALLBACK_POST_BUDGET_S = 10.0
 
 
 class CallbackPoster(Protocol):
@@ -81,6 +109,52 @@ def _default_poster(url: str, body: bytes, headers: dict[str, str]) -> int:
         return exc.code
     except (urllib.error.URLError, TimeoutError, OSError):
         return 0
+
+
+def _deliver_callback(
+    post: CallbackPoster,
+    url: str,
+    raw: bytes,
+    signed_headers: dict[str, str],
+    sleep: Any,
+) -> bool:
+    """Post the signed completion with the bounded retry (m-1292); returns
+    whether the hub accepted it (a 2xx). Never raises: every failure is
+    logged at error level and the caller keeps the activation ``pending``
+    instead of flipping it ``completed`` on a delivery that never landed."""
+    deadline = time.monotonic() + _CALLBACK_POST_BUDGET_S
+    for attempt in range(1, CALLBACK_POST_ATTEMPTS + 1):
+        if attempt > 1:
+            if time.monotonic() >= deadline:
+                _logger.error(
+                    "stub callback post budget exhausted; giving up",
+                    extra={"callbackUrl": url, "attempts": attempt - 1},
+                )
+                return False
+            sleep(
+                _CALLBACK_POST_BACKOFF_S[
+                    min(attempt - 2, len(_CALLBACK_POST_BACKOFF_S) - 1)
+                ]
+            )
+        try:
+            status = post(url, raw, signed_headers)
+        except Exception as exc:  # noqa: BLE001 — a custom poster may raise
+            status = 0
+            _logger.warning(
+                "stub callback post raised (%s); counted as a failed attempt",
+                type(exc).__name__,
+                extra={"callbackUrl": url, "attempt": attempt},
+            )
+        if 200 <= status < 300:
+            return True
+        _logger.error(
+            "stub callback post failed (attempt %d/%d, status %s)",
+            attempt,
+            CALLBACK_POST_ATTEMPTS,
+            status,
+            extra={"callbackUrl": url, "attempt": attempt},
+        )
+    return False
 
 
 @dataclass
@@ -324,11 +398,15 @@ def _accept(
             "X-Galaxy-Signature": _sign(secret, timestamp, raw),
         }
         url = os.environ.get("GALAXY_HUB_CALLBACK_URL", "")
+        # The bounded delivery (m-1292): a failed POST is retried and, when
+        # exhausted, is logged — the activation flips to completed ONLY on a
+        # 2xx, so a lost delivery stays visible instead of lying completed.
+        delivered = True
         if url:
-            post(url, raw, signed_headers)
+            delivered = _deliver_callback(post, url, raw, signed_headers, sleep)
         with state.lock:
             activation = state.activations.get(activation_id)
-            if activation is not None:
+            if activation is not None and delivered:
                 activation["state"] = "completed"
 
     return _json(202, body)

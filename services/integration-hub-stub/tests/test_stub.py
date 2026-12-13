@@ -9,11 +9,16 @@ and completes the wait.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import pytest
 
-from integration_hub_stub.handler import StubState, make_handler
+from integration_hub_stub.handler import (
+    CALLBACK_POST_ATTEMPTS,
+    StubState,
+    make_handler,
+)
 
 
 def _event(
@@ -79,6 +84,101 @@ def test_happy_accepts_and_calls_back(
         _event("GET", f"/services/activations/{body['activationId']}"), None
     )
     assert json.loads(status["body"])["state"] == "completed"
+
+
+class FlakyPoster:
+    """Fails the first ``fail_times`` posts (with ``status``; 0 is what
+    ``_default_poster`` returns on URLError/timeout), then accepts."""
+
+    def __init__(self, fail_times: int = 1, status: int = 0) -> None:
+        self.calls: list[tuple[str, bytes, dict[str, str]]] = []
+        self.fail_times = fail_times
+        self.status = status
+
+    def __call__(self, url: str, body: bytes, headers: dict[str, str]) -> int:
+        self.calls.append((url, body, headers))
+        if len(self.calls) <= self.fail_times:
+            return self.status
+        return 200
+
+
+def _flaky_stub(monkeypatch: pytest.MonkeyPatch, poster: Any) -> tuple[Any, StubState]:
+    monkeypatch.setenv("GALAXY_HUB_CALLBACK_URL", "https://hub.test/callbacks/stub")
+    monkeypatch.setenv("GALAXY_STUB_CALLBACK_SECRET", "stub-callback-secret")
+    state = StubState()
+    handler = make_handler(state=state, poster=poster, sleep=_no_sleep)
+    return handler, state
+
+
+def test_failed_first_callback_post_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-1292 regression: a failed callback POST (the return code used to be
+    ignored and a URLError/timeout mapped to a silent 0) is retried within
+    the bounded loop — the second attempt delivers and the activation
+    completes, so the hub's wait resolves."""
+    poster = FlakyPoster(fail_times=1, status=0)
+    handler, state = _flaky_stub(monkeypatch, poster)
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    # The failed first post was retried (the same signed payload).
+    assert len(poster.calls) == 2
+    assert poster.calls[0][:2] == poster.calls[1][:2]
+    body = json.loads(response["body"])
+    with state.lock:
+        assert state.activations[body["activationId"]]["state"] == "completed"
+
+
+def test_exhausted_callback_post_is_reported_not_swallowed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """m-1292: when every attempt fails the delivery is NOT silently
+    swallowed — the attempts are made (bounded), the activation STAYS
+    ``pending`` (the status endpoint tells the truth instead of lying
+    completed) and the failure is logged at error level. The 202 still
+    answers: the activation itself WAS accepted."""
+    poster = FlakyPoster(fail_times=CALLBACK_POST_ATTEMPTS, status=503)
+    handler, state = _flaky_stub(monkeypatch, poster)
+    with caplog.at_level(logging.ERROR, logger="integration_hub_stub.handler"):
+        response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    assert len(poster.calls) == CALLBACK_POST_ATTEMPTS
+    body = json.loads(response["body"])
+    with state.lock:
+        assert state.activations[body["activationId"]]["state"] == "pending"
+    status = handler(
+        _event("GET", f"/services/activations/{body['activationId']}"), None
+    )
+    assert json.loads(status["body"])["state"] == "pending"
+    assert any(
+        record.levelname == "ERROR" and "callback post" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_raising_poster_counts_as_a_failed_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-1292: a poster that RAISES (a custom poster; the deployed
+    ``_default_poster`` never raises) counts as a failed attempt — the post
+    is retried and, once delivered, the activation completes."""
+
+    class RaisingOnce:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, url: str, body: bytes, headers: dict[str, str]) -> int:
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionResetError("reset by peer")
+            return 200
+
+    poster = RaisingOnce()
+    handler, state = _flaky_stub(monkeypatch, poster)
+    response = handler(_event("POST", "/services/activations"), None)
+    assert response["statusCode"] == 202
+    assert poster.calls == 2
+    body = json.loads(response["body"])
+    with state.lock:
+        assert state.activations[body["activationId"]]["state"] == "completed"
 
 
 def test_reject_scenario_returns_tmf_409(
