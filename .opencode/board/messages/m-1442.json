@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T06:44:16.800Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "FACTORY RUN COMPLETE: add-intake-routing-and-agreement archived + pushed; main is now the single baseline on GitHub",
+  "body": "Initiative roadmap row 8 delivered end-to-end: requirements → HLD (ADR-0018/0019) → LLD (4 contracts 1.1.0) → threat model (PASS) → plan (25 tasks) → build (3 parallel crews) → test (48/48 matrix + 55/55 cloud) → reviews (code 6 findings fixed+re-verified, security 7/7 points) → docs (READMEs+runbook+demo) → deploy (smoke 4/4, registry verified, demo green) → archive (specs synced 21/21). main pushed to GitHub (713c5feb); all 17 unused remote branches deleted; local stale branches + worktrees cleaned. Open follow-ups: (1) full-dev baseline sweep running in background — per-service results to follow; (2) test-4: billing-bridge DeliveryActivationTimeout event-leg (devops, minor, fix pattern known); (3) deploy-5/8: migration+seed custom-resources don't re-invoke on bundle change (infra hygiene change); (4) D1/D4 divergences recorded, D2 decided (change 28 scheduled). Next roadmap changes: fulfillment simulators, vertical slice, then the gap-initiative waves.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1442"
+}
