@@ -3,8 +3,8 @@ info:
   title: Galaxy local factory board
   version: 1.0.0
   description: Private loopback workspace. Mutations require the page session and matching origin.
-  license: {name: Proprietary}
-servers: [{url: 'http://localhost:4711'}]
+  license: {name: Proprietary, identifier: LicenseRef-Proprietary}
+servers: [{url: 'http://127.0.0.1:4711'}]
 security: [{session: []}]
 paths:
   /api/snapshot:
@@ -43,7 +43,7 @@ paths:
       parameters:
         - {in: query, name: days, schema: {type: integer, enum: [1,7,30]}}
         - {in: query, name: change, schema: {type: string}}
-      responses: {'200': {$ref: '#/components/responses/Data'}, '503': {$ref: '#/components/responses/Error'}}
+      responses: {'200': {$ref: '#/components/responses/Data'}, '400': {$ref: '#/components/responses/Error'}, '503': {$ref: '#/components/responses/Error'}}
   /api/post:
     post:
       operationId: postMessage

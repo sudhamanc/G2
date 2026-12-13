@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="session" content="SESSION_TOKEN" />
+    <title>Galaxy Factory</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="row brand">
+          <a href="#overview" class="logo"
+            ><svg
+              width="30"
+              height="30"
+              viewBox="0 0 32 32"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <circle cx="16" cy="16" r="10.5" />
+              <ellipse cx="16" cy="16" rx="15" ry="5.8" transform="rotate(-39 16 16)" />
+              <circle cx="16" cy="16" r="3" fill="currentColor" /></svg
+            >Galaxy Factory</a
+          >
+          <small id="fresh" role="status">Connecting…</small><a class="btn" href="#search">Search ⌕</a
+          ><button id="theme" aria-label="Switch theme">◐</button>
+        </div>
+        <nav aria-label="Workspace"></nav>
+      </div>
+    </header>
+    <div class="wrap">
+      <div id="alert" role="alert"></div>
+      <main id="view" tabindex="-1">Loading local records…</main>
+    </div>
+  </body>
+</html>

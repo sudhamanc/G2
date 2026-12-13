@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = process.env.GALAXY_BOARD_WORKTREE || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BOARD_DIR = path.join(ROOT, '.opencode', 'board');
 const MSG_DIR = path.join(BOARD_DIR, 'messages');
 const execFileP = promisify(execFile);
@@ -162,7 +162,12 @@ function resolveThread(msgs, id) {
   const byId = new Map(msgs.map((m) => [m.id, m]));
   let cur = byId.get(id);
   if (!cur) return null;
-  while (cur.thread && byId.has(cur.thread)) cur = byId.get(cur.thread);
+  const seen = new Set();
+  while (cur.thread && byId.has(cur.thread)) {
+    if (seen.has(cur.id)) return null;
+    seen.add(cur.id);
+    cur = byId.get(cur.thread);
+  }
   return cur.id;
 }
 
@@ -185,6 +190,7 @@ function addressedTo(m, agent) {
 }
 
 function readBody(args) {
+  if (args.stdin) return readFileSync(0, 'utf8');
   if (args['body-file']) {
     return readFileSync(args['body-file'], 'utf8');
   }
@@ -443,4 +449,5 @@ function fail(msg) {
   process.exit(1);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+export { KINDS, statusOf, addressedTo, isActionable };
+if (import.meta.main) main().catch((e) => { console.error(e); process.exit(1); });
