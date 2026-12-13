@@ -18,8 +18,10 @@
   "stage": "plan",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1327"
+  "id": "m-1327",
+  "ackedBy": "tech-writer",
+  "ackedTs": "2026-12-13T02:14:13.252Z"
 }
