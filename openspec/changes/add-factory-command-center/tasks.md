@@ -32,9 +32,9 @@
 
 ## 6. Traceability and end-to-end tests
 
-- [ ] 6.1 [test-engineer] All six requirements: map each scenario to tests, run browser journeys at desktop and mobile sizes, measure unchanged payloads and coverage; verify: factory/test-report.md includes evidence, at least 80% line coverage and explicit live integration status.
+- [x] 6.1 [test-engineer] All six requirements: map each scenario to tests, run browser journeys at desktop and mobile sizes, measure unchanged payloads and coverage; verify: factory/test-report.md includes evidence, at least 80% line coverage and explicit live integration status.
 - [ ] 6.2 [test-engineer] Safe conversations and acknowledged operator controls: verify security and code reviews, audits, lint, types and strict change validation; verify: record outcomes and resolve findings.
 
 ## 7. Local release
 
-- [ ] 7.1 [devops-engineer] Consistent operational state: smoke test candidate on a spare port, then switch the owned board and verify localhost:4711 and rollback; verify: actual worktree counts, trace correlation and operator round trip on a disposable run. Local-only change; cloud synth, nag and deploy do not apply.
+- [x] 7.1 [devops-engineer] Consistent operational state: smoke test candidate on a spare port, then switch the owned board and verify localhost:4711 and rollback; verify: actual worktree counts, trace correlation and operator round trip on a disposable run. Local-only change; cloud synth, nag and deploy do not apply.

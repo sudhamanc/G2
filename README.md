@@ -483,7 +483,7 @@ uv sync        # Python workspace venv + dev tools
 | `npm run check` | the one-command repository gate (lint + typecheck + test) |
 | `npm run infra:check` | `check` + `cdk synth` — region-confinement, required-tags and cdk-nag must report zero findings |
 | `npm run smoke` | post-deploy smoke test against the health endpoint |
-| `npm run board:ui` | the factory collaboration board UI → http://localhost:4711 |
+| `npm run board:ui` | [Factory command center](docs/runbooks/factory-command-center.md) → http://localhost:4711 |
 
 Deployment is human-gated: `cdk deploy` / `cdk destroy` require approval. See
 the [deploy runbook](docs/runbooks/deploy-dev.md).
