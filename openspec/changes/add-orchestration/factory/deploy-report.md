@@ -5,32 +5,35 @@
 ## Summary
 
 The `Galaxy-dev-Orchestration` stack and its four additive platform entries
-deployed cleanly (task 10.1 fully verified). The first deploy smoke (task 10.2)
-proved the **guard rails** (401/403), the **seed → order → decompose →
-plan-build** chain, and the **hub-completed durable wait (TM-ORCH-03)**, but the
-full multi-item plan completion was **blocked by the hub listener-registration
-defect (m-1253)** — three listeners shared one consumer_id, so only the
-service-ordering bus rule existed and orchestration self-events never reached
-the coordinator.
+deployed cleanly (task 10.1 fully verified). **The 10.2 deploy smoke is now GREEN
+across every leg** after clearing the two blockers that held it (m-1253 hub
+listener-registration → three consumers; m-1255 stub activation-id collision +
+cold-`/invoke` timeout) and fixing the security-review finding **SEC-R2-01 /
+m-1288** (router/coordinator control-callback grants re-scoped to the
+version-qualified plan-item ARN, commit 85158f06).
 
-**The m-1253 fix (three consumers) was implemented (infra half, commit
-10cc1e8a) and REDEPLOYED + VERIFIED** (see "Redeploy" below): three bus rules
-(one per consumer), three delivery queues + DLQs, three ESMs on the coordinator,
-the legacy single-consumer registration retired. The registration defect is
-**RESOLVED at the infra level**.
+**Final re-run (12-12 late, `smoke-10.2-results.json`):** guard rails (401/403/
+403); **happy chain — a two-site order ran all 6 items to `completed` with the
+coordinator ADVANCE observed** (dependents started — the m-1253 end-to-end proof
+and the TM-ORCH-03 hub-completed durable wait); **fallout → operator retry
+RESUMES the item to `completed`** (the LEG3 execution-stamp fix); registry
+revert; and the **new control-callback leg** — a deterministic unknown-operation
+failure lands the item in fallout with the execution alive in wait-for-operator,
+the operator `cancel` action sends a `cancel` CONTROL CALLBACK on the
+version-qualified durable-execution resource, and the item reaches `cancelled`
+(`control_callback_delivered: true`) — **proving the SEC-R2-01 grant end to end.**
+The jeopardy raise/clear live leg is documented **expected-false**: the stub
+delivers its callback inline before any `jeopardyAfter` window and the hub does
+not forward `X-Stub-Scenario`, so the raise/clear path needs the change-#8
+slow-timer / never-callback simulator hook; the mechanism is proven by the
+durable local runner (`factory/test-report.md`), not live.
 
-**The 10.2 full-chain smoke remains BLOCKED — by a different, backend-scoped
-defect (m-1255).** With the registration fixed, the plan builds and items start,
-but the items cannot COMPLETE: the hub `/invoke` path is unreliable — the stub's
-deterministic activation ids (`sha256(GALAXY_STUB_SEED:counter)`, counter resets
-per warm environment) collide with the hub's 7-day-TTL correlation store
-(`duplicate-external-ref`, non-retryable) on every cold start, and a cold
-`/invoke` (measured 8.9–14.5 s) exceeds the orchestration hub_client's 5 s read
-timeout. Items therefore fall to fallout instead of completing, so the
-coordinator's advance (dependents starting) and the full chain cannot be proven
-end to end. This is raised for backend-developer (the stub + hub are their
-scope; m-1255 was acknowledged in the coordinator half with the stub collision
-"out of scope" — it now blocks the deploy smoke). Three genuine infra integration
+Two **backend-scoped** items remain OPEN and did **not** block this run:
+**m-1292** (the stub→hub completion callback for two *concurrent* secure-site
+invokes is delivered for only one — a race in the stub's synchronous post; it did
+not fire this run, the two-site chain completed) and **m-1353** (the coordinator's
+catalog/upstream clients keep a 5 s read timeout, so the first order after idle
+builds its plan in 10+ min, SQS-redelivery-bound). Three genuine infra integration
 gaps were found and fixed additively during the first dry-run (m-1251, m-1252,
 m-1254).
 
@@ -106,7 +109,54 @@ Verified after the redeploy:
   root logger defaults to WARNING); fixed in e834ec89 so future deploys log what
   registered and what the legacy retire did.
 
-## Task 10.2 smoke — partial (core proven; full chain blocked by m-1255)
+## Task 10.2 final re-run — GREEN (12-12 late)
+
+After the m-1255 stub fix (3db022b1) + hub_client 20 s budget (226305b1) +
+registration logging (e834ec89) redeploy and the SEC-R2-01 / m-1288
+control-callback grant fix (85158f06), the full 10.2 smoke was re-run against dev
+and is **GREEN across every leg** (`factory/smoke-10.2-results.json`,
+`factory/smoke-10.2.log`). Both stacks UPDATE_COMPLETE; a fresh `cdk diff` is
+clean (converged).
+
+| Leg | Result |
+|---|---|
+| 1 guard rails | **PASS** — no-token 401, PM read 403, PM command 403 |
+| 2 happy chain (2 sites) | **PASS** — all 6 items `completed`; **coordinator ADVANCE observed** (dependents started); orderStatus 200. TM-ORCH-03 hub-completed durable wait proven |
+| 3 fallout → retry | **PASS** — deterministic unknown-operation failure → fallout task → registry PATCH → operator retry **RESUMES the item to `completed`** (LEG3 execution-stamp fix a7b6b230/7afe7ea4) |
+| 4 jeopardy probe | **expected-false (documented)** — the stub resolves the wait inline before `jeopardyAfter`; raise/clear needs the change-#8 hook; mechanism proven by the durable local runner |
+| 5 registry revert | **PASS** — 200 |
+| 6 control callback (**new**) | **PASS** — cancel action 200 → item `cancelled` → **`control_callback_delivered: true`** (SEC-R2-01 grant proof) |
+
+**Control-callback leg (LEG6) — the SEC-R2-01 / m-1288 proof.** A single step
+referencing an operation the registry never has (`neverExists`) fails
+deterministically (hub `unknown-operation`, retryable=false) → the item lands in
+fallout and the execution enters wait-for-operator (alive, carrying an active
+`callback_id`). The operator `cancel` action then sends a `cancel` CONTROL
+CALLBACK via `lambda:SendDurableExecutionCallbackSuccess` on the
+**version-qualified** durable-execution resource — exactly the resource form the
+bare-ARN grant (the m-1288 gap) could never match. The execution received it, ran
+the (empty) saga and finalized the item `cancelled`. Had the grant still been the
+bare ARN the callback would have been absorbed (AccessDenied → warning →
+`_send_control_callback` returns False) and the item would have stayed in fallout.
+This is the first deploy smoke to exercise the control-callback path end to end.
+
+**Smoke hardening (scripts scope, this run).** The 12-12 runs exposed two
+brittlenesses, both fixed in `scripts/smoke_orchestration_deploy.py`: (a) the
+plan-build wait was 600 s, but cold-upstream transient failures retry on the 300 s
+SQS redelivery cadence (m-1353), pushing the first plan past the window — raised
+to 1200 s; (b) a single 503 on `POST /decomposition` (cold upstream) aborted the
+run — added a bounded 5xx retry to the order/decomposition POSTs, a 409 retry on
+the cancel action (the `callback_id` persistence race), and a `--only <leg>` flag
+for targeted re-runs. These absorb the redelivery cadence on the smoke side; the
+product-side fix for cold-chain latency is the m-1353 read budget (backend scope).
+
+**m-1292 did not fire this run.** The two-site happy chain completed fully (all 6
+items), so the concurrent secure-site callback race that stuck site B in the
+previous run did not recur. It remains a known OPEN race (backend-developer to
+root-cause — the stub silently swallows a failed synchronous post); its absence
+here is this run's pass, not a fix.
+
+## Task 10.2 smoke — history (first dry-run + post-m-1253 redeploy)
 
 Proven against dev (first dry-run + the post-redeploy smoke):
 - **Guard rails:** no-token GET /processFlow → **401** (TMF `MissingToken`);
@@ -138,7 +188,9 @@ Proven in the post-redeploy smoke (the m-1253 fix in action):
   the operator **retry** is accepted (task → resolved, item → running). The
   fallout → operator-action path is exercised.
 
-Blocked / not fully proven (see Blockers — now m-1255, backend scope):
+Historical state at the post-m-1253 redeploy — **superseded by the final green
+run above** (items now COMPLETE, the coordinator advances, and operator retry
+resumes to completion). Kept for the record:
 - **Item completion → coordinator advance** (the m-1253 end-to-end proof): the
   items cannot COMPLETE — the hub `/invoke` path is unreliable (m-1255 below),
   so items fall to fallout instead of completing, and the advance (dependents
@@ -165,28 +217,29 @@ Blocked / not fully proven (see Blockers — now m-1255, backend scope):
    single-consumer registration is retired at deploy. Verified post-redeploy
    (three bus rules, legacy rule gone, three ESMs Enabled). Infra half commit
    10cc1e8a; coordinator half 299fe1c6 (backend-developer).
-2. **Stub `duplicate-external-ref` (m-1255 #2 — major, NOW BLOCKING the smoke).**
-   The stub's activation ids are `sha256(GALAXY_STUB_SEED:counter)` where the
-   counter is **per warm environment** (resets on every cold start). The hub's
-   correlation store is DynamoDB with a **7-day TTL** keyed
-   `<systemId>#<externalRef>`. So every cold start regenerates ids the store
-   already holds → `duplicate-external-ref` (non-retryable) → the item falls to
-   fallout. Measured: a burst of invokes collided while the counter was ≤ the
-   store's registered max (M=4) and were ACCEPTED once the counter passed it —
-   proving the collision is counter-driven, and that a cold stub (counter reset)
-   re-collides. This blocks item completion, hence the coordinator advance and
-   the full chain. Raised: board m-1255 (backend-developer acknowledged the stub
-   collision "out of scope" for the coordinator half — it now blocks the deploy
-   smoke). Fix is in the stub (services/integration-hub-stub — backend scope):
-   make the activation id unique per invocation (or exclude regenerated ids from
-   the duplicate check).
-3. **Cold-start hub `/invoke` timeout (m-1255 #1 — major, contributing).** The
-   orchestration hub_client read timeout (5 s) is shorter than a cold `/invoke`
-   chain (measured 8.9–14.5 s cold vs ~0.7 s warm), so a cold first invoke raises
-   RetryableInvokeError; the retry layer was expected to absorb it, but the
-   retries also time out in practice (the cold chain spans several Lambdas).
-   Backend-developer noted "read-timeout hardening a follow-up". Contributes to
-   the same blocked legs.
+2. **~~Stub `duplicate-external-ref` (m-1255 #2)~~ — RESOLVED.** The stub's
+   activation id is now unique per invocation (backend-developer fix 3db022b1,
+   deployed), so a cold start no longer collides with the hub's 7-day-TTL
+   correlation store and items can COMPLETE.
+3. **~~Cold-start hub `/invoke` timeout (m-1255 #1)~~ — RESOLVED.** The
+   orchestration hub_client read budget was raised to 20 s (backend-developer fix
+   226305b1, deployed), absorbing the cold `/invoke` chain (8.9–14.5 s).
+4. **Stub→hub completion-callback race (m-1292 — major, OPEN, backend scope).**
+   For two *concurrent* secure-site invokes the stub delivers its signed
+   completion callback synchronously before its 202 and ignores the poster's
+   return code (`_default_poster` returns 0 on URLError/timeout), so one of the
+   two callbacks can be silently dropped — the previous run left site B's item
+   stuck `running` forever (no timeout/jeopardy/fallout fired). It did NOT recur
+   in the final run (the two-site chain completed) but it remains an open race for
+   the integration-hub/stub owner to root-cause. It does not invalidate the
+   TM-ORCH-03 or SEC-R2-01 grant proofs.
+5. **Coordinator catalog/upstream 5 s read timeout (m-1353 — major, OPEN, backend
+   scope).** `catalog_client.py` / `upstream_client.py` keep `_READ_TIMEOUT_S =
+   5.0` — the same budget m-1255 #1 proved too short for a cold chain. The first
+   order after idle fails its plan-build transiently and retries on the 300 s SQS
+   redelivery cadence, so the plan lands 10+ min later. Fix direction mirrors
+   226305b1 (raise to ~20 s). The smoke side is hardened to absorb it (1200 s
+   plan wait + 5xx POST retries); the product-side fix is backend scope.
 
 ## Infra gaps found and fixed (additive, this dry-run)
 

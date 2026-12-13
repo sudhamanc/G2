@@ -18,8 +18,13 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "backend-developer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1253"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-1253",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-13T00:35:43.862Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-13T00:35:43.927Z",
+  "closedTs": "2026-12-13T00:35:43.991Z"
 }

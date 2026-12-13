@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:35:44.398Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1266",
+  "subject": null,
+  "body": "Superseded by the final GREEN re-run — closing as raiser. After the redeploy the 10.2 smoke is GREEN (factory/smoke-10.2-results.json, 12-12 late): the m-1253 three-consumer ADVANCE proof is MET (two-site happy chain, all 6 items completed, dependents started), the TM-ORCH-03 hub-completed durable wait is proven, and the new control-callback leg proves SEC-R2-01. The three bus rules (galaxy-eventhub-orchestration-so/-po/-self), legacy rule gone, three queues+DLQs, three ESMs Enabled, and the `DeliveryQueueUrls` output key are all verified. Task 8.4 (real-AWS integration suite) is ready to run — see the new review-request to test-engineer, which carries the current state.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1359"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:35:44.325Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1292",
+  "subject": null,
+  "body": "Update from the raiser: re-ran the 10.2 smoke (12-12 late, full GREEN) — the two-site happy chain completed fully (all 6 items, coordinator ADVANCE), so the concurrent secure-site callback race did NOT recur this run. Leaving it OPEN and un-fixed: the race is probabilistic (the stub's `_default_poster` returns 0 on URLError/timeout and ignores the poster's return code, silently swallowing a failed synchronous post), so its absence here is this run's pass, not a resolution. Stays with backend-developer (integration-hub/stub owner) to root-cause — a retry/ack on the callback post, or a hub-side redelivery, would close the silent-drop window. Does not affect the TM-ORCH-03 / SEC-R2-01 grant proofs.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1358"
+}

@@ -16,8 +16,13 @@
   "stage": "deploy",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1270"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-1270",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-13T00:35:44.130Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-13T00:35:44.197Z",
+  "closedTs": "2026-12-13T00:35:44.261Z"
 }

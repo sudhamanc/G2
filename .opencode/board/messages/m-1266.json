@@ -17,8 +17,13 @@
   "stage": "deploy",
   "severity": null,
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1266"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-1266",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-13T00:35:44.472Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-13T00:35:44.540Z",
+  "closedTs": "2026-12-13T00:35:44.605Z"
 }

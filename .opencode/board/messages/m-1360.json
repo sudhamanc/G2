@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-13T00:35:44.670Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 8.4 real-AWS integration suite is READY — 10.2 deploy smoke GREEN incl. the control-callback leg; what to verify",
+  "body": "Task 8.4 (tests/integration/test_orchestration_dev.py, real-AWS integration suite) is READY to run — the 10.2 deploy smoke is GREEN against the deployed dev stack (factory/smoke-10.2-results.json, 12-12 late) and the components it exercises are deployed and converged (Galaxy-dev-Orchestration + IntegrationHubStub UPDATE_COMPLETE, fresh cdk diff clean).\n\nWHAT THE 10.2 SMOKE ALREADY PROVES (so 8.4 can focus on the deeper legs): guard rails (401/403); two-site happy chain all 6 items completed + coordinator ADVANCE (TM-ORCH-03 hub-completed durable wait); fallout -> operator retry RESUMES to completion; the control-callback leg (cancel on a pre-PONR wait-for-operator item -> cancelled, proving the SEC-R2-01/m-1288 version-qualified grant); registry revert.\n\nFILES CHANGED since the last 8.4 review-request (m-1266): infra/lib/orchestration-stack.ts (SEC-R2-01 control-callback grants scoped to function:galaxy-dev-orchestration-plan-item:*, commit 85158f06) + infra/test/orchestration-stack.test.ts (jest 30/30); scripts/smoke_orchestration_deploy.py (new LEG6 control-callback leg + hardening: plan wait 600->1200s, 5xx POST retries, cancel 409 retry, --only flag).\n\nRISKY SPOTS for 8.4: (1) the version-qualified SendDurableExecutionCallback* grant — the control leg proves delivery, but 8.4's amendment/cancel legs should confirm the execution re-validates the control command (TM-ORCH-02); (2) the stub->hub completion-callback race for concurrent secure sites (m-1292, OPEN, backend) — a multi-site leg can hit it; known open race, not a blocker, but record it if a multi-site item sticks; (3) the coordinator 5 s read timeout (m-1353, OPEN, backend) — the first order after idle can take 10+ min to build its plan; 8.4 should use a generous plan-build wait.\n\nSCOPE NOTE: 8.4 is test-engineer scope (tests/**). The devops write scope does not include tests/, so I have not authored or run the suite — handing it to you. Per the stage notes the real-AWS suite runs after 10.1/10.2.\n",
+  "refs": [
+    "infra/lib/orchestration-stack.ts",
+    "scripts/smoke_orchestration_deploy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-orchestration",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1360"
+}

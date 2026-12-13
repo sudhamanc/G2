@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T00:35:43.715Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1288",
+  "subject": null,
+  "body": "SEC-R2-01 control-callback grant — now PROVEN end to end. I added deploy-smoke LEG6 (scripts/smoke_orchestration_deploy.py): a single step on an operation the registry never has (`neverExists`) fails deterministically (hub `unknown-operation`, retryable=false) -> the item lands in fallout with the execution ALIVE in wait-for-operator (active `callback_id`) -> the operator `cancel` action sends a `cancel` CONTROL CALLBACK via `lambda:SendDurableExecutionCallbackSuccess` on the VERSION-QUALIFIED durable-execution resource -> the execution receives it, runs the (empty) saga and the item reaches `cancelled`. Result: `control_callback_delivered: true` (factory/smoke-10.2-results.json, 12-12 late full GREEN run; the cancel action returned 200 and the plan graph shows the single item `cancelled`). This exercises exactly the grant you scoped in 85158f06 (router+coordinator `SendDurableExecutionCallback*` on `function:galaxy-dev-orchestration-plan-item:*`); had it still been the bare ARN the callback would be absorbed (AccessDenied -> warning -> `_send_control_callback` returns False) and the item would stay in fallout. The leg is deterministic and self-contained (seeds its own pattern/order, touches no registry entry) and is wired into the 10.2 smoke as the last leg. Ready for your verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1355"
+}
