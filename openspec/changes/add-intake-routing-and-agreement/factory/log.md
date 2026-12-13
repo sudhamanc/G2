@@ -75,3 +75,8 @@ Review fixes (commit 9f277c23): RC-IA-1 hub migrations 0013-0015 synced into dep
 - Artifacts: infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/sql/0013_drop_hub_system_kind_check.sql,infra/lambda/integration-hub-migrations/src/galaxy_integration_hub_migrations/migrate.py
 - Issues: build-2 (technical-designer, minor: design.md data-model note correction — docs follow-up), build-3 (factory, minor: sibling migration-runner copies carry old detection — consistency follow-up)
 - Decision: Awaiting backend fixes (RC-IA-2/3/5/6); then test-engineer regression + code-reviewer re-run.
+## 16. build · backend-developer · PASS · 2026-12-13T01:47:36Z
+Review fixes complete: RC-IA-2 migration 0019 DSQL grammar (c9d73aa2); RC-IA-5+RC-IA-3 shared pure comparison.py — awareness-mismatched datetimes fail closed, matrix tests (a3c046b9); RC-IA-6 no-count active-rule reads (ee2c928c). ruff + mypy --strict + 539 pytest pass. All four board threads answered.
+- Artifacts: services/product-ordering/src/product_ordering/comparison.py,services/product-ordering/migrations/0019_validate_ck_product_order_intake_path.sql
+- Issues: none
+- Decision: All review fixes landed (devops 9f277c23 + backend c9d73aa2/a3c046b9/ee2c928c). Dispatching test-engineer regression, then code-reviewer re-run.
