@@ -107,21 +107,48 @@ test(
         ),
       );
     cli('start', f.id, 'test', 'test-engineer');
-    const server = board(root, async () => ({
-      observations: [
-        {
-          trace: 'test',
-          id: 'a',
-          name: 'test-engineer',
-          type: 'AGENT',
-          change: f.id,
-          stage: 'test',
-          start: Date.now() - 500,
-          end: Date.now(),
+    const server = board(
+      root,
+      async () => ({
+        observations: [
+          {
+            trace: 'test',
+            id: 'a',
+            name: 'test-engineer',
+            type: 'AGENT',
+            change: f.id,
+            stage: 'test',
+            start: Date.now() - 500,
+            end: Date.now(),
+          },
+        ],
+        asOf: Date.now(),
+      }),
+      async () => ({
+        etag: '"demo"',
+        time: Date.now(),
+        result: {
+          live: true,
+          partial: false,
+          sessions: [
+            {
+              key: 'abc123',
+              scope: 'Factory child',
+              role: 'test-engineer',
+              model: 'local/demo',
+              updated: Date.now(),
+              state: 'Running',
+              input: 1000000,
+              output: 0,
+              reasoning: 0,
+              read: 0,
+              write: 0,
+              cost: 0,
+            },
+          ],
         },
-      ],
-      asOf: Date.now(),
-    }));
+      }),
+    );
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     t.after(() => server.close());
     const path = `http://127.0.0.1:${server.address().port}/`;
@@ -186,11 +213,18 @@ test(
     await navigate('change/' + f.id + '/history', 'Stage reports');
     await navigate('threads', 'All worktrees');
     await navigate('insights/cost', 'Usage by change');
+    await waitText('local/demo');
+    await click('details:has(form[data-rates]) summary');
+    await evaluate(`document.querySelector('form[data-rates] input[name=input]').value='1.25'`);
+    await click('form[data-rates] button');
+    await waitText('Estimated $1.2500');
     await waitText('Unavailable');
     await navigate('insights/traces', 'Factory traces');
     await click('a[href^="#trace/"]');
     await waitText('Observation waterfall');
     await navigate('agents', 'Runner activity');
+    await waitText('Live OpenCode sessions');
+    await waitText('Session history');
     await click('a[href="#run/demo"]');
     await waitText('Pause');
     await click('[data-action="pause"]');

@@ -1,5 +1,5 @@
 import { schedule } from './plan.mjs';
-import { busy, usage, performanceFor } from './metrics.mjs';
+import { busy, usage, performanceFor, counters, categories, estimate } from './metrics.mjs';
 
 const $ = (id) => document.getElementById(id),
   view = $('view');
@@ -66,6 +66,11 @@ const health = (text, bad = false) => {
 };
 const token = document.querySelector('meta[name=session]').getAttribute('content');
 let data,
+  activity,
+  activityTag,
+  lastActivityCheck = 0,
+  activityBusy = false,
+  activityFailed = false,
   etag,
   route,
   id,
@@ -99,7 +104,11 @@ const change = (c, tab = 'summary') =>
   line(`change/${c.id}/${tab}`, title(c.id), c.track ? title(c.track) : 'Outside roadmaps', status(c));
 const rootOptions = () => data.roots.map((r) => [r.key, r.label]);
 const roleList = () =>
-  values([...cards().flatMap((c) => c.entries.map((e) => e.agent)), ...data.runs.map((r) => r.agent)]);
+  values([
+    ...cards().flatMap((c) => c.entries.map((e) => e.agent)),
+    ...data.runs.map((r) => r.agent),
+    ...sessions().map((s) => s.role),
+  ]);
 const threadRow = (t) =>
   line(
     `thread/${t.key}`,
@@ -597,6 +606,99 @@ function traceDetail() {
     reportedUsage([picked])
   );
 }
+function sessions() {
+  const since = Date.now() - days() * 86400000;
+  return (activity?.sessions || []).filter((s) => s.updated >= since || s.state === 'Running');
+}
+function activityNote() {
+  if (activityFailed)
+    return `<p class="note amber">OpenCode service unavailable. ${activity ? 'Last read ' + date(activity.asOf) + ' · live state unknown.' : 'No local session records available.'}</p>`;
+  if (!activity) return `<p class="note">Checking OpenCode sessions…</p>`;
+  return `<p class="note">${activity.partial ? 'Partial history · ' : ''}OpenCode · ${date(activity.asOf)} · ${activity.live ? 'Activity checked' : 'Live state unavailable'}. Session lifetime counters for sessions updated in the selected period. Specialist sessions outside a factory supervisor are listed separately.</p>`;
+}
+const rateNames = {
+  input: 'Input',
+  output: 'Output',
+  reasoning: 'Reasoning',
+  read: 'Cache read',
+  write: 'Cache write',
+};
+const rateKey = (model) => 'factory-rates:' + model;
+function rates(model) {
+  try {
+    return JSON.parse(localStorage.getItem(rateKey(model))) || {};
+  } catch {
+    return {};
+  }
+}
+function modelUsage(model, rows) {
+  const totals = counters(rows),
+    prices = rates(model),
+    predicted = estimate(totals, prices);
+  return `<div class="pad"><div class="spread"><b>${esc(model)}</b>${pill(`${rows.length} sessions`)}</div>
+    <div class="row">${categories.map((k) => `<small>${rateNames[k]} <b>${count(totals[k])}</b></small>`).join('')}</div>
+    <p>Reported ${money(totals.cost)} · ${predicted === null ? 'No rate estimate' : `Estimated ${money(predicted)}`}</p>
+    <details><summary class="blue">Set estimate rates · USD / million tokens</summary>
+    <form data-rates="${esc(model)}" class="row">
+    ${categories.map((k) => `<label>${rateNames[k]} <input type="number" min="0" max="1000000" step="any" name="${k}" value="${esc(prices[k])}" placeholder="Unset"></label>`).join('')}
+    <button>Save estimate</button></form><p>Enter incremental rates only. Use 0 for categories included in another price. Blank rates on used categories suppress the estimate. Stored in this browser.</p></details></div>`;
+}
+function localUsage() {
+  const all = sessions();
+  const scope = filters.get('scope') || 'all';
+  const list = all.filter(
+    (s) => scope === 'all' || (scope === 'factory' && s.scope !== 'Specialist') || s.scope === scope,
+  );
+  const totals = counters(list);
+  const models = [...Map.groupBy(list, (s) => s.model)];
+  const estimated = models.map(([m, rows]) => estimate(counters(rows), rates(m)));
+  const estimateTotal =
+    estimated.length && estimated.every(Number.isFinite)
+      ? money(estimated.reduce((a, b) => a + b, 0))
+      : 'Set model rates';
+  return (
+    activityNote() +
+    (!activity
+      ? ''
+      : `<div class="spread gap"><h2>OpenCode usage · ${list.length} sessions</h2>
+    ${select(
+      'scope',
+      'Scope',
+      [
+        ['all', 'All factory roles'],
+        ['factory', 'Factory tree'],
+        ['Supervisor', 'Supervisor'],
+        ['Factory child', 'Factory children'],
+        ['Specialist', 'Other specialist sessions'],
+      ],
+      scope,
+    )}</div>` +
+        stats([
+          ['Input', count(totals.input)],
+          ['Output', count(totals.output)],
+          ['Reasoning', count(totals.reasoning)],
+          ['Reported USD', money(totals.cost)],
+        ]) +
+        `<div class="box pad"><div class="spread"><span>Cache read <b>${count(totals.read)}</b> · write <b>${count(totals.write)}</b></span><span>Estimate <b>${estimateTotal}</b></span></div>
+    <p>OpenCode counters are not invoices. A reported $0 may mean pricing is not configured. Estimates use each session’s recorded model and your rates.</p></div>` +
+        `<div class="gap">${box('By model', models.map(([m, rows]) => modelUsage(m, rows)).join(''))}</div>` +
+        box(
+          'By agent',
+          [...Map.groupBy(list, (s) => s.role)]
+            .sort((a, b) => b[1].length - a[1].length)
+            .map(([role, rows]) => {
+              const t = counters(rows);
+              return line(
+                `agents/${enc(role)}?window=${days()}`,
+                title(role),
+                `${rows.length} sessions · ${count(t.input)} in · ${count(t.output)} out · ${count(t.reasoning)} reasoning`,
+                pill(money(t.cost)),
+              );
+            })
+            .join(''),
+        ))
+  );
+}
 function insights() {
   const t = id || 'performance',
     now = Date.now(),
@@ -617,6 +719,8 @@ function insights() {
     const u = usage(observations());
     return (
       top +
+      localUsage() +
+      `<h2 class="gap">Langfuse · separate trace evidence</h2><p>Not added to OpenCode usage.</p>` +
       traceNote() +
       reportedUsage(observations()) +
       stats([
@@ -702,10 +806,35 @@ function agents() {
     from = now - days() * 86400000;
   const runs = data.runs.filter((r) => !id || r.agent === id),
     spans = observations().filter((o) => o.type === 'AGENT');
+  const local = sessions().filter((s) => !id || s.role === id);
+  const running = activityFailed ? [] : local.filter((s) => s.state === 'Running');
+  const totals = counters(local);
+  const summary =
+    activityNote() +
+    (activity
+      ? stats([
+          ['Sessions', local.length],
+          ['Running', activity.live && !activityFailed ? running.length : 'Unknown', null, 'green'],
+          ['Input tokens', count(totals.input)],
+          ['Output tokens', count(totals.output)],
+        ])
+      : '');
+  const records = local
+    .map(
+      (s) => `<div class="line"><span class="grow"><b>${esc(title(s.role))} · ${esc(s.scope)}</b>
+    <small>${esc(s.model)} · ${date(s.updated)} · ${esc(s.key.slice(0, 8))}</small>
+    <small>${count(s.input)} in · ${count(s.output)} out · ${count(s.reasoning)} reasoning · ${money(s.cost)} reported</small>
+    ${card(s.change) ? link('change/' + s.change, esc(title(s.change)), 'blue') : ''}</span>${pill(activityFailed ? 'Stale' : s.state, s.state === 'Running' ? 'green' : '')}</div>`,
+    )
+    .join('');
+  const history = records ? box('Session history', `<div class="scroll">${records}</div>`) : '';
   if (id)
     return (
       top +
-      box(title(id), runs.map(runRow).join('')) +
+      `<h2>${esc(title(id))}</h2>` +
+      summary +
+      history +
+      (runs.length ? box('Runner controls', runs.map(runRow).join('')) : '') +
       traceNote() +
       box(
         'Agent observations',
@@ -718,13 +847,50 @@ function agents() {
     );
   return (
     top +
+    summary +
+    (running.length
+      ? box(
+          'Live OpenCode sessions',
+          running
+            .map((s) =>
+              line(`agents/${enc(s.role)}?window=${days()}`, title(s.role), s.model, pill('Running', 'green')),
+            )
+            .join(''),
+        )
+      : '') +
     box(
       'Runner activity',
       runs
         .filter((r) => r.state !== 'complete')
         .map(runRow)
-        .join('') || empty('No attached runner. Last reports do not prove live activity.'),
+        .join('') || empty('No runner attached for pause or retry. OpenCode activity is read-only.'),
     ) +
+    box(
+      'Recorded workload',
+      roleList()
+        .map(([role]) => {
+          const r = runs.find((r) => r.agent === role && !r.stale && r.state !== 'complete');
+          const rows = local.filter((s) => s.role === role);
+          const roleTokens = counters(rows);
+          const intervals = rows
+            .filter((s) => s.busy && (s.idle >= s.busy || running.includes(s)))
+            .map((s) => [s.busy, running.includes(s) ? now : s.idle]);
+          const active = busy(intervals, from, now);
+          const latest = rows[0];
+          const state = r?.state || (activityFailed ? 'Stale' : latest?.state) || 'No session';
+          return line(
+            'agents/' + enc(role) + '?window=' + days(),
+            title(role),
+            rows.length
+              ? `${rows.length} sessions · ${count(roleTokens.input)} in · ${count(roleTokens.output)} out${intervals.length ? ` · ${duration(active)} observed (${((100 * active) / (now - from)).toFixed(2)}%)` : ''}`
+              : 'No local sessions in this window',
+            pill(state, state === 'Running' ? 'green' : ''),
+          );
+        })
+        .join(''),
+    ) +
+    `<p class="note">Observed time uses each session’s most recent busy interval, merging overlaps. Earlier turns are not included.</p>` +
+    history +
     traceNote() +
     box(
       'Observed agent executions',
@@ -738,25 +904,6 @@ function agents() {
           ),
         )
         .join('') || empty('No agent spans in this period.'),
-    ) +
-    box(
-      'Recorded workload',
-      roleList()
-        .map(([role]) => {
-          const r = runs.find((r) => r.agent === role),
-            records = spans.filter((o) => o.name.includes(role));
-          const intervals = records.filter((o) => o.end).map((o) => [o.start, o.end]);
-          const active = busy(intervals, from, now);
-          return line(
-            'agents/' + enc(role),
-            title(role),
-            intervals.length
-              ? `${duration(active)} observed · ${((100 * active) / (now - from)).toFixed(2)}% of window`
-              : 'Utilization unavailable',
-            pill(!r || r.stale ? 'Unknown' : r.state === 'complete' ? 'Idle' : r.state),
-          );
-        })
-        .join(''),
     ) +
     audit()
   );
@@ -786,7 +933,11 @@ async function api(path, body, tag) {
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(18000),
   });
-  if (response.status === 304) return null;
+  if (response.status === 304) {
+    if (path === 'activity' && activity)
+      activity.asOf = Number(response.headers.get('X-Activity-As-Of')) || activity.asOf;
+    return null;
+  }
   const result = await response.json();
   if (!response.ok) throw Error(result.error || 'Source unavailable');
   return { result, tag: response.headers.get('etag') };
@@ -814,6 +965,7 @@ function remember() {
 function render(previous = remember()) {
   if (!data) return;
   const focus = document.activeElement;
+  if (route === 'insights' && id === 'cost' && focus.closest('form[data-rates]')) return;
   const selected = focus.id,
     range =
       focus instanceof HTMLInputElement || focus instanceof HTMLTextAreaElement
@@ -841,8 +993,27 @@ function render(previous = remember()) {
   }
   window.scrollTo(0, previous?.top || 0);
 }
+async function loadActivity() {
+  if (activityBusy || Date.now() - lastActivityCheck < 15000) return;
+  activityBusy = true;
+  try {
+    const result = await api('activity', null, activityTag);
+    if (result) {
+      activity = result.result;
+      activityTag = result.tag;
+    }
+    activityFailed = false;
+  } catch {
+    activityFailed = true;
+  } finally {
+    lastActivityCheck = Date.now();
+    activityBusy = false;
+    if ((route === 'agents' || route === 'insights') && !document.activeElement.closest('form[data-rates]')) render();
+  }
+}
 async function details(refresh = false) {
   const n = epoch;
+  if (route === 'agents' || (route === 'insights' && id === 'cost')) void loadActivity();
   if (route === 'thread') {
     const t = data.threads.find((t) => t.key === id);
     if (!t) {
@@ -971,16 +1142,27 @@ const isField = (el) =>
   el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
 view.addEventListener('input', ({ target }) => {
   if (!isField(target)) return;
+  if (target.closest('form[data-rates]')) return;
   if (target.closest('form')) draft();
   else if (target.id === 'q') filter('q', target.value);
 });
 view.addEventListener('change', ({ target }) => {
   if (!isField(target)) return;
+  if (target.closest('form[data-rates]')) return;
   if (target.closest('form')) draft();
   else if (target.dataset.filter) filter(target.dataset.filter, target.value);
 });
 view.addEventListener('submit', (event) => {
   event.preventDefault();
+  if (event.target instanceof HTMLFormElement && event.target.dataset.rates) {
+    const values = Object.fromEntries(
+      [...new FormData(event.target)].filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)]),
+    );
+    localStorage.setItem(rateKey(event.target.dataset.rates), JSON.stringify(values));
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    render();
+    return;
+  }
   const body = draft();
   if (route === 'thread') Object.assign(body, { key: id, version: thread.version });
   send(route === 'thread' ? 'reply' : 'post', body, true);

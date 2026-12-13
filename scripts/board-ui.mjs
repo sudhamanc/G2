@@ -8,6 +8,7 @@ import { KINDS } from './factory-board.mjs';
 import { hash, reader, sources } from './board/state.mjs';
 import { gate } from './board/control.mjs';
 import { provider } from './board/telemetry.mjs';
+import { activityProvider } from './board/activity.mjs';
 
 const dir = join(import.meta.dirname, 'board');
 const assets = new Map(['app.mjs', 'plan.mjs', 'metrics.mjs', 'style.css'].map((f) => ['/' + f, f]));
@@ -60,7 +61,11 @@ async function write(base, data, route, b) {
   });
 }
 
-export function board(base = join(import.meta.dirname, '..'), telemetry = provider()) {
+export function board(
+  base = join(import.meta.dirname, '..'),
+  telemetry = provider(),
+  activity = activityProvider(base),
+) {
   const git = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: base, encoding: 'utf8' }).trim();
   const controls = gate(join(git, 'factory-board')),
     read = reader(base),
@@ -75,7 +80,7 @@ export function board(base = join(import.meta.dirname, '..'), telemetry = provid
       pending ??= read()
         .then((data) => {
           const { threads, ...rest } = data;
-          const view = { ...rest, threads: threads.map(t => ({ ...t, items: undefined })), ...controls.snapshot() };
+          const view = { ...rest, threads: threads.map((t) => ({ ...t, items: undefined })), ...controls.snapshot() };
           current = { data, view, etag: `"${hash(view)}"` };
           expires = Date.now() + 1500;
         })
@@ -171,6 +176,16 @@ export function board(base = join(import.meta.dirname, '..'), telemetry = provid
       if (route === 'thread') {
         const t = data.threads.find((t) => t.key === url.searchParams.get('key'));
         if (t) return send(200, t);
+      }
+      if (route === 'activity') {
+        const report = await activity(new Set(data.cards.map((c) => c.id)));
+        res.setHeader('ETag', report.etag);
+        res.setHeader('X-Activity-As-Of', String(report.time));
+        if (req.headers['if-none-match'] === report.etag) {
+          res.writeHead(304);
+          return res.end();
+        }
+        return send(200, { ...report.result, asOf: report.time });
       }
       if (route === 'traces') {
         const days = Number(url.searchParams.get('days') || 7),

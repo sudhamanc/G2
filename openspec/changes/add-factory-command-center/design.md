@@ -87,4 +87,6 @@ Query only `source=factory` traces correlated by change, stage and observation i
 
 ### Screens
 
+Use the local OpenCode service as the authoritative source of historical session counters and live session state independently of trace export. Resolve project IDs by exact canonical Git path, paginate bounded session lists, and use the active-session endpoint. Include only factory trees and repository-defined specialist sessions. Never fetch message bodies. Return only sanitized numeric counters, role, model, timestamps, state, attribution and opaque keys. A window selects sessions by last activity, not individual calls. Keep traces and session counters distinct. Model-specific what-if prices are local browser preferences, never provider billing.
+
 Hash routes for overview, kanban, plan, threads, agents and insights preserve filters and link to shared change, conversation, agent and trace inspectors. Overview starts with intervention needs and active work. Plan offers roadmap, timeline, critical path and forecast. Agents exposes assignment freshness and confirmed controls. Insights offers time windows and trace waterfalls. Support search, light/dark, keyboard, narrow screens, loading, empty, stale, partial, error, pending and retry states.

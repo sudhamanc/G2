@@ -1,5 +1,13 @@
 # Test report: add-factory-command-center
 
+## Telemetry follow-up · 2026-12-13
+
+Both additional scenarios (“Recover historical factory sessions” and “Distinguish estimates and provider records”) passed in `tests/board/activity.test.mjs` and `browser.test.mjs`. Board 12/12, Node 92.10% lines, browser 1117/1222 nonblank lines; tracing plugin 101/101. Type checks, targeted lint and contract lint passed.
+
+Live 4711 activity read: 6 supervisors, 164 children, 314 other specialists, none with positive reported cost. Conditional 304; Chromium confirmed both history and model breakdown during AWS expiry. The earlier trace smoke below counted only tagged roots: after ancestry repair, the same trace contained 13 observations including 3 agents, 4 generations and 2 usage snapshots. Rechecking live export with the client-scoped profile requires renewed AWS login and a new instrumented dispatch. The plugin's separate npm audit found 20 advisories (5 critical, 1 high, 14 moderate); no dependency changes.
+
+## Initial release
+
 Automated verdict: PASS · 2026-12-13 05:25 UTC · implementation `d036fdb3`
 
 `node --test --experimental-test-coverage tests/board/*.test.mjs` on Node 26.8.1: 9 passed, 0 failed, 0 skipped. Chromium uses a disposable Git repository, real local HTTP server and CLI processes, and fixture trace data. No mutations to live discussions or existing runs.

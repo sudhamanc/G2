@@ -15,6 +15,10 @@ Install the existing [factory tracing plugin dependencies](../../.opencode/plugi
 
 ### Interpreting missing metrics
 
+Agents and Tokens & cost read the local OpenCode v2 service (`opencode` on PATH) independently of AWS. Project records must match the canonical Git repository path. Session counters cover the lifetime of sessions updated in the period. Select **Factory tree** to exclude other specialist work. The live indicator comes from OpenCode's active list, not the runner ledger. Observed time only covers each session's last busy interval. A change link means the session title matched a single known change ID.
+
+Under **By model**, enter incremental USD prices per million tokens, including explicit zeroes for included categories. Estimates use the session's recorded model, not historical model switches. Clear rates to remove an estimate. Rates stay in the browser. A reported zero is not a verified invoice.
+
 The reader discovers tagged factory stages first and joins their descendants by parent ID within the same trace. Session usage recorded as metadata appears separately under **Insights → Tokens & cost**. These snapshots can overlap. They are not per-call charges and a reported zero does not establish a provider bill. Only complete structured usage on generation and embedding observations is totaled. Historical executions can be visible even when no current runner is attached.
 
 ## Operator controls

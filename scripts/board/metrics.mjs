@@ -1,4 +1,20 @@
 const billable = new Set(['GENERATION', 'EMBEDDING']);
+export const categories = ['input', 'output', 'reasoning', 'read', 'write'];
+export function counters(sessions) {
+  const sum = (k) =>
+    sessions.length && sessions.every((s) => Number.isFinite(s[k])) ? sessions.reduce((n, s) => n + s[k], 0) : null;
+  return Object.fromEntries([...categories, 'cost'].map((k) => [k, sum(k)]));
+}
+export function estimate(totals, rates) {
+  let usd = 0;
+  for (const k of categories) {
+    if (!Number.isFinite(totals[k])) return null;
+    if (!totals[k]) continue;
+    if (!Number.isFinite(rates?.[k]) || rates[k] < 0) return null;
+    usd += (totals[k] * rates[k]) / 1e6;
+  }
+  return Number.isFinite(usd) ? usd : null;
+}
 export function usage(observations) {
   const leaves = observations.filter((o) => billable.has(o.type));
   const sum = (k) =>

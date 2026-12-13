@@ -25,6 +25,7 @@
 - [x] 4.2 [devops-engineer] Acknowledged operator controls: implement local request, receipt and hold handling with factory-owned dispatch/resume protocol integration; verify: actual cooperating disposable runner holds, resumes and retries once across replay.
 - [x] 4.3 [devops-engineer] Live workload and observability: build Agents and Insights, activity heartbeat, utilization, time windows, performance and trace inspector; verify: overlapping executions, stale agents and missing spend.
 - [x] 4.4 [devops-engineer] Acknowledged operator controls: connect confirmations, result states and audit history; verify: unsupported runner, stale attempt, forbidden origin and exhausted budget cannot dispatch.
+- [x] 4.5 [devops-engineer] Live workload and observability: recover historical OpenCode specialist and supervisor sessions with live state, token categories, reported cost and separate rate estimates; verify: project isolation, pagination, missing rates, duplicates, telemetry outages and browser checks.
 
 ## 5. Documentation
 

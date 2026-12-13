@@ -36,6 +36,16 @@ paths:
       summary: Inspect one conversation
       parameters: [{in: query, name: key, required: true, schema: {type: string}}]
       responses: {'200': {$ref: '#/components/responses/Data'}, '404': {$ref: '#/components/responses/Error'}}
+  /api/activity:
+    get:
+      operationId: factoryActivity
+      summary: Read repository-scoped factory session counters and current activity
+      description: Session lifetime counters with scope and freshness. No prompts, titles, session IDs or credentials.
+      responses:
+        '200': {$ref: '#/components/responses/Data'}
+        '304': {description: Unchanged activity revision}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /api/traces:
     get:
       operationId: traces

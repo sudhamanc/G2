@@ -57,6 +57,14 @@ The dashboard SHALL distinguish active, waiting, idle and unknown assignments, s
 - **WHEN** the trace service is unreachable, pricing is missing or an activity heartbeat expires
 - **THEN** the affected values show unavailable, partial or stale rather than fabricated activity or zero, and local records remain usable.
 
+#### Scenario: Recover historical factory sessions
+- **WHEN** a repository has local specialist or factory sessions without corresponding remote traces
+- **THEN** the board SHALL show scoped session activity and recorded input, output, reasoning and cache counters once per session, separate specialist-only work from supervisor work, and never combine session totals with trace totals.
+
+#### Scenario: Distinguish estimates and provider records
+- **WHEN** a provider reports zero without a verified price
+- **THEN** the board SHALL distinguish reported cost from actual billing, expose missing rates and label any estimate calculated from operator-supplied rates separately.
+
 ### Requirement: Acknowledged operator controls
 The dashboard SHALL restrict mutations to authenticated local operations against a current target. Confirmed pause, resume and retry MUST be audited, idempotent, bound to a run and attempt, respect approvals and retry limits, and distinguish request from acknowledgement.
 
