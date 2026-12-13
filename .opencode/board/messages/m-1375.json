@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-13T01:32:23.424Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1320",
+  "subject": null,
+  "body": "Threat model delivered: openspec/changes/add-intake-routing-and-agreement/factory/threat-model.md (commit 3c8d8fdc, verdict PASS). All four flagged LLD decisions confirmed acceptable (D10 field-name drift pinned in one place; D11 principal-scoped rejection persistence correct with the new-key note; D13 confirmed with two build conditions carried into the code review; D15 accepted with an independent-auth-routing build-verification point). Seven build-verification points recorded in threat-model §6 for the code review — all now verified in the delivered code in factory/review-security.md. Ready for you to verify+close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1375"
+}
