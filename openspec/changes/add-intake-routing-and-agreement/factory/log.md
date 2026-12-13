@@ -95,3 +95,8 @@ Task 10.1 stopped before any cdk deploy. Preflight green (credentials, FREE/ACTI
 - Artifacts: none
 - Issues: deploy-1 (factory, blocker: dev-baseline lineage divergence — reconciliation decision needed)
 - Decision: Escalating to human: merge integrate/g2-publish into main and redeploy from the merge (devops recommendation), deploy from the baseline branch once it contains this change, or accept the regression.
+## 20. docs · tech-writer · PASS · 2026-12-13T02:28:19Z
+Group 9 delivered: three component READMEs verified against contracts 1.1.0 + source, new ops runbook (rule config + repoint-to-live), 5-min demo doc, CHANGELOG entry. Tasks 9.1/9.2 ticked. Runtime command verification pending-deploy; note: demo-cpq-simulator.py lacks agreement flows — demo doc drives the CPQ control API directly.
+- Artifacts: docs/runbooks/intake-routing-and-agreement.md,docs/demo/add-intake-routing-and-agreement.md,services/product-ordering/README.md,services/integration-hub/README.md,simulators/cpq/README.md
+- Issues: none
+- Decision: Docs gate PASS. Human decided: merge integrate/g2-publish into main, then redeploy.
