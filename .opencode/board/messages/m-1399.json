@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T01:56:41.642Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-intake-routing-and-agreement: review gate PASS — dispatching docs + deploy",
+  "body": "Both reviewers PASS. Dispatching tech-writer (group 9) and devops deploy (group 10) in parallel.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1399"
+}
