@@ -25,7 +25,7 @@ command with its expected result.
   agreement-system registry entry registered (idempotent):
 
   ```bash
-  AWS_PROFILE=aws-toolkit python3 scripts/register-agreement-simulator.py
+  AWS_PROFILE=aws-toolkit uv run --with boto3 python scripts/register-agreement-simulator.py
   # → [create|skip] agreement-system … [verify] present in the kind=agreement filter
   ```
 

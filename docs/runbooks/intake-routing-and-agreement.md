@@ -26,10 +26,14 @@ admin, fail closed); rule **reads** are auth-only.
   registration script run once (idempotent):
 
   ```bash
-  AWS_PROFILE=aws-toolkit python3 scripts/register-agreement-simulator.py
+  AWS_PROFILE=aws-toolkit uv run --with boto3 python scripts/register-agreement-simulator.py
   # → [create] agreement-system: registered (HTTP 201)
   # → [verify] agreement-system: present in the kind=agreement filter
   ```
+
+  (`uv run --with boto3` — the script imports boto3 lazily for the
+  CloudFormation/Secrets Manager/Cognito steps; a bare `python3` fails
+  without it on a machine where boto3 is not installed globally.)
 
 - Endpoints and a token from `infra/cdk-outputs.dev.json`:
 
@@ -229,19 +233,23 @@ transaction each, each writing an immutable audit version):
      -H "Content-Type: application/merge-patch+json" \
      -d '{
        "mode": "live",
-       "baseUrl": "https://agreements.example-telco.com",
+       "baseUrl": "https://example.com",
        "auth": {"type": "api-key", "headerName": "X-Api-Key",
                 "secretArn": "arn:aws:secretsmanager:us-east-2:<account>:secret:galaxy/dev/integration-hub/registry/agreement-system/api-key-live-XXXXXX"}
      }'
    # → 200, new version
    ```
 
-   The SSRF guard validates the new `baseUrl` at save time and every call
-   (https only, registered-host pinning, no private/link-local/metadata
-   ranges) — a private or unresolvable host is rejected `400`/failed cleanly.
-   If the live system's Agreement dialect differs from TMF651, add a
-   **response mapping** to the `getAgreement` operation (registry
-   configuration, no deploy).
+   `https://example.com` is the documentation placeholder (the same
+   resolvable example host the hub docs use — `docs/demo/add-integration-hub.md`);
+   a real repoint uses the live system's public https endpoint. **The host
+   must resolve**: the SSRF guard validates the `baseUrl` at save time and
+   every call (https only, registered-host pinning, no private/link-local/
+   metadata ranges, fresh DNS resolution) — an unresolvable or private host
+   is rejected `400 SsrfBlocked` at save time (e.g. *"hostname does not
+   resolve"*) and never receives a request. If the live system's Agreement
+   dialect differs from TMF651, add a **response mapping** to the
+   `getAgreement` operation (registry configuration, no deploy).
 3. **Verify** the version history records the switch:
 
    ```bash
@@ -299,5 +307,5 @@ idempotency key is not consumed; a retry creates exactly one order). Set
 | `503 AgreementSystemUnavailable` on every agreement-path order | Agreement system unreachable/timeout/5xx, `agreementReads` injection still on, malformed agreement payload, or a registry fault (unknown-system, ssrf-blocked, `missing-path-param`) | §3b check `agreementReads.mode`; §3 verify the entry + `getAgreement` operation; hub logs carry the target's HTTP status distinctly |
 | `400 InvalidInput` on a rule create/PATCH naming a field | Save-time validation (unknown field, bad operator, type mismatch, bad targetPath/pairing/comparison, server-managed key) | The message names the offending key; correct the payload — the rule set is unchanged |
 | `403` on a rule command | Caller lacks `manageIntakeRules` (fail-closed Cedar) | Use a `catalogManager` or admin principal |
-| Registry PATCH rejected `400` | Closed allow-list (unknown key), inline secret value, or an ARN outside the hub-managed namespace | Patch only `{name, description, mode, baseUrl, auth, callback, timeouts, retry, rateLimit, operations, health, queue}`; secrets by ARN reference only |
+| Registry PATCH rejected `400` | Closed allow-list (unknown key), inline secret value, an ARN outside the hub-managed namespace, or an unresolvable/private `baseUrl` (`SsrfBlocked` — the save-time SSRF guard resolves the host) | Patch only `{name, description, mode, baseUrl, auth, callback, timeouts, retry, rateLimit, operations, health, queue}`; secrets by ARN reference only; the `baseUrl` must be a public, resolvable https host |
 | Repoint had no effect | Checked a cached/stale entry | The new version governs subsequent invokes immediately (no cache on the registry read); re-read the entry and its versions |
