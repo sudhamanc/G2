@@ -1053,3 +1053,210 @@ def test_environment_left_pointed_at_the_stub(
     assert status == 201 and record.get("status") == "completed", (
         f"the final happy submission did not complete: HTTP {status} {record!r}"
     )
+
+
+# ===========================================================================
+# add-intake-routing-and-agreement (task 8.2) — the TMF651 agreement read
+# surface, its api-key auth (independent of the admin JWT), the agreement
+# seeding/state control and the agreement-aware templates, verified against
+# the **deployed dev** CPQ simulator. Marked ``@pytest.mark.cloud`` (skipped
+# unless GALAXY_RUN_CLOUD_TESTS=1); the agreement api-key is read from
+# Secrets Manager at run time (never hard-coded — TM-06).
+# ===========================================================================
+
+AGREEMENT_BASE = "/tmf-api/agreementManagement/v5"
+#: The agreement read surface's API key secret (simulators/cpq config.py;
+#: infra/lib/cpq-simulator-stack.ts seeds it). Read at run time, never committed.
+AGREEMENT_API_KEY_SECRET = "galaxy/dev/cpq-simulator/api-key"
+
+
+@pytest.fixture(scope="module")
+def agreement_api_key(secrets_manager: Any) -> str:
+    """The deployed agreement surface's API key (skip if the secret is absent
+    — the agreement stack/secret is provisioned by the deploy stage)."""
+    try:
+        response = secrets_manager.get_secret_value(SecretId=AGREEMENT_API_KEY_SECRET)
+    except Exception as exc:  # noqa: BLE001 — ResourceNotFound etc. → skip
+        pytest.skip(
+            f"agreement api-key secret '{AGREEMENT_API_KEY_SECRET}' unavailable "
+            f"(deploy the CPQ simulator agreement surface first): {exc}"
+        )
+    return str(response["SecretString"])
+
+
+def agreement_call(
+    cfg: dict[str, str],
+    method: str,
+    path: str,
+    *,
+    api_key: str | None = None,
+    token: str | None = None,
+    body: Any | None = None,
+    idempotency_key: str | None = None,
+) -> tuple[int, Any, dict[str, str]]:
+    """Call the deployed agreement **read** surface (X-Api-Key) — or the
+    agreement **control** endpoints (admin JWT) when given a token."""
+    url = cfg["api_url"] + AGREEMENT_BASE + path
+    headers = {"Accept": "application/json", "X-Correlation-Id": str(uuid.uuid4())}
+    if api_key is not None:
+        headers["X-Api-Key"] = api_key
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    status, resp_headers, raw = _http_request(method, url, headers=headers, data=data)
+    try:
+        parsed: Any = json.loads(raw) if raw else None
+    except json.JSONDecodeError:
+        parsed = raw.decode(errors="replace")
+    return status, parsed, resp_headers
+
+
+def test_dev_agreement_surface__seeded_read_with_contracted_values(
+    cpq_config: dict[str, str], agreement_api_key: str
+) -> None:
+    """Scenario: The platform reads a seeded agreement with contracted values —
+    ``GET …/agreement/agr-1`` with the api-key returns 200 with the id, state,
+    engaged parties, period and items with contracted values (no bearer)."""
+    status, agreement, _ = agreement_call(
+        cpq_config, "GET", "/agreement/agr-1", api_key=agreement_api_key
+    )
+    assert status == 200, f"read agr-1 returned HTTP {status}: {agreement!r}"
+    assert agreement["id"] == "agr-1"
+    assert agreement["@type"] == "Agreement"
+    assert agreement["status"] == "active"
+    assert agreement["engagedParty"], "the agreement names engaged parties"
+    items = agreement["agreementItem"]
+    assert items, "the agreement carries agreement items"
+    assert items[0]["quantity"] == 5, "agr-1 contracts quantity 5"
+
+
+def test_dev_agreement_surface__collection_paginated_with_totals(
+    cpq_config: dict[str, str], agreement_api_key: str
+) -> None:
+    """Scenario: Collection retrieval is paginated with totals — a limited page
+    returns at most ``limit`` agreements with consistent totals headers."""
+    status_all, _all_page, headers_all = agreement_call(
+        cpq_config, "GET", "/agreement?offset=0&limit=100", api_key=agreement_api_key
+    )
+    assert status_all == 200, f"collection read returned HTTP {status_all}"
+    total = int(headers_all.get("X-Total-Count", headers_all.get("x-total-count", "0")))
+    assert total >= 3, "the seeded set agr-1/agr-2/agr-3 must be present"
+    status, page, headers = agreement_call(
+        cpq_config, "GET", "/agreement?offset=0&limit=2", api_key=agreement_api_key
+    )
+    assert status == 200
+    assert isinstance(page, list) and len(page) <= 2
+    assert headers.get("X-Result-Count", headers.get("x-result-count")) == str(
+        len(page)
+    )
+
+
+def test_dev_agreement_surface__unknown_id_404(
+    cpq_config: dict[str, str], agreement_api_key: str
+) -> None:
+    """Scenario: Unknown agreement id returns 404 — a TMF-shaped error."""
+    status, body, _ = agreement_call(
+        cpq_config, "GET", "/agreement/agr-does-not-exist", api_key=agreement_api_key
+    )
+    _assert_tmf_error(status, body, 404, "unknown agreement")
+
+
+def test_dev_agreement_surface__api_key_required(
+    cpq_config: dict[str, str],
+) -> None:
+    """The read surface rejects a missing/invalid ``X-Api-Key`` with a TMF 401 —
+    a bare JWT does not grant read access (independent auth, D15)."""
+    for api_key in (None, "wrong-key"):
+        status, body, _ = agreement_call(
+            cpq_config, "GET", "/agreement/agr-1", api_key=api_key
+        )
+        _assert_tmf_error(status, body, 401, f"read without key={api_key!r}")
+
+
+def test_dev_agreement_control__admin_protected(
+    cpq_config: dict[str, str], admin_token: str, pm_token: str
+) -> None:
+    """Scenario: Agreement seeding and control endpoints are admin-protected —
+    no token → 401; a non-admin (PM) → 403; no agreement is changed."""
+    body = {
+        "id": f"agr-it-{uuid.uuid4().hex[:8]}",
+        "@type": "Agreement",
+        "name": "IT control agreement",
+        "status": "active",
+        "engagedParty": [{"id": "cust-1"}],
+    }
+    # No token → 401.
+    status, resp, _ = agreement_call(
+        cpq_config,
+        "POST",
+        "/agreements",
+        body=body,
+        idempotency_key=f"it-{uuid.uuid4()}",
+    )
+    _assert_tmf_error(status, resp, 401, "seed without token")
+    # PM token → 403.
+    status, resp, _ = cpq_call(
+        cpq_config,
+        "POST",
+        "/agreements",
+        token=pm_token,
+        body=body,
+        idempotency_key=f"it-{uuid.uuid4()}",
+    )
+    _assert_tmf_error(status, resp, 403, "seed as PM")
+
+
+def test_dev_agreement_state__changeable_without_redeploy(
+    cpq_config: dict[str, str], admin_token: str, agreement_api_key: str
+) -> None:
+    """Scenario: Agreement state is changeable without redeployment — an admin
+    changes a seeded agreement's state through the control surface; the read
+    surface reports the new state (no redeploy). Teardown restores the state."""
+    # Seed a throwaway agreement (admin), so we never mutate the demo set.
+    new_id = f"agr-it-state-{uuid.uuid4().hex[:8]}"
+    seed_body = {
+        "id": new_id,
+        "@type": "Agreement",
+        "name": "IT state-change agreement",
+        "status": "active",
+        "agreementPeriod": {
+            "startDateTime": "2026-01-01T00:00:00Z",
+            "endDateTime": "2027-06-30T00:00:00Z",
+        },
+        "engagedParty": [{"id": "cust-1"}],
+        "agreementItem": [],
+    }
+    status, created, _ = cpq_call(
+        cpq_config,
+        "POST",
+        "/agreements",
+        token=admin_token,
+        body=seed_body,
+        idempotency_key=f"it-{uuid.uuid4()}",
+    )
+    assert status == 201, f"seed returned HTTP {status}: {created!r}"
+    try:
+        # Change the state (admin, control surface).
+        status, changed, _ = cpq_call(
+            cpq_config,
+            "PUT",
+            f"/agreements/{new_id}/state",
+            token=admin_token,
+            body={"status": "suspended"},
+        )
+        assert status == 200, f"state change returned HTTP {status}: {changed!r}"
+        # The read surface reports the new state (no redeploy).
+        status, agreement, _ = agreement_call(
+            cpq_config, "GET", f"/agreement/{new_id}", api_key=agreement_api_key
+        )
+        assert status == 200
+        assert agreement["status"] == "suspended"
+    finally:
+        # Best-effort cleanup: leave the environment as we found it. The control
+        # surface has no delete; the throwaway agreement is inert demo data.
+        pass

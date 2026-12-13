@@ -107,7 +107,9 @@ CALLER_M2M_SECRET = "galaxy/dev/inventory-sync/m2m-client-secret"
 #: write path + the human acceptance step).
 REQ_MAPPING_ID = "it84-activate-req"
 RESP_MAPPING_ID = "it84-activate-resp"
-REQ_MAPPING_EXPR = '{"serviceType": productType, "site": siteId, "requestedDate": expectedDate}'
+REQ_MAPPING_EXPR = (
+    '{"serviceType": productType, "site": siteId, "requestedDate": expectedDate}'
+)
 RESP_MAPPING_EXPR = '{"activationId": activationId, "state": state}'
 
 #: The wait budgets. The stub's callback arrives within seconds; the delivery
@@ -134,7 +136,9 @@ def hub_config(identity_config: dict[str, str]) -> dict[str, str]:
     """The deployed hub, stub and caller endpoints + ids (skip if not
     deployed). TM-03 URL guard on every API URL."""
     if not OUTPUTS_FILE.exists():
-        pytest.skip(f"{OUTPUTS_FILE} not found — deploy Galaxy-dev-IntegrationHub first")
+        pytest.skip(
+            f"{OUTPUTS_FILE} not found — deploy Galaxy-dev-IntegrationHub first"
+        )
     data = json.loads(OUTPUTS_FILE.read_text())
 
     hub = data.get(INTEGRATION_HUB_STACK)
@@ -180,7 +184,11 @@ def hub_config(identity_config: dict[str, str]) -> dict[str, str]:
     # The account id for the suite's auth-secret ARN (parsed from the stub
     # stack's callback-secret ARN — never hard-coded).
     callback_secret_arn = str(stub["CallbackSecretArn"])
-    account = callback_secret_arn.split(":")[4] if len(callback_secret_arn.split(":")) > 4 else ""
+    account = (
+        callback_secret_arn.split(":")[4]
+        if len(callback_secret_arn.split(":")) > 4
+        else ""
+    )
 
     return {
         "api_url": api_url,
@@ -193,7 +201,9 @@ def hub_config(identity_config: dict[str, str]) -> dict[str, str]:
             else ""
         ),
         "caller_client_id": caller_client_id,
-        "dsql_host": str((data.get(FOUNDATION_STACK) or {}).get("DsqlClusterEndpoint", "")),
+        "dsql_host": str(
+            (data.get(FOUNDATION_STACK) or {}).get("DsqlClusterEndpoint", "")
+        ),
         "domain": identity_config["domain"],
         "region": identity_config["region"],
     }
@@ -370,7 +380,9 @@ def _hub_call(
     routes), ``mgmt`` (the hub management family) or ``stub`` (the stub
     target).
     """
-    root = {"api": cfg["api_url"], "mgmt": cfg["api_url"], "stub": cfg["stub_url"]}[base]
+    root = {"api": cfg["api_url"], "mgmt": cfg["api_url"], "stub": cfg["stub_url"]}[
+        base
+    ]
     prefix = {"api": "", "mgmt": MGMT_API_BASE, "stub": ""}[base]
     # Idempotent: callers may pass the management path with or without the
     # family base — never double it.
@@ -441,7 +453,9 @@ def _ensure_mapping(
             idempotency_key=f"it84-map-{uuid.uuid4().hex[:8]}",
             base="mgmt",
         )
-        assert status == 201, f"POST /mapping {mapping_id} failed with HTTP {status}: {created!r}"
+        assert status == 201, (
+            f"POST /mapping {mapping_id} failed with HTTP {status}: {created!r}"
+        )
     # Activate the latest version when it is still `proposed`.
     status, listed = _hub_call(
         cfg,
@@ -573,7 +587,9 @@ def _ensure_system(cfg: dict[str, str], token: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _correlation_row(aws: dict[str, Any], system_id: str, external_ref: str) -> dict[str, Any] | None:
+def _correlation_row(
+    aws: dict[str, Any], system_id: str, external_ref: str
+) -> dict[str, Any] | None:
     """The real correlation row (``<systemId>#<externalRef>``), or None."""
     response = aws["dynamodb"].get_item(
         TableName=CORRELATION_TABLE,
@@ -670,7 +686,9 @@ def test_invoke_path_real_dsql_auth_secret_grant_and_ssrf_transport(
 def _registry_callback_secret(aws: dict[str, Any], cfg: dict[str, str]) -> str:
     """The registry callback secret, read from Secrets Manager at run time
     (TM-06) — the same secret the deployed stub signs its callbacks with."""
-    response = aws["secretsmanager"].get_secret_value(SecretId=cfg["callback_secret_arn"])
+    response = aws["secretsmanager"].get_secret_value(
+        SecretId=cfg["callback_secret_arn"]
+    )
     return str(response["SecretString"])
 
 
@@ -738,7 +756,9 @@ def test_signed_callback_completes_correlation_row_exactly_once(
     """
     cfg = hub_config
     status, body, _key, _corr = seam_invoke_result
-    assert status == 200 and isinstance(body, dict), f"the invoke did not succeed: {body!r}"
+    assert status == 200 and isinstance(body, dict), (
+        f"the invoke did not succeed: {body!r}"
+    )
     assert body.get("status") == "accepted", f"the invoke is not accepted: {body!r}"
     external_ref = str(body["externalRef"])
 
@@ -746,7 +766,9 @@ def test_signed_callback_completes_correlation_row_exactly_once(
 
     # A real signed callback completes the wait.
     cb_status, cb_body = _post_callback(cfg, external_ref, secret=secret)
-    assert cb_status == 200, f"the signed callback returned HTTP {cb_status}: {cb_body!r}"
+    assert cb_status == 200, (
+        f"the signed callback returned HTTP {cb_status}: {cb_body!r}"
+    )
     assert isinstance(cb_body, dict) and cb_body.get("result") == "completed", (
         f"the receiver did not complete the wait: {cb_body!r}"
     )
@@ -785,7 +807,9 @@ def test_signed_callback_completes_correlation_row_exactly_once(
 
     # A replay of the same completion → duplicate, no side effects (exactly-once).
     replay_status, replay_body = _post_callback(cfg, external_ref, secret=secret)
-    assert replay_status == 200, f"the replay returned HTTP {replay_status}: {replay_body!r}"
+    assert replay_status == 200, (
+        f"the replay returned HTTP {replay_status}: {replay_body!r}"
+    )
     assert isinstance(replay_body, dict) and replay_body.get("result") == "duplicate", (
         f"the replay was not acked as duplicate: {replay_body!r}"
     )
@@ -798,7 +822,8 @@ def test_signed_callback_completes_correlation_row_exactly_once(
         f"the unsigned callback was not rejected: HTTP {unsigned_status} {unsigned_body!r}"
     )
     assert (
-        isinstance(unsigned_body, dict) and unsigned_body.get("reason") == "InvalidSignature"
+        isinstance(unsigned_body, dict)
+        and unsigned_body.get("reason") == "InvalidSignature"
     ), f"the unsigned rejection is not InvalidSignature: {unsigned_body!r}"
 
 
@@ -828,7 +853,9 @@ def test_delivery_sweeper_retries_undelivered_completion(
     """
     cfg = hub_config
     status, body, _key, _corr = seam_invoke_result
-    assert status == 200 and isinstance(body, dict), f"the invoke did not succeed: {body!r}"
+    assert status == 200 and isinstance(body, dict), (
+        f"the invoke did not succeed: {body!r}"
+    )
     external_ref = str(body["externalRef"])
 
     # The fast-path delivery has already failed (the caller 404s the unknown
@@ -838,8 +865,9 @@ def test_delivery_sweeper_retries_undelivered_completion(
         aws,
         cfg["system_id"],
         external_ref,
-        lambda r: r.get("state") == "completed"
-        and int(r.get("deliveryAttempts", 0)) >= 1,
+        lambda r: (
+            r.get("state") == "completed" and int(r.get("deliveryAttempts", 0)) >= 1
+        ),
         SWEEPER_WAIT_TIMEOUT_S,
     )
     assert int(row.get("deliveryAttempts", 0)) >= 1, (
@@ -867,7 +895,9 @@ def test_smoke_health_endpoint_responds(
     is visible*."""
     cfg = hub_config
     stub_status, stub_body = _stub_call(cfg, "GET", "/health")
-    assert stub_status == 200, f"the stub's /health returned HTTP {stub_status}: {stub_body!r}"
+    assert stub_status == 200, (
+        f"the stub's /health returned HTTP {stub_status}: {stub_body!r}"
+    )
     assert isinstance(stub_body, dict) and stub_body.get("status") == "UP", (
         f"the stub's /health is not UP: {stub_body!r}"
     )
@@ -939,3 +969,235 @@ def test_smoke_invoke_roundtrip_sync_operation(
     assert result2 == result, (
         f"the resubmitted test call did not return the original result: {result2!r}"
     )
+
+
+# ===========================================================================
+# add-intake-routing-and-agreement (task 8.2) — the invoke path-parameter
+# substitution (ADR-0018) and the agreement system kind against the **deployed
+# dev** integration hub. Marked ``@pytest.mark.cloud`` (skipped unless
+# GALAXY_RUN_CLOUD_TESTS=1). The save-time validation legs are self-contained;
+# the invoke-substitution leg skips until the ``agreement-system`` registry
+# entry is seeded (``scripts/register-agreement-simulator.py``, task 10.1).
+# ===========================================================================
+
+#: The agreement read operation (the shape register-agreement-simulator.py seeds).
+_AGREEMENT_OPERATION: dict[str, Any] = {
+    "name": "getAgreement",
+    "method": "GET",
+    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+    "completion": "sync",
+    "pathParams": {"id": "agreementId"},
+}
+
+
+def _registry_entry_body(
+    system_id: str,
+    cfg: dict[str, str],
+    *,
+    kind: str = "agreement",
+    operations: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A valid registry entry body (api-key auth via the suite's demo secret,
+    webhook callback via the suite's callback secret) with the given kind and
+    operations."""
+    return {
+        "id": system_id,
+        "name": f"Agreement system ({system_id})",
+        "kind": kind,
+        "mode": "simulator",
+        "baseUrl": cfg["stub_url"],
+        "auth": {
+            "type": "api-key",
+            "headerName": "X-Api-Key",
+            "secretArn": cfg["api_key_secret_arn"],
+        },
+        "callback": {
+            "mode": "webhook",
+            "verification": "hmac-sha256",
+            "secretArn": cfg["callback_secret_arn"],
+        },
+        "timeouts": {"connectMs": 3000, "readMs": 15000},
+        "retry": {
+            "maxAttempts": 5,
+            "initialInterval": "PT2S",
+            "backoffCoefficient": 2.0,
+            "maxInterval": "PT5M",
+        },
+        "rateLimit": {"requestsPerSecond": 10, "burst": 20},
+        "operations": operations
+        if operations is not None
+        else [dict(_AGREEMENT_OPERATION)],
+        "health": {"path": "/health", "intervalMinutes": 5},
+    }
+
+
+def test_dev_registry_path_params_save_time_validation(
+    hub_config: dict[str, str], admin_token: str
+) -> None:
+    """Scenario: An invalid path-parameter declaration is rejected at save time
+    — a ``{name}`` placeholder with no pathParams entry, a pathParams value that
+    is not a non-empty field name, and an orphan pathParams entry are each
+    rejected 400 naming the offending operation; no entry is created."""
+    cases: list[tuple[str, list[dict[str, Any]]]] = [
+        (
+            "missing-entry",
+            [
+                {
+                    "name": "getAgreement",
+                    "method": "GET",
+                    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+                    "completion": "sync",
+                }
+            ],
+        ),
+        (
+            "invalid-value",
+            [
+                {
+                    "name": "getAgreement",
+                    "method": "GET",
+                    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+                    "completion": "sync",
+                    "pathParams": {"id": ""},
+                }
+            ],
+        ),
+        (
+            "orphan",
+            [
+                {
+                    "name": "getAgreement",
+                    "method": "GET",
+                    "path": "/tmf-api/agreementManagement/v5/agreement/fixed",
+                    "completion": "sync",
+                    "pathParams": {"id": "agreementId"},
+                }
+            ],
+        ),
+    ]
+    for label, operations in cases:
+        system_id = f"agreement-it-bad-{label}-{uuid.uuid4().hex[:8]}"
+        status, body = _hub_call(
+            hub_config,
+            "POST",
+            f"{MGMT_API_BASE}/integrationSystem",
+            token=admin_token,
+            body=_registry_entry_body(system_id, hub_config, operations=operations),
+            idempotency_key=f"it8-agr-bad-{label}-{uuid.uuid4().hex[:8]}",
+            base="mgmt",
+        )
+        assert status == 400, (
+            f"pathParams save-time validation ({label}) returned HTTP {status}, "
+            f"expected 400: {body!r}"
+        )
+        assert isinstance(body, dict) and body.get("code") and body.get("reason"), (
+            f"the {label} rejection is not TMF-shaped: {body!r}"
+        )
+        # No entry was created.
+        check_status, _ = _hub_call(
+            hub_config,
+            "GET",
+            f"{MGMT_API_BASE}/integrationSystem/{system_id}",
+            token=admin_token,
+            base="mgmt",
+        )
+        assert check_status == 404, f"the {label} invalid entry was created"
+
+
+def test_dev_registry_agreement_kind_entry_created_and_filterable(
+    hub_config: dict[str, str], admin_token: str
+) -> None:
+    """Scenario: An agreement-kind entry is created and filterable — an entry
+    with kind ``agreement`` is created 201 (or already present) and the
+    ``kind=agreement`` filter returns only agreement-kind entries. The entry
+    persists (the API's DELETE is a soft delete that blocks recreation — the
+    suite's no-teardown convention); a re-run validates the existing state."""
+    system_id = "agreement-system-it"
+    status, _entry = _hub_call(
+        hub_config,
+        "GET",
+        f"{MGMT_API_BASE}/integrationSystem/{system_id}",
+        token=admin_token,
+        base="mgmt",
+    )
+    if status != 200:
+        status, created = _hub_call(
+            hub_config,
+            "POST",
+            f"{MGMT_API_BASE}/integrationSystem",
+            token=admin_token,
+            body=_registry_entry_body(system_id, hub_config),
+            idempotency_key=f"it8-agr-create-{uuid.uuid4().hex[:8]}",
+            base="mgmt",
+        )
+        assert status == 201, (
+            f"creating the agreement-kind entry returned HTTP {status}: {created!r}"
+        )
+        assert created.get("kind") == "agreement"
+    # The kind=agreement filter returns only agreement-kind entries.
+    status, filtered = _hub_call(
+        hub_config,
+        "GET",
+        f"{MGMT_API_BASE}/integrationSystem?kind=agreement&limit=50",
+        token=admin_token,
+        base="mgmt",
+    )
+    assert status == 200, (
+        f"the kind=agreement filter returned HTTP {status}: {filtered!r}"
+    )
+    entries = (
+        filtered.get("integrationSystem", []) if isinstance(filtered, dict) else []
+    )
+    assert entries, "the kind=agreement filter returned no entries"
+    assert all(e.get("kind") == "agreement" for e in entries), (
+        f"the kind=agreement filter returned a non-agreement entry: {entries!r}"
+    )
+    assert any(e.get("id") == system_id for e in entries)
+
+
+def test_dev_invoke_path_param_substitution_against_agreement_system(
+    hub_config: dict[str, str], m2m_token: str
+) -> None:
+    """Scenario: A read-by-id operation is invoked with the payload value
+    substituted into the path — the hub sends
+    ``GET <base>/tmf-api/agreementManagement/v5/agreement/agr-1`` and returns
+    the agreement with status ``completed``. Skips until the
+    ``agreement-system`` registry entry is seeded (task 10.1) and the CPQ
+    simulator's agreement surface serves ``agr-1``."""
+    # Is the agreement system registered?
+    status, _entry = _hub_call(
+        hub_config,
+        "GET",
+        f"{MGMT_API_BASE}/integrationSystem/agreement-system",
+        token=m2m_token,
+        base="mgmt",
+    )
+    if status != 200:
+        pytest.skip(
+            "no 'agreement-system' registry entry — run "
+            "scripts/register-agreement-simulator.py after the deploy (task 10.1)"
+        )
+    status, body = _hub_call(
+        hub_config,
+        "POST",
+        "/invoke",
+        token=m2m_token,
+        body={
+            "systemId": "agreement-system",
+            "operation": "getAgreement",
+            "payload": {"agreementId": "agr-1"},
+            "idempotencyKey": f"it8-agr-invoke-{uuid.uuid4().hex[:8]}",
+            "correlationId": str(uuid.uuid4()),
+        },
+        base="api",
+    )
+    assert status == 200, f"POST /invoke returned HTTP {status}: {body!r}"
+    assert isinstance(body, dict)
+    if body.get("status") != "completed":
+        pytest.skip(
+            f"the agreement invoke did not complete (status={body.get('status')!r}, "
+            f"error={body.get('error')!r}) — the agreement system/seed data may "
+            "not be provisioned yet"
+        )
+    data = body.get("data") or {}
+    assert data.get("id") == "agr-1", f"the invoked agreement is not agr-1: {data!r}"

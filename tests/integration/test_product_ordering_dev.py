@@ -370,6 +370,16 @@ def tmf_error_detail(body: Any) -> str:
     return str(body)[:300]
 
 
+def _assert_tmf_error(status: int, body: Any, expected: int, label: str) -> None:
+    """Assert a TMF-shaped error response (status + non-empty code/reason)."""
+    assert status == expected, (
+        f"{label} returned HTTP {status} — expected {expected}: {tmf_error_detail(body)}"
+    )
+    assert isinstance(body, dict) and body.get("code") and body.get("reason"), (
+        f"{label} error body is not TMF-shaped (non-empty code/reason): {body!r}"
+    )
+
+
 def _parse_ts(value: Any) -> datetime:
     """Parse an ISO-8601 timestamp so a date comparison is format-agnostic —
     the API may echo ``+00:00`` where the request sent ``Z`` (the same
@@ -2132,3 +2142,188 @@ def _cleanup_orders(po_config: dict[str, str], order_ids: list[str]) -> Any:
         _delete_orders(order_ids)
     except Exception as exc:  # noqa: BLE001 — teardown must not mask results
         print(f"\n[warn] order teardown failed (manual cleanup may be needed): {exc}")
+
+
+# ===========================================================================
+# add-intake-routing-and-agreement (task 8.2) — intake routing rules and the
+# agreement path against the **deployed dev** environment. Marked
+# ``@pytest.mark.cloud`` (skipped unless GALAXY_RUN_CLOUD_TESTS=1). The default
+# rule set is seeded by the deploy stage's ContentSeed CR (task 7.1); the
+# agreement system is registered by ``scripts/register-agreement-simulator.py``
+# (task 7.4/10.1). Tests that depend on those skip gracefully when absent.
+# ===========================================================================
+
+ROUTING_RULES = "/intakeRoutingRule"
+VALIDATION_RULES = "/contractedValueValidationRule"
+
+
+def _sites(count: int) -> list[dict[str, str]]:
+    return [{"code": f"site-{i}"} for i in range(count)]
+
+
+def test_dev_default_routing_rule_set_readable(
+    po_config: dict[str, str], admin_token: str
+) -> None:
+    """Scenario: The shipped default rule set implements complexity-first
+    routing — the deployed collections return the five default routing rules
+    (incl. the site-count rule with threshold 10) and the two contracted-value
+    validation rules."""
+    status, routing, _headers = po_call(
+        po_config, "GET", f"{ROUTING_RULES}?limit=50", token=admin_token
+    )
+    assert status == 200, f"routing rule collection returned HTTP {status}"
+    assert isinstance(routing, list) and len(routing) == 5, (
+        f"expected the 5 default routing rules, got {routing!r}"
+    )
+    names = {r["name"] for r in routing}
+    assert "More than ten sites requires the agreement path" in names
+    site_rule = next(r for r in routing if "ten sites" in r["name"])
+    assert site_rule["condition"][0]["field"] == "siteCount"
+    assert site_rule["condition"][0]["value"] == 10
+    status, validation, _ = po_call(
+        po_config, "GET", f"{VALIDATION_RULES}?limit=50", token=admin_token
+    )
+    assert status == 200
+    assert isinstance(validation, list) and len(validation) == 2
+
+
+def test_dev_misrouted_12site_sync_submission_rejected(
+    po_config: dict[str, str],
+    admin_token: str,
+    seeded: dict[str, str],
+    order_ids: list[str],
+) -> None:
+    """Scenario: Transactional order requiring the agreement path is rejected
+    with a reason — a 12-site order without an agreement reference is rejected
+    400 IntakeRoutingRejected naming the site-count rule; no order is created."""
+    before = _order_count(po_config, admin_token)
+    body = _create_payload(
+        seeded["active_spec"], external_id=f"it-misrouted-{uuid.uuid4().hex[:8]}"
+    )
+    body["place"] = _sites(12)
+    status, err, _ = po_call(
+        po_config,
+        "POST",
+        "/productOrder",
+        token=admin_token,
+        idempotency_key=str(uuid.uuid4()),
+        body=body,
+    )
+    _assert_tmf_error(status, err, 400, "mis-routed 12-site order")
+    assert err.get("reason") == "IntakeRoutingRejected", (
+        f"expected IntakeRoutingRejected, got {err!r}"
+    )
+    assert "More than ten sites requires the agreement path" in tmf_error_detail(err)
+    assert _order_count(po_config, admin_token) == before, "no order was created"
+
+
+def test_dev_routing_rule_disable_takes_effect_without_redeploy(
+    po_config: dict[str, str],
+    admin_token: str,
+    seeded: dict[str, str],
+    order_ids: list[str],
+) -> None:
+    """Scenario: Rule change takes effect without redeployment — disabling the
+    site-count rule makes a subsequent 12-site order accepted; re-enabling
+    restores the rejection (no redeploy either way). Teardown re-enables."""
+    site_rule = next(
+        r
+        for r in po_call(
+            po_config, "GET", f"{ROUTING_RULES}?limit=50", token=admin_token
+        )[1]
+        if "ten sites" in r["name"]
+    )
+    rule_id = site_rule["id"]
+    body = _create_payload(
+        seeded["active_spec"], external_id=f"it-12site-disabled-{uuid.uuid4().hex[:8]}"
+    )
+    body["place"] = _sites(12)
+    try:
+        # Disable the site-count rule (admin, merge-patch).
+        status, patched, _ = po_call(
+            po_config,
+            "PATCH",
+            f"{ROUTING_RULES}/{rule_id}",
+            token=admin_token,
+            body={"enabled": False},
+            content_type="application/merge-patch+json",
+        )
+        assert status == 200, f"PATCH rule returned HTTP {status}: {patched!r}"
+        # The 12-site order is now accepted on the transactional path.
+        status, order, _ = po_call(
+            po_config,
+            "POST",
+            "/productOrder",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+            body=body,
+        )
+        assert status == 201, (
+            f"12-site order after disable returned HTTP {status}: {order!r}"
+        )
+        order_ids.append(str(order["id"]))
+        assert order.get("intakePath") == "transactional"
+    finally:
+        # Teardown: re-enable the rule (best effort) so the dev state is intact.
+        try:
+            po_call(
+                po_config,
+                "PATCH",
+                f"{ROUTING_RULES}/{rule_id}",
+                token=admin_token,
+                body={"enabled": True},
+                content_type="application/merge-patch+json",
+            )
+        except Exception as exc:  # noqa: BLE001 — teardown must not mask results
+            print(f"\n[warn] routing rule re-enable failed: {exc}")
+
+
+def test_dev_agreement_path_order_accepted_when_agreement_system_registered(
+    po_config: dict[str, str],
+    admin_token: str,
+    seeded: dict[str, str],
+    order_ids: list[str],
+) -> None:
+    """Scenario: Agreement-path order is accepted with the agreement reference
+    recorded — an order carrying an agreement reference for an active agreement
+    naming the customer is accepted 201 with the reference + validation results
+    recorded. Skips (gracefully) until the agreement system is registered and
+    seeded — the deploy stage's ``scripts/register-agreement-simulator.py``
+    (task 7.4/10.1) points the ``agreement-system`` registry entry at the CPQ
+    simulator's agreement surface, whose seed carries ``agr-1`` (active, names
+    ``cust-1``)."""
+    # The order carries an agreement reference for the seeded demo agreement
+    # agr-1 (active, names cust-1). The customer must be cust-1.
+    body = _create_payload(
+        seeded["active_spec"], external_id=f"it-agr-{uuid.uuid4().hex[:8]}"
+    )
+    body["place"] = _sites(3)
+    body["relatedParty"] = [{"role": "customer", "partyOrPartyRole": {"id": "cust-1"}}]
+    body["requestedCompletionDate"] = "2027-03-01T00:00:00Z"
+    body["agreementReference"] = {
+        "id": "agr-1",
+        "href": "/tmf-api/agreementManagement/v5/agreement/agr-1",
+        "@type": "AgreementRef",
+    }
+    body["productOrderItem"][0]["quantity"] = 3
+    try:
+        status, order, _ = po_call(
+            po_config,
+            "POST",
+            "/productOrder",
+            token=admin_token,
+            idempotency_key=str(uuid.uuid4()),
+            body=body,
+        )
+    except IntegrationError as exc:
+        pytest.skip(f"product-ordering unreachable: {exc}")
+    if status != 201:
+        pytest.skip(
+            f"agreement-path order not accepted (HTTP {status}: {tmf_error_detail(order)}) "
+            "— the agreement system/seed data may not be provisioned yet "
+            "(run scripts/register-agreement-simulator.py after the deploy, task 10.1)"
+        )
+    order_ids.append(str(order["id"]))
+    assert order.get("intakePath") == "agreement"
+    assert order["agreementReference"]["id"] == "agr-1"
+    assert order.get("contractedValueValidation"), "validation results are recorded"

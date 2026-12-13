@@ -1010,3 +1010,192 @@ def test_i_tm_ih_25_patch_read_only_key_rejected(key: str) -> None:
         content_type="application/merge-patch+json",
     )
     _assert_tmf_error(result, 400)
+
+
+# ===========================================================================
+# (j) add-intake-routing-and-agreement — invoke path-parameter substitution
+# cannot redirect the call (ADR-0018 / threat-model build-verification point
+# 1). The target host is ALWAYS the registry entry's base endpoint: a
+# payload value substituted into a ``{name}`` path placeholder is encoded as a
+# single path segment (``quote(value, safe="")``) and can never become a host
+# or a traversal; the SSRF guard validates the fully-substituted URL with
+# registered-host pinning. A missing/empty value fails the invoke WITHOUT
+# sending any request.
+# ===========================================================================
+
+from integration_hub import transports as hub_transports
+
+#: The agreement read operation the registry entry declares (the shape
+#: ``scripts/register-agreement-simulator.py`` seeds).
+_GET_AGREEMENT_OP: dict[str, Any] = {
+    "name": "getAgreement",
+    "method": "GET",
+    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+    "completion": "sync",
+    "pathParams": {"id": "agreementId"},
+}
+
+
+class _RecordingTransport:
+    """A RestTransport stand-in that records the outbound request and returns
+    a canned response — it never touches the network."""
+
+    name = "rest"
+
+    def __init__(self, recorded: list[dict[str, Any]]) -> None:
+        self._recorded = recorded
+
+    def execute(
+        self, req: hub_transports.TransportRequest
+    ) -> hub_transports.TransportOutcome:
+        self._recorded.append({"method": req.method, "url": req.url})
+        return hub_transports.TransportOutcome(
+            status="completed",
+            http_status=200,
+            body={"id": "agr-1", "status": "active"},
+        )
+
+
+def _seed_agreement_system(base_url: str = "https://agreement-sim.test") -> None:
+    seed_system(
+        dsql(),
+        system_id="agreement-system",
+        base_url=base_url,
+        kind="agreement",
+        operations=[dict(_GET_AGREEMENT_OP)],
+    )
+
+
+def _seed_seam() -> None:
+    """Seed the hub_caller gate row for the harness's default caller (the seam
+    accepts the invoke only for a registered, enabled caller) and the
+    agreement system entry."""
+    seed_caller(
+        dsql(),
+        client_id="engineer-contract-sub",
+        component="sec-test",
+        callback_url=None,
+        receiver_secret_arn=None,
+    )
+    _seed_agreement_system()
+
+
+def _invoke_agreement(agreement_id: Any, *, key: str = "sec-seam-agr") -> Any:
+    return call(
+        "POST",
+        "/invoke",
+        json_body={
+            "systemId": "agreement-system",
+            "operation": "getAgreement",
+            "payload": {"agreementId": agreement_id},
+            "idempotencyKey": key,
+            "correlationId": "corr-sec-agr",
+        },
+    )
+
+
+def test_j_path_param_host_redirect_stays_on_registered_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``//evil.example.com/x`` payload value is substituted as an encoded
+    path segment only — the call stays on the registered base endpoint and no
+    request ever reaches the evil host."""
+    recorded: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _RecordingTransport(recorded)
+    )
+
+    # Any real network attempt fails the test.
+    def fail_connect(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("network request attempted during a substitution test")
+
+    monkeypatch.setattr(socket.socket, "connect", fail_connect)
+    _seed_seam()
+    result = _invoke_agreement("//evil.example.com/x")
+    assert result.status == 200, result.body
+    assert result.body["status"] == "completed"
+    assert recorded, "the call was made"
+    url = recorded[0]["url"]
+    # The host is the registered base endpoint …
+    assert url.startswith("https://agreement-sim.test/")
+    # … and the value is a single encoded path segment (no host breakout).
+    assert "%2F%2Fevil.example.com%2Fx" in url
+    assert "://evil.example.com" not in url
+
+
+def test_j_path_param_path_traversal_is_encoded_single_segment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``../../admin`` payload value cannot traverse the path — ``quote(value,
+    safe="")`` encodes the separators, so the value stays one path segment on
+    the registered host."""
+    recorded: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _RecordingTransport(recorded)
+    )
+    _seed_seam()
+    result = _invoke_agreement("../../admin")
+    assert result.status == 200, result.body
+    url = recorded[0]["url"]
+    assert url.startswith(
+        "https://agreement-sim.test/tmf-api/agreementManagement/v5/agreement/"
+    )
+    # The traversal is encoded — no raw ".." segment escapes the substituted one.
+    assert "..%2F..%2Fadmin" in url
+    assert url.count("/admin") <= 1
+
+
+def test_j_path_param_metadata_host_never_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The substituted value can never aim the call at the cloud-metadata
+    address: the host is always the registered base endpoint, and a payload
+    value naming the metadata host is encoded as a path segment (no request to
+    169.254.169.254)."""
+    recorded: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _RecordingTransport(recorded)
+    )
+
+    def fail_connect(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("network request attempted to the metadata address")
+
+    monkeypatch.setattr(socket.socket, "connect", fail_connect)
+    _seed_seam()
+    result = _invoke_agreement(f"{METADATA_IP}/latest/meta-data")
+    assert result.status == 200, result.body
+    url = recorded[0]["url"]
+    assert url.startswith("https://agreement-sim.test/")
+    assert METADATA_IP not in url.split("/", 3)[3] or "%2F" in url
+    # The metadata address is never the host.
+    assert not url.startswith("http://169.254.169.254")
+
+
+def test_j_path_param_missing_value_sends_no_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing/empty path-parameter value fails the invoke as a non-retryable
+    ``missing-path-param`` WITHOUT sending any request to the target."""
+    recorded: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _RecordingTransport(recorded)
+    )
+    _seed_seam()
+    for payload in ({}, {"agreementId": ""}, {"agreementId": None}):
+        recorded.clear()
+        result = call(
+            "POST",
+            "/invoke",
+            json_body={
+                "systemId": "agreement-system",
+                "operation": "getAgreement",
+                "payload": payload,
+                "idempotencyKey": f"sec-seam-missing-{payload!r}",
+                "correlationId": "corr-sec-missing",
+            },
+        )
+        assert result.status == 200, result.body
+        assert result.body["status"] == "failed"
+        assert result.body["error"]["retryable"] is False
+        assert result.body["error"]["code"] == "missing-path-param"
+        assert recorded == [], "no request was sent to the target"

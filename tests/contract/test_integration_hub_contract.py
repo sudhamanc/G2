@@ -1135,3 +1135,354 @@ def test_integration_hub__test_call_idempotent_under_resubmission() -> None:
     )
     assert second.status == 200, second.body
     assert second.body == first.body
+
+
+# ===========================================================================
+# add-intake-routing-and-agreement (task 8.1) — the agreement system kind,
+# the operation pathParams save-time validation, and the invoke path-parameter
+# substitution (ADR-0018). The invoke legs run through the real handler with
+# the transport seam faked (the same seam the service's unit tests fake) —
+# the recorded request URL is the observable behavior the spec asserts.
+# ===========================================================================
+
+import json as _json
+
+from integration_hub import ssrf as hub_ssrf
+from integration_hub import transports as hub_transports
+
+#: The agreement read operation the registry entry declares (design ›
+#: Integration): ``GET /tmf-api/agreementManagement/v5/agreement/{id}`` with
+#: ``pathParams: {id: agreementId}`` — the shape
+#: ``scripts/register-agreement-simulator.py`` seeds.
+_GET_AGREEMENT_OP: dict[str, object] = {
+    "name": "getAgreement",
+    "method": "GET",
+    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+    "completion": "sync",
+    "pathParams": {"id": "agreementId"},
+}
+
+
+class _FakePinnedClient:
+    """A stand-in for the SSRF pinning client: records the request and
+    returns a canned response (no network) — the service unit suite's
+    ``FakeHttpClient`` shape."""
+
+    def __init__(self, *, status: int = 200, body: object = None) -> None:
+        self.status = status
+        self.body = body if body is not None else {"id": "agr-1", "status": "active"}
+        self.requests: list[dict[str, object]] = []
+
+    def request(self, method: str, url: str, **kwargs: object) -> hub_ssrf.HttpResponse:
+        self.requests.append({"method": method, "url": url, **kwargs})
+        body = self.body
+        return hub_ssrf.HttpResponse(
+            status=self.status,
+            headers={},
+            body=_json.dumps(body).encode("utf-8")
+            if not isinstance(body, bytes)
+            else body,
+        )
+
+
+class _FixedTransport:
+    """Wraps the fake http client as a RestTransport stand-in (the service
+    unit suite's shape): forwards the idempotency + correlation headers and
+    classifies the response like the real transport."""
+
+    def __init__(self, fake: _FakePinnedClient) -> None:
+        self._fake = fake
+        self.name = "rest"
+
+    def execute(
+        self, req: hub_transports.TransportRequest
+    ) -> hub_transports.TransportOutcome:
+        headers = dict(req.headers)
+        if req.idempotency_key:
+            headers["Idempotency-Key"] = req.idempotency_key
+        if req.correlation_id:
+            headers["X-Correlation-Id"] = req.correlation_id
+        response = self._fake.request(
+            req.method, req.url, headers=headers, body=req.body
+        )
+        if not 200 <= response.status < 300:
+            from integration_hub.domain import classify_http_status
+
+            classified = classify_http_status(response.status)
+            return hub_transports.TransportOutcome(
+                status="failed", http_status=response.status, error=classified.error
+            )
+        return hub_transports.TransportOutcome(
+            status="completed",
+            http_status=response.status,
+            body=_json.loads(response.body),
+        )
+
+
+def _seed_agreement_system(base_url: str = "https://agreement-sim.test") -> None:
+    seed_system(
+        dsql(),
+        system_id="agreement-system",
+        base_url=base_url,
+        kind="agreement",
+        operations=[dict(_GET_AGREEMENT_OP)],  # type: ignore[arg-type]
+    )
+
+
+def _invoke_agreement(agreement_id: object, *, key: str = "seam-agr-1"):
+    return call(
+        "POST",
+        "/invoke",
+        json_body={
+            "systemId": "agreement-system",
+            "operation": "getAgreement",
+            "payload": {"agreementId": agreement_id},
+            "idempotencyKey": key,
+            "correlationId": "corr-agr",
+        },
+    )
+
+
+# -- Scenario: An agreement-kind entry is created and filterable ------------
+
+
+def test_integration_hub__agreement_kind_entry__created_and_filterable() -> None:
+    """Scenario: An agreement-kind entry is created and filterable — an entry
+    with kind ``agreement`` is created 201 and the ``kind=agreement`` filter
+    returns only agreement-kind entries; the read carries every declared
+    field (including the operation's pathParams and completion mode) with no
+    secret value anywhere."""
+    _create_system("fulfillment-other")
+    created = call(
+        "POST",
+        SYSTEMS,
+        headers={"Idempotency-Key": "create-agreement-system"},
+        json_body=_system_body(
+            "agreement-system",
+            kind="agreement",
+            name="Agreement system",
+            operations=[dict(_GET_AGREEMENT_OP)],
+        ),
+    )
+    assert created.status == 201, created.body
+    filtered = call("GET", f"{SYSTEMS}?kind=agreement")
+    assert filtered.status == 200
+    entries = filtered.body["integrationSystem"]
+    assert [e["id"] for e in entries] == ["agreement-system"]
+    entry = entries[0]
+    assert entry["kind"] == "agreement"
+    operation = entry["operations"][0]
+    assert operation["pathParams"] == {"id": "agreementId"}
+    assert operation["completion"] == "sync"
+    # No secret value anywhere in the read (the entry carries none).
+    assert "secretValue" not in _json.dumps(entry)
+
+
+# -- Scenario: An invalid path-parameter declaration is rejected at save time
+
+
+def test_integration_hub__path_param_without_entry__400_naming_operation() -> None:
+    """Scenario: An invalid path-parameter declaration is rejected at save
+    time — a ``{name}`` placeholder with no matching pathParams entry is
+    rejected 400 naming the offending operation; no entry is created."""
+    body = _system_body(
+        "agreement-bad",
+        kind="agreement",
+        operations=[
+            {
+                "name": "getAgreement",
+                "method": "GET",
+                "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+                "completion": "sync",
+            }
+        ],
+    )
+    result = call(
+        "POST", SYSTEMS, headers={"Idempotency-Key": "create-agr-bad-1"}, json_body=body
+    )
+    _assert_tmf_error(result, 400)
+    assert "getAgreement" in str(result.body.get("message", ""))
+    assert call("GET", f"{SYSTEMS}/agreement-bad").status == 404
+
+
+def test_integration_hub__path_param_invalid_value__400_naming_operation() -> None:
+    """A pathParams value that is not a non-empty payload field name is
+    rejected at save time."""
+    for bad_value in ("", 42, {"nested": True}):
+        body = _system_body(
+            "agreement-bad-value",
+            kind="agreement",
+            operations=[
+                {
+                    "name": "getAgreement",
+                    "method": "GET",
+                    "path": "/tmf-api/agreementManagement/v5/agreement/{id}",
+                    "completion": "sync",
+                    "pathParams": {"id": bad_value},
+                }
+            ],
+        )
+        result = call(
+            "POST",
+            SYSTEMS,
+            headers={"Idempotency-Key": f"create-agr-bad-value-{bad_value!r}"},
+            json_body=body,
+        )
+        _assert_tmf_error(result, 400)
+    assert call("GET", f"{SYSTEMS}/agreement-bad-value").status == 404
+
+
+def test_integration_hub__orphan_path_param__400_naming_operation() -> None:
+    """A pathParams entry with no placeholder in the path is rejected at save
+    time."""
+    body = _system_body(
+        "agreement-orphan",
+        kind="agreement",
+        operations=[
+            {
+                "name": "getAgreement",
+                "method": "GET",
+                "path": "/tmf-api/agreementManagement/v5/agreement/fixed",
+                "completion": "sync",
+                "pathParams": {"id": "agreementId"},
+            }
+        ],
+    )
+    result = call(
+        "POST",
+        SYSTEMS,
+        headers={"Idempotency-Key": "create-agr-orphan"},
+        json_body=body,
+    )
+    _assert_tmf_error(result, 400)
+    assert call("GET", f"{SYSTEMS}/agreement-orphan").status == 404
+
+
+# -- Scenario: the invoke path-parameter substitution (ADR-0018) ------------
+
+
+def test_integration_hub__invoke_path_param_substituted__completed_on_registered_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scenario: A read-by-id operation is invoked with the payload value
+    substituted into the path — the hub sends
+    ``GET <base>/tmf-api/agreementManagement/v5/agreement/agr-1`` and returns
+    the system's response with status ``completed``."""
+    _seed_agreement_system()
+    fake = _FakePinnedClient()
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _FixedTransport(fake)
+    )
+    result = _invoke_agreement("agr-1")
+    assert result.status == 200, result.body
+    assert result.body["status"] == "completed"
+    assert result.body["data"] == {"id": "agr-1", "status": "active"}
+    assert fake.requests[0]["url"] == (
+        "https://agreement-sim.test/tmf-api/agreementManagement/v5/agreement/agr-1"
+    )
+    assert fake.requests[0]["method"] == "GET"
+
+
+def test_integration_hub__invoke_path_param_url_encoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scenario: A substituted value is URL-encoded — ``agr 1`` reaches the
+    target as the encoded segment ``agr%201``."""
+    _seed_agreement_system()
+    fake = _FakePinnedClient()
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _FixedTransport(fake)
+    )
+    result = _invoke_agreement("agr 1")
+    assert result.status == 200, result.body
+    url = str(fake.requests[0]["url"])
+    assert "/agreement/agr%201" in url
+    assert " " not in url.split("/agreement/", 1)[1]
+
+
+def test_integration_hub__invoke_without_path_params__verbatim_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scenario: Operations without path parameters are unchanged — the
+    target URL is the entry's base endpoint followed by the operation path
+    verbatim."""
+    seed_system(
+        dsql(),
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+            }
+        ],
+    )
+    fake = _FakePinnedClient(body={"state": "active"})
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _FixedTransport(fake)
+    )
+    result = call(
+        "POST",
+        "/invoke",
+        json_body={
+            "systemId": "cosmos",
+            "operation": "getStatus",
+            "payload": {},
+            "idempotencyKey": "seam-verbatim-1",
+            "correlationId": "corr-verbatim",
+        },
+    )
+    assert result.status == 200, result.body
+    assert result.body["status"] == "completed"
+    assert fake.requests[0]["url"] == "https://cosmos-sim.test/status"
+
+
+@pytest.mark.parametrize("payload", [{}, {"agreementId": ""}, {"agreementId": None}])
+def test_integration_hub__invoke_missing_path_param__failed_no_request(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> None:
+    """Scenario: A missing or empty payload value fails the invoke without
+    calling the target — ``failed`` with the non-retryable code
+    ``missing-path-param`` naming the field; no request is sent."""
+    _seed_agreement_system()
+    fake = _FakePinnedClient()
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _FixedTransport(fake)
+    )
+    result = call(
+        "POST",
+        "/invoke",
+        json_body={
+            "systemId": "agreement-system",
+            "operation": "getAgreement",
+            "payload": payload,
+            "idempotencyKey": "seam-agr-missing",
+            "correlationId": "corr-agr-missing",
+        },
+    )
+    assert result.status == 200, result.body
+    assert result.body["status"] == "failed"
+    assert result.body["error"]["retryable"] is False
+    assert result.body["error"]["code"] == "missing-path-param"
+    assert "agreementId" in result.body["error"]["message"]
+    assert fake.requests == []
+
+
+def test_integration_hub__invoke_path_param_host_redirect__stays_on_registered_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Scenario: Substitution cannot redirect the call to another host — a
+    ``//evil.example.com/x`` value is substituted as an encoded path segment
+    only; the call stays on the registered base endpoint (the SSRF guard
+    validates the fully-substituted URL)."""
+    _seed_agreement_system()
+    fake = _FakePinnedClient()
+    monkeypatch.setattr(
+        hub_transports, "RestTransport", lambda **kw: _FixedTransport(fake)
+    )
+    result = _invoke_agreement("//evil.example.com/x")
+    assert result.status == 200, result.body
+    url = str(fake.requests[0]["url"])
+    assert url.startswith("https://agreement-sim.test/")
+    assert "%2F%2Fevil.example.com%2Fx" in url
+    assert "://evil.example.com" not in url

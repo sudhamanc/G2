@@ -70,9 +70,7 @@ os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
 os.environ.setdefault(
     "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-contract"
 )
-os.environ.setdefault(
-    "GALAXY_AUTH_AUDIENCE", "client-web,client-cpq-simulator-m2m"
-)
+os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-cpq-simulator-m2m")
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-contract")
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
@@ -91,7 +89,9 @@ os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 # Load the service's in-memory DSQL fake under a unique module name (see the
 # module docstring — a plain ``import fakedb`` collides with the other
 # harnesses').
-_fakedb_path = ROOT / "services" / "product-ordering" / "tests" / "product_ordering_fakedb.py"
+_fakedb_path = (
+    ROOT / "services" / "product-ordering" / "tests" / "product_ordering_fakedb.py"
+)
 _fakedb_spec = importlib.util.spec_from_file_location(
     "product_ordering_contract_fakedb", _fakedb_path
 )
@@ -99,12 +99,11 @@ assert _fakedb_spec is not None and _fakedb_spec.loader is not None
 _fakedb = importlib.util.module_from_spec(_fakedb_spec)
 _fakedb_spec.loader.exec_module(_fakedb)
 
-from galaxy_common import auth as auth_module  # noqa: E402
-from galaxy_common.auth import Caller  # noqa: E402
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
-from galaxy_common.tmf import TmfApiError, TmfErrorKind  # noqa: E402
-
-from product_ordering import catalog_client, deps, router  # noqa: E402
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from product_ordering import catalog_client, deps, router, seed
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
@@ -125,7 +124,9 @@ ORDER_OPERATIONS_CALLER = Caller(
 CPQ_M2M_CALLER = Caller(kind="client", subject="client-cpq-simulator-m2m", roles=())
 
 #: A user holding only the customer-project-manager role (denied commands).
-PM_CALLER = Caller(kind="user", subject="pm-contract-sub", roles=("customerProjectManager",))
+PM_CALLER = Caller(
+    kind="user", subject="pm-contract-sub", roles=("customerProjectManager",)
+)
 
 #: The active product-specification version the fake catalog serves — the
 #: contract's running example (``createProductOrder`` › happy).
@@ -244,6 +245,47 @@ class _FakeCatalog:
         return view
 
 
+class _FakeAgreementClient:
+    """Scripted agreement reads (add-intake-routing-and-agreement): id →
+    TMF651 payload, or the scripted exception. An unknown id raises the
+    hub's ``target-4xx`` verdict (the D13 400 path) — the same shape the
+    service's unit-test fake raises, so the accept path's verification
+    outcomes are reachable here (the explicit shape tests script it; the
+    deployed agreement system is exercised by the dev integration suite).
+    """
+
+    def __init__(self) -> None:
+        self.agreements: dict[str, Any] = {}
+        self.raises: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    def read(
+        self, *, agreement_id: str, idempotency_key: str, correlation_id: str
+    ) -> Any:
+        self.calls.append(
+            {
+                "agreement_id": agreement_id,
+                "idempotency_key": idempotency_key,
+                "correlation_id": correlation_id,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        payload = self.agreements.get(agreement_id)
+        if payload is None:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="AgreementVerificationFailed",
+                message=(
+                    f"Agreement '{agreement_id}' referenced by the order was "
+                    "rejected by the agreement system"
+                ),
+            )
+        from product_ordering.agreement import Agreement
+
+        return Agreement.model_validate(payload)
+
+
 class _FakeSecrets:
     """Sentinel Secrets Manager client (never reached — the publisher and
     catalog are faked, so the M2M token path is not exercised here)."""
@@ -254,22 +296,25 @@ _conn: Any = None
 _policy: _ScriptedPolicyClient | None = None
 _publisher: _FakePublisher | None = None
 _catalog: _FakeCatalog | None = None
+_agreement: _FakeAgreementClient | None = None
 _caller: Caller = ORDER_OPERATIONS_CALLER
 
 
 def _install_fakes() -> None:
-    """Wire the in-memory DSQL, policy client, publisher, catalog and secrets
-    into the seams."""
-    global _conn, _policy, _publisher, _catalog, _caller
+    """Wire the in-memory DSQL, policy client, publisher, catalog, agreement
+    client and secrets into the seams."""
+    global _conn, _policy, _publisher, _catalog, _agreement, _caller
     _conn = _fakedb.FakeDSQL()
     _policy = _ScriptedPolicyClient()
     _publisher = _FakePublisher()
     _catalog = _FakeCatalog()
+    _agreement = _FakeAgreementClient()
     _caller = ORDER_OPERATIONS_CALLER
     deps.set_provider(_fakedb.FakeDSQLProvider(_conn))
     deps.set_vp_client(_policy)
     deps.set_publisher(_publisher)
     deps.set_catalog_client(_catalog)
+    deps.set_agreement_client(_agreement)
     deps.set_secrets(_FakeSecrets())
 
 
@@ -313,6 +358,25 @@ def set_caller(caller: Caller) -> None:
     """Switch the injected verified caller (the machine-caller leg)."""
     global _caller
     _caller = caller
+
+
+def seed_default_rules() -> None:
+    """Seed the shipped default intake rule set (the real ``seed.seed`` —
+    the ContentSeed rows: five routing rules + two contracted-value
+    validation rules) into the harness's in-memory DSQL.
+
+    The contract tests call this for the scenarios that need the default
+    rule set (routing rejection, default-rule readability, contracted-value
+    validation); ``reset_harness()`` starts from an empty rule set so the
+    generated cases are not influenced by seeded rows.
+    """
+    seed.seed(_conn)
+
+
+def agreement_client() -> _FakeAgreementClient:
+    """The scripted agreement client (the D13 verification legs)."""
+    assert _agreement is not None
+    return _agreement
 
 
 def published_envelopes() -> list[dict[str, Any]]:

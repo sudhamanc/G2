@@ -49,7 +49,8 @@ sys.path.insert(0, str(ROOT / "simulators" / "cpq" / "src"))
 # Environment the handlers read at import — set BEFORE importing cpq_simulator.
 os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
 os.environ.setdefault(
-    "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-cpq-contract"
+    "GALAXY_AUTH_ISSUER",
+    "https://cognito-idp.us-east-2.amazonaws.com/pool-cpq-contract",
 )
 os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web")
 os.environ.setdefault(
@@ -72,13 +73,13 @@ os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-cpq-contract")
 # add_metric("HandlerInvocation", ...) 500s mid-suite.
 os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-cpq-contract")
 
-from galaxy_common import auth as auth_module  # noqa: E402
-from galaxy_common.auth import Caller  # noqa: E402
-
-from cpq_simulator import deps, seed  # noqa: E402
-from cpq_simulator.router import handler  # noqa: E402
-from cpq_simulator.store import CpqSimulatorStore  # noqa: E402
-from cpq_simulator.target_client import TargetResponse  # noqa: E402
+from cpq_simulator import deps, seed
+from cpq_simulator import router as router_module
+from cpq_simulator.router import handler
+from cpq_simulator.store import CpqSimulatorStore
+from cpq_simulator.target_client import TargetResponse
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
@@ -86,6 +87,23 @@ StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
 #: The table names the contract test module's moto fixture creates.
 STATE_TABLE = "cpq-simulator-state-contract"
 IDEMPOTENCY_TABLE = "galaxy-idempotency-cpq-contract"
+
+#: The agreement read surface's API key the fake secrets client serves
+#: (add-intake-routing-and-agreement). The real key lives only in Secrets
+#: Manager (``galaxy/dev/cpq-simulator/api-key``); the harness's fake stands
+#: in for that secret so the ``X-Api-Key`` leg is exercisable. The value is
+#: an obvious test sentinel — never a real credential.
+AGREEMENT_API_KEY = "SENTINEL-CPQ-AGREEMENT-KEY-CONTRACT"
+AGREEMENT_BASE = "/tmf-api/agreementManagement/v5"
+
+
+class FakeSecrets:
+    """The Secrets Manager seam: serves the agreement surface's API key
+    (the only secret the simulator reads at run time on the contract paths).
+    """
+
+    def get_secret_value(self, *, SecretId: str) -> dict[str, Any]:
+        return {"SecretString": AGREEMENT_API_KEY}
 
 
 @contextlib.contextmanager
@@ -127,6 +145,7 @@ def admin_caller() -> Iterator[None]:
         yield
     finally:
         handler_module.authenticate = previous
+
 
 #: The verified admin caller every contract request runs as (JWT is injected,
 #: not verified — see module docstring). Same shape as the identity harness's
@@ -198,6 +217,11 @@ def _install_fakes() -> None:
     deps.set_sqs(FakeSQS())
     deps.set_events(FakeEvents())
     deps.set_sleep(lambda _seconds: None)
+    # The agreement read surface's API key (add-intake-routing-and-agreement):
+    # the fake secrets client serves the sentinel key; the router caches it
+    # per environment, so the cache is dropped on every reset.
+    deps.set_secrets(FakeSecrets())
+    router_module.reset_api_key_cache()
     # The SSRF guard resolves through socket.getaddrinfo by default.
     socket.getaddrinfo = _fake_getaddrinfo  # type: ignore[assignment]
 

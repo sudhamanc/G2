@@ -34,7 +34,6 @@ import http
 import http.server
 import json
 import logging
-import os
 import socket
 import sys
 import threading
@@ -50,14 +49,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "contract"))
 sys.path.insert(0, str(ROOT / "simulators" / "cpq" / "src"))
 
-import cpq_simulator_wsgi as harness  # noqa: E402
-from galaxy_common.tmf import TmfApiError  # noqa: E402
-from galaxy_common.testing import make_api_event  # noqa: E402
-
-from cpq_simulator import deps  # noqa: E402
-from cpq_simulator.router import handler  # noqa: E402
-from cpq_simulator.target_client import TargetCallError, TargetClient, TargetResponse  # noqa: E402
-from cpq_simulator.url_guard import validate_target_url  # noqa: E402
+import cpq_simulator_wsgi as harness
+from cpq_simulator import deps
+from cpq_simulator.router import handler
+from cpq_simulator.target_client import TargetCallError, TargetClient, TargetResponse
+from cpq_simulator.url_guard import validate_target_url
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError
 
 BASE = "/_sim/cpq"
 
@@ -226,7 +224,9 @@ def test_a_ssrf_guard_rejects_a_host_resolving_to_a_private_address(
         "getaddrinfo",
         lambda host, port, *a, **k: [(2, 1, 6, "", ("10.0.0.7", port or 443))],
     )
-    status, body = _call("PUT", "/config", {"targetUrl": "https://internal.example.com"})
+    status, body = _call(
+        "PUT", "/config", {"targetUrl": "https://internal.example.com"}
+    )
     assert status == 400
     assert body["reason"] == "InvalidInput"
 
@@ -240,7 +240,9 @@ def test_a_ssrf_guard_fails_closed_on_resolution_failure(
         raise socket.gaierror("resolution failed")
 
     monkeypatch.setattr(socket, "getaddrinfo", _fail)
-    status, body = _call("PUT", "/config", {"targetUrl": "https://unresolvable.example.com"})
+    status, body = _call(
+        "PUT", "/config", {"targetUrl": "https://unresolvable.example.com"}
+    )
     assert status == 400
     assert body["reason"] == "InvalidInput"
 
@@ -256,6 +258,7 @@ def test_a_url_guard_unit_blocked_ranges_and_public_host() -> None:
         "https://order-intake.example.com",
         resolver=lambda host, port: [(2, 1, 6, "", ("93.184.216.34", port or 443))],
     )
+
     # A resolution failure fails closed.
     def _fail(host: str, port: Any) -> Any:
         raise socket.gaierror("nope")
@@ -275,7 +278,7 @@ def test_a_url_guard_unit_blocked_ranges_and_public_host() -> None:
 class _RedirectServer(http.server.BaseHTTPRequestHandler):
     requests: ClassVar[list[str]] = []
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", 0))
         self.rfile.read(length)
         _RedirectServer.requests.append(self.path)
@@ -312,7 +315,7 @@ def test_b_redirects_are_never_followed(
     be redirected to another host (the redirect target is never reached)."""
     # The local server is plain http on loopback; the guard is exercised by its
     # own tests above, so stub it for this transport-level check.
-    import cpq_simulator.target_client as target_client
+    from cpq_simulator import target_client
 
     monkeypatch.setattr(target_client, "validate_target_url", lambda url, **kw: None)
 
@@ -321,7 +324,15 @@ def test_b_redirects_are_never_followed(
     # public IP. Pass IP literals through unchanged (this test connects only to
     # the loopback literal).
     def _ip_literal_resolver(host: str, port: Any, *args: Any, **kwargs: Any) -> Any:
-        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (host, port or 0))]
+        return [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                (host, port or 0),
+            )
+        ]
 
     monkeypatch.setattr(socket, "getaddrinfo", _ip_literal_resolver)
     client = TargetClient(token_provider=lambda: SENTINEL_TOKEN)
@@ -391,8 +402,12 @@ def test_c_sentinel_token_never_leaks_on_a_submission_failure(
     for where, blob in blobs.items():
         assert SENTINEL_TOKEN not in blob, f"the sentinel token leaked into {where}"
     for rec in caplog.records:
-        assert SENTINEL_TOKEN not in rec.getMessage(), "the token leaked into a log record"
-        assert SENTINEL_TOKEN not in repr(rec.__dict__), "the token leaked into a log record dict"
+        assert SENTINEL_TOKEN not in rec.getMessage(), (
+            "the token leaked into a log record"
+        )
+        assert SENTINEL_TOKEN not in repr(rec.__dict__), (
+            "the token leaked into a log record dict"
+        )
 
 
 def test_c_sentinel_secret_never_leaks_on_a_token_exchange_failure(
@@ -452,7 +467,10 @@ def test_d_unknown_config_key_is_rejected_naming_the_key() -> None:
 def test_d_unknown_submission_create_key_is_rejected() -> None:
     """(d) A key outside the closed ``SubmissionCreate`` payload is rejected."""
     status, body = _call(
-        "POST", "/submissions", {"evilKey": "x"}, headers={"Idempotency-Key": "sec-ma-1"}
+        "POST",
+        "/submissions",
+        {"evilKey": "x"},
+        headers={"Idempotency-Key": "sec-ma-1"},
     )
     assert status == 400
     assert body["reason"] == "InvalidInput"
@@ -484,7 +502,7 @@ def test_d_rejected_mass_assignment_changes_nothing() -> None:
 _HOSTILE_VALUES = [
     '"}',  # close a string and inject JSON
     '{"injected": true}',  # a nested JSON object
-    "a\"b",  # an embedded quote
+    'a"b',  # an embedded quote
     "x' OR '1'='1",  # an injection-shaped string
     "<script>alert(1)</script>",  # markup
 ]
@@ -532,3 +550,83 @@ def test_e_recorded_request_stays_a_valid_tmf622_instance() -> None:
         item["action"] in {"add", "modify", "delete", "noChange"}
         for item in request["productOrderItem"]
     )
+
+
+# ===========================================================================
+# (f) add-intake-routing-and-agreement — D15 / build-verification point 5:
+# the TMF651 agreement **read** surface (``X-Api-Key``) and the control API
+# (admin JWT) are enforced **independently** on the shared Lambda. Neither
+# surface falls through to the other's auth: the read surface never accepts a
+# bare JWT (it needs the API key), and the control API never accepts a bare
+# API key (it needs the admin JWT). The API key itself is read from Secrets
+# Manager at run time and never appears in a response, log or error body.
+# ===========================================================================
+
+from cpq_simulator_wsgi import AGREEMENT_API_KEY, AGREEMENT_BASE
+
+
+def _read_surface_call(
+    path: str, *, api_key: str | None = AGREEMENT_API_KEY, bearer: str | None = None
+) -> tuple[int, Any]:
+    """Drive the TMF651 agreement read surface (no bearer unless given)."""
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if api_key is not None:
+        headers["X-Api-Key"] = api_key
+    if bearer is not None:
+        headers["Authorization"] = f"Bearer {bearer}"
+    event = make_api_event(
+        method="GET", path=f"{AGREEMENT_BASE}{path}", headers=headers
+    )
+    result = handler(event, None)
+    payload = json.loads(result["body"]) if result.get("body") else None
+    return int(result["statusCode"]), payload
+
+
+def test_f_agreement_read_surface_requires_api_key() -> None:
+    """The read surface rejects a missing or invalid ``X-Api-Key`` with a TMF
+    401 — a bare (or absent) JWT does not grant read access."""
+    # No API key, no bearer → 401.
+    status, body = _read_surface_call("/agreement/agr-1", api_key=None)
+    assert status == 401
+    assert body.get("reason"), "the 401 carries a TMF-shaped Error body"
+    # A wrong API key → 401.
+    status, _body = _read_surface_call("/agreement/agr-1", api_key="wrong-key")
+    assert status == 401
+    # A valid bearer but no API key → still 401 (no JWT fall-through).
+    status, _body = _read_surface_call(
+        "/agreement/agr-1", api_key=None, bearer="some-jwt"
+    )
+    assert status == 401
+
+
+def test_f_agreement_read_surface_accepts_api_key_without_jwt() -> None:
+    """The read surface accepts a valid ``X-Api-Key`` with no bearer at all —
+    the registry entry authenticates with the API key, not the admin JWT."""
+    status, agreement = _read_surface_call("/agreement/agr-1")
+    assert status == 200
+    assert agreement["id"] == "agr-1"
+
+
+def test_f_control_api_rejects_api_key_without_jwt() -> None:
+    """The control API rejects a request carrying only the agreement API key —
+    it requires the admin JWT (no API-key fall-through into the control plane).
+    """
+    event = make_api_event(
+        method="GET", path=f"{BASE}/templates", headers={"X-Api-Key": AGREEMENT_API_KEY}
+    )
+    result = handler(event, None)
+    assert int(result["statusCode"]) == 401
+    body = json.loads(result["body"])
+    assert body.get("reason"), "the 401 carries a TMF-shaped Error body"
+
+
+def test_f_agreement_api_key_never_leaks_in_a_failure_response() -> None:
+    """The agreement API key (the sentinel value the harness's fake secrets
+    client serves) appears in no response body on the read surface's failure
+    paths — a wrong/missing key is rejected without echoing the expected key."""
+    for api_key in (None, "wrong-key", ""):
+        status, body = _read_surface_call("/agreement/agr-1", api_key=api_key or None)
+        assert status == 401
+        blob = json.dumps(body)
+        assert AGREEMENT_API_KEY not in blob, "the API key must never be echoed"
+        assert "SENTINEL" not in blob or AGREEMENT_API_KEY not in blob

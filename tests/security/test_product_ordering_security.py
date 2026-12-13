@@ -43,15 +43,17 @@ ROOT = Path(__file__).resolve().parents[2]
 # harness installs the caller injection and the fakes at import.
 sys.path.insert(0, str(ROOT / "tests" / "contract"))
 
-from product_ordering_wsgi import (  # noqa: E402
+from product_ordering_wsgi import (
     ACTIVE_VERSION_ID,
     CPQ_M2M_CALLER,
     IDEMPOTENCY_TABLE,
     PM_CALLER,
+    agreement_client,
     call,
     dsql,
     idempotency_table_env,
     reset_harness,
+    seed_default_rules,
     set_caller,
     set_policy,
 )
@@ -155,7 +157,10 @@ def _order_body(external_id: str, **overrides: Any) -> dict:
 def _create(external_id: str, *, key: str | None = None, **overrides: Any) -> Any:
     headers = {"Idempotency-Key": key} if key else {}
     return call(
-        "POST", COLLECTION, headers=headers, json_body=_order_body(external_id, **overrides)
+        "POST",
+        COLLECTION,
+        headers=headers,
+        json_body=_order_body(external_id, **overrides),
     )
 
 
@@ -166,7 +171,9 @@ def _order_count() -> int:
 
 
 def _assert_tmf_error(result: Any, status: int) -> None:
-    assert result.status == status, f"expected {status}, got {result.status}: {result.body}"
+    assert result.status == status, (
+        f"expected {status}, got {result.status}: {result.body}"
+    )
     assert isinstance(result.body, dict)
     assert result.body.get("code"), "TMF Error.code must be non-empty"
     assert result.body.get("reason"), "TMF Error.reason must be non-empty"
@@ -218,7 +225,15 @@ def test_a_patch_mass_assignment_state_400_naming() -> None:
 
 
 @pytest.mark.parametrize(
-    "key", ["externalId", "productOrderItem", "orderRelationship", "id", "href", "creationDate"]
+    "key",
+    [
+        "externalId",
+        "productOrderItem",
+        "orderRelationship",
+        "id",
+        "href",
+        "creationDate",
+    ],
 )
 def test_a_patch_unknown_key_400_naming(key: str) -> None:
     """T-5: any key outside the patchable allowlist is rejected naming the key."""
@@ -260,9 +275,9 @@ def test_a_rejected_mass_assignment_changes_nothing() -> None:
     outbox_before = len(dsql().tables.get("product_ordering_outbox", []))
     _create("ext-mass-nothing", key="key-mass-nothing", state="completed", id="hack")
     assert _order_count() == before, "no order is created"
-    assert (
-        len(dsql().tables.get("product_ordering_outbox", [])) == outbox_before
-    ), "no event is published"
+    assert len(dsql().tables.get("product_ordering_outbox", [])) == outbox_before, (
+        "no event is published"
+    )
 
 
 # ===========================================================================
@@ -344,9 +359,8 @@ def test_c_sentinel_secret_never_leaks_on_token_exchange_failure(
         raise OSError("connection refused")
 
     monkeypatch.setattr("urllib.request.urlopen", failing_urlopen)
-    with caplog.at_level(logging.DEBUG):
-        with pytest.raises(RuntimeError) as exc_info:
-            m2m.m2m_token_provider()()
+    with caplog.at_level(logging.DEBUG), pytest.raises(RuntimeError) as exc_info:
+        m2m.m2m_token_provider()()
     # The secret appears in neither the exception message nor any log record.
     assert SENTINEL_SECRET not in str(exc_info.value)
     for record in caplog.records:
@@ -361,7 +375,6 @@ def test_c_sentinel_secret_absent_from_failure_responses() -> None:
     # The catalog-unavailable and policy-unavailable failure paths are the
     # router-reachable failure surfaces; neither body may carry a secret.
     from galaxy_common.tmf import TmfApiError, TmfErrorKind
-
     from product_ordering_wsgi import set_catalog
 
     set_catalog(
@@ -442,3 +455,303 @@ def test_e_fields_projection_does_not_change_sql_text() -> None:
     for item in selected.body:
         assert {"id", "href", "@type", "state"} <= set(item)
         assert "externalId" not in item
+
+
+# ===========================================================================
+# add-intake-routing-and-agreement (task 8.3) — the intake-routing / agreement
+# surfaces' security properties, verified through the real router:
+#
+#  * **(f) T-6/T-7 — closed rule payloads + rule-command authorization.**
+#    Server-assigned keys on the rule create/PATCH payloads are rejected 400
+#    naming the key (the rule set is unchanged); the ``manageIntakeRules``
+#    command is denied 403 for a caller without the action, 401 without a
+#    token, and fails closed 503 when the policy service is unavailable.
+#  * **(g) T-3/T-4/T-15 — the agreement read is id-only, fail-closed and
+#    leak-free.** The hub read resolves by ``agreementReference.id`` only (the
+#    ``href`` is never fetched — it appears in no read call and no SQL); an
+#    unavailable/failed agreement read fails intake cleanly (503/400) storing
+#    nothing and leaking no internal detail or target response body; an
+#    incomparable contracted value is a violation (fail closed, never a silent
+#    pass). (The malformed-payload → 503 and type-mismatch detection logic is
+#    ``services/product-ordering/tests/test_agreement.py`` /
+#    ``test_validation.py`` — the unit level; this suite proves the end-to-end
+#    clean-failure + no-leak posture through the router.)
+#  * **(h) T-7 — closed ProductOrder create.** The server-assigned intake
+#    fields (``intakePath``, ``contractedValueValidation``) are rejected on
+#    create, naming the key.
+# ===========================================================================
+
+ROUTING_RULES = f"{BASE}/intakeRoutingRule"
+VALIDATION_RULES = f"{BASE}/contractedValueValidationRule"
+
+
+def _rule_body(**overrides: Any) -> dict:
+    body: dict[str, Any] = {
+        "@type": "IntakeRoutingRule",
+        "name": "Priority orders stay transactional",
+        "condition": [
+            {"field": "itemCharacteristic.priority-order", "op": "eq", "value": True}
+        ],
+        "targetPath": "transactional",
+    }
+    body.update(overrides)
+    return body
+
+
+def _validation_rule_body(**overrides: Any) -> dict:
+    body: dict[str, Any] = {
+        "@type": "ContractedValueValidationRule",
+        "name": "Ordered quantity within contracted quantity",
+        "orderedValue": {"kind": "itemQuantity"},
+        "contractedValue": {"kind": "agreementItemQuantity"},
+        "comparison": "lte",
+    }
+    body.update(overrides)
+    return body
+
+
+def _agreement_payload(**overrides: Any) -> dict:
+    payload: dict[str, Any] = {
+        "id": "agr-1",
+        "status": "active",
+        "agreementPeriod": {
+            "startDateTime": "2026-01-01T00:00:00Z",
+            "endDateTime": "2027-06-30T00:00:00Z",
+        },
+        "engagedParty": [{"id": "cust-1"}],
+        "agreementItem": [
+            {
+                "id": "ai-1",
+                "productSpecification": {"id": ACTIVE_VERSION_ID},
+                "quantity": 5,
+            }
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _agreement_order(external_id: str, **overrides: Any) -> dict:
+    body = _order_body(external_id, **overrides)
+    body["place"] = [{"code": f"site-{i}"} for i in range(3)]
+    body["relatedParty"] = [{"role": "customer", "partyOrPartyRole": {"id": "cust-1"}}]
+    body["requestedCompletionDate"] = "2027-03-01T00:00:00Z"
+    body["agreementReference"] = {
+        "id": "agr-1",
+        "href": "/tmf-api/agreementManagement/v5/agreement/agr-1",
+        "@type": "AgreementRef",
+    }
+    body["productOrderItem"][0]["quantity"] = 3
+    return body
+
+
+# -- (f) T-6/T-7 — closed rule payloads -------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key", ["id", "href", "seeded", "conditionVersion", "createdBy", "createdAt"]
+)
+def test_f_rule_create_server_assigned_key_400_naming_the_key(key: str) -> None:
+    """T-6: a server-assigned key on a routing-rule create is rejected 400
+    naming the key; the rule set is unchanged."""
+    result = call(
+        "POST",
+        ROUTING_RULES,
+        headers={"Idempotency-Key": f"sec-rule-closed-{key}"},
+        json_body=_rule_body(**{key: "injected-value"}),
+    )
+    _assert_tmf_error(result, 400)
+    assert key in str(result.body.get("message", ""))
+    assert call("GET", ROUTING_RULES).body == []
+
+
+def test_f_rule_patch_server_assigned_key_400_naming_the_key() -> None:
+    """T-6: a server-assigned key on a routing-rule PATCH is rejected 400
+    naming the key."""
+    seed_default_rules()
+    rule = call("GET", ROUTING_RULES).body[0]
+    result = call(
+        "PATCH",
+        f"{ROUTING_RULES}/{rule['id']}",
+        headers={"Content-Type": "application/merge-patch+json"},
+        json_body={"seeded": False},
+    )
+    _assert_tmf_error(result, 400)
+    assert "seeded" in str(result.body.get("message", ""))
+
+
+def test_f_validation_rule_create_server_assigned_key_400() -> None:
+    """T-6: a server-assigned key on a validation-rule create is rejected 400
+    naming the key; the rule set is unchanged."""
+    result = call(
+        "POST",
+        VALIDATION_RULES,
+        headers={"Idempotency-Key": "sec-cvr-closed"},
+        json_body=_validation_rule_body(conditionVersion="2.0"),
+    )
+    _assert_tmf_error(result, 400)
+    assert "conditionVersion" in str(result.body.get("message", ""))
+    assert call("GET", VALIDATION_RULES).body == []
+
+
+# -- (f) T-6 — rule-command authorization (manageIntakeRules, fail closed) ---
+
+
+def test_f_rule_command_denied_caller_403_no_rule_created() -> None:
+    """A caller denied the manageIntakeRules action is rejected 403 and no
+    rule is created."""
+    set_policy(decision="EXPLICIT_DENY")
+    set_caller(PM_CALLER)
+    result = call(
+        "POST",
+        ROUTING_RULES,
+        headers={"Idempotency-Key": "sec-rule-denied"},
+        json_body=_rule_body(),
+    )
+    _assert_tmf_error(result, 403)
+    assert call("GET", ROUTING_RULES).body == []
+
+
+def test_f_rule_command_no_token_401() -> None:
+    """A request without a token is rejected 401 (TMF shape)."""
+    result = call(
+        "POST",
+        ROUTING_RULES,
+        headers={"Authorization": None, "Idempotency-Key": "sec-rule-anon"},
+        json_body=_rule_body(),
+    )
+    _assert_tmf_error(result, 401)
+
+
+def test_f_rule_command_policy_unavailable_503_fail_closed() -> None:
+    """An unavailable policy service fails the rule command closed 503 — no
+    rule is created (the authorization is never skipped)."""
+    set_policy(raises=RuntimeError("policy service unreachable"))
+    result = call(
+        "POST",
+        ROUTING_RULES,
+        headers={"Idempotency-Key": "sec-rule-vp-down"},
+        json_body=_rule_body(),
+    )
+    _assert_tmf_error(result, 503)
+    assert call("GET", ROUTING_RULES).body == []
+
+
+# -- (g) T-3/T-4 — the agreement read is id-only, fail-closed, leak-free -----
+
+
+def test_g_agreement_read_resolves_by_id_only_href_never_fetched() -> None:
+    """T-3/T-4: the agreement read resolves by ``agreementReference.id`` only —
+    the ``href`` is never fetched. The href value appears in no hub read call
+    and no SQL statement."""
+    seed_default_rules()
+    agreement_client().agreements["agr-1"] = _agreement_payload()
+    href = "/tmf-api/agreementManagement/v5/agreement/agr-1"
+    dsql().executed.clear()
+    created = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "sec-agr-idonly"},
+        json_body=_agreement_order("ext-agr-idonly"),
+    )
+    assert created.status == 201, created.body
+    # The hub read was made with the id, and the recorded call carries no URL.
+    assert agreement_client().calls, "the agreement read was performed"
+    assert all(c["agreement_id"] == "agr-1" for c in agreement_client().calls)
+    assert all("url" not in c and "href" not in c for c in agreement_client().calls)
+    # The href value never reaches a SQL statement (the read is id-only).
+    assert not any(href in sql for sql in _sql_texts())
+
+
+def test_g_agreement_system_unavailable_503_clean_no_order_no_leak() -> None:
+    """T-15/D13: an unavailable agreement system fails intake cleanly 503,
+    stores no order, and leaks no internal detail or target response body."""
+    seed_default_rules()
+    agreement_client().raises = _tmf_503()
+    result = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "sec-agr-503"},
+        json_body=_agreement_order("ext-agr-503"),
+    )
+    _assert_tmf_error(result, 503)
+    assert result.body["reason"] == "AgreementSystemUnavailable"
+    # No order stored, and the failure carries no internal detail.
+    assert _order_count() == 0
+    blob = str(result.body)
+    assert "Traceback" not in blob and "SENTINEL" not in blob
+
+
+def test_g_agreement_verification_failure_400_no_target_body_leak() -> None:
+    """T-15/D13: a failed agreement verification rejects 400 without echoing
+    the target's response body or internal detail."""
+    seed_default_rules()
+    # An unknown agreement id → the hub's target-4xx verdict (D13 → 400).
+    result = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "sec-agr-400"},
+        json_body=_agreement_order(
+            "ext-agr-400",
+            agreementReference={
+                "id": "agr-unknown",
+                "href": "/tmf-api/agreementManagement/v5/agreement/agr-unknown",
+                "@type": "AgreementRef",
+            },
+        ),
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "AgreementVerificationFailed"
+    assert _order_count() == 0
+    # The 400 names the agreement and the fact of rejection — no target body,
+    # no stack trace, no sentinel secret.
+    blob = str(result.body)
+    assert "Traceback" not in blob and "SENTINEL" not in blob
+
+
+def test_g_incomparable_contracted_value_is_a_violation_not_a_silent_pass() -> None:
+    """T-15: a value that cannot be compared with its counterpart is a
+    **violation** — the order is rejected 400, never silently accepted (fail
+    closed). Via the API the reachable incomparable case for the shipped
+    quantity rule is a **missing** ordered value (the order item carries no
+    quantity to compare against the contracted quantity); the literal
+    string-vs-number type mismatch is proven at the pure-function level in
+    ``services/product-ordering/tests/test_validation.py::
+    test_type_mismatched_values_are_violations``."""
+    seed_default_rules()
+    agreement_client().agreements["agr-1"] = _agreement_payload()
+    body = _agreement_order("ext-agr-mismatch")
+    # The order item carries no quantity → the itemQuantity rule has no ordered
+    # value to compare → a violation (fail closed), not a silent pass.
+    del body["productOrderItem"][0]["quantity"]
+    result = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "sec-agr-mismatch"},
+        json_body=body,
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "ContractedValueViolation"
+    assert _order_count() == 0
+
+
+def _tmf_503():
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="AgreementSystemUnavailable"
+    )
+
+
+# -- (h) T-7 — closed ProductOrder create (new server-assigned fields) -------
+
+
+@pytest.mark.parametrize("key", ["intakePath", "contractedValueValidation"])
+def test_h_product_order_create_server_assigned_intake_field_400(key: str) -> None:
+    """T-7: the server-assigned intake fields are rejected on create, naming
+    the key (they are never accepted from a client)."""
+    value = "agreement" if key == "intakePath" else {"agreementId": "agr-1"}
+    result = _create("ext-closed-intake", key=f"sec-closed-{key}", **{key: value})
+    _assert_tmf_error(result, 400)
+    assert key in str(result.body.get("message", ""))
+    assert _order_count() == 0
