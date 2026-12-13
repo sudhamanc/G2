@@ -55,3 +55,8 @@ Groups 5-6 complete: hub invoke path-parameter substitution (ADR-0018, SSRF-guar
 - Artifacts: services/integration-hub/src/integration_hub/invoke.py,services/integration-hub/src/integration_hub/registry.py,simulators/cpq/src/cpq_simulator/agreements.py
 - Issues: build-1 (factory, minor: demo-cpq-simulator.py agreement flows route to deploy stage), build-2 (factory, minor: CPQ changes committed via factory orchestration commits — traceability note)
 - Decision: BUILD GATE PASS: all 18 non-test/non-docs/non-deploy tasks ticked, all three developer handoffs PASS. Dispatching test-engineer (group 8).
+## 12. test · test-engineer · PASS · 2026-12-13T01:26:44Z
+Group 8 complete: contract tests (209), security tests (3 modules), 13 cloud-marked integration tests; test-report.md with 48/48 scenario traceability. Coverage: product-ordering 89%, integration-hub 82%, cpq 95%. Two minor defects found and pinned (TEST-AIR-1 null optional fields in cpq agreement resource; TEST-AIR-2 explicit-null @type accepted in rule-create). Pre-existing caveats documented.
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/test-report.md
+- Issues: test-1 (backend-developer, minor: TEST-AIR-1), test-2 (backend-developer, minor: TEST-AIR-2)
+- Decision: Gate PASS. Dispatching code-reviewer + security-reviewer in parallel (stage 9); the two pinned minor defects go with them for disposition.
