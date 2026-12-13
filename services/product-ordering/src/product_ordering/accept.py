@@ -359,17 +359,21 @@ def _accept(
                 )
             seen_relationships.add(triple)
 
-    # 6. Agreement path (D13/D14): the agreement read + verification +
-    #    contracted-value validation run **iff** the required path is
-    #    agreement. Failures **raise** — the idempotency key is not consumed,
-    #    so a 503-retry creates exactly one order (D11). A transactional-path
-    #    order carrying an ``agreementReference`` stores it as-is without an
-    #    agreement read (D14 — a product-ops transactional override rule).
-    intake_path = decision.required_path
+    # 6. Agreement path (D13/D14 corrected — the reference is the trigger):
+    #    an order carrying an ``agreementReference`` undergoes the agreement
+    #    read + verification + contracted-value validation **regardless of
+    #    the fired rule's targetPath**; ``intake_path`` is ``agreement`` iff a
+    #    reference is carried. The routing rules' role is to reject
+    #    mis-routed reference-less orders (step 3) — they do not suppress the
+    #    agreement read for an order that carries a reference. Failures
+    #    **raise** — the idempotency key is not consumed, so a 503-retry
+    #    creates exactly one order (D11).
+    intake_path = (
+        "agreement" if body.agreementReference is not None else "transactional"
+    )
     validation_results: dict[str, Any] | None = None
-    if intake_path == "agreement":
+    if body.agreementReference is not None:
         agreement_ref = body.agreementReference
-        assert agreement_ref is not None  # the routing step rejected a missing one
         # The derived, deterministic hub key (design › Agreement client): a
         # retry of the same order re-invokes (a failed result does not
         # consume the hub's key); a completed result is replayed within the

@@ -753,9 +753,11 @@ def _agreement_path_body(**overrides: Any) -> dict[str, Any]:
             "@type": "AgreementRef",
         },
     )
-    # D14: the required path governs — the agreement read happens iff a rule
-    # fires with targetPath=agreement. The custom-product characteristic
-    # fires the custom-product rule, putting the order on the agreement path.
+    # D14 (corrected): carrying the agreementReference is the trigger for the
+    # agreement path — the read runs regardless of the fired rule. The
+    # custom-product characteristic also fires the custom-product rule (both
+    # readings agree here); the reference is what places the order on the
+    # agreement path.
     body["productOrderItem"][0]["product"]["productCharacteristic"].append(
         {"name": "customProduct", "value": True}
     )
@@ -922,7 +924,7 @@ def test_agreement_503_retry_creates_exactly_one_order(
     assert len(dsql.tables.get("product_order", [])) == 1
 
 
-def test_transactional_order_with_a_reference_stores_it_without_a_read(
+def test_reference_without_a_rule_match_triggers_the_agreement_read(
     as_caller: Any,
     dsql: Any,
     vp: Any,
@@ -931,21 +933,47 @@ def test_transactional_order_with_a_reference_stores_it_without_a_read(
     agreement_client: Any,
     moto_table: Any,
 ) -> None:
-    """D14: the required path governs — no rule fires, so the reference is
-    stored as-is and the agreement system is never consulted."""
+    """D14 (corrected) / spec scenario "The agreement read is triggered by the
+    reference, not by a rule match": a standard order — no complexity signal,
+    within the site-count threshold, so NO routing rule fires — still undergoes
+    the agreement read + contracted-value validation because it carries an
+    ``agreementReference``, and is accepted with ``intakePath=agreement``."""
     as_caller(CPQ_M2M)
     seed.seed(dsql)
+    agreement_client.agreements["agr-1"] = _agreement_payload()
     body = _create_body(
-        place=_sites(3),
-        agreementReference={"id": "agr-1"},
+        place=_sites(3),  # 3 sites — the site-count rule (threshold 10) does not fire
+        relatedParty=[{"role": "customer", "partyOrPartyRole": {"id": "cust-1"}}],
+        requestedCompletionDate="2027-03-01T00:00:00Z",
+        agreementReference={
+            "id": "agr-1",
+            "href": "/tmf-api/agreementManagement/v5/agreement/agr-1",
+            "@type": "AgreementRef",
+        },
     )
+    # No complexity characteristic — no routing rule matches this order.
+    body["productOrderItem"][0]["quantity"] = 3  # within the contracted 5
     result = router.handler(_create(body), None)
     assert result["statusCode"] == 201
     resource = _body(result)
-    assert resource["intakePath"] == "transactional"
+    # The reference is the trigger: the order is on the agreement path.
+    assert resource["intakePath"] == "agreement"
     assert resource["agreementReference"]["id"] == "agr-1"
-    assert "contractedValueValidation" not in resource
-    assert agreement_client.calls == []
+    # The agreement read ran (the reference triggered it, not a rule match).
+    assert len(agreement_client.calls) == 1
+    assert agreement_client.calls[0]["agreement_id"] == "agr-1"
+    # The contracted-value validation ran and its results are recorded.
+    validation_results = resource["contractedValueValidation"]
+    assert validation_results["agreementId"] == "agr-1"
+    assert len(validation_results["checks"]) == 2  # quantity + completion date
+    assert all(check["outcome"] == "pass" for check in validation_results["checks"])
+    # The reference + path are retrievable from the order.
+    get = router.handler(
+        make_api_event(method="GET", path=f"{COLLECTION}/{resource['id']}"), None
+    )
+    assert get["statusCode"] == 200
+    assert _body(get)["intakePath"] == "agreement"
+    assert _body(get)["agreementReference"]["id"] == "agr-1"
 
 
 # ==========================================================================
