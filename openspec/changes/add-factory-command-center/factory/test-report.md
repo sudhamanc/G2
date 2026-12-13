@@ -2,6 +2,8 @@
 
 ## Telemetry follow-up · 2026-12-13
 
+05:51 UTC after AWS login: the board read all 13 historical observations. A fresh plugin process with no AWS_PROFILE received synthetic child-session events and wrapped a real README access check. The live Langfuse export returned through port 4711 with the expected stage → agent → tool ancestry (`360488da1c9145b0b5e6d6ed8a6c6cc2`, environment `smoke`, stage `telemetry-smoke`), and Chromium rendered the tool in the waterfall. This verifies the client-scoped profile, export and reader; actual OpenCode dispatch and model usage remain to be checked on a new factory run.
+
 Both additional scenarios (“Recover historical factory sessions” and “Distinguish estimates and provider records”) passed in `tests/board/activity.test.mjs` and `browser.test.mjs`. Board 12/12, Node 92.10% lines, browser 1117/1222 nonblank lines; tracing plugin 101/101. Type checks, targeted lint and contract lint passed.
 
 Live 4711 activity read: 6 supervisors, 164 children, 314 other specialists, none with positive reported cost. Conditional 304; Chromium confirmed both history and model breakdown during AWS expiry. The earlier trace smoke below counted only tagged roots: after ancestry repair, the same trace contained 13 observations including 3 agents, 4 generations and 2 usage snapshots. Rechecking live export with the client-scoped profile requires renewed AWS login and a new instrumented dispatch. The plugin's separate npm audit found 20 advisories (5 critical, 1 high, 14 moderate); no dependency changes.
