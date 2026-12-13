@@ -177,6 +177,39 @@ The code review (RC-IA-1..7) was fixed in `9f277c23` (devops — hub kind-CHECK 
 
 **No regressions.** The fixes changed production code only behind unchanged observable behaviour for every scenario in the matrix; the two minor defects from this stage (TEST-AIR-1/TEST-AIR-2) remain open with their pins valid. This run also aligned the defect ids in the contract-test comments with the tracked board ids (TEST-AIR-1 = m-1365, TEST-AIR-2 = m-1366).
 
+### Deploy-7 final cloud run — 2026-12-13T06:25:00Z
+
+The deploy-7 cloud-suite findings (board m-1437, deploy-report §11.4) are fixed — **test code only, no production changes**. The full `uv run pytest tests/integration` ran against the deployed dev environment with `GALAXY_RUN_CLOUD_TESTS=1` (cloud tests no longer skip):
+
+| Suite | Result |
+|---|---|
+| test_product_ordering_dev.py | **28 passed** (this run; also 28/28 in the pre-handoff run `po-cloud-5`, 271 s) |
+| test_integration_hub_dev.py | **8 passed** |
+| test_cpq_simulator_dev.py | **19 passed** |
+| **three changed surfaces combined** | **55 passed, 0 failed, 0 skipped-cloud in 450 s** (`GALAXY_RUN_CLOUD_TESTS=1`, exit 0) |
+| full tests/integration (all suites) | one-off sweep baseline — running in the background at handoff time; results posted by the follow-up dispatch (the factory requested the verdict unbundle from the full sweep) |
+
+**Finding 1 — `test_dev_default_routing_rule_set_readable` exact-count-5 (devops leftover rule):** the test now asserts the **shipped default set is present and correct** — filtered to `seeded: true` (five routing rules incl. the site-count rule with threshold 10, two validation rules) — not that the dev collection holds exactly five rows forever. There is no delete endpoint; ops-created rules are legitimate persistent state (the runbook §2a verification left one disabled rule, id `6ae26126-…`).
+
+**Finding 2a — agreement-kind fixture secret (hub SR-02 pinning is correct):** `_ensure_registry_secrets(aws, cfg, system_id)` creates the fixture entry's own registry-namespace secrets (`registry/agreement-system-it/api-key` + `callback-hmac`, and `registry/agreement-it-bad/…` for the save-time cases) and the entry bodies reference them. The save-time test additionally asserts the 400 message **names the offending operation** — so it is genuinely the pathParams validation, not a secret-ARN rejection.
+
+**Finding 2b — callback test live-state dedupe:** re-pointed at the **stub's own callback delivery** (IH-8.4-1 fixed in `e4e85baa` — the stub delivers its signed callback synchronously before the 202; the fix cycle redeployed it). The seam invoke's callback now completes the wait by itself — that completion IS the "valid callback resolves the waiting work exactly once" proof; the test's own signed POST of the same completion is the **replay** → `duplicate` (the exactly-once proof); the unsigned-401 and poll-confirmed legs are unchanged. The `{'result': 'duplicate'}` the re-run hit was the symptom that proved the stub's delivery now works.
+
+**Finding 3 — product-ordering live-state identity pollution:** five test-side fixes:
+1. `_create_payload` sent the externalId entry under the wrong key (`externalId` instead of the contract's `id`, no `@type`) **since the suite's introduction** (`aabccfb3`) — `domain.extract_external_id` reads `entry.id`, so every direct-API order carried a **NULL natural key** and the dedupe legs never truly exercised it (the old assertions passed only because they raced the consumer and the global count absorbed the late duplicates). Fixed to the contract shape (`@type` + `owner` + `externalIdentifierType` + `id`).
+2. Run-scoped counts: `_orders_with_external_id(ext)` (parameterized DSQL count via the admin connection) replaces the global-count oracle, which drifts with unrelated live activity in the shared dev environment.
+3. Stability windows: `_wait_for_scoped_count_stable(ext, 1)` — the old settle-then-assert returned as soon as the (already-correct) count matched, so the assertion ran **before** the async consumer processed the message; a duplicate order materialised after the test, polluting later counts. The window gives the consumer its ESM window and catches a second order.
+4. `_submit_simulator` always sets a scenario (the caller's or `happy`) — the agreement-path leg had inherited a leftover `cancellation` scenario ("relatedOrderId is required" → 400).
+5. Template re-point isolation: the `seeded` fixture **snapshots** the three templates' rows before the re-points and **restores** them on teardown (`/reset` does not restore templates — `put_template_if_absent`; a leaked re-point of `tpl-ott-dia-3site-invalid` broke the CPQ suite's invalid-payload test, which expects the seed shape's missing item-2 product). A one-time dev-state repair restored the three templates to the seed shape.
+
+Also: `_order_count` fails loudly on a non-200 / missing header (the silent `-1` fallback hid transient API failures as count drift), and the create-event leg's poll window is 300 s (one observed EventBridge delivery lag past the 150 s budget).
+
+**Environment note 1 — contract-harness credential pollution (test-infrastructure defect, fixed):** the first four full-suite attempts died instantly (178 errors, `UnrecognizedClientException: The security token included in the request is invalid` on every real AWS call) while single-file runs passed. Root cause: the contract harnesses set fake credentials (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` = `"testing"`, `os.environ.setdefault`) at import — and **two integration files import harnesses at module level** (`test_integration_hub_local.py` → `integration_hub_wsgi`, `test_product_ordering_12month.py` → `product_ordering_wsgi`). pytest imports every test module at collection, so in a combined run the fake credentials polluted the process env before the first test; env credentials take precedence over the aws-toolkit profile, so every later real call was signed with `"testing"`. Without `GALAXY_RUN_CLOUD_TESTS=1` the pollution was invisible (cloud fixtures never ran). Fix (test code only, both files): clear the pollution immediately after the harness import and re-apply the fake credentials **only for that module's tests** via a module-scoped autouse fixture (real env credentials preserved and restored) — the historical behavior, now scoped. Verified: the full run's first tests pass with the fix; the two modules' 21 local tests stay green.
+
+**Environment note 2 — aws-toolkit STS session rotation:** two attempts also coincided with the aws-toolkit session mid-rotation (expiry moved 05:27:39 → 05:38:11 mid-session; the session auto-refreshes). If the factory's re-run hits `UnrecognizedClientException`, `aws login --profile aws-toolkit` and re-run.
+
+**Out-of-scope finding (reported, not fixed here):** the billing-bridge suite's event leg fails reproducibly with `POST /hub returned HTTP 503 — DeliveryActivationTimeout: Delivery rule not verified active within the activation window` — the suite's listener registration does not tolerate this account's EventBridge rule-activation latency (the product-ordering suite handles it with a dedicated probe + 900 s budget). Owner: billing-bridge test owner / devops-engineer; the fix pattern exists in `test_product_ordering_dev.py::_wait_for_rule_activation`.
+
 ---
 
 ## Defects
