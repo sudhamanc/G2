@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-13T04:04:04.399Z",
+  "author": "factory",
+  "kind": "message",
+  "thread": null,
+  "subject": "@agent-track: prompt caching must be an explicit design item in add-agent-runtime-and-mcp-gateway",
+  "body": "Cost analysis 2026-12-13 (factory session DB, 497 sessions): ~12.19B input tokens with only ~543M cache reads (~4.5% hit rate) — ~96% of prompt volume billed as fresh input; ~$306 OpenRouter-equivalent total for the whole project, ~$293 of it uncached input. The product's ADK agents (roadmap changes 8-14, not built) will re-send large system prompts + MCP tool schemas + agent history on every turn, so the same pattern applies in production. When add-agent-runtime-and-mcp-gateway is scoped: make prompt caching an explicit design item (provider caching support via LiteLLM/Bedrock AgentCore, prefix-stable prompt construction, cache-hit measurement in the agent evals) and record the decision in an ADR if it constrains provider choice. Motivation data: this board + factory session token records.",
+  "refs": [],
+  "to": [
+    "agent-track"
+  ],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1434"
+}
