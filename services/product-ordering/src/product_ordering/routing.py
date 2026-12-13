@@ -41,8 +41,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
+
+from product_ordering.comparison import as_datetime, compare, equals, is_number
 
 __all__ = [
     "CONDITION_VERSION",
@@ -181,53 +182,10 @@ def _order_values(order: Mapping[str, Any], field: str) -> list[Any]:
 
 
 # --------------------------------------------------------------------------
-# Comparison semantics (pure, type-aware)
+# Comparison semantics — shared pure primitives (product_ordering.comparison;
+# RC-IA-5: one implementation for routing + validation, RC-IA-3 fail-closed
+# awareness handling lives there).
 # --------------------------------------------------------------------------
-
-
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _as_datetime(value: Any) -> datetime | None:
-    """Parse an ISO 8601 date-time string; None when it is not one."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
-
-
-def _equals(left: Any, right: Any) -> bool:
-    """Type-aware equality: booleans never equal numbers, date-time strings
-    compare by parsed instant, everything else by ``==``."""
-    if isinstance(left, bool) or isinstance(right, bool):
-        return (
-            isinstance(left, bool) and isinstance(right, bool) and bool(left == right)
-        )
-    if _is_number(left) and _is_number(right):
-        return bool(left == right)
-    if isinstance(left, str) and isinstance(right, str):
-        left_dt = _as_datetime(left)
-        right_dt = _as_datetime(right)
-        if left_dt is not None and right_dt is not None:
-            return bool(left_dt == right_dt)
-        return left == right
-    return False
-
-
-def _compare(left: Any, right: Any) -> int | None:
-    """``-1``/``0``/``1`` for ordered values (numbers and date-times);
-    ``None`` when the pair is not comparable (the predicate does not match)."""
-    if _is_number(left) and _is_number(right):
-        return -1 if left < right else (1 if left > right else 0)
-    if isinstance(left, str) and isinstance(right, str):
-        left_dt = _as_datetime(left)
-        right_dt = _as_datetime(right)
-        if left_dt is not None and right_dt is not None:
-            return -1 if left_dt < right_dt else (1 if left_dt > right_dt else 0)
-    return None
 
 
 def _predicate_matches(predicate: Mapping[str, Any], order: Mapping[str, Any]) -> bool:
@@ -241,20 +199,20 @@ def _predicate_matches(predicate: Mapping[str, Any], order: Mapping[str, Any]) -
         return False
     expected = predicate.get("value")
     if op == "eq":
-        return any(_equals(value, expected) for value in values)
+        return any(equals(value, expected) for value in values)
     if op == "in":
         if not isinstance(expected, list):
             return False
         return any(
-            any(_equals(value, candidate) for candidate in expected) for value in values
+            any(equals(value, candidate) for candidate in expected) for value in values
         )
     if op == "between":
         if not isinstance(expected, list) or len(expected) != 2:
             return False
         low, high = expected
         for value in values:
-            against_low = _compare(value, low)
-            against_high = _compare(value, high)
+            against_low = compare(value, low)
+            against_high = compare(value, high)
             if against_low is None or against_high is None:
                 continue
             if against_low >= 0 and against_high <= 0:
@@ -262,7 +220,7 @@ def _predicate_matches(predicate: Mapping[str, Any], order: Mapping[str, Any]) -
         return False
     # gt / gte / lt / lte
     for value in values:
-        result = _compare(value, expected)
+        result = compare(value, expected)
         if result is None:
             continue
         if op == "gt" and result > 0:
@@ -343,7 +301,7 @@ def is_known_field(field: str) -> bool:
 
 
 def _is_datetime_string(value: Any) -> bool:
-    return isinstance(value, str) and _as_datetime(value) is not None
+    return isinstance(value, str) and as_datetime(value) is not None
 
 
 def _scalar_fits(field: str, value: Any) -> bool:
@@ -370,7 +328,7 @@ def _comparison_fits(field: str, value: Any) -> bool:
         return _is_datetime_string(value)
     if field in _STRING_FIELDS:
         return False
-    return _is_number(value) or _is_datetime_string(value)
+    return is_number(value) or _is_datetime_string(value)
 
 
 def validate_condition(condition: Any) -> tuple[dict[str, Any], ...]:

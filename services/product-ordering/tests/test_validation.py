@@ -155,6 +155,117 @@ def test_date_within_term_passes() -> None:
 
 
 # ==========================================================================
+# RC-IA-3: mixed datetime awareness is incomparable (fail closed) for every
+# comparison — an offset-aware vs offset-naive date pair must NOT raise
+# TypeError (a 500 on the intake path); it is a violation, never a silent pass.
+# ==========================================================================
+
+_AWARE_DATE = "2027-06-15T00:00:00Z"
+_NAIVE_DATE = "2027-06-15T00:00:00"
+
+#: comparison → (a contracted value that makes ``ordered <comparison> contracted``
+#: hold for the aware date above, the same in naive form).
+_MATCHING_CONTRACTED: dict[str, tuple[Any, Any]] = {
+    "lte": ("2027-06-30T00:00:00Z", "2027-06-30T00:00:00"),
+    "gte": ("2027-06-10T00:00:00Z", "2027-06-10T00:00:00"),
+    "eq": ("2027-06-15T00:00:00Z", "2027-06-15T00:00:00"),
+    "between": (
+        ["2027-06-01T00:00:00Z", "2027-06-30T00:00:00Z"],
+        ["2027-06-01T00:00:00", "2027-06-30T00:00:00"],
+    ),
+    "in": (
+        ["2027-06-15T00:00:00Z", "2027-06-20T00:00:00Z"],
+        ["2027-06-15T00:00:00", "2027-06-20T00:00:00"],
+    ),
+}
+
+
+def _date_characteristic_rule(comparison: str) -> dict[str, Any]:
+    return {
+        "id": "cvr-date",
+        "name": "Date characteristic within the contracted bound",
+        "ordered_value": {"kind": "itemCharacteristic", "characteristicName": "d"},
+        "contracted_value": {
+            "kind": "agreementItemCharacteristic",
+            "characteristicName": "d",
+        },
+        "comparison": comparison,
+    }
+
+
+def _order_with_date_characteristic(date_value: str) -> dict[str, Any]:
+    order = _order()
+    order["productOrderItem"][0]["product"]["productCharacteristic"] = [
+        {"name": "d", "value": date_value}
+    ]
+    return order
+
+
+def _agreement_with_date_characteristic(value: Any) -> Agreement:
+    return _agreement(
+        agreementItem=[
+            {
+                "id": "ai-1",
+                "productSpecification": {"id": "ps-1"},
+                "productCharacteristic": [{"name": "d", "value": value}],
+            }
+        ]
+    )
+
+
+@pytest.mark.parametrize("comparison", sorted(_MATCHING_CONTRACTED))
+def test_mixed_awareness_dates_are_violations_for_every_comparison(
+    comparison: str,
+) -> None:
+    aware_contracted, naive_contracted = _MATCHING_CONTRACTED[comparison]
+    rule = _date_characteristic_rule(comparison)
+
+    # Same awareness → the comparison holds → the check passes.
+    results = validation.validate_contracted_values(
+        order=_order_with_date_characteristic(_AWARE_DATE),
+        agreement=_agreement_with_date_characteristic(aware_contracted),
+        rules=[rule],
+    )
+    assert len(results["checks"]) == 1
+
+    # Mixed awareness → incomparable → a VIOLATION (fail closed), and — the
+    # RC-IA-3 repro — nothing raises.
+    with pytest.raises(TmfApiError) as excinfo:
+        validation.validate_contracted_values(
+            order=_order_with_date_characteristic(_AWARE_DATE),
+            agreement=_agreement_with_date_characteristic(naive_contracted),
+            rules=[rule],
+        )
+    assert excinfo.value.reason == "ContractedValueViolation"
+
+    with pytest.raises(TmfApiError) as excinfo:
+        validation.validate_contracted_values(
+            order=_order_with_date_characteristic(_NAIVE_DATE),
+            agreement=_agreement_with_date_characteristic(aware_contracted),
+            rules=[rule],
+        )
+    assert excinfo.value.reason == "ContractedValueViolation"
+
+
+def test_mixed_awareness_date_rule_repro_does_not_raise() -> None:
+    """The exact RC-IA-3 repro through the date rule: an aware agreement
+    period end against a naive requested completion date is a clean
+    violation, not a TypeError."""
+    agreement = _agreement(
+        agreementPeriod={
+            "startDateTime": "2026-01-01T00:00:00Z",
+            "endDateTime": _AWARE_DATE,
+        }
+    )
+    order = _order(requestedCompletionDate=_NAIVE_DATE)
+    with pytest.raises(TmfApiError) as excinfo:
+        validation.validate_contracted_values(
+            order=order, agreement=agreement, rules=[_date_rule()]
+        )
+    assert excinfo.value.reason == "ContractedValueViolation"
+
+
+# ==========================================================================
 # Fully-contracted accept (all rules pass, results recorded)
 # ==========================================================================
 

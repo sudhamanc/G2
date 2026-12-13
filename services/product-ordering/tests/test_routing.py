@@ -143,6 +143,81 @@ def test_multi_valued_field_matches_any_occurrence() -> None:
 
 
 # --------------------------------------------------------------------------
+# RC-IA-3: mixed datetime awareness is incomparable (fail closed), for every
+# operator — an offset-aware vs offset-naive pair must NOT raise TypeError
+# (which would surface as a 500 on the intake path); the predicate simply
+# does not match.
+# --------------------------------------------------------------------------
+
+_AWARE_ORDER_DATE = "2027-06-15T00:00:00Z"
+_NAIVE_ORDER_DATE = "2027-06-15T00:00:00"
+
+#: op → (a rule value that makes the predicate match an aware order date,
+#: the same value in naive form).
+_MATCHING_RULE_VALUES: dict[str, tuple[Any, Any]] = {
+    "eq": ("2027-06-15T00:00:00Z", "2027-06-15T00:00:00"),
+    "in": (["2027-06-15T00:00:00Z"], ["2027-06-15T00:00:00"]),
+    "between": (
+        ["2027-06-01T00:00:00Z", "2027-06-30T00:00:00Z"],
+        ["2027-06-01T00:00:00", "2027-06-30T00:00:00"],
+    ),
+    "gt": ("2027-06-10T00:00:00Z", "2027-06-10T00:00:00"),
+    "gte": ("2027-06-10T00:00:00Z", "2027-06-10T00:00:00"),
+    "lt": ("2027-06-30T00:00:00Z", "2027-06-30T00:00:00"),
+    "lte": ("2027-06-30T00:00:00Z", "2027-06-30T00:00:00"),
+}
+
+
+@pytest.mark.parametrize("op", sorted(_MATCHING_RULE_VALUES))
+def test_mixed_awareness_dates_are_incomparable_for_every_operator(op: str) -> None:
+    aware_value, naive_value = _MATCHING_RULE_VALUES[op]
+    aware_rule = _rule(
+        "r-1", "rule", [_pred("requestedCompletionDate", op, aware_value)]
+    )
+    naive_rule = _rule(
+        "r-1", "rule", [_pred("requestedCompletionDate", op, naive_value)]
+    )
+
+    # Same awareness → the comparison holds → the rule fires.
+    fired = routing.evaluate(
+        [aware_rule], _order(requestedCompletionDate=_AWARE_ORDER_DATE)
+    )
+    assert fired.fired_rule is not None
+    fired = routing.evaluate(
+        [naive_rule], _order(requestedCompletionDate=_NAIVE_ORDER_DATE)
+    )
+    assert fired.fired_rule is not None
+
+    # Mixed awareness → incomparable → the rule does NOT fire (fail closed),
+    # and — the RC-IA-3 repro — nothing raises.
+    assert (
+        routing.evaluate(
+            [aware_rule], _order(requestedCompletionDate=_NAIVE_ORDER_DATE)
+        ).fired_rule
+        is None
+    )
+    assert (
+        routing.evaluate(
+            [naive_rule], _order(requestedCompletionDate=_AWARE_ORDER_DATE)
+        ).fired_rule
+        is None
+    )
+
+
+def test_mixed_awareness_repro_does_not_raise() -> None:
+    """The exact RC-IA-3 repro: an aware rule value against a naive order date
+    returned an uncaught TypeError; it must now be a clean no-match."""
+    rule = _rule(
+        "r-1", "rule", [_pred("requestedCompletionDate", "lte", _AWARE_ORDER_DATE)]
+    )
+    decision = routing.evaluate(
+        [rule], _order(requestedCompletionDate=_NAIVE_ORDER_DATE)
+    )
+    assert decision.fired_rule is None
+    assert decision.required_path == "transactional"
+
+
+# --------------------------------------------------------------------------
 # Implicit AND within a rule
 # --------------------------------------------------------------------------
 

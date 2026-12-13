@@ -32,6 +32,7 @@ from typing import Any
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 from product_ordering.agreement import Agreement, AgreementItem
+from product_ordering.comparison import compare, equals
 
 __all__ = [
     "ValidationViolation",
@@ -64,68 +65,31 @@ class ValidationViolation:
     reason: str
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _as_datetime(value: Any) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
-
-
-def _equals(left: Any, right: Any) -> bool:
-    """Type-aware equality (booleans never equal numbers; date-time strings
-    compare by parsed instant)."""
-    if isinstance(left, bool) or isinstance(right, bool):
-        return (
-            isinstance(left, bool) and isinstance(right, bool) and bool(left == right)
-        )
-    if _is_number(left) and _is_number(right):
-        return bool(left == right)
-    if isinstance(left, str) and isinstance(right, str):
-        left_dt = _as_datetime(left)
-        right_dt = _as_datetime(right)
-        if left_dt is not None and right_dt is not None:
-            return bool(left_dt == right_dt)
-        return left == right
-    return False
-
-
-def _compare(left: Any, right: Any) -> int | None:
-    """``-1``/``0``/``1`` for ordered values (numbers and date-times);
-    ``None`` when the pair is not comparable (a violation — fail closed)."""
-    if _is_number(left) and _is_number(right):
-        return -1 if left < right else (1 if left > right else 0)
-    if isinstance(left, str) and isinstance(right, str):
-        left_dt = _as_datetime(left)
-        right_dt = _as_datetime(right)
-        if left_dt is not None and right_dt is not None:
-            return -1 if left_dt < right_dt else (1 if left_dt > right_dt else 0)
-    return None
+# --------------------------------------------------------------------------
+# Comparison primitives — shared pure implementation
+# (product_ordering.comparison; RC-IA-5: one source of truth for routing +
+# validation, RC-IA-3 fail-closed awareness handling lives there).
+# --------------------------------------------------------------------------
 
 
 def _holds(comparison: str, ordered: Any, contracted: Any) -> bool:
     """``orderedValue comparison contractedValue``; an incomparable pair is
     False (a violation — never a silent pass)."""
     if comparison == "eq":
-        return _equals(ordered, contracted)
+        return equals(ordered, contracted)
     if comparison == "between":
         if not isinstance(contracted, list) or len(contracted) != 2:
             return False
-        against_low = _compare(ordered, contracted[0])
-        against_high = _compare(ordered, contracted[1])
+        against_low = compare(ordered, contracted[0])
+        against_high = compare(ordered, contracted[1])
         if against_low is None or against_high is None:
             return False
         return against_low >= 0 and against_high <= 0
     if comparison == "in":
         if not isinstance(contracted, list):
             return False
-        return any(_equals(ordered, candidate) for candidate in contracted)
-    result = _compare(ordered, contracted)
+        return any(equals(ordered, candidate) for candidate in contracted)
+    result = compare(ordered, contracted)
     if result is None:
         return False
     if comparison == "lte":
