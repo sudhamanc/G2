@@ -476,3 +476,88 @@ def test_mark_outbox_published_is_conditional() -> None:
     assert rows["row-2"]["published_at"] == "2026-12-06T00:00:00+00:00"
     sql = conn.sql_for("UPDATE product_ordering_outbox")[0][0]
     assert "published_at IS NULL" in sql
+
+
+# --------------------------------------------------------------------------
+# RC-IA-6: the per-submission active-rule reads run a single SELECT — no
+# discarded COUNT(*) round-trip on the hot intake path.
+# --------------------------------------------------------------------------
+
+
+def _seed_rules(conn: FakeDSQL) -> None:
+    conn.seed(
+        "intake_routing_rule",
+        [
+            {
+                "id": "r-1",
+                "name": "enabled rule",
+                "description": None,
+                "condition": [{"field": "siteCount", "op": "gt", "value": 10}],
+                "target_path": "agreement",
+                "enabled": True,
+                "priority": 1,
+                "condition_version": "1.0",
+                "seeded": True,
+                "created_at": "2026-12-06T00:00:00+00:00",
+                "updated_at": "2026-12-06T00:00:00+00:00",
+                "created_by": "seed",
+                "updated_by": "seed",
+            },
+            {
+                "id": "r-2",
+                "name": "disabled rule",
+                "description": None,
+                "condition": [{"field": "siteCount", "op": "gt", "value": 5}],
+                "target_path": "agreement",
+                "enabled": False,
+                "priority": 2,
+                "condition_version": "1.0",
+                "seeded": True,
+                "created_at": "2026-12-06T00:00:00+00:00",
+                "updated_at": "2026-12-06T00:00:00+00:00",
+                "created_by": "seed",
+                "updated_by": "seed",
+            },
+        ],
+    )
+    conn.seed(
+        "contracted_value_validation_rule",
+        [
+            {
+                "id": "c-1",
+                "name": "enabled validation rule",
+                "description": None,
+                "ordered_value": {"kind": "itemQuantity"},
+                "contracted_value": {"kind": "agreementItemQuantity"},
+                "comparison": "lte",
+                "enabled": True,
+                "priority": 1,
+                "seeded": True,
+                "created_at": "2026-12-06T00:00:00+00:00",
+                "updated_at": "2026-12-06T00:00:00+00:00",
+                "created_by": "seed",
+                "updated_by": "seed",
+            }
+        ],
+    )
+
+
+def test_active_routing_read_returns_enabled_rules_without_a_count() -> None:
+    conn = FakeDSQL()
+    _seed_rules(conn)
+    rules = repository.list_active_routing_rules(conn)
+    # Only the enabled rule is returned, in stored evaluation order.
+    assert [rule["id"] for rule in rules] == ["r-1"]
+    # RC-IA-6: a single SELECT — no COUNT(*) against the rule table.
+    assert conn.sql_for("COUNT(*) FROM intake_routing_rule") == []
+    assert conn.sql_for("FROM intake_routing_rule") != []
+
+
+def test_active_contracted_value_read_returns_enabled_rules_without_a_count() -> None:
+    conn = FakeDSQL()
+    _seed_rules(conn)
+    rules = repository.list_active_contracted_value_rules(conn)
+    assert [rule["id"] for rule in rules] == ["c-1"]
+    # RC-IA-6: a single SELECT — no COUNT(*) against the rule table.
+    assert conn.sql_for("COUNT(*) FROM contracted_value_validation_rule") == []
+    assert conn.sql_for("FROM contracted_value_validation_rule") != []

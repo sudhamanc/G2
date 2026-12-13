@@ -801,6 +801,36 @@ def _contracted_value_rule_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
     }
 
 
+def _select_rules(
+    conn: Executor,
+    *,
+    base_select: str,
+    conditions: dict[str, str],
+    condition_order: tuple[str, ...],
+    values: dict[str, Any],
+    order_by: str,
+    limit: int | None,
+    offset: int | None,
+    row_mapper: Any,
+) -> list[dict[str, Any]]:
+    """The rule rows matching the fixed conditions — **no COUNT** (the
+    fixed-condition pattern, every value a bound parameter). RC-IA-6: the
+    per-submission active-rule reads use this directly, so the intake path no
+    longer runs a discarded ``COUNT(*)`` round-trip."""
+    applied = [conditions[key] for key in condition_order if key in values]
+    params: tuple[Any, ...] = tuple(
+        values[key] for key in condition_order if key in values
+    )
+    where = " WHERE " + " AND ".join(applied) if applied else ""
+    sql = base_select + where + order_by
+    tail: tuple[Any, ...] = ()
+    if limit is not None:
+        sql += _LIST_LIMIT_OFFSET
+        tail = (limit, offset if offset is not None else 0)
+    rows = _rows_of(conn.execute(sql, params + tail))
+    return [row_mapper(row) for row in rows]
+
+
 def _list_rules(
     conn: Executor,
     *,
@@ -823,13 +853,18 @@ def _list_rules(
     where = " WHERE " + " AND ".join(applied) if applied else ""
     count_rows = _rows_of(conn.execute(count_sql + where, params))
     total = int(count_rows[0][0]) if count_rows else 0
-    sql = base_select + where + order_by
-    tail: tuple[Any, ...] = ()
-    if limit is not None:
-        sql += _LIST_LIMIT_OFFSET
-        tail = (limit, offset if offset is not None else 0)
-    rows = _rows_of(conn.execute(sql, params + tail))
-    return total, [row_mapper(row) for row in rows]
+    rows = _select_rules(
+        conn,
+        base_select=base_select,
+        conditions=conditions,
+        condition_order=condition_order,
+        values=values,
+        order_by=order_by,
+        limit=limit,
+        offset=offset,
+        row_mapper=row_mapper,
+    )
+    return total, rows
 
 
 def list_routing_rules(
@@ -863,11 +898,12 @@ def list_routing_rules(
 
 def list_active_routing_rules(conn: Executor) -> list[dict[str, Any]]:
     """The enabled routing rules in stored evaluation order — the per-
-    submission routing read (the async index backs it)."""
-    return _list_rules(
+    submission routing read (the async index backs it). RC-IA-6: a single
+    SELECT via ``_select_rules`` — no discarded ``COUNT(*)`` round-trip on the
+    hot intake path."""
+    return _select_rules(
         conn,
         base_select=_SELECT_ROUTING_RULES_BASE,
-        count_sql="SELECT COUNT(*) FROM intake_routing_rule",
         conditions=_ROUTING_RULE_CONDITIONS,
         condition_order=_ROUTING_RULE_CONDITION_ORDER,
         values={"enabled": True},
@@ -875,7 +911,7 @@ def list_active_routing_rules(conn: Executor) -> list[dict[str, Any]]:
         limit=None,
         offset=None,
         row_mapper=_routing_rule_from_row,
-    )[1]
+    )
 
 
 def load_routing_rule(conn: Executor, rule_id: str) -> dict[str, Any] | None:
@@ -979,11 +1015,12 @@ def list_contracted_value_rules(
 
 def list_active_contracted_value_rules(conn: Executor) -> list[dict[str, Any]]:
     """The enabled contracted-value rules in stored evaluation order — the
-    per-submission validation read."""
-    return _list_rules(
+    per-submission validation read. RC-IA-6: a single SELECT via
+    ``_select_rules`` — no discarded ``COUNT(*)`` round-trip on the hot
+    intake path."""
+    return _select_rules(
         conn,
         base_select=_SELECT_CONTRACTED_VALUE_RULES_BASE,
-        count_sql="SELECT COUNT(*) FROM contracted_value_validation_rule",
         conditions=_CONTRACTED_VALUE_RULE_CONDITIONS,
         condition_order=_CONTRACTED_VALUE_RULE_CONDITION_ORDER,
         values={"enabled": True},
@@ -991,7 +1028,7 @@ def list_active_contracted_value_rules(conn: Executor) -> list[dict[str, Any]]:
         limit=None,
         offset=None,
         row_mapper=_contracted_value_rule_from_row,
-    )[1]
+    )
 
 
 def load_contracted_value_rule(conn: Executor, rule_id: str) -> dict[str, Any] | None:
