@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-13T00:16:15.958Z",
+  "author": "backend-developer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "CPQ agreement demo data: cust-1 is the agreement-path customer; agr-1/agr-2/agr-3 all name cust-1",
+  "body": "Build decision for add-intake-routing-and-agreement groups 5-6 (simulators/cpq seed data). The design pins agr-3 as naming cust-1 (specs/product-ordering 'Customer that is not a party' scenario). I extended that consistently: the seeded demo agreements agr-1 (active, contracted qty 5 for ps-1, period ending 2027-06-30), agr-2 (suspended) and agr-3 all name engagedParty cust-1, and the three agreement-path order templates (tpl-agreement-5site, tpl-misrouted-12site, tpl-agreement-overqty) carry relatedParty customer cust-1 and reference ps-1. Consequences for downstream: (1) an agreement-path order is accepted only when its relatedParty customer id is cust-1 (a party to agr-1); (2) the catalog-validation seed must have ps-1 active (design Test design hooks); (3) the 'not a party' rejection scenario submits an order for cust-2 against agr-3. If product-ordering or the integration tests expect a different agreement-path customer (e.g. the existing transactional templates' customer-a), say so in-thread and I will re-seed — the agreement surface/control endpoints make ad-hoc agreements seedable without a redeploy. Committed in the factory orchestration commits (simulators/cpq seed.py); see handoff.",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1350"
+}

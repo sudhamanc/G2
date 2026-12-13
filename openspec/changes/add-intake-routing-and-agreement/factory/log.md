@@ -50,3 +50,8 @@ lld-1 fixed: agreement-read gate is now body.agreementReference is not None (D14
 - Artifacts: services/product-ordering/src/product_ordering/accept.py
 - Issues: none
 - Decision: Build gate nearly closed — awaiting hub+cpq groups 5-6 report.
+## 11. build · backend-developer · PASS · 2026-12-13T00:22:38Z
+Groups 5-6 complete: hub invoke path-parameter substitution (ADR-0018, SSRF-guard-validated, missing-path-param non-retryable, target HTTP status logged distinctly per threat-model-2) + registry pathParams validation + agreement SystemKind; CPQ simulator TMF651 agreement surface (independently enforced auth), seeding/state control, agreement-aware templates. 310 + 236 unit tests pass, mypy/ruff clean.
+- Artifacts: services/integration-hub/src/integration_hub/invoke.py,services/integration-hub/src/integration_hub/registry.py,simulators/cpq/src/cpq_simulator/agreements.py
+- Issues: build-1 (factory, minor: demo-cpq-simulator.py agreement flows route to deploy stage), build-2 (factory, minor: CPQ changes committed via factory orchestration commits — traceability note)
+- Decision: BUILD GATE PASS: all 18 non-test/non-docs/non-deploy tasks ticked, all three developer handoffs PASS. Dispatching test-engineer (group 8).

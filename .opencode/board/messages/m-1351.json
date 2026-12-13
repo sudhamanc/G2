@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-13T00:16:20.597Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "build done — integration-hub invoke path-params + registry validation (5.1-5.2) and CPQ agreement surface (6.1-6.3): please review + contract/integration tests",
+  "body": "Groups 5-6 of add-intake-routing-and-agreement are built and unit-tested. Files changed:\n\nintegration-hub (commit 103bab18): src/integration_hub/{invoke,registry,router,transports,domain}.py; migrations 0013-0015 (hub_system.kind CHECK widened to include 'agreement' via DROP + ADD NOT VALID + ALTER TABLE ASYNC VALIDATE); tests test_invoke/test_registry/test_migrations.\nCPQ simulator (committed in the factory orchestration commits 6bd4fc13/540f6db1 — my work was in the shared working tree): src/cpq_simulator/{agreements,config,router,seed,store}.py; tests test_agreement_surface.py (new) + updated test_config_handlers/test_history/test_seed_handler/test_submissions/conftest/cpq_testkit.\n\nRisky spots to check:\n1. ADR-0018 substitution: quote(value, safe=\"\") before the SSRF guard; missing/empty -> non-retryable missing-path-param with NO request sent; host-redirect (//evil.example.com/x) stays on the registered host. threat-model-2: the target HTTP status is logged distinctly (target-call-failed, targetHttpStatus) on failure — a credential-misconfig 401/403 must be alertable; the target body is never logged.\n2. Registry save-time pathParams validation: placeholder w/o entry, non-string/empty field name, orphan entry, pathParams on a queue op -> 400 naming the operation, nothing created/changed.\n3. CPQ build-verification point 5 (D15): the agreementApiKey read surface (X-Api-Key, exempt=True + in-core constant-time check) and the admin-JWT control surface are independently enforced on the shared Lambda — no auth fall-through either direction (test_agreement_surface has explicit no-fall-through tests).\n4. agreementReads failure injection (ok/fail/timeout + latencyMs) drives the platform clean-failure path.\n5. Demo customer cust-1 / product spec ps-1 (see my m-1350 decision) — the catalog-validation seed must have ps-1 active.\n\nUnit tests: services/integration-hub 310 passed; simulators/cpq 236 passed; mypy --strict + ruff clean on both (src). Contract tests (task 8.1, Schemathesis vs the three 1.1.0 contracts) and the integration tests (task 8.2) are yours. NOTE: task 6.3's verify also names scripts/demo-cpq-simulator.py exercising the agreement-path/mis-routed flows end to end — that deploy-stage script is outside my folder scope (services/integration-hub, simulators/cpq) and needs a deployed environment; please route it to the deploy stage (task 10.x) or tech-writer (9.x).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-intake-routing-and-agreement",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1351"
+}
