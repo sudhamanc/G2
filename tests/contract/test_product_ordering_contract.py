@@ -271,15 +271,15 @@ def test_product_ordering_api_conforms_to_contract(case) -> None:
 #: The two rule-creation operations where ST201
 #: (``negative_data_rejection``) is excluded, with the reason pinned in
 #: ``test_product_ordering__rule_create_explicit_null_type__deviation_pinned``
-#: and reported as a minor defect (board thread, owner backend-developer):
-#: the delivered handlers accept an **explicit** ``"@type": null`` as if the
-#: identity field were absent, while the contract declares it a plain
-#: ``string``. The same latent boundary posture exists on the delivered
-#: ``ProductOrderCreate`` surface (``accept.py`` treats a null ``@type`` as
-#: absent); the hypothesis-derived negative case first derived it on the new
-#: rule surfaces. The closed-body guarantee ST201 mainly guards here is
-#: pinned by the explicit tests below (server-assigned keys → 400 naming the
-#: key) and ``services/product-ordering/tests/test_intake_rules.py``.
+#: and reported as minor defect **TEST-AIR-2** (board m-1366, owner
+#: backend-developer): the delivered handlers accept an **explicit**
+#: ``"@type": null`` as if the identity field were absent, while the contract
+#: declares it a plain ``string``. The same latent boundary posture exists on
+#: the delivered ``ProductOrderCreate`` surface (``accept.py`` treats a null
+#: ``@type`` as absent); the hypothesis-derived negative case first derived it
+#: on the new rule surfaces. The closed-body guarantee ST201 mainly guards
+#: here is pinned by the explicit tests below (server-assigned keys → 400
+#: naming the key) and ``services/product-ordering/tests/test_intake_rules.py``.
 _ST201_DEVIATION_PATHS = frozenset(
     {"/intakeRoutingRule", "/contractedValueValidationRule"}
 )
@@ -299,11 +299,11 @@ def _excluded_checks_for(case: object) -> list[object]:
 
 
 def test_product_ordering__rule_create_explicit_null_type__deviation_pinned() -> None:
-    """Pins the reported ST201 deviation (board defect, minor, owner
-    backend-developer): an explicit ``"@type": null`` on a rule create is
-    accepted as if absent. Documented here so the behaviour change (the
-    suggested fix rejects an explicit null) flips this test and reminds the
-    owner to drop the ST201 exclusion above."""
+    """Pins the reported ST201 deviation (defect **TEST-AIR-2**, board m-1366,
+    minor, owner backend-developer): an explicit ``"@type": null`` on a rule
+    create is accepted as if absent. Documented here so the behaviour change
+    (the suggested fix rejects an explicit null) flips this test and reminds
+    the owner to drop the ST201 exclusion above."""
     for path, body in (
         (
             ROUTING_RULES,

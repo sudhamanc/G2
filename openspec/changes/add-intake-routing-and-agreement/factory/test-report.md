@@ -158,6 +158,25 @@ All three changed packages meet the ≥ 80% line-coverage threshold.
 | contract lint | `npx --yes @redocly/cli lint contracts/openapi/{product-ordering,integration-hub}.yaml contracts/openapi/simulators/cpq.yaml` | ✅ valid |
 | OpenSpec validate | `npx openspec validate add-intake-routing-and-agreement --strict` | ✅ valid |
 
+### Regression run (post code-review fixes) — 2026-12-13T02:05:00Z
+
+The code review (RC-IA-1..7) was fixed in `9f277c23` (devops — hub kind-CHECK migrations synced into the deploy bundle + `_is_async_ddl` wait in both runners, RC-IA-1/RC-IA-4), `c9d73aa2` (backend — migration 0019 DSQL `ASYNC` placement, RC-IA-2), `a3c046b9` (backend — shared `comparison.py` + fail-closed datetime awareness, RC-IA-3/RC-IA-5) and `ee2c928c` (backend — no-count active-rule reads, RC-IA-6). Regression re-run of every suite this stage owns, at `33ad87d0`:
+
+| Suite | Result |
+|---|---|
+| product-ordering unit | **539 passed** (was 481; +58 fix tests), coverage **90%** (was 89%); new `comparison.py` **100%** |
+| integration-hub unit | **310 passed** |
+| CPQ simulator unit | **236 passed** |
+| contract (3 modules) | **209 passed** — incl. both pinned-defect tests still pinning correctly (TEST-AIR-1/TEST-AIR-2 open; scoped exclusions intact) |
+| security (3 modules + secret inspection + scan gate) | **140 passed, 2 skipped** (cloud) |
+| infra migration bundles (the RC-IA-1/RC-IA-4 fix's own suites) | hub **12 passed**, product-ordering **12 passed** |
+| RC-IA-3 matrix | `test_comparison.py` **42 passed** (aware/naive datetime matrix, fail-closed) |
+| RC-IA-2 pin | migration 0019 grammar test passes; the invalid post-table-name `ASYNC` placement is forbidden by `test_product_ordering_migrations.py` |
+| RC-IA-6 pins | `test_active_routing_read_returns_enabled_rules_without_a_count` + `test_active_contracted_value_read_returns_enabled_rules_without_a_count` pass |
+| lint / mypy (regression) | ruff check + format --check clean on the two contract files touched by this run (defect-id comment alignment); `mypy --strict` clean on product-ordering src (21 files, incl. `comparison.py`) |
+
+**No regressions.** The fixes changed production code only behind unchanged observable behaviour for every scenario in the matrix; the two minor defects from this stage (TEST-AIR-1/TEST-AIR-2) remain open with their pins valid. This run also aligned the defect ids in the contract-test comments with the tracked board ids (TEST-AIR-1 = m-1365, TEST-AIR-2 = m-1366).
+
 ---
 
 ## Defects

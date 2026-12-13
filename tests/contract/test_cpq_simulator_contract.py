@@ -282,7 +282,7 @@ def test_cpq_simulator_api_conforms_to_contract(case) -> None:
 
     ``response_schema_conformance`` (ST108) is excluded for the two agreement
     **control** operations (``POST /agreements``, ``PUT /agreements/{id}/state``)
-    — see ``_AGREEMENT_NULL_OPTIONAL_FIELDS_PATHS`` and defect TEST-AGR-NULL:
+    — see ``_AGREEMENT_NULL_OPTIONAL_FIELDS_PATHS`` and defect TEST-AIR-1:
     ``agreement_resource`` serializes an absent optional field (``description``,
     ``agreementType``, …) as ``null`` while the ``Agreement`` schema declares
     those fields non-nullable, so a seeded agreement without a description
@@ -298,7 +298,7 @@ def test_cpq_simulator_api_conforms_to_contract(case) -> None:
 
 #: The agreement **control** operations whose 2xx response is an ``Agreement``
 #: serialized by ``agreement_resource`` — the only generated-surface operations
-#: that exercise the null-optional-field serialization (defect TEST-AGR-NULL,
+#: that exercise the null-optional-field serialization (defect TEST-AIR-1,
 #: below). The agreement **read** surface (``/agreement``, ``/agreement/{id}``)
 #: is already excluded from the generated suite entirely (WSGI-transport server
 #: resolution — see ``contract_schema`` above); its null-optional-field behavior
@@ -672,7 +672,7 @@ def test_cpq_simulator__agreement_templates__seeded_shapes() -> None:
 
 
 def test_cpq_simulator__agreement_surface__null_optional_fields_defect_pinned() -> None:
-    """Pins defect **TEST-AGR-NULL** (minor, owner backend-developer): the
+    """Pins defect **TEST-AIR-1** (minor, owner backend-developer): the
     agreement read surface serializes an **absent** optional field as ``null``
     (``agreement_resource`` uses ``item.get(...)``), while the ``Agreement``
     schema declares ``description``/``agreementType``/… non-nullable
