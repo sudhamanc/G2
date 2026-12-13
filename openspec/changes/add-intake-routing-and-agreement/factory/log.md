@@ -100,3 +100,8 @@ Group 9 delivered: three component READMEs verified against contracts 1.1.0 + so
 - Artifacts: docs/runbooks/intake-routing-and-agreement.md,docs/demo/add-intake-routing-and-agreement.md,services/product-ordering/README.md,services/integration-hub/README.md,simulators/cpq/README.md
 - Issues: none
 - Decision: Docs gate PASS. Human decided: merge integrate/g2-publish into main, then redeploy.
+## 21. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-13T03:25:52Z
+Task 10.1 executed: merge reconciliation made deploy safe (zero destroys); all 5 stacks UPDATE_COMPLETE, cdk-nag clean; one rolled-back attempt root-caused (empty-properties migration CRs don't re-invoke — workaround via deploy-step lambda invokes); registry entry live + repoint/rollback verified; extended smoke 3/4 (agreement-path fails on unseeded ps-1 catalog entry — build gap, design test hook never implemented); first cloud-test run surfaced 4 test-stage findings; runbook verified except one example-host + boto3 note.
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/factory/deploy-report.md,scripts/smoke-test.mjs,scripts/register-agreement-simulator.py
+- Issues: deploy-2 (backend-developer, major: seed ps-1), deploy-3 (test-engineer, major: cloud-test findings), deploy-4 (backend-developer, minor: demo script flows), deploy-5 (factory, minor: migration CR re-invocation — recorded follow-up), deploy-6 (tech-writer, minor: runbook fixes)
+- Decision: Dispatch fix cycle: backend (deploy-2+4), test-engineer (deploy-3), tech-writer (deploy-6) in parallel; deploy-5 recorded as infra follow-up. Meanwhile merge billing-bridge into main (tree free), then re-run agreement-path smoke, archive, final worktree cleanup.
