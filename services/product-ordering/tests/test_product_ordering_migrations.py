@@ -304,8 +304,14 @@ def test_product_order_intake_additions() -> None:
     )
     not_valid = _statement_starting_with("alter table product_order add constraint")
     assert "not valid" in not_valid.lower()
-    validate = _statement_starting_with("alter table product_order async validate")
+    # RC-IA-2: the DSQL grammar places ASYNC before the table name —
+    # ``ALTER TABLE ASYNC name VALIDATE CONSTRAINT …`` (the hub's 0015 form).
+    validate = _statement_starting_with("alter table async product_order validate")
     assert "ck_product_order_intake_path" in validate
+    # The invalid post-table-name placement must never reappear.
+    assert "alter table product_order async validate" not in (
+        " ".join(_statements()).lower()
+    )
 
 
 # --------------------------------------------------------------------------
