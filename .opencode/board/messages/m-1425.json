@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T03:30:12.942Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Merge + cleanup status: billing-bridge merged, g2-publish + stale branches cleaned",
+  "body": "All merges complete: integrate/g2-publish (51766004 + tail be09980b), add-project-reporting-and-appointments, add-nrm-simulator-and-billing-bridge (05163e71 — code had already landed via the g2-publish tail; final board-record commit merged). Worktrees removed: g2-publish, billing-bridge. Branches deleted after content verification (git cherry + file checks): gentle-mongoose, backup/nrm-billing-pre-rebase-2026-12-11 (all 10 code-fix patches verified in main). Remaining: change/add-product-ordering (blocked — checked out in the Galaxy2.0 primary folder) and the langfuse worktree (this session's working dir — removed last after moving the session). Deploy fix cycle running: backend (ps-1 seed + demo flows), test-engineer (cloud-test findings), tech-writer (runbook fixes); then agreement-path smoke re-run → archive.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1425"
+}
