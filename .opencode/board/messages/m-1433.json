@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-13T03:56:27.918Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: add-intake-routing-and-agreement deploy fix cycle running — prior BLOCKED superseded",
+  "body": "The BLOCKED verdict (factory log entry 24, backend deploy-4 write-scope) is superseded by decision m-1432: deploy-4 reassigned to devops-engineer. Consolidated fix cycle dispatched to devops: (1) wire + run the product-catalog seed and re-run the agreement-path smoke check (deploy-2-devops), (2) redeploy the stale OrderIntakeStub (test-3 / m-1429), (3) add agreement/mis-routed flows to scripts/demo-cpq-simulator.py (deploy-4, plan m-1431). Deploy gate closes when smoke is 4/4 and the report is updated; then archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-intake-routing-and-agreement",
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1433"
+}

@@ -133,6 +133,7 @@ async function loadKanban() {
   const roots = await discoverRoots();
   const changes = new Map(); // id -> card
   const boardByChange = new Map();
+  const factoryStatusByChange = new Map();
 
   const ensure = (id) => {
     if (!changes.has(id)) {
@@ -197,6 +198,10 @@ async function loadKanban() {
           if (hay.includes(id)) {
             const cur = boardByChange.get(id);
             if (!cur || m.ts > cur.ts) boardByChange.set(id, m);
+            if (m.author === 'factory' && m.kind === 'status') {
+              const fsCur = factoryStatusByChange.get(id);
+              if (!fsCur || m.ts > fsCur.ts) factoryStatusByChange.set(id, m);
+            }
           }
         }
       }
@@ -214,6 +219,20 @@ async function loadKanban() {
     else card.column = 'in-progress';
     const fm = boardByChange.get(card.id);
     if (fm && fm.author === 'factory') card.factoryLast = { ts: fm.ts, subject: fm.subject, kind: fm.kind };
+
+    // A factory dispatch/status message newer than the last log verdict
+    // supersedes a blocked state: the factory has arbitrated and re-dispatched
+    // (or work resumed), and the next log entry only lands when that round
+    // reports. Keep the log as the verdict channel, but do not render a
+    // superseded BLOCKED as the card's true state. Escalation messages
+    // ("BLOCKED — escalating") deliberately do not match.
+    const fsm = factoryStatusByChange.get(card.id);
+    if (card.column === 'blocked' && fsm && fsm.ts > (card.ts || '') &&
+        /dispatch|fix cycle|resumed|re-dispatch/i.test(fsm.subject || '')) {
+      card.column = 'in-progress';
+      card.dispatchNote = fsm.subject;
+      card.dispatchTs = fsm.ts;
+    }
 
     // Self-heal: when the factory log is missing or far behind real activity
     // (board messages + git commits), derive the card from that activity so a
@@ -758,6 +777,7 @@ function renderKanban() {
             \${c.wt ? \`<span class="wt">\${esc(c.wt)}</span>\` : ''}
           </div>
           \${c.factoryLast ? \`<div class="factory">factory · \${esc((c.factoryLast.subject||'').slice(0,90))} · \${ago(c.factoryLast.ts)}</div>\` : ''}
+          \${c.dispatchNote ? \`<div class="factory">↻ superseded block · \${esc(c.dispatchNote.slice(0,90))} · \${ago(c.dispatchTs)}</div>\` : ''}
           <div class="history">\${(c.entries||[]).map(e => \`
             <div class="hist">
               <span class="hstage">\${esc(e.stage)}</span>
