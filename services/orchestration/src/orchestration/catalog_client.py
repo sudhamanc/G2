@@ -22,8 +22,10 @@ Resolution path (the delivered service-catalog contract):
 service-ordering precedent) keyed by resource id — published versions are
 immutable, so the only staleness risk is a spec's pattern ref re-attached
 within the last 60 s (bounded by the TTL, acceptable at showcase scale).
-**Negative results are never cached.** **Timeouts:** connect 2 s / read 5 s
-per call, no retries in the request path (retry ownership is layered).
+**Negative results are never cached.** **Timeouts:** connect 2 s / read
+**20 s** per call (m-1353 — the m-1255/226305b1 cold-chain budget; the
+header wait carries it), no retries in the request path (retry ownership
+is layered).
 **503 mapping:** connection error, timeout, 5xx or an unexpected status
 (including 401/403 — our own token misconfiguration) → ``503
 DependencyUnavailable``; a dependency **404** is *not* an outage → ``404``.
@@ -50,7 +52,15 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_S = 60.0
 
 _CONNECT_TIMEOUT_S = 2.0
-_READ_TIMEOUT_S = 5.0
+#: The cold-chain read budget (m-1353; the m-1255/226305b1 hub_client
+#: precedent): a cold upstream chain (API GW → cold Lambda init ~1.4 s →
+#: DSQL connect → processing) exceeds the old 5 s budget, so the first
+#: plan-build read after idle timed out and the coordinator fell back to
+#: SQS redelivery (10+ min to build). 20 s absorbs the cold chain with
+#: headroom, far inside the coordinator's retry cadence. The header wait
+#: carries this budget too (the connect timeout applies to the TCP connect
+#: only — see ``_BoundedTransport.request``).
+_READ_TIMEOUT_S = 20.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 
 
@@ -284,8 +294,11 @@ def _unavailable() -> TmfApiError:
 
 
 class _BoundedTransport:
-    """The default ``http.client`` transport (connect 2 s / read 5 s, bounded
-    response, no retries)."""
+    """The default ``http.client`` transport (connect 2 s, bounded response,
+    no retries). The read budget governs the response-HEADER wait and the
+    body read (m-1353, the 226305b1 precedent): a cold upstream chain takes
+    seconds before the first byte, so the connect timeout would otherwise
+    cut the header wait at 2 s."""
 
     def __init__(
         self,
@@ -318,6 +331,12 @@ class _BoundedTransport:
         conn = cls(self._host, self._port, timeout=self._connect)
         try:
             conn.request(method, path, body=body, headers=headers)
+            # The response-header wait is part of the READ budget (m-1353):
+            # a cold chain (API GW → cold Lambda init → DSQL connect →
+            # processing) takes seconds before the first byte, and the
+            # connect timeout would otherwise cut it at 2 s.
+            if conn.sock is not None:
+                conn.sock.settimeout(self._read)
             response = conn.getresponse()
             status = response.status
             if status != 200:

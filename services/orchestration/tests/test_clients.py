@@ -1,16 +1,23 @@
 """Unit tests for the service-catalog and service-ordering clients (task
 4.3): the 404/503 mapping, the per-resource TTL cache (negative results never
 cached) and the published-pattern resolution (missing ref / non-published
-version → state conflict, never an outage)."""
+version → state conflict, never an outage). Plus the m-1353 cold-chain read
+budget pins (the 226305b1 hub_client precedent): the 20 s budget, a cold read
+within it succeeding (the header wait carries the budget), and a read beyond
+it mapping to the retryable 503."""
 
 from __future__ import annotations
 
 import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from orchestration import catalog_client, upstream_client
 from orchestration.catalog_client import CatalogClient
 from orchestration.upstream_client import ServiceOrderingClient
 
@@ -209,3 +216,108 @@ def test_clients_reject_non_absolute_base_urls() -> None:
         CatalogClient(base_url="not-a-url", token_provider=lambda: "t")
     with pytest.raises(ValueError):
         ServiceOrderingClient(base_url="not-a-url", token_provider=lambda: "t")
+
+
+# ==========================================================================
+# Cold-chain read budget (m-1353 — the 226305b1 hub_client precedent)
+# ==========================================================================
+
+
+def test_catalog_and_upstream_carry_the_cold_chain_read_budget() -> None:
+    """m-1353: the coordinator's catalog/upstream clients carry the 20 s
+    cold-chain read budget (the hub_client 226305b1 precedent) — strictly
+    above the old 5 s that failed the cold chain (the first plan build after
+    idle waited on SQS redelivery for 10+ minutes) and strictly below a sane
+    ceiling."""
+    assert catalog_client._READ_TIMEOUT_S > 5.0
+    assert catalog_client._READ_TIMEOUT_S < 60.0
+    assert upstream_client._READ_TIMEOUT_S > 5.0
+    assert upstream_client._READ_TIMEOUT_S < 60.0
+
+
+class _SlowGetHandler(BaseHTTPRequestHandler):
+    """Answers 200 ``body`` after ``delay`` seconds — a cold upstream chain."""
+
+    delay = 0.0
+    body = b"{}"
+
+    def do_GET(self) -> None:
+        time.sleep(self.delay)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(self.body)))
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    def log_message(self, *args: Any) -> None:
+        return
+
+
+def _slow_server(delay: float, body: bytes) -> tuple[ThreadingHTTPServer, str]:
+    handler = type("Handler", (_SlowGetHandler,), {"delay": delay, "body": body})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address[0], server.server_address[1]
+    return server, f"http://{host}:{port}"
+
+
+def test_cold_catalog_read_within_the_new_budget_succeeds() -> None:
+    """m-1353 regression: a response that arrives after the OLD budget (the
+    2 s connect timeout governed the header wait; a cold chain takes seconds
+    before the first byte) now succeeds — the header wait carries the read
+    budget, so a cold read does not exhaust the coordinator's retry layer."""
+    spec = json.dumps(
+        {"id": "5a1c2d3e-0000-4000-8000-000000000001", "fulfillable": True}
+    ).encode()
+    server, url = _slow_server(delay=2.3, body=spec)
+    try:
+        client = CatalogClient(
+            base_url=f"{url}/tmf-api/serviceCatalogManagement/v5",
+            token_provider=lambda: "token",
+        )
+        got = client.get_specification("5a1c2d3e-0000-4000-8000-000000000001")
+        assert got["fulfillable"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cold_upstream_read_within_the_new_budget_succeeds() -> None:
+    """The same pin for the upstream (service-ordering) client."""
+    order = json.dumps(
+        {"id": "b1c2d3e4-0000-4000-8000-000000000001", "state": "acknowledged"}
+    ).encode()
+    server, url = _slow_server(delay=2.3, body=order)
+    try:
+        client = ServiceOrderingClient(
+            base_url=f"{url}/tmf-api/serviceOrderingManagement/v5",
+            token_provider=lambda: "token",
+        )
+        got = client.get_service_order("b1c2d3e4-0000-4000-8000-000000000001")
+        assert got["state"] == "acknowledged"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_read_beyond_the_budget_is_a_503_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dependency that does not answer within the budget maps to
+    ``503 DependencyUnavailable`` — the transient classification is kept (the
+    coordinator classifies it failed-transient and SQS redelivery retries),
+    never a crash."""
+    monkeypatch.setattr(catalog_client, "_READ_TIMEOUT_S", 0.5)
+    server, url = _slow_server(delay=2.0, body=b"{}")
+    try:
+        client = CatalogClient(
+            base_url=f"{url}/tmf-api/serviceCatalogManagement/v5",
+            token_provider=lambda: "token",
+        )
+        with pytest.raises(TmfApiError) as excinfo:
+            client.get_specification("5a1c2d3e-0000-4000-8000-000000000001")
+        assert excinfo.value.kind == TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    finally:
+        server.shutdown()
+        server.server_close()
