@@ -113,7 +113,6 @@ export async function query(days, change, read) {
 export function provider() {
   const cache = new Map();
   async function load(days, change) {
-    process.env.AWS_PROFILE = 'aws-toolkit';
     const { resolveCredentials } = await import('../../.opencode/plugins/galaxy-factory-tracing/credentials.ts');
     const keys = await resolveCredentials();
     if (!keys) throw Error('unavailable');

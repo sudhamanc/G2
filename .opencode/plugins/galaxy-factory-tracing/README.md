@@ -27,9 +27,9 @@ matches the installed opencode); every Langfuse/OTel import is dynamic.
 ## Credentials (developer-profile secret read)
 
 Resolved at plugin start from AWS Secrets Manager secret `galaxy/langfuse`
-(JSON `{publicKey, secretKey, baseUrl}`) using the developer's default AWS
-credential chain — on this machine the `aws-toolkit` profile (`AWS_PROFILE`
-or `~/.aws/config`). **No IAM change is needed**: the human already has
+(JSON `{publicKey, secretKey, baseUrl}`) using the client-scoped `aws-toolkit`
+profile even when the OpenCode service has no `AWS_PROFILE` environment
+variable. **No IAM change is needed**: the human already has
 `aws-toolkit` access; the plugin only reads the secret. Credentials are held
 in memory only — never logged, never written to disk, never traced. The
 `baseUrl` hostname is pinned to `us.cloud.langfuse.com` (TM-LF-03; the pin is

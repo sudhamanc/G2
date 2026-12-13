@@ -2,9 +2,8 @@
  * Langfuse credential resolution from AWS Secrets Manager (task 3.1).
  *
  * Design › Factory plugin › Credential resolution: SecretsManagerClient
- * (region us-east-2, requestTimeout 5000 ms, maxAttempts 1) on the default
- * credential chain — the developer's `aws-toolkit` profile per the machine
- * convention (AWS_PROFILE or ~/.aws/config). Secret `galaxy/langfuse`, JSON
+ * (region us-east-2, requestTimeout 5000 ms, maxAttempts 1) with the
+ * repository's developer profile. Secret `galaxy/langfuse`, JSON
  * {publicKey, secretKey, baseUrl}; all three fields required, pk-lf-/sk-lf-
  * prefixes, https scheme, and hostname pin against ALLOWED_HOSTS (TM-LF-03:
  * a compromised secret cannot redirect trace data to a plain-HTTP URL or to
@@ -62,6 +61,7 @@ export interface ResolveCredentialsOptions {
 
 function defaultClient(): SecretsManagerClientLike {
   const client = new SecretsManagerClient({
+    profile: "aws-toolkit",
     region: REGION,
     requestHandler: { requestTimeout: REQUEST_TIMEOUT_MS },
     maxAttempts: MAX_ATTEMPTS,
