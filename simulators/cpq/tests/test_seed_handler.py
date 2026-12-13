@@ -61,14 +61,16 @@ def test_create_seeds_everything_and_returns_data(seeded_env: Any) -> None:
 
     assert out["PhysicalResourceId"] == SEED_PHYSICAL_RESOURCE_ID
     assert out["Data"] == {
-        "templatesSeeded": 3,
+        "templatesSeeded": 6,
         "scenariosSeeded": len(SEVEN_SCENARIOS),
+        "agreementsSeeded": 3,
         "configCreated": True,
     }
     # The seeded state is actually in the table.
     assert seeded_env.get_config() is not None
-    assert len(seeded_env.list_templates()) == 3
+    assert len(seeded_env.list_templates()) == 6
     assert len(seeded_env.list_scenarios()) == len(SEVEN_SCENARIOS)
+    assert len(seeded_env.list_agreements()) == 3
 
 
 def test_update_is_idempotent_and_never_overwrites_operator_config(
