@@ -5,8 +5,9 @@ Scope: `services/orchestration/**` (17 src modules, migrations, outbox, tests in
 
 ## Verdict
 
-**PASS** (re-review cycle 1, 2026-12-12) — all RC-1..RC-9 fixes verified sound; the RC-6 sync-path challenge (m-1236) decided: the async amendment path suffices. See "Re-review" below.
+**PASS** (post-deploy re-verification, 2026-12-13) — all post-review changes verified against the design/standards; the 8.4 real-AWS suite is sensitive and its two documented coverage gaps are acceptable. See "Post-deploy re-verification" below.
 
+*Re-review cycle 1 (2026-12-12): PASS — RC-1..RC-9 fixed; m-1236 decided.*
 *Initial verdict (2026-12-12): CHANGES_REQUESTED — 0 blockers, 5 majors, 4 minors, 3 nits.*
 
 The architecture is genuinely sound and most of the hard parts are carried correctly: no order-level execution, coordinator-only plan transitions, projections-only status, the named-execution idempotency protocol, the service-issued `callbackId` resolution (m-1177), the `input_fingerprint` dedicated column (m-1166), the ORCH-DEFECT-1 re-run fix (verified below), parameterized SQL throughout, the producer-trust queue policy, the named-Client Cedar grants and the ARN-only cross-stack grant. But the review found **five major defects in the durable plan-item execution and the jeopardy lifecycle** — including a polling fallback that can never work against the real hub, an operator-wait dead-end bricked by a single mis-sequenced command, a spec scenario (jeopardy clears on recovery) that is not implemented at all, the missing durable step-retry layer the ADR pins, and a §8.3 violation in the saga's terminal write. All five are owned by backend-developer and are fixable without architectural change.
@@ -149,12 +150,44 @@ m-1240, thread closed.
 m-1238 answered. **Re-review verdict: PASS — the review gate is met.** The three nits
 (m-1217) remain a follow-up list, not gate items.
 
+## Post-deploy re-verification (2026-12-13, board m-1414)
+
+The change is deployed and proven by the task 8.4 real-AWS suite. I re-reviewed every
+post-review change at file:line and re-ran the gates (orchestration package +
+integration-hub-stub: **549 passed**; `infra` jest orchestration-stack: **30 passed**):
+
+| Change | Verdict | Evidence |
+|---|---|---|
+| LEG3 execution-stamp clear (`a7b6b230` + `7afe7ea4`) | Sound | `retry_item` splits into `_RETRY_ITEM` / `_RETRY_ITEM_CLEAR_STAMP` (both parameterized); the clear is scoped to the execution-ended leg (`commands.apply_fallout_action` passes `clear_execution_stamp=not callback_id`) and the live self-heal leg (`item_execution._run_retry`) keeps the stamp — so the sweeper reconciles a dead-execution retry but never re-invokes a second named execution while the first is alive. Both legs pinned: `test_retry_without_a_waiting_execution_reinvokes`, `test_retry_with_a_waiting_execution_keeps_the_execution_stamp`, `test_retry_reinvoke_degrades_when_the_router_lacks_the_arn`. |
+| TM-ORCH-03 grant shape (`d560630e`) + SEC-R2-01/m-1288 control-callback grants (`85158f06`) | Sound | both grants now carry the version/path wildcard `…:function:galaxy-dev-orchestration-plan-item:*` — scoped to the plan-item function NAME (no other function, no InvokeFunction), which is the IAM shape the version-qualified durable-execution resource (`function:<name>:<version>/durable-execution/…`) requires. Proven on the real stack: the 10.2 smoke LEG6 control-callback leg (`control_callback_delivered: true`) and 8.4 leg 6 (cancel control callback → item `cancelled`). |
+| m-1353 read budget (`d6b42e47`) | Sound | catalog/upstream clients: 20 s read budget AND the response-header wait now carries it (`conn.sock.settimeout(self._read)` before `getresponse()` — catalog_client.py:334-339, upstream_client.py:314-318), matching the m-1255/226305b1 hub_client precedent (which already carries `_INVOKE_READ_TIMEOUT_S = 20.0`). The cold-chain timeout that cost ~10 min per redelivery is closed. |
+| m-1292 stub callback delivery (`a8862b3d`) | Sound | `_deliver_callback`: bounded inline retry (3 attempts, 0.5/1.0 s backoff, 10 s budget — IH-8.4-1 inline, not a durable function), never raises, and the activation flips to `completed` ONLY on a 2xx — a lost delivery stays visible instead of lying. Payload is idempotent at the hub, so retries are safe. |
+| Warm-up custom resource (`e5f75e79`) | Sound | one-shot coordinator invoke with an empty SQS batch (the handler's no-op path) at deploy; least privilege (InvokeFunction on the coordinator only); best-effort (a warm-up blip never fails the deploy). |
+| Logging levels (`e834ec89`, `95c87b1a`) | Sound | explicit root/level INFO in the registration + warm-up lambdas (the Lambda runtime pre-configures the root logger, so `basicConfig` alone does not set the level) — deploy-time evidence reaches CloudWatch. |
+| Smoke harness (`093790e0`, `9b79fa2a`) | Sound | the ADVANCE flag now checks the transition dict's VALUES (it unpacked KEYS — always False); LEG3 pre-cleans a leftover `failOnce`; the 600 s window tolerates the redelivery. |
+| 8.4 real-AWS suite (`eab0f095`) | Sound | drives the real deployed stack through real code paths with sensitive assertions: the happy chain asserts all 6 items complete + the coordinator ADVANCE (dependents started) + the order-status projection reads back; the amendment leg asserts the generation increments; the cancellation leg asserts no item left in-flight; the fallout leg pre-cleans the registry and reverts it in a `finally`; the control-callback leg proves the SEC-R2-01 grant end to end. Secrets from Secrets Manager at run time; TM-03 URL guard; `@pytest.mark.cloud` (skips by default). Teardown is adequate (registry revert in `finally`; throwaway catalog state unique per run; published specs/patterns and DSQL plan rows accumulate by design, matching the service-catalog precedent). |
+
+**The two documented coverage gaps (test-report §6) are acceptable:**
+1. `OrchestrationPlanCreateEvent` on a live listener — the event's publication is driven
+   by the sync-trigger leg, its envelope is contract-validated (task 8.2), and the
+   real-stack delivery-to-a-listener pattern is proven by the service-catalog suite; a
+   dedicated leg would cost 3–12 min of EventBridge rule-activation latency for one
+   event. No dedicated leg required.
+2. Scenario #13 (unmatched-callback) — owned by the hub's delivered callback-correlation
+   store; the happy chain exercises the correlation path on the real stack. Indirect
+   coverage is sufficient for this change.
+
+The jeopardy live leg is honestly documented expected-false (the stub's inline callback
+cannot fire `jeopardyAfter`; the mechanism is proven by the durable local runner and
+needs the change-#8 simulator hook). No new findings; the three nits (m-1217) remain a
+follow-up list. **Post-deploy re-verification verdict: PASS.**
+
 ```handoff
 status: PASS
 change: add-orchestration
 stage: review-code
 agent: code-reviewer
-summary: Re-review cycle 1 verifies all nine review fixes (RC-1..RC-9) as sound against my findings at file:line — the polling fallback now correlates on the invoke's externalRef, the operator wait re-enters on invalid commands instead of bricking the item, jeopardy clears on recovery with exactly one event, the durable step-retry layer applies the pattern retryPolicy, the saga's terminal write is a durable step, amendment-added items start via the advance core, the re-entry wait is rollover-capped, skip reports the actual previous state, and the design text is reconciled. I independently re-ran the suites (package 517, security 40, contract+AsyncAPI 89 green; ruff + mypy --strict clean). The RC-6 sync-path challenge (m-1236) is decided: the async amendment path suffices; the sync path is a recorded follow-up. All finding threads verified+closed; m-1238 answered. Review gate met.
+summary: Post-deploy re-verification complete. Every post-review change is sound at file:line — the LEG3 execution-stamp clear is correctly scoped to the execution-ended path (both legs pinned by tests), the TM-ORCH-03 and SEC-R2-01 grants carry the version/path wildcard scoped to the plan-item function name and are proven end to end on the real stack (smoke LEG6 + 8.4 leg 6), the m-1353 read budget + header-wait fix matches the hub_client precedent, the m-1292 stub fix retries bounded and flips completed only on 2xx, the warm-up CR is least-privilege and best-effort, and the 8.4 real-AWS suite drives real code paths with sensitive assertions and adequate teardown. The two documented coverage gaps (listener leg, scenario #13) are acceptable. Gates re-run green: package + stub 549 passed, infra jest 30 passed. No new findings. Review gate met; the change is deploy-proven.
 artifacts:
   - openspec/changes/add-orchestration/factory/review-code.md
 issues: []

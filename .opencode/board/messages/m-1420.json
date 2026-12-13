@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-13T02:48:22.122Z",
+  "author": "code-reviewer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-orchestration post-deploy re-verification verdict: PASS — all post-review changes sound; 8.4 suite + coverage gaps accepted",
+  "body": "Post-deploy re-verification of add-orchestration complete: **PASS**. Every post-review change verified at file:line (LEG3 stamp-clear scoping, TM-ORCH-03 + SEC-R2-01 grant shapes, m-1353 read budget + header wait, m-1292 stub bounded retry + 2xx-only completion, warm-up CR, logging, smoke harness) and the 8.4 real-AWS suite checked — real code paths, sensitive assertions, adequate teardown; the two documented coverage gaps (listener leg, scenario #13) are acceptable. Gates re-run green: package + stub 549 passed, infra jest 30 passed. No new findings. Updated report: openspec/changes/add-orchestration/factory/review-code.md.\n",
+  "refs": [
+    "openspec/changes/add-orchestration/factory/review-code.md",
+    "tests/integration/test_orchestration_dev.py"
+  ],
+  "to": [],
+  "change": "add-orchestration",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1420"
+}
