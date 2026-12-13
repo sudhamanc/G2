@@ -17,7 +17,12 @@ import pytest
 from moto import mock_aws
 
 from cpq_simulator.domain import SEVEN_SCENARIOS
-from cpq_simulator.seed import SEED_PHYSICAL_RESOURCE_ID, lambda_handler
+from cpq_simulator.seed import (
+    SEED_AGREEMENTS,
+    SEED_PHYSICAL_RESOURCE_ID,
+    SEED_TEMPLATES,
+    lambda_handler,
+)
 from cpq_simulator.store import CpqSimulatorStore
 
 TABLE = "cpq-simulator-state-test"
@@ -61,16 +66,16 @@ def test_create_seeds_everything_and_returns_data(seeded_env: Any) -> None:
 
     assert out["PhysicalResourceId"] == SEED_PHYSICAL_RESOURCE_ID
     assert out["Data"] == {
-        "templatesSeeded": 6,
+        "templatesSeeded": len(SEED_TEMPLATES),
         "scenariosSeeded": len(SEVEN_SCENARIOS),
-        "agreementsSeeded": 3,
+        "agreementsSeeded": len(SEED_AGREEMENTS),
         "configCreated": True,
     }
     # The seeded state is actually in the table.
     assert seeded_env.get_config() is not None
-    assert len(seeded_env.list_templates()) == 6
+    assert len(seeded_env.list_templates()) == len(SEED_TEMPLATES)
     assert len(seeded_env.list_scenarios()) == len(SEVEN_SCENARIOS)
-    assert len(seeded_env.list_agreements()) == 3
+    assert len(seeded_env.list_agreements()) == len(SEED_AGREEMENTS)
 
 
 def test_update_is_idempotent_and_never_overwrites_operator_config(
@@ -90,6 +95,7 @@ def test_update_is_idempotent_and_never_overwrites_operator_config(
     assert out["Data"] == {
         "templatesSeeded": 0,
         "scenariosSeeded": 0,
+        "agreementsSeeded": 0,
         "configCreated": False,
     }
     config = seeded_env.get_config()
@@ -107,7 +113,8 @@ def test_delete_is_a_noop_returning_the_physical_id(seeded_env: Any) -> None:
     # not touch them.
     assert out == {"PhysicalResourceId": "pid-1"}
     assert seeded_env.get_config() is not None
-    assert len(seeded_env.list_templates()) == 3
+    assert len(seeded_env.list_templates()) == len(SEED_TEMPLATES)
+    assert len(seeded_env.list_agreements()) == len(SEED_AGREEMENTS)
 
 
 def test_failure_raises_a_generic_error_without_internal_detail(

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cpq_simulator.seed import SEED_TEMPLATES
+
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
 
 
@@ -310,20 +312,16 @@ def test_list_templates_paging_and_headers(api: Any) -> None:
     client, _target, _sqs, _events, _db = api
     status, templates, headers = client.call("GET", "/templates")
     assert status == 200
-    assert len(templates) == 3
-    assert headers["x-total-count"] == "3"
-    assert headers["x-result-count"] == "3"
+    assert len(templates) == len(SEED_TEMPLATES)
+    assert headers["x-total-count"] == str(len(SEED_TEMPLATES))
+    assert headers["x-result-count"] == str(len(SEED_TEMPLATES))
     ids = {t["id"] for t in templates}
-    assert ids == {
-        "tpl-ott-dia-3site",
-        "tpl-ott-dia-3site-invalid",
-        "tpl-ott-dia-revision",
-    }
+    assert ids == set(SEED_TEMPLATES)
     # a page smaller than the collection
     status, page, headers = client.call("GET", "/templates", query="offset=0&limit=2")
     assert status == 200
     assert len(page) == 2
-    assert headers["x-total-count"] == "3"
+    assert headers["x-total-count"] == str(len(SEED_TEMPLATES))
     assert headers["x-result-count"] == "2"
 
 

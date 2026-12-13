@@ -286,12 +286,13 @@ def test_submission_publishes_no_hub_event(pointed: Any) -> None:
     """Spec: 'Submission publishes no hub event' — no event/outbox write anywhere."""
     client, _target, _sqs, _events, db = pointed
     client.call("POST", "/submissions", {}, headers={"Idempotency-Key": "ctrl-14"})
-    # scan the state table: only CONFIG/TEMPLATE/SCENARIO/SUBMISSION entities
+    # scan the state table: only CONFIG/TEMPLATE/SCENARIO/SUBMISSION/AGREEMENT
+    # entities (AGREEMENT is the seeded TMF651 read-surface state, not an event)
     table = db.Table("cpq-simulator-state-test")
     entities: set[str] = set()
     for page in table.scan(ProjectionExpression="entity").get("Items", []):
         entities.add(page.get("entity"))
-    assert entities <= {"CONFIG", "TEMPLATE", "SCENARIO", "SUBMISSION"}
+    assert entities <= {"CONFIG", "TEMPLATE", "SCENARIO", "SUBMISSION", "AGREEMENT"}
     assert "EVENT" not in entities and "OUTBOX" not in entities
 
 

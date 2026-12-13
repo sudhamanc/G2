@@ -40,3 +40,8 @@ Groups 1-4 complete: migrations 0013-0019, default-rule seed, pure ADR-0019 rout
 - Artifacts: services/product-ordering/src/product_ordering/routing.py,services/product-ordering/src/product_ordering/agreement.py,services/product-ordering/src/product_ordering/validation.py,services/product-ordering/src/product_ordering/intake_rules.py
 - Issues: build-1 (technical-designer, minor: confirm D14 required-path-governs reading, m-1344)
 - Decision: Awaiting hub+cpq build; sending designer the D14 confirmation + hub_caller deviation record.
+## 9. lld · technical-designer · PASS · 2026-12-13T00:11:43Z
+Follow-up resolved: D14 corrected — agreement read is triggered by carrying an agreementReference, not by a rule match (design.md rewritten, spec gains scenario). hub_caller placement deviation recorded in design.md › Configuration. Strict validation passes. One follow-up issue lld-1 (major, backend-developer): accept.py step 6 agreement-read gate must become body.agreementReference is not None (detail in m-1347).
+- Artifacts: openspec/changes/add-intake-routing-and-agreement/design.md,openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md
+- Issues: lld-1 (backend-developer, major: accept.py agreement-read gate)
+- Decision: Dispatching the one-line fix to the product-ordering backend developer before the test stage.

@@ -536,7 +536,7 @@ def _apply_agreement_read_injection(store: CpqSimulatorStore) -> None:
     order) is demonstrated — changed without redeployment through ``PUT
     /config``.
     """
-    reads = (_load_config(store).get("agreementReads") or {})
+    reads = _load_config(store).get("agreementReads") or {}
     mode = str(reads.get("mode", "ok"))
     sleep = deps.get_sleep()
     if mode == "ok":
@@ -765,7 +765,9 @@ def _list_agreement(request: TmfRequest) -> TmfResponse:
         status=200,
         body=[
             _select_fields(
-                item, fields, agreements.AGREEMENT_FIELDS_ALLOWLIST,
+                item,
+                fields,
+                agreements.AGREEMENT_FIELDS_ALLOWLIST,
                 agreements.AGREEMENT_REQUIRED_FIELDS,
             )
             for item in page
@@ -849,6 +851,7 @@ def _seed_agreement(request: TmfRequest) -> TmfResponse:
     state-control endpoint to change an existing agreement's state)."""
     _require_admin()
     store = deps.get_store()
+    _load_config(store)  # ensure the seeded state (demo agreements) exists
     payload = _body(request)
     _validate_agreement_payload(payload)
     agreement_id = str(payload["id"])
@@ -868,9 +871,7 @@ def _seed_agreement(request: TmfRequest) -> TmfResponse:
     return TmfResponse(
         status=201,
         body=resource,
-        headers={
-            "location": f"{config.AGREEMENT_BASE_PATH}/agreement/{agreement_id}"
-        },
+        headers={"location": f"{config.AGREEMENT_BASE_PATH}/agreement/{agreement_id}"},
     )
 
 
@@ -880,6 +881,7 @@ def _set_agreement_state(request: TmfRequest, agreement_id: str) -> TmfResponse:
     invalid state a TMF 400."""
     _require_admin()
     store = deps.get_store()
+    _load_config(store)  # ensure the seeded state (demo agreements) exists
     payload = _body(request)
     _reject_unknown_keys(payload, frozenset({"status"}))
     status = payload.get("status")

@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 from cpq_testkit import ADMIN_TOKEN, PM_TOKEN
 
+from cpq_simulator.seed import SEED_AGREEMENTS, SEED_TEMPLATES
+
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
 
 
@@ -202,10 +204,12 @@ def test_reset_clears_the_history(with_submissions: Any) -> None:
     assert status == 200
     assert result["submissionsCleared"] == 3
     assert result["configRestored"] is True
-    # templates are get-or-create seeded data: they already exist, so the reset
-    # re-run creates none (design §2a — reset deletes SUBMISSION items and
-    # restores CONFIG; it never overwrites the seeded templates).
+    # templates and agreements are get-or-create seeded data: they already
+    # exist, so the reset re-run creates none (design §2a — reset deletes
+    # SUBMISSION items and restores CONFIG; it never overwrites the seeded
+    # templates or agreements).
     assert result["templatesSeeded"] == 0
+    assert result["agreementsSeeded"] == 0
     # the collection is now empty
     _status, page, headers = client.call("GET", "/submissions")
     assert page == []
@@ -215,11 +219,13 @@ def test_reset_clears_the_history(with_submissions: Any) -> None:
     assert config["scenario"] == "happy"
     assert config["submissionCounter"] == 0
     assert "targetUrl" not in config
-    # the seeded templates and scenarios survive the reset
+    # the seeded templates, scenarios and agreements survive the reset
     _status, templates, _headers = client.call("GET", "/templates")
-    assert len(templates) == 3
+    assert len(templates) == len(SEED_TEMPLATES)
     _status, scenarios, _headers = client.call("GET", "/scenarios")
     assert len(scenarios) == 7
+    _status, agreement_page, _headers = client.agreement_call("GET", "/agreement")
+    assert len(agreement_page) == len(SEED_AGREEMENTS)
 
 
 def test_seed_is_get_or_create_and_cannot_wipe_config(with_submissions: Any) -> None:

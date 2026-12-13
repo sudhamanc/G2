@@ -183,9 +183,7 @@ class Api:
         # The control API paths are relative to /_sim/cpq; the TMF651 agreement
         # read surface paths are absolute (a second base path on the same
         # Lambda) and pass through un-prefixed.
-        if path.startswith(AGREEMENT_BASE):
-            full_path = path
-        elif path.startswith(BASE):
+        if path.startswith((AGREEMENT_BASE, BASE)):
             full_path = path
         else:
             full_path = f"{BASE}{path}"
