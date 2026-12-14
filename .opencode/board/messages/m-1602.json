@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T15:00:39.011Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-notification-service-threat-model-4ac2994d-4164-4f3e-a92a-dc7a57b6a0a6",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1602"
+}

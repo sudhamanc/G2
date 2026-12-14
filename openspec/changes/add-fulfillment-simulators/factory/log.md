@@ -15,3 +15,8 @@ HLD PASS: two ADR-0008-shaped standalone stacks (Galaxy-dev-CosmosSimulator, Gal
 - Artifacts: openspec/changes/add-fulfillment-simulators/design.md
 - Issues: ADR-0021 number collides with parallel wave (renumber at cleanup)
 - Decision: Gate PASS; dispatch LLD (technical-designer).
+## 4. lld · technical-designer · PASS · 2026-12-14T15:11:46Z
+LLD PASS: full ## Detailed design (18 sections, design.md 1802 lines) for Cosmos/OSO fulfillment simulators + both vendor+control contracts published (cosmos.yaml, oso.yaml — 1774 lines each, Redocly-lint clean, 13 operations each, distinct vendor voices, system-prefixed operation ids, TMF Error on control / vendor errors on data, fields= allow-lists, epoch-second HMAC callback contract). DynamoDB single-table model (item types, GSI1/GSI2, TTL, four conditional-write guards); six scenario scripts with exact seeded rules (site-keyed partial-failure RNG pinned to demo-seed-1, call-counter failureRate overlay, FAILSEEN fail-first, persist-then-hold timeout, in-flight rejection, late-callback); packages/fulfillment-core placement resolved; ADR-0021 two-lane delivery CONFIRMED buildable (SQS DelaySeconds 0-900 verified, backstop via delivered event-hub Scheduler sweeper); all four HLD Open Questions resolved. cpq.yaml + all shared contracts untouched. validate --strict green; decision m-1588; ADR-0021 challenge resolved in-thread (m-1591).
+- Artifacts: openspec/changes/add-fulfillment-simulators/design.md,contracts/openapi/simulators/cosmos.yaml,contracts/openapi/simulators/oso.yaml
+- Issues: none
+- Decision: Gate PASS. All artifacts new files (no shared contention) — committed. Dispatch threat-model (security-reviewer).

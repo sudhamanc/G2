@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T15:11:46.664Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design (18 sections) + cosmos/oso contracts (Redocly-clean, new files); ADR-0021 confirmed. LLD run a0abf010 complete; committed. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1603"
+}

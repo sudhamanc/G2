@@ -1,0 +1,1774 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Cosmos Simulator API
+  summary: >
+    The Cosmos fulfillment stand-in — a vendor-style work API (work orders
+    per order item and site) plus an admin-protected control API (scenario,
+    configuration, work types, seeding, reset, work history).
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `simulators/cosmos` component's REST API (API Gateway HTTP API →
+    Lambda), served by the `Galaxy-dev-CosmosSimulator` stack (ADR-0008
+    shape; ADR-0021 callback delivery). The Cosmos simulator stands in for
+    the **in-house OTT-security and third-party fulfillment platform**: it
+    accepts fulfillment work requests (activation, termination, amend) per
+    order item and site, returns an external work reference, tracks each
+    work item's status through plausible transitions only, and keeps
+    completed work retrievable. Cosmos is **not built here** — it is
+    simulated; the platform's fulfillment integration works against this
+    simulator unchanged through the integration hub, and swapping it for a
+    live Cosmos is a registry configuration change (the registry entry's
+    `baseUrl` + `mode`), with this published description as the
+    machine-readable contract a live Cosmos with the same shape would
+    satisfy.
+
+    The API has **two surfaces**:
+
+    - **Vendor-style work API** (base path `/v1`). This stands in for a real
+      vendor fulfillment system reachable over the public internet. It is
+      **deliberately vendor-style, not TMF**: its resource shapes are the
+      simulator's own, its errors are vendor-style, and the JSONata mappings
+      in the integration-hub registry do the TMF640/TMF652 ↔ vendor
+      translation. The data API is authenticated by the registry entry's
+      **API key** (`X-Api-Key`; the key value lives only in Secrets Manager,
+      `galaxy/dev/cosmos-simulator/api-key`, mirrored into the hub-managed
+      registry namespace `galaxy/dev/integration-hub/registry/cosmos/api-key`);
+      a missing or wrong key is a vendor-style `401`. It exposes: work-order
+      acceptance (`POST /v1/workOrders`, idempotent on `Idempotency-Key`);
+      work-order status by id (`GET /v1/workOrders/{id}` — the hub's poll
+      status operation substitutes `{id}` with the external ref); a paginated
+      work-order listing (filters: `orderItemRef`, `siteRef`, `status`,
+      `workType`; `offset`/`limit` + totals headers); and cancellation with
+      the work ref **in the body on a fixed path**
+      (`POST /v1/workOrderCancellations` — the hub uses vendor invoke paths
+      verbatim; only the poll status path substitutes `{id}`). State is
+      retained between calls.
+    - **Control API** (base path `/_sim/cosmos`). Admin-protected
+      (handler-side Cognito JWT + the delivered `admin` role — no new role,
+      no new Cedar policy, ADR-0008). It selects the **scripted scenario**
+      (`happy-path`, `partial-failure`, `timeout`, `late-callback`,
+      `rejection-after-accept`, `fail-first-succeeds-on-retry`), configures
+      latency, failure rate, callback delay and the callback endpoint, seeds
+      and resets the run state, lists the seeded **work types** (a
+      mapping-authoring aid), and exposes the **work history** — a record of
+      every work request and callback delivery (work reference, order-item
+      and site references, kind, scenario, status, idempotency key, callback
+      delivery result, timestamps), retrievable by id and as a paginated
+      collection — all **without redeployment**. Control-API errors are
+      TMF-shaped.
+
+    - **Deterministic outcome plans.** Acceptance computes and persists the
+      work's whole plan — per-work-type plausible transitions with planned
+      times, the final outcome (from scenario + seeded RNG) and
+      `callbackDueAt` — and returns `201` immediately. The status endpoint
+      **materializes** the current status as a pure function of (persisted
+      plan, wall clock), never skipping a state, so polling correctness is
+      independent of any delivery machinery and replays assert on recorded
+      fields only.
+    - **Scripted, deterministic scenarios.** The selected scenario
+      deterministically controls the data API's responses for the duration
+      of the run and can be switched **mid-run** with no redeployment. The
+      same seed and scenario produce the same outcome pattern on replay
+      (seeded derivations: partial-failure sites are keyed
+      `(seed, scenario, siteRef)` — stable per site, independent of arrival
+      order; the failure-rate overlay is keyed `(seed, scenario, call
+      counter)`; work ids are deterministic).
+    - **Configurable without redeployment.** Scenario, injected latency,
+      failure rate, callback delay, seed and callback URL are changed
+      through the control API and take effect for subsequent calls. Invalid
+      configuration (a `failureRate` outside 0–100, a negative `latencyMs` or
+      `timeoutHoldMs`, an unknown scenario, an unguarded callback URL) is
+      rejected with a TMF-shaped `400` and the **previous configuration
+      remains in effect**.
+    - **Admin-protected control.** Every control operation requires an
+      authenticated caller holding the `admin` role. A missing or invalid
+      token is rejected with a TMF-shaped `401`; an authenticated caller
+      without the `admin` role with a TMF-shaped `403`; both with no state
+      change.
+    - **Callbacks — two-lane delayed delivery (ADR-0021).** On completion or
+      failure of accepted work, the simulator POSTs the **vendor work
+      resource** (the same shape the status endpoint returns) to the
+      integration hub's callback receiver (`callbackUrl`, admin-configurable,
+      URL-guarded), signing with `X-Galaxy-Signature` = HMAC-SHA256 over
+      `"<X-Galaxy-Timestamp>.<raw body>"` (`X-Galaxy-Timestamp` = Unix epoch
+      seconds) with the **registry entry's callback secret** in the
+      hub-managed namespace
+      `galaxy/dev/integration-hub/registry/cosmos/callback-hmac` — exactly
+      like a real system would. Delivery is decoupled from the accept
+      request: an SQS delayed-message fast lane (delays ≤ 15 minutes,
+      ~second precision) plus a per-minute backstop scan (arbitrary delays,
+      guaranteed eventual delivery), one dispatcher function, an idempotent
+      conditional delivery mark, and the config read at delivery time (a
+      mid-run `callbackUrl` repoint applies to every undelivered callback).
+      The simulator **never** holds any receiver secret (split-secret
+      topology).
+    - **Work history is resettable.** `POST /_sim/cosmos/reset` clears the
+      run state and restores the seeded state; a deterministic seed replays
+      the same outcome pattern.
+    - **No events.** The simulator emits and consumes no hub events —
+      completions are delivered through the response, the callback or the
+      pollable status only (CPQ / NRM / inventory-simulator precedent).
+      There is no AsyncAPI contract for this component.
+    - **The security scheme** declared below (`cognitoBearer`) is the standard
+      security scheme every Galaxy component contract references. It protects
+      the **control API only**; the vendor-style work API is authenticated
+      by the registry entry's API key (`apiKeyHeader` scheme).
+servers:
+  - url: /
+    description: >
+      Base of the deployed Cosmos-simulator HTTP API
+      (`galaxy-dev-cosmos-simulator` execute-api endpoint, stack output).
+      The vendor-style work API lives at the root (`/v1/...`); the
+      admin-protected control API lives under `/_sim/cosmos`.
+security:
+  - cognitoBearer: []
+tags:
+  - name: data
+    description: >
+      The vendor-style work API — work-order acceptance, status, listing and
+      cancellation. Authenticated by the registry entry's API key;
+      vendor-style shapes and errors. This is the surface the integration
+      hub's `cosmos` registry entry targets.
+  - name: control
+    description: >
+      The admin-protected control API — scenario selection, run
+      configuration (latency, failure rate, callback delay, timeout hold,
+      seed, callback URL), work-type catalog, seeding, reset and the work
+      history. Changed without redeployment; TMF-shaped errors.
+paths:
+  /v1/workOrders:
+    post:
+      operationId: acceptSimWorkOrder
+      summary: Accept fulfillment work (activation / termination / amend)
+      description: >
+        Accepts a fulfillment work request for an order item at a site.
+        **Idempotent on `Idempotency-Key`**: a re-sent request with the same
+        key returns the **original** work item (same status and body) and
+        creates no second work — the platform's retries with the same key
+        never duplicate work. A **failed** accept (validation, scenario
+        gate) does not consume its key. Acceptance computes and persists the
+        work's deterministic outcome plan (plausible transitions with planned
+        times, final outcome, `callbackDueAt`) and returns `201` immediately
+        with the external work reference and the initial status `pending`;
+        completion or failure follows via the signed callback or the pollable
+        status. Scenario behavior: `timeout` persists the work **first**,
+        then holds the response `timeoutHoldMs` (the hub's read timeout fires
+        first and the same-key retry returns the original);
+        `fail-first-succeeds-on-retry` fails the first call for a key with a
+        retryable vendor error and accepts the same-key retry;
+        `partial-failure` assigns the per-site outcome from the seeded RNG
+        keyed `(seed, scenario, siteRef)`; `rejection-after-accept` accepts
+        and then fails the work in flight; `late-callback` completes on
+        schedule with the callback delivered after the configured (possibly
+        unbounded) delay. The `failureRate` overlay rejects a percentage of
+        calls with a retryable vendor error (it does not alter
+        `rejection-after-accept`'s deterministic in-flight failure).
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkOrderRequest"
+            examples:
+              activate:
+                summary: An OTT-security activation for order item oi-1 at site-a
+                value:
+                  workType: ott-security-activation
+                  orderItemRef: "oi-1"
+                  siteRef: "site-a"
+                  parameters:
+                    package: "security-pro"
+              terminate:
+                summary: A termination referencing the activation's work
+                value:
+                  workType: ott-security-termination
+                  orderItemRef: "oi-1"
+                  siteRef: "site-a"
+                  relatedWorkRef: "wo-3f2a1b9c4d5e"
+      responses:
+        "201":
+          description: >
+            The work was accepted (status `pending`); completion or failure
+            follows via the signed callback or the pollable status. A
+            duplicate key returns the original work item with the same body.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+              examples:
+                accepted:
+                  summary: A pending work order
+                  value:
+                    workOrderId: "wo-3f2a1b9c4d5e"
+                    status: "pending"
+                    workType: ott-security-activation
+                    orderItemRef: "oi-1"
+                    siteRef: "site-a"
+                    relatedWorkRef: null
+                    parameters:
+                      package: "security-pro"
+                    correlationId: "corr-3"
+                    error: null
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    get:
+      operationId: listSimWorkOrders
+      summary: List work orders
+      description: >
+        Paginated work-order listing (filters: `orderItemRef`, `siteRef`,
+        `status`, `workType`; exact match, ANDed; `status` is the
+        materialized status). Used by tests and demos to assert fan-out
+        outcomes per site. Ordering: `createdAt` descending (newest first).
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: orderItemRef
+          in: query
+          required: false
+          description: Filter by the order-item reference (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - name: siteRef
+          in: query
+          required: false
+          description: Filter by the site reference (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - name: status
+          in: query
+          required: false
+          description: Filter by work status (exact match, materialized).
+          schema:
+            $ref: "#/components/schemas/WorkOrderStatus"
+        - name: workType
+          in: query
+          required: false
+          description: Filter by work type (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of work orders.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workOrders]
+                properties:
+                  workOrders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkOrder"
+              examples:
+                page:
+                  summary: Two accepted work orders
+                  value:
+                    workOrders:
+                      - workOrderId: "wo-3f2a1b9c4d5e"
+                        status: "completed"
+                        workType: ott-security-activation
+                        orderItemRef: "oi-1"
+                        siteRef: "site-a"
+                        relatedWorkRef: null
+                        parameters:
+                          package: "security-pro"
+                        correlationId: "corr-3"
+                        error: null
+                        createdAt: "2026-12-14T10:00:00Z"
+                        updatedAt: "2026-12-14T10:00:14Z"
+                      - workOrderId: "wo-7d8e9a0b1c2f"
+                        status: "failed"
+                        workType: ott-security-activation
+                        orderItemRef: "oi-1"
+                        siteRef: "site-b"
+                        relatedWorkRef: null
+                        parameters:
+                          package: "security-pro"
+                        correlationId: "corr-4"
+                        error:
+                          code: "FULFILLMENT_FAILED"
+                          reason: "site site-b fulfillment failed — seeded partial failure"
+                        createdAt: "2026-12-14T10:00:01Z"
+                        updatedAt: "2026-12-14T10:00:12Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /v1/workOrders/{id}:
+    get:
+      operationId: getSimWorkOrder
+      summary: Retrieve a work order by id (status)
+      description: >
+        Retrieves one work order by id — the status read. This is the hub's
+        poll **status operation** for acceptance: the registry operation's
+        status path is `/v1/workOrders/{id}` and the hub substitutes `{id}`
+        with the external reference (the work-order id), so a late or lost
+        callback is not required for completion — the `late-callback`
+        scenario's polling fallback reads this. The reported status is
+        **materialized on read** as a pure function of the work's persisted
+        outcome plan and the wall clock, following the work type's plausible
+        progression (`pending → received → scheduled → in-progress →
+        completed`) and never skipping a state; a cancelled work reports
+        `cancelled` regardless of its plan. Completed work remains
+        retrievable after the polling window.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/WorkOrderIdPath"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The work order.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+              examples:
+                inProgress:
+                  summary: A work order in progress
+                  value:
+                    workOrderId: "wo-3f2a1b9c4d5e"
+                    status: "in-progress"
+                    workType: ott-security-activation
+                    orderItemRef: "oi-1"
+                    siteRef: "site-a"
+                    relatedWorkRef: null
+                    parameters:
+                      package: "security-pro"
+                    correlationId: "corr-3"
+                    error: null
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:00:09Z"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /v1/workOrderCancellations:
+    post:
+      operationId: cancelSimWorkOrder
+      summary: Cancel in-flight work (work ref in the body, fixed path)
+      description: >
+        Vendor-style cancellation of in-flight work. The work reference is
+        **in the body on a fixed path** — the hub uses vendor invoke paths
+        verbatim (only the poll status path substitutes `{id}`).
+        **Idempotent on `Idempotency-Key`** (a failed cancellation does not
+        consume its key; a key reused for a different operation is rejected).
+        Cancelling non-terminal work ends it in state `cancelled` (the work
+        remains retrievable) and **suppresses its pending callback** (a
+        suppression is recorded on the work record; the pollable status is
+        unaffected). Cancelling work that has already completed, failed or
+        been cancelled is a vendor-style `409` state conflict naming the
+        current state; the work's outcome does not change. Unknown work
+        reference: vendor-style `404`. Whether cancellation is *accepted by
+        the platform* before or after PONR is orchestration behavior, not
+        this simulator's.
+      tags: [data]
+      security:
+        - apiKeyHeader: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkOrderCancellationRequest"
+            examples:
+              cancel:
+                summary: Cancel wo-3f2a1b9c4d5e
+                value:
+                  workOrderId: "wo-3f2a1b9c4d5e"
+                  reason: "operator cancelled during saga compensation"
+      responses:
+        "200":
+          description: >
+            The work was cancelled — the response carries the work in state
+            `cancelled` (retrievable like any work item).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkOrder"
+              examples:
+                cancelled:
+                  summary: A cancelled work order
+                  value:
+                    workOrderId: "wo-3f2a1b9c4d5e"
+                    status: "cancelled"
+                    workType: ott-security-activation
+                    orderItemRef: "oi-1"
+                    siteRef: "site-a"
+                    relatedWorkRef: null
+                    parameters:
+                      package: "security-pro"
+                    correlationId: "corr-3"
+                    error: null
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:00:05Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+        "409":
+          $ref: "#/components/responses/VendorConflict"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+  /_sim/cosmos/config:
+    get:
+      operationId: getSimCosmosConfig
+      summary: Read the simulator configuration
+      description: >
+        Returns the current run configuration (scenario, seed, latency,
+        failure rate, callback delay, callback URL, timeout hold, work and
+        call counters). Supports `fields=` attribute selection (allow-list:
+        the configuration fields; an unknown attribute is a TMF `400`; the
+        resource identity is always present). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: fields
+          in: query
+          required: false
+          description: >
+            Comma-separated attribute allow-list: `scenario`, `seed`,
+            `latencyMs`, `failureRate`, `callbackDelayMs`, `callbackUrl`,
+            `timeoutHoldMs`, `workCounter`, `callCounter`. An unknown
+            attribute is rejected with a TMF `400`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The current configuration.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                default:
+                  summary: The seeded default configuration (no callback URL set)
+                  value:
+                    scenario: "happy-path"
+                    seed: "demo-seed-1"
+                    latencyMs: 0
+                    failureRate: 0
+                    callbackDelayMs: 500
+                    callbackUrl: null
+                    timeoutHoldMs: 20000
+                    workCounter: 0
+                    callCounter: 0
+                configured:
+                  summary: After an admin points the callback receiver
+                  value:
+                    scenario: "happy-path"
+                    seed: "demo-seed-1"
+                    latencyMs: 0
+                    failureRate: 0
+                    callbackDelayMs: 500
+                    callbackUrl: "https://hub.example.com/callbacks/cosmos"
+                    timeoutHoldMs: 20000
+                    workCounter: 3
+                    callCounter: 7
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      operationId: putSimCosmosConfig
+      summary: Update the simulator configuration (partial, atomic)
+      description: >
+        **Merge semantics** (NRM precedent): every field is optional; the
+        provided fields are applied atomically and the omitted fields keep
+        their current values — a scenario switch never resets `callbackUrl`.
+        The change takes effect for subsequent calls and can be switched
+        mid-run. **Invalid configuration is rejected with a TMF-shaped `400`
+        and the previous configuration remains in effect** (all-or-nothing:
+        a `failureRate` outside 0–100, a `latencyMs` or `timeoutHoldMs`
+        outside 0–25000, a negative `callbackDelayMs`, an unknown scenario,
+        an empty `seed`, or a `callbackUrl` failing the URL guard —
+        https-only; private, loopback, link-local, metadata
+        (`169.254.169.254`) and unique-local ranges rejected; resolution
+        failure fails closed). The body is closed: an unknown key (including
+        the read-only counters) is rejected with a TMF `400`. Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatorConfigUpdate"
+            examples:
+              lateCallback:
+                summary: Switch to the late-callback scenario mid-run with a long callback delay
+                value:
+                  scenario: "late-callback"
+                  callbackDelayMs: 7200000
+      responses:
+        "200":
+          description: The new configuration (the provided fields applied).
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulatorConfig"
+              examples:
+                updated:
+                  summary: The late-callback scenario is active
+                  value:
+                    scenario: "late-callback"
+                    seed: "demo-seed-1"
+                    latencyMs: 0
+                    failureRate: 0
+                    callbackDelayMs: 7200000
+                    callbackUrl: "https://hub.example.com/callbacks/cosmos"
+                    timeoutHoldMs: 20000
+                    workCounter: 3
+                    callCounter: 7
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/scenarios:
+    get:
+      operationId: listSimCosmosScenarios
+      summary: List the scripted scenarios
+      description: >
+        Returns the scenario catalog with each scenario's behavior summary.
+        Supports `fields=` (allow-list: `name`, `description`). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The scenario catalog.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scenarios]
+                properties:
+                  scenarios:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, description]
+                      properties:
+                        name:
+                          $ref: "#/components/schemas/Scenario"
+                        description:
+                          type: string
+              examples:
+                catalog:
+                  summary: The six scripted scenarios
+                  value:
+                    scenarios:
+                      - name: happy-path
+                        description: Accepts work; completes via the plausible progression; signs and delivers the completion callback after callbackDelayMs.
+                      - name: partial-failure
+                        description: Per-site outcome from the seeded RNG keyed (seed, scenario, siteRef) — a deterministic mix of completed and failed sites on replay.
+                      - name: timeout
+                        description: Persists the work, then holds the response timeoutHoldMs — the caller's read timeout fires first; the same-key retry returns the original work.
+                      - name: late-callback
+                        description: Completes on schedule but delivers the callback after a configured delay longer than the platform's callback timeout — exercises the polling fallback.
+                      - name: rejection-after-accept
+                        description: Accepts the work, then fails it in flight at planned times with a vendor error and a signed failure callback — the deliberate failure Act 3 recovers from with saga compensation.
+                      - name: fail-first-succeeds-on-retry
+                        description: Fails the first call for an idempotency key with a retryable vendor error; the same-key retry is accepted and the work completes.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/workTypes:
+    get:
+      operationId: listSimCosmosWorkTypes
+      summary: List the seeded work types
+      description: >
+        Returns the seeded work-type catalog (kind, service category,
+        per-type status progression, description) — the mapping-authoring
+        aid for the integration hub. Supports `fields=` (allow-list:
+        `name`, `kind`, `serviceCategory`, `statusProgression`,
+        `description`). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The work-type catalog.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workTypes]
+                properties:
+                  workTypes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkType"
+              examples:
+                catalog:
+                  summary: The seeded Cosmos work types
+                  value:
+                    workTypes:
+                      - name: ott-security-activation
+                        kind: activate
+                        serviceCategory: ott-security
+                        statusProgression: ["pending", "received", "scheduled", "in-progress", "completed"]
+                        description: OTT security package activation per site.
+                      - name: third-party-activation
+                        kind: activate
+                        serviceCategory: third-party
+                        statusProgression: ["pending", "received", "in-progress", "completed"]
+                        description: Third-party product activation per site.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/workTypes/{name}:
+    get:
+      operationId: getSimCosmosWorkType
+      summary: Retrieve a seeded work type
+      description: >
+        Returns one seeded work type by name. Supports `fields=` (allow-list
+        as for the collection). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/WorkTypeNamePath"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The work type.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkType"
+              examples:
+                workType:
+                  summary: An OTT-security activation type
+                  value:
+                    name: ott-security-activation
+                    kind: activate
+                    serviceCategory: ott-security
+                    statusProgression: ["pending", "received", "scheduled", "in-progress", "completed"]
+                    description: OTT security package activation per site.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/seed:
+    post:
+      operationId: seedSimCosmos
+      summary: Seed the demo data
+      description: >
+        (Re)seeds the seeded configuration (get-or-create — never overwrites
+        an operator's current configuration), the work-type catalog and the
+        scenario definitions. Idempotent. Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The seeded state summary.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - seeded
+                  - workTypes
+                  - scenarios
+                properties:
+                  seeded:
+                    type: boolean
+                  workTypes:
+                    type: integer
+                    description: The number of seeded work types.
+                  scenarios:
+                    type: integer
+                    description: The number of seeded scenario definitions.
+              examples:
+                seeded:
+                  summary: Seeded
+                  value:
+                    seeded: true
+                    workTypes: 6
+                    scenarios: 6
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/reset:
+    post:
+      operationId: resetSimCosmos
+      summary: Reset the run state
+      description: >
+        Clears the run state (work items, work records, idempotency results,
+        fail-first sightings) and restores the seeded state (default
+        configuration values, work types, scenarios). A subsequent
+        work-record collection read returns an empty result with
+        `X-Total-Count` 0. A deterministic seed replays the same outcome
+        pattern after reset. **The `callbackUrl` wiring survives a reset**:
+        it is environment configuration (the hub receiver's URL), not run
+        state, so it is preserved across the reset and only an explicit
+        `PUT {"callbackUrl": null}` clears it (NRM precedent). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The reset summary.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - reset
+                  - clearedRecords
+                properties:
+                  reset:
+                    type: boolean
+                  clearedRecords:
+                    type: integer
+                    description: The number of run-state items cleared.
+              examples:
+                reset:
+                  summary: Reset
+                  value:
+                    reset: true
+                    clearedRecords: 12
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/workRecords:
+    get:
+      operationId: listSimCosmosWorkRecords
+      summary: List the work history
+      description: >
+        Paginated collection of every work request and callback delivery the
+        simulator processed — work reference, order-item and site references,
+        kind, scenario, status, idempotency key, callback delivery result
+        and timestamps — for the duration of the run. Ordering: `createdAt`
+        descending (newest first). Filters (exact match, ANDed): `kind`,
+        `status`, `orderItemRef`, `siteRef`, `scenario`. Supports `fields=`
+        (allow-list: the record fields). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - name: kind
+          in: query
+          required: false
+          description: Filter by record kind (exact match).
+          schema:
+            $ref: "#/components/schemas/WorkRecordKind"
+        - name: status
+          in: query
+          required: false
+          description: Filter by record status (exact match).
+          schema:
+            $ref: "#/components/schemas/WorkRecordStatus"
+        - name: orderItemRef
+          in: query
+          required: false
+          description: Filter by the order-item reference (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - name: siteRef
+          in: query
+          required: false
+          description: Filter by the site reference (exact match).
+          schema:
+            type: string
+            minLength: 1
+        - name: scenario
+          in: query
+          required: false
+          description: Filter by the scenario active at the call (exact match).
+          schema:
+            $ref: "#/components/schemas/Scenario"
+        - name: fields
+          in: query
+          required: false
+          description: >
+            Comma-separated attribute allow-list: `id`, `kind`, `workRef`,
+            `workType`, `orderItemRef`, `siteRef`, `scenario`, `status`,
+            `idempotencyKey`, `callbackDelivery`, `createdAt`, `updatedAt`.
+            An unknown attribute is rejected with a TMF `400`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of work records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workRecords]
+                properties:
+                  workRecords:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkRecord"
+              examples:
+                page:
+                  summary: One processed activation
+                  value:
+                    workRecords:
+                      - id: "wo-3f2a1b9c4d5e"
+                        kind: activate
+                        workRef: "wo-3f2a1b9c4d5e"
+                        workType: ott-security-activation
+                        orderItemRef: "oi-1"
+                        siteRef: "site-a"
+                        scenario: "happy-path"
+                        status: "completed"
+                        idempotencyKey: "item-1-a1"
+                        callbackDelivery:
+                          state: "delivered"
+                          attempts: 1
+                          lastOutcome: "200"
+                          lastAttemptAt: "2026-12-14T10:00:14Z"
+                          deliveredAt: "2026-12-14T10:00:14Z"
+                        createdAt: "2026-12-14T10:00:00Z"
+                        updatedAt: "2026-12-14T10:00:14Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/cosmos/workRecords/{id}:
+    get:
+      operationId: getSimCosmosWorkRecord
+      summary: Retrieve a work record by id
+      description: >
+        Retrieves one work-history record by id — the work reference, kind,
+        order-item and site references, scenario, status, idempotency key,
+        callback delivery result and timestamps. For an in-flight work the
+        record's `status` is the **live materialized status** (computed from
+        the work's persisted outcome plan); for a settled work it is the
+        status at the record's last write. Supports `fields=` (allow-list as
+        for the collection). Admin-protected.
+      tags: [control]
+      parameters:
+        - $ref: "#/components/parameters/WorkRecordIdPath"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The work record.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkRecord"
+              examples:
+                record:
+                  summary: A processed activation
+                  value:
+                    id: "wo-3f2a1b9c4d5e"
+                    kind: activate
+                    workRef: "wo-3f2a1b9c4d5e"
+                    workType: ott-security-activation
+                    orderItemRef: "oi-1"
+                    siteRef: "site-a"
+                    scenario: "happy-path"
+                    status: "completed"
+                    idempotencyKey: "item-1-a1"
+                    callbackDelivery:
+                      state: "delivered"
+                      attempts: 1
+                      lastOutcome: "200"
+                      lastAttemptAt: "2026-12-14T10:00:14Z"
+                      deliveredAt: "2026-12-14T10:00:14Z"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:00:14Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) carrying the
+        delivered `admin` role in `cognito:groups`. Protects the **control
+        API only** — the standard security scheme every Galaxy component
+        contract references. Requests with a missing, expired, malformed or
+        tampered token are rejected with a TMF-shaped `401`; an authenticated
+        caller without the `admin` role with a TMF-shaped `403`.
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        The registry entry's API key for the vendor-style work API. The key
+        value lives only in Secrets Manager — `galaxy/dev/cosmos-simulator/api-key`
+        (the simulator's own copy; the registry entry's `auth.secretArn` points
+        at it, mirrored into the hub-managed registry namespace
+        `galaxy/dev/integration-hub/registry/cosmos/api-key` whose prefix the
+        hub's `GetSecretValue` IAM grant is scoped to); the hub reads it to
+        authenticate, the simulator's router role reads it to verify. A
+        missing or wrong key is a vendor-style `401`. Protects the **data API
+        only**. The registry system id is assumed `cosmos` (change 9 owns
+        registration; if the id differs, the hub-managed secret path follows —
+        configuration, no simulator change).
+  parameters:
+    WorkOrderIdPath:
+      name: id
+      in: path
+      required: true
+      description: >
+        The work-order id. On the hub's poll status operation the hub
+        substitutes `{id}` with the external reference (the work-order id).
+      schema:
+        type: string
+        minLength: 1
+    WorkRecordIdPath:
+      name: id
+      in: path
+      required: true
+      description: The work-history record id.
+      schema:
+        type: string
+        minLength: 1
+    WorkTypeNamePath:
+      name: name
+      in: path
+      required: true
+      description: The seeded work-type name.
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request (the hub forwards it on invokes; the
+        simulator records it on the work item and echoes it on callbacks).
+        When absent — or when present but not matching
+        `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected
+        value is never echoed); the bound is a substitution rule, not a
+        rejection, so no `maxLength` is declared. The same value is returned
+        in the `X-Correlation-Id` response header.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the work command. A duplicate
+        with the same key returns the **original** result (same status and
+        body) and applies nothing — the platform's retries with the same key
+        never duplicate work. A **failed** command (validation rejection,
+        scenario-gate rejection) does **not** consume its key. A key reused
+        for a different operation (accept vs cancellation) is rejected with
+        a vendor-style `400`.
+      schema:
+        type: string
+        minLength: 1
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection.
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page.
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+  responses:
+    VendorBadRequest:
+      description: >
+        The request failed validation (a missing `workType`, `orderItemRef`
+        or `siteRef`, an unknown `workType` or `relatedWorkRef`, a missing
+        `workOrderId` on a cancellation, a malformed or non-object JSON
+        body, or a schema-violating paging or filter parameter on a
+        collection). Vendor-style error with a non-empty reason naming the
+        offending field; **no work item is created**.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            invalid:
+              summary: Validation failure
+              value:
+                error:
+                  code: "INVALID_REQUEST"
+                  reason: "siteRef is required"
+    VendorUnauthorized:
+      description: >
+        The `X-Api-Key` is missing, wrong or revoked. Vendor-style error; no
+        state change.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            unauthorized:
+              summary: Missing or wrong API key
+              value:
+                error:
+                  code: "UNAUTHORIZED"
+                  reason: "A valid X-Api-Key is required"
+    VendorNotFound:
+      description: The referenced work order does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                error:
+                  code: "NOT_FOUND"
+                  reason: "Work order wo-000000000000 does not exist"
+    VendorConflict:
+      description: >
+        A vendor-style state conflict: cancelling work that has already
+        completed, failed or been cancelled (the work's outcome does not
+        change).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            conflict:
+              summary: Terminal state
+              value:
+                error:
+                  code: "STATE_CONFLICT"
+                  reason: "Work order wo-3f2a1b9c4d5e is already completed — cancellation rejected"
+    VendorUnavailable:
+      description: >
+        The call was rejected with a **retryable** vendor error: the
+        `fail-first-succeeds-on-retry` scenario's first sighting for an
+        idempotency key, or the `failureRate` overlay's seeded draw. No work
+        item is created and the idempotency key is not consumed — the
+        platform's retry with the same key proceeds.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            unavailable:
+              summary: Retryable rejection
+              value:
+                error:
+                  code: "TEMPORARILY_UNAVAILABLE"
+                  reason: "Work acceptance temporarily unavailable — retry"
+    BadRequest:
+      description: >
+        The control request failed validation. TMF-shaped `400` with
+        non-empty `code` and `reason`: an invalid configuration (a
+        `failureRate` outside 0–100, a `latencyMs` or `timeoutHoldMs` outside
+        0–25000, a negative `callbackDelayMs`, an unknown scenario, an empty
+        `seed`, a `callbackUrl` failing the URL guard) — **the previous
+        configuration remains in effect** — an unknown key in the closed
+        update body, an unknown `fields`/filter attribute, or an idempotency
+        key reused for a different operation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalidConfig:
+              summary: Invalid configuration
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "failureRate must be between 0 and 100"
+                status: "400"
+    Unauthorized:
+      description: >
+        The control request carries no token, or the token is expired,
+        malformed or tampered. TMF-shaped `401` with non-empty `code` and
+        `reason`; no state changes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              summary: Missing or invalid token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The caller is authenticated but does not hold the `admin` role.
+        TMF-shaped `403` with non-empty `code` and `reason`; no state
+        changes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Caller without the admin role
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy"
+                status: "403"
+    NotFound:
+      description: The referenced record or work type does not exist. TMF-shaped `404`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    InternalServerError:
+      description: An internal fault. TMF-shaped `500`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              summary: Internal fault
+              value:
+                code: "500"
+                reason: InternalError
+                message: "Internal server error"
+                status: "500"
+  schemas:
+    Scenario:
+      type: string
+      description: >
+        The scripted scenario. `happy-path` accepts and completes via the
+        signed callback; `partial-failure` assigns per-site outcomes from the
+        seeded RNG; `timeout` holds the accept response past the caller's
+        read timeout; `late-callback` delivers the callback after a delay
+        longer than the platform's callback timeout; `rejection-after-accept`
+        fails accepted work in flight; `fail-first-succeeds-on-retry` fails
+        the first call for a key and accepts the retry.
+      enum:
+        - happy-path
+        - partial-failure
+        - timeout
+        - late-callback
+        - rejection-after-accept
+        - fail-first-succeeds-on-retry
+    WorkOrderStatus:
+      type: string
+      description: >
+        The work-order status vocabulary (Cosmos voice). Statuses progress
+        only through the work type's seeded plausible progression
+        (e.g. `pending → received → scheduled → in-progress → completed`),
+        never skipping a state; `failed` is the failure terminal, `cancelled`
+        the cancellation terminal. The status is **materialized on read** as
+        a pure function of the work's persisted outcome plan and the wall
+        clock.
+      enum:
+        - pending
+        - received
+        - scheduled
+        - in-progress
+        - completed
+        - failed
+        - cancelled
+    WorkOrderKind:
+      type: string
+      description: The work kind (the seeded work types cross kind × service category).
+      enum:
+        - activate
+        - terminate
+        - amend
+    WorkRecordKind:
+      type: string
+      description: >
+        The record kind recorded in the history: the work kind, or `cancel`
+        for a cancellation record (id `<workOrderId>#cancel`).
+      enum:
+        - activate
+        - terminate
+        - amend
+        - cancel
+    WorkRecordStatus:
+      type: string
+      description: >
+        The record's status: the work status vocabulary plus `rejected` for
+        calls rejected before a work item was created (validation, scenario
+        gate, failure-rate overlay).
+      enum:
+        - pending
+        - received
+        - scheduled
+        - in-progress
+        - completed
+        - failed
+        - cancelled
+        - rejected
+    WorkOrderRequest:
+      type: object
+      description: >
+        The work-acceptance body (vendor shape — the hub's request mapping
+        produces it from the platform's service-order payload).
+      required:
+        - workType
+        - orderItemRef
+        - siteRef
+      properties:
+        workType:
+          type: string
+          minLength: 1
+          description: >
+            The seeded work-type name (e.g. `ott-security-activation`); an
+            unknown work type is a vendor `400` naming the field.
+        orderItemRef:
+          type: string
+          minLength: 1
+          description: The platform order-item reference the work is for.
+        siteRef:
+          type: string
+          minLength: 1
+          description: The site reference (required — a missing site ref is a vendor `400`).
+        relatedWorkRef:
+          type: [string, "null"]
+          description: >
+            Optional reference to related work (termination/amend reference
+            the activation's work-order id); an unknown reference is a
+            vendor `400` naming the field.
+        parameters:
+          type: object
+          additionalProperties: true
+          description: >
+            Work parameters (opaque vendor payload — varies by work type;
+            the work type's seeded parameter placeholders document them).
+      additionalProperties: false
+    WorkOrder:
+      type: object
+      description: >
+        A work order (vendor shape) — the data API's resource, the callback
+        body, and the hub's poll response. The callback body is this
+        resource verbatim (the hub receiver extracts the external ref at the
+        registry operation's `externalRefPath` — `$.workOrderId` — against
+        the payload root and validates the payload against the operation's
+        response mapping).
+      required:
+        - workOrderId
+        - status
+        - workType
+        - orderItemRef
+        - siteRef
+        - createdAt
+        - updatedAt
+      properties:
+        workOrderId:
+          type: string
+          description: >
+            The work-order id (the external reference the platform records).
+            Deterministic per `(seed, orderItemRef, siteRef, workType,
+            idempotencyKey)` so a seeded replay is identical.
+        status:
+          $ref: "#/components/schemas/WorkOrderStatus"
+        workType:
+          type: string
+          description: The seeded work-type name.
+        orderItemRef:
+          type: string
+        siteRef:
+          type: string
+        relatedWorkRef:
+          type: [string, "null"]
+          description: The related work reference (null when none).
+        parameters:
+          type: object
+          additionalProperties: true
+          description: The work parameters (opaque vendor payload).
+        correlationId:
+          type: [string, "null"]
+          description: >
+            The caller's correlation id (forwarded as `X-Correlation-Id` on
+            the invoke); echoed on the callback body and header so the hub
+            correlates the delivery.
+        error:
+          description: >
+            The vendor-style failure carried by the work (present when
+            `status` is `failed` — e.g. `rejection-after-accept`'s in-flight
+            failure or a `partial-failure` failed site); null otherwise. The
+            failure callback carries this resource verbatim, so the failure
+            reason rides the callback.
+          type: [object, "null"]
+          required:
+            - code
+            - reason
+          properties:
+            code:
+              type: string
+              description: The vendor failure code (e.g. `FULFILLMENT_FAILED`).
+            reason:
+              type: string
+              description: The vendor failure reason (non-empty).
+          additionalProperties: false
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    WorkOrderCancellationRequest:
+      type: object
+      description: >
+        The cancellation body (vendor shape — the work ref is in the body on
+        a fixed path; the hub uses vendor invoke paths verbatim).
+      required:
+        - workOrderId
+      properties:
+        workOrderId:
+          type: string
+          minLength: 1
+          description: The work order to cancel (the external work reference).
+        reason:
+          type: string
+          description: An optional caller-supplied cancellation reason.
+      additionalProperties: false
+    WorkType:
+      type: object
+      description: >
+        A seeded work type — **data, not code**: new work shapes are seeded
+        configuration (a kind, a service category, a status progression over
+        the vocabulary, parameter placeholders), so a live Cosmos and this
+        simulator extend identically without a code change.
+      required:
+        - name
+        - kind
+        - serviceCategory
+        - statusProgression
+        - description
+      properties:
+        name:
+          type: string
+          description: The work-type name (the accept body's `workType` value).
+        kind:
+          $ref: "#/components/schemas/WorkOrderKind"
+        serviceCategory:
+          type: string
+          description: >
+            The service category (`ott-security` or `third-party` for Cosmos).
+        statusProgression:
+          type: array
+          minItems: 2
+          items:
+            $ref: "#/components/schemas/WorkOrderStatus"
+          description: >
+            The plausible progression (starts `pending`, ends at a terminal;
+            never skipped on materialization).
+        description:
+          type: string
+      additionalProperties: false
+    CallbackDelivery:
+      type: object
+      description: >
+        The callback delivery result recorded on the work record (the
+        two-lane delivery, ADR-0021: `scheduled` until the dispatcher
+        delivers, suppresses or exhausts attempts).
+      required:
+        - state
+        - attempts
+      properties:
+        state:
+          type: string
+          description: >
+            `scheduled` (due, not yet delivered), `delivered` (the receiver
+            accepted it — 2xx), `failed` (attempts exhausted or a permanent
+            receiver rejection — recorded, the poll path still completes the
+            work), `suppressed` (cancelled work — no callback) or the URL was
+            unset at delivery time.
+          enum:
+            - scheduled
+            - delivered
+            - failed
+            - suppressed
+        attempts:
+          type: integer
+          minimum: 0
+          description: The number of delivery attempts made.
+        lastOutcome:
+          type: [string, "null"]
+          description: The receiver's last answer (e.g. `"200"`, `"404"`, `"timeout"`).
+        lastAttemptAt:
+          type: [string, "null"]
+          format: date-time
+        deliveredAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the delivery was accepted (null unless `delivered`).
+      additionalProperties: false
+    WorkRecord:
+      type: object
+      description: >
+        A work-history record — every work request and callback delivery the
+        simulator processed, retained for the duration of the run. Accepted
+        work carries the work-order id as the record id; a cancellation
+        record carries `<workOrderId>#cancel`; a call rejected before a work
+        item was created carries a `rej-` prefixed deterministic id and
+        `status: rejected` with a null `workRef`.
+      required:
+        - id
+        - kind
+        - workRef
+        - orderItemRef
+        - siteRef
+        - scenario
+        - status
+        - idempotencyKey
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The record id.
+        kind:
+          $ref: "#/components/schemas/WorkRecordKind"
+        workRef:
+          type: [string, "null"]
+          description: >
+            The external work reference (null for calls rejected before a
+            work item was created).
+        workType:
+          type: [string, "null"]
+          description: The requested work-type name (null only where none was supplied).
+        orderItemRef:
+          type: string
+        siteRef:
+          type: string
+        scenario:
+          type: string
+          description: The scenario active at the call.
+        status:
+          $ref: "#/components/schemas/WorkRecordStatus"
+        idempotencyKey:
+          type: string
+          description: The idempotency key the request carried.
+        callbackDelivery:
+          description: >
+            The callback delivery result (null for records with no scheduled
+            callback — rejections and cancellations of already-settled work).
+          type: [object, "null"]
+          allOf:
+            - $ref: "#/components/schemas/CallbackDelivery"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+    SimulatorConfig:
+      type: object
+      description: The simulator's run configuration.
+      required:
+        - scenario
+        - seed
+        - latencyMs
+        - failureRate
+        - callbackDelayMs
+        - timeoutHoldMs
+      properties:
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        seed:
+          type: string
+          description: The deterministic seed (the same seed + scenario replays the same outcome pattern).
+        latencyMs:
+          type: integer
+          minimum: 0
+          maximum: 25000
+          description: >
+            Injected response latency (bounded at 25 s — the API Gateway HTTP
+            API's 29 s integration limit; a response beyond it 504s at the
+            gateway).
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: >
+            Injected failure rate (percent) — an **overlay on call outcomes**
+            from the seeded RNG keyed `(seed, scenario, call counter)`; it
+            does not alter `rejection-after-accept`'s deterministic in-flight
+            failure. A rejected call is retryable and does not consume its
+            idempotency key.
+        callbackDelayMs:
+          type: integer
+          minimum: 0
+          description: >
+            Delay before the completion/failure callback is delivered
+            (`callbackDueAt` = planned terminal time + this delay). **No
+            upper bound** (ADR-0021): under `late-callback` this is
+            configured longer than the platform's callback timeout; delays
+            beyond the SQS fast lane's 15-minute ceiling ride the per-minute
+            backstop lane (eventual delivery).
+        callbackUrl:
+          type: [string, "null"]
+          format: uri
+          description: >
+            The integration hub's callback receiver URL the simulator POSTs
+            callbacks to (URL-guarded: https-only; private, loopback,
+            link-local, metadata and unique-local ranges rejected; re-checked
+            at config-write and at every send; resolution failure fails
+            closed; redirects not followed). **`null` (the seeded default)
+            means no callback URL is set** — callbacks are not delivered
+            until an operator points them (fail-safe default); the URL is
+            admin-configurable via the control API and read at delivery time
+            (a mid-run repoint applies to every undelivered callback). **A
+            reset preserves this value** (it is environment wiring, not run
+            state); only an explicit `PUT {"callbackUrl": null}` clears it.
+        timeoutHoldMs:
+          type: integer
+          minimum: 0
+          maximum: 25000
+          description: >
+            The `timeout` scenario's response hold (default 20000 — beyond
+            the hub's default 15 s read timeout; bounded at 25 s, the API
+            Gateway HTTP API's integration limit minus margin). The work is
+            persisted **before** the hold, so the same-key retry returns the
+            original.
+        workCounter:
+          type: integer
+          description: >
+            The accepted-work counter (read-only; observability — reset
+            clears it).
+        callCounter:
+          type: integer
+          description: >
+            The data-plane call counter feeding the failure-rate overlay's
+            seeded derivation (read-only; reset clears it).
+      additionalProperties: false
+    SimulatorConfigUpdate:
+      type: object
+      description: >
+        The configuration update body — **merge semantics**: every field is
+        optional; the provided fields are applied atomically and the omitted
+        fields keep their current values (a scenario switch never resets
+        `callbackUrl`). **Closed** — an unknown key (including the read-only
+        counters) is rejected with a TMF `400`. Invalid values leave the
+        previous configuration in effect (all-or-nothing).
+      properties:
+        scenario:
+          $ref: "#/components/schemas/Scenario"
+        seed:
+          type: string
+          minLength: 1
+          maxLength: 64
+        latencyMs:
+          type: integer
+          minimum: 0
+          maximum: 25000
+        failureRate:
+          type: number
+          minimum: 0
+          maximum: 100
+        callbackDelayMs:
+          type: integer
+          minimum: 0
+        callbackUrl:
+          type: [string, "null"]
+          format: uri
+          description: >
+            The callback receiver URL; **`null` clears it** (callbacks are
+            then held — `suppressed` at delivery — until an operator sets
+            one). A non-null value is URL-guarded as in SimulatorConfig.
+        timeoutHoldMs:
+          type: integer
+          minimum: 0
+          maximum: 25000
+      additionalProperties: false
+    VendorError:
+      type: object
+      description: >
+        The vendor-style error (the data API's error shape — deliberately not
+        the TMF `Error` schema; the hub's response mapping translates it).
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - reason
+          properties:
+            code:
+              type: string
+              description: >
+                The vendor error code (`INVALID_REQUEST`, `UNAUTHORIZED`,
+                `NOT_FOUND`, `STATE_CONFLICT`, `TEMPORARILY_UNAVAILABLE`,
+                `FULFILLMENT_FAILED`).
+            reason:
+              type: string
+              description: The vendor error reason (non-empty; names the offending field where applicable).
+          additionalProperties: false
+      additionalProperties: false
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630) — used by the **control API only**.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          description: The machine-readable error code (the HTTP status as a string).
+        reason:
+          type: string
+          description: The human-readable error reason (non-empty).
+        message:
+          type: string
+          description: The error message (names the offending field or value).
+        status:
+          type: string
+          description: The HTTP status.
+        referenceError:
+          type: string
+          description: A URI referencing further information.
+        "@type":
+          type: string
+          description: The error type discriminator.
+      additionalProperties: false
