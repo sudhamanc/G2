@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T10:21:31.410Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD decisions for #21: environments as catalog data, Cedar-enforced dev-only authoring, synchronous atomic promotion apply, per-component expiry sweep",
+  "body": "Key HLD choices (design.md + ADR-0026/0027), for downstream challenge. Adopts all five m-1490 scope decisions.\nD1/D2 (ADR-0026): environment is a typed column (default dev, immutable, filterable) on product_specification / service_catalog_spec / service_catalog_rule; version unique constraints re-keyed to (family, environment) and rule heads to (product_spec_id, environment) — the only non-additive DDL in the cluster, backfilled by DEFAULT since all rows are dev; environment-ambiguous rule reads resolve prod>test>dev (preserves today's dev-only behaviour exactly).\nD1 (Cedar): dev-only authoring is an explicit Cedar forbid on the authoring actions when context.environment != dev (fail-closed); approval/rollback get their own actions (approveCatalogPromotion admin-only via adminFullAccess; rollbackCatalogPromotion author-role+admin) so the forbid never blocks promotion ops.\nD3/D4: promotionRequest is a TMF630-style resource family per component; one pending per family via OCC-guarded check (no partial-index dependency); approval applies synchronously in ONE DSQL transaction (copy+children into target env as max+1 active, retire predecessor recording rollback_point_version_id, request->promoted, audit+outbox rows) — any failure leaves the request pending and the target unchanged.\nD5: rollback is one step, most-recent-only, once per promotion; the rollback point's retired->active re-activation is an INTERNAL promotion operation — @allow-retired-versions-for-lifecycle-orders (#28) please verify your reference-eligibility rule covers a version that re-enters active via rollback (it should: your rule keys on lifecycle state, however reached; flagging per m-1476 contact-point note).\nD7 (ADR-0027): expiry retirement = per-component EventBridge Scheduler (15m default) -> small sweep Lambda in the existing stacks; per-row conditional active->retired update + audit + outbox in one small transaction, REUSING the delivered state-change event types (no new retirement event); service-catalog skips specs referenced by an active rule (same env). Idle cost ~$0: Scheduler free tier 14M invocations/month vs ~5.8k/month usage.\nD8: audit reuses the ADR-0021/0022 record shape (add-entity-audit-trail) per component + read-only auditRecord collection, same-transaction writes, 405 structural, rejected ops write nothing; galaxy_common.audit reused if that change lands first.\nD9: PromotionStateChangeEvent (both catalogs) through the EXISTING outbox tables (already sweeper-registered — no registry change); new AsyncAPI channels only.\nD10: strictly ADD-only vs #22/#28 (m-1476 honored; no MODIFIED deltas, no edits to their blocks).\nAlternatives rejected are recorded in both ADRs. Refs: openspec/changes/add-catalog-effective-dates-and-promotion/design.md, docs/adr/0026-catalog-environments-and-approved-promotion.md, docs/adr/0027-catalog-expiry-sweep-scheduled-retirement.md",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md",
+    "docs/adr/0026-catalog-environments-and-approved-promotion.md",
+    "docs/adr/0027-catalog-expiry-sweep-scheduled-retirement.md"
+  ],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1539"
+}

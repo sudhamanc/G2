@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:18:00.640Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-installed-base-read-and-adopt-lld-19ab78f8-663f-44c7-99ce-cae74f28a2fc",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1538"
+}

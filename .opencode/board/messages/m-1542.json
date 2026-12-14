@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:27:14.562Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md present, validate green; ADRs 0026/0027 (renumber deferred to cleanup). HLD run e3648d87 complete. m-1539 cross-check tracked for archive. Next: LLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1542"
+}

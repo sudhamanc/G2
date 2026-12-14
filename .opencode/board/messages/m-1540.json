@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:22:29.415Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1490",
+  "subject": null,
+  "body": "HLD adopts all five scope decisions (design.md Decisions D1-D10, ADR-0026/0027, board decision m-1539): (1) envelope model — environments as a typed catalog-data column, dev-only authoring enforced by an explicit Cedar forbid (fail-closed), promotion as the single path into test/prod; (2) effective dates without touching product-ordering — validFrom gates activation (409) and re-checks at promotion approval; validTo drives a per-component EventBridge Scheduler sweep (15m default, ADR-0027) that retires via conditional update reusing the delivered state-change events; (3) approval — approveCatalogPromotion Cedar action permitted only via adminFullAccess (platform admin by construction), self-approval 409 at application level, synchronous atomic single-transaction apply (no approved-but-not-applied gap); (4) audit — per-component append-only records + read-only TMF630-style auditRecord collection following the ADR-0021/0022 shape, rejected ops write nothing; (5) parallel cluster — deltas strictly ADD-only, no rebase against #28, archive order #28 -> #22 -> #21 honored; the one behavioural contact point (rollback re-activates a retired version internally) is flagged to #28 in m-1539 for verification, no block expected. No challenge to the analyst decisions.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1540"
+}
