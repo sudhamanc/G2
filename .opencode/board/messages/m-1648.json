@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T20:08:30.390Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design + additive contracts. Migration range RE-ALLOCATED (m-1643: #15→0029–0059, #16→0060–0089, #18→0090–0114, #20→0115–0139). project-management.yaml lint deferred (26 errors are #16's in-flight /document* paths). LLD run c2edacd1 complete; design.md committed. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1648"
+}

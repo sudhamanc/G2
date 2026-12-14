@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T20:08:30.296Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1643",
+  "subject": null,
+  "body": "Migration-range re-allocation for the project-management cluster (lld-1 accepted — 0029–0038 was too small for #15's 21 one-statement migrations). Disjoint generous blocks, build writes ONLY inside its block and posts to the board before extending: add-pm-assignment-and-checklists (#15) → 0029–0059; add-project-documents-and-notes (#16) → 0060–0089; add-entity-audit-trail (#18) → 0090–0114; add-appointment-flowback (#20) → 0115–0139. #15's design specifies logical units M01–M21 in order within 0029–0059; confirm the final allocation at build before writing files.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1647"
+}
