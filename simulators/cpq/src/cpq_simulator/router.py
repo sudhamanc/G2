@@ -53,7 +53,7 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from cpq_simulator import agreements, config, deps, seed
 from cpq_simulator.domain import (
-    SEVEN_SCENARIOS,
+    SCENARIO_SCRIPTS,
     Identity,
     RetryPolicy,
     ScenarioScript,
@@ -441,8 +441,8 @@ def _load_scenario(store: CpqSimulatorStore, name: str) -> ScenarioScript:
     item = store.get_scenario(name)
     if item is not None:
         return ScenarioScript.from_item(item)
-    if name in SEVEN_SCENARIOS:
-        return SEVEN_SCENARIOS[name]
+    if name in SCENARIO_SCRIPTS:
+        return SCENARIO_SCRIPTS[name]
     raise TmfApiError(
         TmfErrorKind.VALIDATION,
         reason="InvalidInput",

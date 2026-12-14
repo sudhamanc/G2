@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
@@ -167,8 +168,10 @@ class FakeDSQL:
         return _Txn(self)
 
     # -- execute ----------------------------------------------------------
-    def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> _Result:
-        self.executed.append((sql, params))
+    def execute(self, sql: str, params: Sequence[Any] | None = None) -> _Result:
+        # Record the params as a tuple (the ``executed`` log's shape) —
+        # ``Sequence`` is only the protocol-widened input type.
+        self.executed.append((sql, tuple(params) if params is not None else None))
         if self._fail_on and self._fail_on in sql:
             raise RuntimeError("DSQL unavailable")
         body = sql.strip().rstrip(";")

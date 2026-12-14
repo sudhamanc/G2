@@ -319,6 +319,10 @@ def _accept(
                 "version": version.version,
                 "lifecycle_status": version.lifecycle_status,
             },
+            # The item's already-validated closed TMF622 action (the
+            # action-aware version-state rule — the retired acceptance is for
+            # lifecycle actions only; ItemCreate.action, threat-model TM-2).
+            action=item.action,
         )
         domain.validate_characteristics(
             item_label=label,

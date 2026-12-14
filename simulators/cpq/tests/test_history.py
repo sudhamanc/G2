@@ -223,7 +223,7 @@ def test_reset_clears_the_history(with_submissions: Any) -> None:
     _status, templates, _headers = client.call("GET", "/templates")
     assert len(templates) == len(SEED_TEMPLATES)
     _status, scenarios, _headers = client.call("GET", "/scenarios")
-    assert len(scenarios) == 7
+    assert len(scenarios) == 12
     _status, agreement_page, _headers = client.agreement_call("GET", "/agreement")
     assert len(agreement_page) == len(SEED_AGREEMENTS)
 

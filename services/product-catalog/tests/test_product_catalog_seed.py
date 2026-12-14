@@ -33,26 +33,27 @@ def test_seed_creates_active_v1_spec_with_the_template_characteristics(
     conn: FakeDSQL,
 ) -> None:
     seed.seed(conn)
-    specs = _spec_rows(conn)
-    assert len(specs) == 1
-    spec = specs[0]
-    assert spec["id"] == seed.DEMO_PRODUCT_SPEC_ID
+    specs = {row["id"]: row for row in _spec_rows(conn)}
+    assert len(specs) == 2  # the agreement-demo spec + the lifecycle-demo spec
+    spec = specs[seed.DEMO_PRODUCT_SPEC_ID]
     assert spec["lifecycle_status"] == "active"
     assert spec["version_number"] == 1
     assert spec["family_key"] == "agreement-demo-bundle"
 
-    chars = {row["name"]: row for row in _char_rows(conn)}
+    chars = {
+        row["id"]: row
+        for row in _char_rows(conn)
+        if row["specification_id"] == seed.DEMO_PRODUCT_SPEC_ID
+    }
     assert len(chars) == 2
-    bandwidth = chars["bandwidthMbps"]
+    bandwidth = chars[seed.seed_ids()["char_bandwidth"]]
+    assert bandwidth["name"] == "bandwidthMbps"
     assert bandwidth["value_type"] == "integer"
     assert bandwidth["value_constraints"] == {"minValue": 10, "maxValue": 1000}
     assert bandwidth["required"] is True
-    ott = chars["ottSecurity"]
+    ott = chars[seed.seed_ids()["char_ott"]]
+    assert ott["name"] == "ottSecurity"
     assert ott["value_type"] == "boolean"
-    # Both characteristics hang off the seeded spec.
-    assert all(
-        row["specification_id"] == seed.DEMO_PRODUCT_SPEC_ID for row in chars.values()
-    )
 
 
 def test_seed_is_idempotent_second_run_is_a_noop(conn: FakeDSQL) -> None:
@@ -71,6 +72,70 @@ def test_deterministic_id_is_the_documented_uuid() -> None:
     assert seed.seed_ids()["spec"] == seed.DEMO_PRODUCT_SPEC_ID
 
 
+# ---------------------------------------------------------------------------
+# The lifecycle-demo spec (allow-retired-versions-for-lifecycle-orders §6.1)
+# ---------------------------------------------------------------------------
+
+
+def test_lifecycle_demo_spec_is_seeded_active_v1_with_the_exact_id(
+    conn: FakeDSQL,
+) -> None:
+    """The lifecycle-demo spec carries the deterministic id the CPQ
+    ``retired-*`` templates and the contract's ``retiredNewSalesVersion``
+    example cite — ``ee2ff0aa-fe4d-5c52-a316-25bac14436df`` — seeded
+    **active** v1 (the demo/smoke retires it through the delivered TMF620
+    transition, never seeded retired)."""
+    seed.seed(conn)
+    spec = next(
+        row
+        for row in _spec_rows(conn)
+        if row["id"] == seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID
+    )
+    assert seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID == (
+        "ee2ff0aa-fe4d-5c52-a316-25bac14436df"
+    )
+    assert spec["lifecycle_status"] == "active"
+    assert spec["version_number"] == 1
+    assert spec["family_key"] == "lifecycle-demo-dia"
+    assert spec["family_name"] == "Lifecycle Demo DIA"
+    assert spec["name"] == "Enterprise DIA circuit (legacy)"
+    # The deterministic derivation is recorded in both modules.
+    assert seed.seed_ids()["lifecycle_spec"] == seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID
+
+
+def test_lifecycle_demo_spec_has_one_required_bandwidth_characteristic(
+    conn: FakeDSQL,
+) -> None:
+    """One required integer ``bandwidthMbps`` (cardinality 1..1) with the
+    agreement-demo constraint shape (min 10, max 1000) — the constraint the
+    spec scenario "value 5000 rejected" maps onto."""
+    seed.seed(conn)
+    char = next(
+        row
+        for row in _char_rows(conn)
+        if row["id"] == seed.seed_ids()["lifecycle_char_bandwidth"]
+    )
+    assert char["name"] == "bandwidthMbps"
+    assert char["specification_id"] == seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID
+    assert char["value_type"] == "integer"
+    assert char["required"] is True
+    assert char["min_cardinality"] == 1
+    assert char["max_cardinality"] == 1
+    assert char["value_constraints"] == {"minValue": 10, "maxValue": 1000}
+
+
+def test_second_seed_run_adds_nothing(conn: FakeDSQL) -> None:
+    """The lifecycle-demo seed re-runs idempotently — a second run is a no-op
+    for both specs (the existing idempotency test covers row equality)."""
+    seed.seed(conn)
+    before = ([dict(r) for r in _spec_rows(conn)], [dict(r) for r in _char_rows(conn)])
+    seed.seed(conn)
+    after = ([dict(r) for r in _spec_rows(conn)], [dict(r) for r in _char_rows(conn)])
+    assert before == after
+    assert len(after[0]) == 2
+    assert len(after[1]) == 3
+
+
 def test_edit_to_the_seeded_spec_survives_re_seed(conn: FakeDSQL) -> None:
     """Re-seeding never clobbers an edit (the row exists → ON CONFLICT no-op)."""
     seed.seed(conn)
@@ -79,9 +144,11 @@ def test_edit_to_the_seeded_spec_survives_re_seed(conn: FakeDSQL) -> None:
         ("retired", seed.DEMO_PRODUCT_SPEC_ID),
     )
     seed.seed(conn)
-    spec = _spec_rows(conn)[0]
+    spec = next(
+        row for row in _spec_rows(conn) if row["id"] == seed.DEMO_PRODUCT_SPEC_ID
+    )
     assert spec["lifecycle_status"] == "retired"
-    assert len(_spec_rows(conn)) == 1
+    assert len(_spec_rows(conn)) == 2  # both seeded specs, unchanged
 
 
 def test_lambda_handler_create_seeds_and_delete_is_a_noop(
@@ -94,9 +161,9 @@ def test_lambda_handler_create_seeds_and_delete_is_a_noop(
     assert result["PhysicalResourceId"] == "product-catalog-demo-seed"
     assert result["Data"]["status"] == "seeded"
     assert result["Data"]["specId"] == seed.DEMO_PRODUCT_SPEC_ID
-    assert len(_spec_rows(conn)) == 1
+    assert len(_spec_rows(conn)) == 2  # agreement-demo + lifecycle-demo
 
     delete = seed.lambda_handler({"RequestType": "Delete"}, None)
     assert delete["PhysicalResourceId"] == "product-catalog-demo-seed"
     # Delete does not remove the rows (they go with the cluster).
-    assert len(_spec_rows(conn)) == 1
+    assert len(_spec_rows(conn)) == 2

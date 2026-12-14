@@ -268,6 +268,265 @@ def test_bad_characteristic_is_400_naming_item_and_reason(
     assert dsql.tables.get("product_order", []) == []
 
 
+# ==========================================================================
+# Action-aware version-state rule — the retired legs (PO-4…PO-7, PO-9;
+# allow-retired-versions-for-lifecycle-orders, tasks 1.2/1.3)
+# ==========================================================================
+
+#: A retired version the fake catalog serves (same shape and characteristics
+#: as the active fixture — retired versions are immutable, so the seeded
+#: ``bandwidthMbps`` 10–1000 constraints still apply).
+RETIRED_VERSION_ID = "77777777-7777-4777-8777-877777777777"
+
+
+def _retired_version(catalog: Any, version_id: str = RETIRED_VERSION_ID) -> None:
+    """Register a ``retired`` version in the fake catalog — the delivered
+    fake-catalog pattern, carrying the active fixture's characteristics (a
+    retired version is immutable: its stored constraints still apply)."""
+    base = active_version()
+    catalog.versions[version_id] = type(base)(
+        id=version_id,
+        version="1",
+        lifecycle_status="retired",
+        characteristics=base.characteristics,
+    )
+
+
+def _retired_body(*, action: str = "delete", **overrides: Any) -> dict[str, Any]:
+    body = _create_body(spec_id=RETIRED_VERSION_ID, **overrides)
+    body["productOrderItem"][0]["action"] = action
+    return body
+
+
+def test_delete_item_citing_retired_version_is_accepted(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """PO-4: a disconnect (``delete``) citing a retired version is accepted —
+    201 ``acknowledged``, a ``product_spec_usage`` row and exactly one
+    ``ProductOrderCreateEvent``."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    result = router.handler(_create(_retired_body(action="delete")), None)
+    assert result["statusCode"] == 201
+    resource = _body(result)
+    assert resource["state"] == "acknowledged"
+    # The usage seam row is written for the retired reference as for any one.
+    usage = dsql.tables.get("product_spec_usage", [])
+    assert len(usage) == 1
+    assert str(usage[0]["specification_id"]) == RETIRED_VERSION_ID
+    # Exactly one create event for the order.
+    create_events = [
+        envelope
+        for envelope in publisher.published
+        if envelope["type"] == "galaxy.product-ordering.ProductOrderCreateEvent"
+    ]
+    assert len(create_events) == 1
+    assert create_events[0]["subject"] == resource["id"]
+
+
+def test_modify_item_citing_retired_version_is_accepted_and_retrievable(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """PO-5: a change (``modify``) citing a retired version is accepted — 201
+    and the retired reference is retrievable from the accepted order."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    result = router.handler(_create(_retired_body(action="modify")), None)
+    assert result["statusCode"] == 201
+    resource = _body(result)
+    item = resource["productOrderItem"][0]
+    assert item["action"] == "modify"
+    assert item["product"]["productSpecification"]["id"] == RETIRED_VERSION_ID
+    # The retired reference is retrievable from the stored order.
+    get = router.handler(
+        make_api_event(method="GET", path=f"{COLLECTION}/{resource['id']}"), None
+    )
+    assert get["statusCode"] == 200
+    stored_item = _body(get)["productOrderItem"][0]
+    assert stored_item["action"] == "modify"
+    assert stored_item["product"]["productSpecification"]["id"] == RETIRED_VERSION_ID
+
+
+def test_new_sales_item_citing_retired_version_is_400_nothing_stored(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """PO-6: a new-sales (``add``) citing a retired version is rejected with
+    the reason — 400 naming item, version, state and reason; NOTHING stored
+    (no order, no usage row, no outbox row)."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    result = router.handler(_create(_retired_body(action="add")), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "InvalidInput"
+    message = error["message"]
+    assert "productOrderItem[0]" in message
+    assert RETIRED_VERSION_ID in message
+    assert "which is in state 'retired'" in message
+    assert "not available for new sales" in message
+    assert "(item action 'add')" in message
+    assert dsql.tables.get("product_order", []) == []
+    assert dsql.tables.get("product_spec_usage", []) == []
+    assert dsql.tables.get("product_ordering_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_nochange_item_citing_retired_version_is_rejected(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """PO-7: a ``noChange`` item citing a retired version is rejected with the
+    reason; nothing stored."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    result = router.handler(_create(_retired_body(action="noChange")), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "InvalidInput"
+    assert "which is in state 'retired'" in error["message"]
+    assert "not available for new sales" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+    assert dsql.tables.get("product_spec_usage", []) == []
+    assert dsql.tables.get("product_ordering_outbox", []) == []
+
+
+def test_characteristics_of_retired_version_are_still_validated(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """PO-9: the retired version's stored constraints are still enforced —
+    ``bandwidthMbps`` 5000 > 1000 on an accepted-action item is a 400 naming
+    the item and the characteristic."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    body = _retired_body(action="modify")
+    body["productOrderItem"][0]["product"]["productCharacteristic"][0]["value"] = 5000
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "InvalidInput"
+    assert "productOrderItem[0]" in error["message"]
+    assert "bandwidthMbps" in error["message"]
+    assert dsql.tables.get("product_order", []) == []
+    assert dsql.tables.get("product_ordering_outbox", []) == []
+
+
+def test_one_offending_item_rejects_the_whole_order_no_partial_order(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """PO-8: a mixed order — item[0] ``modify``-retired ∥ item[1]
+    ``add``-retired — is rejected WHOLE: 400 naming ``productOrderItem[1]``
+    and the valid lifecycle item produces no partial order (all-or-nothing;
+    threat model §7(2))."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    body = _retired_body(action="modify", external_id="ext-mixed-1")
+    body["productOrderItem"].append(
+        {
+            "id": "2",
+            "action": "add",  # the offending new-sale item
+            "product": {
+                "@type": "Product",
+                "productSpecification": {
+                    "id": RETIRED_VERSION_ID,
+                    "version": "1",
+                    "@type": "ProductSpecificationRef",
+                },
+                "productCharacteristic": [
+                    {"name": "bandwidthMbps", "valueType": "integer", "value": 200}
+                ],
+            },
+        }
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "InvalidInput"
+    assert "productOrderItem[1]" in error["message"]
+    assert "not available for new sales" in error["message"]
+    # Zero rows anywhere: no order, no usage, no outbox, no event.
+    assert dsql.tables.get("product_order", []) == []
+    assert dsql.tables.get("product_spec_usage", []) == []
+    assert dsql.tables.get("product_ordering_outbox", []) == []
+    assert publisher.published == []
+
+
+def test_revision_modify_onto_retired_version_is_accepted(
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """PO-10: a revision whose ``modify`` item cites a retired version is
+    accepted — 201, references the original order, the original is unchanged
+    apart from the revision relationship."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    original = _seed_order(dsql, state="inProgress", external_id="ext-original-1")
+    body = _retired_body(
+        action="modify",
+        external_id="ext-revision-1",
+        orderRelationship=[{"id": original, "relationshipType": "supplements"}],
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 201
+    revision_id = _body(result)["id"]
+    # The revision references the original order.
+    revision_get = router.handler(
+        make_api_event(method="GET", path=f"{COLLECTION}/{revision_id}"), None
+    )
+    assert any(
+        rel["id"] == original and rel["relationshipType"] == "supplements"
+        for rel in _body(revision_get).get("orderRelationship", [])
+    )
+    # The original is unchanged apart from the revision relationship.
+    original_get = router.handler(
+        make_api_event(method="GET", path=f"{COLLECTION}/{original}"), None
+    )
+    original_body = _body(original_get)
+    assert original_body["state"] == "inProgress"
+    assert any(
+        rel["id"] == revision_id and rel["relationshipType"] == "supplementedBy"
+        for rel in original_body.get("orderRelationship", [])
+    )
+    revisions = dsql.tables.get("product_order_revision", [])
+    assert len(revisions) == 1
+
+
+def test_revision_add_onto_retired_version_is_rejected_original_untouched(
+    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """PO-11: a revision whose NEW item ``add``s onto a retired version is
+    rejected — 400 naming item + state; the original order is untouched
+    (structural: the rejection precedes any write)."""
+    as_caller(CPQ_M2M)
+    _retired_version(catalog)
+    original = _seed_order(dsql, state="inProgress", external_id="ext-original-2")
+    body = _retired_body(
+        action="add",
+        external_id="ext-revision-2",
+        orderRelationship=[{"id": original, "relationshipType": "supplements"}],
+    )
+    result = router.handler(_create(body), None)
+    assert result["statusCode"] == 400
+    error = _body(result)
+    assert error["reason"] == "InvalidInput"
+    assert "productOrderItem[0]" in error["message"]
+    assert "which is in state 'retired'" in error["message"]
+    # The original order is untouched: still the only row, state unchanged,
+    # no revision link, nothing published.
+    assert len(dsql.tables.get("product_order", [])) == 1
+    stored = next(row for row in dsql.tables["product_order"] if row["id"] == original)
+    assert stored["state"] == "inProgress"
+    assert dsql.tables.get("product_order_revision", []) == []
+    assert publisher.published == []
+
+
 def test_missing_required_characteristic_is_400(
     as_caller: Any, dsql: Any, vp: Any, catalog: Any, moto_table: Any
 ) -> None:

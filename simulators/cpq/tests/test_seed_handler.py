@@ -16,8 +16,13 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from cpq_simulator.domain import SEVEN_SCENARIOS
+from cpq_simulator.domain import (
+    SCENARIO_NAMES,
+    SCENARIO_SCRIPTS,
+    validate_scenario_name,
+)
 from cpq_simulator.seed import (
+    LIFECYCLE_DEMO_PRODUCT_SPEC_ID,
     SEED_AGREEMENTS,
     SEED_PHYSICAL_RESOURCE_ID,
     SEED_TEMPLATES,
@@ -67,15 +72,96 @@ def test_create_seeds_everything_and_returns_data(seeded_env: Any) -> None:
     assert out["PhysicalResourceId"] == SEED_PHYSICAL_RESOURCE_ID
     assert out["Data"] == {
         "templatesSeeded": len(SEED_TEMPLATES),
-        "scenariosSeeded": len(SEVEN_SCENARIOS),
+        "scenariosSeeded": len(SCENARIO_SCRIPTS),
         "agreementsSeeded": len(SEED_AGREEMENTS),
         "configCreated": True,
     }
     # The seeded state is actually in the table.
     assert seeded_env.get_config() is not None
     assert len(seeded_env.list_templates()) == len(SEED_TEMPLATES)
-    assert len(seeded_env.list_scenarios()) == len(SEVEN_SCENARIOS)
+    assert len(seeded_env.list_scenarios()) == len(SCENARIO_SCRIPTS)
     assert len(seeded_env.list_agreements()) == len(SEED_AGREEMENTS)
+
+
+def test_lifecycle_templates_and_scenarios_are_seeded(seeded_env: Any) -> None:
+    """The five lifecycle-demo templates + scenarios (allow-retired-versions-
+    for-lifecycle-orders §6.2–§6.3) are get-or-create seeded: the templates
+    cite the lifecycle-demo spec id under the design's actions, the revision
+    pair carries the ``{{relatedOrderId}}`` supplements relationship, and the
+    scenario set grows to twelve."""
+    lambda_handler({"RequestType": "Create"}, None)
+    templates = {t["id"]: t for t in seeded_env.list_templates()}
+    expected = {
+        "tpl-retired-disconnect": "delete",
+        "tpl-retired-change": "modify",
+        "tpl-retired-new-sales": "add",
+        "tpl-retired-revision-modify": "modify",
+        "tpl-retired-revision-add": "add",
+    }
+    for template_id, action in expected.items():
+        template = templates[template_id]
+        order = template["productOrder"]
+        item = order["productOrderItem"][0]
+        assert item["action"] == action
+        assert (
+            item["product"]["productSpecification"]["id"]
+            == LIFECYCLE_DEMO_PRODUCT_SPEC_ID
+        )
+        assert LIFECYCLE_DEMO_PRODUCT_SPEC_ID == (
+            "ee2ff0aa-fe4d-5c52-a316-25bac14436df"
+        )
+        characteristics = item["product"]["productCharacteristic"]
+        assert characteristics == [
+            {"name": "bandwidthMbps", "valueType": "integer", "value": 1000}
+        ]
+        # The delivered template shape: {{externalId}}, Site A/site-a,
+        # customer-a, ba-acme.
+        assert order["externalId"][0]["id"] == "{{externalId}}"
+        assert order["place"] == [
+            {
+                "@type": "GeographicSite",
+                "name": "Site A",
+                "code": "site-a",
+                "status": "active",
+            }
+        ]
+        assert order["relatedParty"][0]["partyOrPartyRole"]["id"] == "customer-a"
+        assert order["billingAccount"]["id"] == "ba-acme"
+        revision = template_id.startswith("tpl-retired-revision")
+        if revision:
+            assert order["orderRelationship"] == [
+                {"id": "{{relatedOrderId}}", "relationshipType": "supplements"}
+            ]
+        else:
+            assert "orderRelationship" not in order
+
+    scenarios = {s["name"]: s for s in seeded_env.list_scenarios()}
+    assert len(scenarios) == 12
+    for name in (
+        "retired-disconnect",
+        "retired-change",
+        "retired-new-sales",
+        "retired-revision",
+        "retired-revision-rejected",
+    ):
+        assert name in scenarios
+        assert (
+            scenarios[name]["templateId"]
+            == {
+                "retired-disconnect": "tpl-retired-disconnect",
+                "retired-change": "tpl-retired-change",
+                "retired-new-sales": "tpl-retired-new-sales",
+                "retired-revision": "tpl-retired-revision-modify",
+                "retired-revision-rejected": "tpl-retired-revision-add",
+            }[name]
+        )
+        assert scenarios[name]["injection"] == {"latencyMs": 0, "failureRate": 0}
+    assert scenarios["retired-revision"]["requiresRelatedOrderId"] is True
+    assert scenarios["retired-revision-rejected"]["requiresRelatedOrderId"] is True
+    # The closed set the config validator accepts is exactly the twelve.
+    assert len(SCENARIO_NAMES) == 12 == len(SCENARIO_SCRIPTS)
+    for name in SCENARIO_NAMES:
+        assert validate_scenario_name(name) == name
 
 
 def test_update_is_idempotent_and_never_overwrites_operator_config(

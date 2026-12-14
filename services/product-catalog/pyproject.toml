@@ -21,6 +21,15 @@ packages = ["src/product_catalog"]
 [tool.mypy]
 strict = true
 
+# Pin the isort first-party classification: from the repo root ruff's src
+# detection does not see src/product_catalog and treats it as third-party,
+# while from this package it is first-party — the two runs then disagree on
+# the import order of every test file (the product-ordering precedent, board
+# m-0190 / m-0649). Config discovery is per-file (ruff walks up from each
+# file), so this applies to both runs.
+[tool.ruff.lint.isort]
+known-first-party = ["product_catalog"]
+
 # These ship no py.typed markers; the library wraps them behind small protocols
 # (same overrides as packages/py-common). aurora_dsql_psycopg is the DSQL
 # connector the seed's _connect() imports lazily (the service-catalog /

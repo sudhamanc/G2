@@ -19,6 +19,13 @@ The deterministic id is the one ``simulators/cpq`` references
 (``uuid5(SEED_NAMESPACE, "product-spec:agreement-demo-bundle")``) and must stay
 in sync — the derivation is recorded in both modules.
 
+The same seed also creates the **lifecycle-demo** spec
+(``LIFECYCLE_DEMO_PRODUCT_SPEC_ID``, change
+allow-retired-versions-for-lifecycle-orders › LLD §6.1): seeded active, the
+demo/smoke retires it through the delivered TMF620 transition, and the CPQ
+simulator's ``retired-*`` templates reference it (keep-in-sync with
+``simulators/cpq/src/cpq_simulator/seed.py``).
+
 The CloudFormation custom-resource handler (:func:`lambda_handler`) runs the
 seed in one transaction on Create/Update and is a no-op on Delete (the rows go
 with the DSQL cluster); the stack wiring is the deploy stage's (devops).
@@ -36,6 +43,7 @@ from galaxy_common.db import Executor
 
 __all__ = [
     "DEMO_PRODUCT_SPEC_ID",
+    "LIFECYCLE_DEMO_PRODUCT_SPEC_ID",
     "SEED_NAMESPACE",
     "lambda_handler",
     "seed",
@@ -58,6 +66,22 @@ DEMO_SPEC_NAME = "product-spec:agreement-demo-bundle"
 #: Deterministic UUIDv5 — ``2649e528-4c24-5fdf-a6b7-995c8d204650``.
 DEMO_PRODUCT_SPEC_ID = str(uuid.uuid5(SEED_NAMESPACE, DEMO_SPEC_NAME))
 
+#: The lifecycle-demo spec (change allow-retired-versions-for-lifecycle-orders,
+#: LLD §6.1): the dedicated spec the CPQ simulator's ``retired-*`` templates
+#: cite. Seeded **active**; the demo/smoke retires it through the delivered
+#: TMF620 transition — never seeded retired. Keep in sync with
+#: ``simulators/cpq/src/cpq_simulator/seed.py``
+#: (``LIFECYCLE_DEMO_PRODUCT_SPEC_ID``) — the derivation
+#: ``uuid5(SEED_NAMESPACE, LIFECYCLE_DEMO_SPEC_NAME)`` is recorded in both.
+LIFECYCLE_DEMO_SPEC_NAME = "product-spec:lifecycle-demo-connectivity"
+
+#: The lifecycle-demo product specification id — deterministic UUIDv5 —
+#: ``ee2ff0aa-fe4d-5c52-a316-25bac14436df`` (the id the contract's
+#: ``retiredNewSalesVersion`` example and the CPQ templates carry).
+LIFECYCLE_DEMO_PRODUCT_SPEC_ID = str(
+    uuid.uuid5(SEED_NAMESPACE, LIFECYCLE_DEMO_SPEC_NAME)
+)
+
 
 def seed_ids() -> dict[str, str]:
     """The deterministic ids (UUIDv5 over fixed names)."""
@@ -65,6 +89,11 @@ def seed_ids() -> dict[str, str]:
         "spec": DEMO_SPEC_NAME,
         "char_bandwidth": "product-characteristic:agreement-demo-bundle:bandwidthMbps",
         "char_ott": "product-characteristic:agreement-demo-bundle:ottSecurity",
+        # The lifecycle-demo spec (LLD §6.1) — same derivation pattern.
+        "lifecycle_spec": LIFECYCLE_DEMO_SPEC_NAME,
+        "lifecycle_char_bandwidth": (
+            "product-characteristic:lifecycle-demo-connectivity:bandwidthMbps"
+        ),
     }
     return {k: str(uuid.uuid5(SEED_NAMESPACE, v)) for k, v in names.items()}
 
@@ -133,6 +162,43 @@ def seed(conn: Executor) -> None:
             0,
             None,
             json.dumps({}),
+        ),
+    )
+    # -- the lifecycle-demo spec (LLD §6.1) ---------------------------------
+    # Seeded **active** at version 1; the demo/smoke retires it through the
+    # delivered TMF620 transition (never seeded retired). One required integer
+    # characteristic with the same constraint shape as the agreement-demo spec
+    # (min 10, max 1000), so the spec scenario "min 10, max 1000, value 5000
+    # rejected" maps 1:1 onto the seeded spec; the CPQ ``retired-*`` templates
+    # submit ``bandwidthMbps: 1000`` (valid).
+    conn.execute(
+        _INSERT_SPEC,
+        (
+            ids["lifecycle_spec"],
+            "lifecycle-demo-dia",
+            "Lifecycle Demo DIA",
+            1,
+            "Enterprise DIA circuit (legacy)",
+            (
+                "Lifecycle-demo product specification the CPQ simulator's "
+                "retired-* templates reference; seeded active and retired "
+                "through the delivered TMF620 transition for the demo "
+                "(allow-retired-versions-for-lifecycle-orders)."
+            ),
+            "active",
+        ),
+    )
+    conn.execute(
+        _INSERT_CHARACTERISTIC,
+        (
+            ids["lifecycle_char_bandwidth"],
+            ids["lifecycle_spec"],
+            "bandwidthMbps",
+            "integer",
+            True,
+            1,
+            1,
+            json.dumps({"minValue": 10, "maxValue": 1000}),
         ),
     )
 

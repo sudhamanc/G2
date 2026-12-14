@@ -15,11 +15,11 @@ import uuid
 from typing import Any
 
 import psycopg
-from conftest import ACTIVE_VERSION_ID
+from conftest import ACTIVE_VERSION_ID, active_version
 from galaxy_common.db import OccExhaustedError
-from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from product_ordering import consumer, repository
+from product_ordering import accept, consumer, repository
 
 
 def _message(
@@ -229,6 +229,99 @@ def test_malformed_body_is_permanent(
     result = _run([record])
     assert result == {"batchItemFailures": []}
     assert any(o["outcome"] == "rejected-permanent" for o in _outcomes(caplog))
+
+
+# ==========================================================================
+# Action-aware version-state rule over the async entry (PO-12;
+# allow-retired-versions-for-lifecycle-orders, task 1.4)
+# ==========================================================================
+
+#: The retired version the fake catalog serves (same shape as the active
+#: fixture — the delivered fake-catalog pattern).
+RETIRED_VERSION_ID = "77777777-7777-4777-8777-877777777777"
+
+
+def _register_retired_version(catalog: Any) -> None:
+    base = active_version()
+    catalog.versions[RETIRED_VERSION_ID] = type(base)(
+        id=RETIRED_VERSION_ID,
+        version="1",
+        lifecycle_status="retired",
+        characteristics=base.characteristics,
+    )
+
+
+def _new_sales_retired_body(external_id: str = "ext-1") -> dict[str, Any]:
+    """The same new-sales-rejected payload as the sync leg: an ``add`` item
+    citing a retired version."""
+    body = _order_body(external_id)
+    body["productOrderItem"][0]["action"] = "add"
+    body["productOrderItem"][0]["product"]["productSpecification"] = {
+        "id": RETIRED_VERSION_ID,
+        "version": "1",
+    }
+    return body
+
+
+def test_async_new_sales_on_retired_version_is_permanent_rejection(
+    dsql: Any, catalog: Any, publisher: Any, caplog: Any
+) -> None:
+    """PO-12: the same new-sales-rejected payload over an SQS record is
+    classified by the delivered ``domain.is_permanent`` path — structured log
+    ``outcome=rejected-permanent`` + the existing metric dimension, message
+    acked (no batch item failure → never redelivered, DLQ untouched), no order
+    created. No new metric, dimension or log field (LLD §11)."""
+    _register_retired_version(catalog)
+    result = _run([_message(_new_sales_retired_body())])
+    assert result == {"batchItemFailures": []}
+    assert dsql.tables.get("product_order", []) == []
+    assert dsql.tables.get("product_spec_usage", []) == []
+    assert dsql.tables.get("product_ordering_outbox", []) == []
+    assert publisher.published == []
+    outcomes = _outcomes(caplog)
+    assert any(o["outcome"] == "rejected-permanent" for o in outcomes)
+    # No transient classification: the message was never reported for
+    # redelivery.
+    assert not any(o["outcome"] == "failed-transient" for o in outcomes)
+
+
+def test_async_identical_resubmission_after_rejection_is_deterministic(
+    dsql: Any, catalog: Any, publisher: Any, caplog: Any
+) -> None:
+    """PO-12 (re-send leg): the identical submission (same ``externalId`` /
+    idempotency key) re-returns the same 400 body deterministically — the
+    failed command did not consume its key — and creates no order."""
+    _register_retired_version(catalog)
+    # Two consumer runs of the identical record: both acked, both rejected.
+    first = _run([_message(_new_sales_retired_body())])
+    second = _run([_message(_new_sales_retired_body())])
+    assert first == {"batchItemFailures": []}
+    assert second == {"batchItemFailures": []}
+    assert dsql.tables.get("product_order", []) == []
+    rejected = [o for o in _outcomes(caplog) if o["outcome"] == "rejected-permanent"]
+    assert len(rejected) == 2
+    # The accept core re-raises the SAME 400-class rejection deterministically
+    # (a failed command does not consume its key): the rendered TMF Error body
+    # is identical on every re-run.
+    body = _new_sales_retired_body()
+
+    def _reject() -> tuple[int, dict[str, Any]]:
+        try:
+            accept.accept_async(
+                body, external_id_attribute="ext-1", correlation_id="c-1"
+            )
+        except TmfApiError as exc:
+            return tmf_error_response(exc)
+        raise AssertionError("expected a permanent 400 rejection")
+
+    status_1, body_1 = _reject()
+    status_2, body_2 = _reject()
+    assert (status_1, body_1) == (status_2, body_2)
+    assert status_1 == 400
+    assert body_1["reason"] == "InvalidInput"
+    assert "which is in state 'retired'" in body_1["message"]
+    assert "not available for new sales" in body_1["message"]
+    assert dsql.tables.get("product_order", []) == []
 
 
 # ==========================================================================

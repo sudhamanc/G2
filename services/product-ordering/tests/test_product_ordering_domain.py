@@ -306,11 +306,14 @@ _ACTIVE_VERSION: dict[str, Any] = {
 }
 
 
-def _validate_item(characteristics: list[Any], spec_version: str | None = "1") -> None:
+def _validate_item(
+    characteristics: list[Any], spec_version: str | None = "1", action: str = "add"
+) -> None:
     domain.validate_item_version(
         item_label="productOrderItem[1]",
         spec_ref={"id": _ACTIVE_VERSION["id"], "version": spec_version},
         version=_ACTIVE_VERSION,
+        action=action,
     )
     domain.validate_characteristics(
         item_label="productOrderItem[1]",
@@ -335,6 +338,7 @@ def test_non_active_version_is_400_naming_the_state() -> None:
             item_label="productOrderItem[1]",
             spec_ref={"id": draft["id"]},
             version=draft,
+            action="add",
         )
     assert excinfo.value.kind is TmfErrorKind.VALIDATION
     assert "draft" in str(excinfo.value.message)
@@ -347,9 +351,126 @@ def test_version_string_mismatch_is_400() -> None:
             item_label="productOrderItem[1]",
             spec_ref={"id": _ACTIVE_VERSION["id"], "version": "2"},
             version=_ACTIVE_VERSION,
+            action="add",
         )
     assert excinfo.value.kind is TmfErrorKind.VALIDATION
     assert "does not exist" in str(excinfo.value.message)
+
+
+# --------------------------------------------------------------------------
+# Action-aware version-state rule (allow-retired-versions-for-lifecycle-orders
+# — the full state × action matrix; LLD §1)
+# --------------------------------------------------------------------------
+
+_ACTIONS = ("add", "modify", "delete", "noChange")
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_active_version_passes_any_action(action: str) -> None:
+    domain.validate_item_version(
+        item_label="productOrderItem[0]",
+        spec_ref={"id": _ACTIVE_VERSION["id"], "version": "1"},
+        version=_ACTIVE_VERSION,
+        action=action,
+    )
+
+
+@pytest.mark.parametrize("action", ("modify", "delete"))
+def test_retired_version_passes_lifecycle_actions(action: str) -> None:
+    """A lifecycle action against the installed base may cite a retired
+    version (the version-string check still applies after the state rule)."""
+    retired = {**_ACTIVE_VERSION, "lifecycle_status": "retired"}
+    domain.validate_item_version(
+        item_label="productOrderItem[0]",
+        spec_ref={"id": retired["id"], "version": "1"},
+        version=retired,
+        action=action,
+    )
+
+
+@pytest.mark.parametrize("action", ("add", "noChange"))
+def test_retired_version_rejects_new_sales_actions_with_the_reason(action: str) -> None:
+    """400 InvalidInput naming item, version, state ``retired`` and the
+    reason; the stable substrings the ops view and tests assert on."""
+    retired = {**_ACTIVE_VERSION, "lifecycle_status": "retired"}
+    with pytest.raises(TmfApiError) as excinfo:
+        domain.validate_item_version(
+            item_label="productOrderItem[1]",
+            spec_ref={"id": retired["id"], "version": "1"},
+            version=retired,
+            action=action,
+        )
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    message = str(excinfo.value.message)
+    assert "productOrderItem[1]" in message
+    assert retired["id"] in message
+    assert "which is in state 'retired'" in message
+    assert "not available for new sales" in message
+    assert f"(item action '{action}')" in message
+    # The rendered message matches the contract example's shape exactly.
+    assert message == (
+        f"productOrderItem[1] references product specification version "
+        f"'{retired['id']}' which is in state 'retired'; retired versions are "
+        f"not available for new sales (item action '{action}')"
+    )
+
+
+@pytest.mark.parametrize("state", ("draft", "test"))
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_draft_and_test_versions_reject_every_action_byte_identically(
+    state: str, action: str
+) -> None:
+    """The relaxation is only for ``retired``: the draft/test message stays
+    byte-identical to the delivered one (the contract's ``nonActiveVersion``
+    example pins it) for **every** action — the delivered branch was not
+    re-worded."""
+    version = {**_ACTIVE_VERSION, "lifecycle_status": state}
+    with pytest.raises(TmfApiError) as excinfo:
+        domain.validate_item_version(
+            item_label="productOrderItem[1]",
+            spec_ref={"id": version["id"], "version": "1"},
+            version=version,
+            action=action,
+        )
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+    assert str(excinfo.value.message) == (
+        f"productOrderItem[1] references product specification version "
+        f"'{version['id']}' which is in state '{state}'; only 'active' "
+        "versions may be referenced"
+    )
+
+
+def test_retired_with_mismatched_version_string_still_rejected() -> None:
+    """retired + modify/delete with a mismatched ``version`` string: the state
+    rule passes, the version-string check still rejects ("…at a version that
+    does not exist")."""
+    retired = {**_ACTIVE_VERSION, "lifecycle_status": "retired"}
+    with pytest.raises(TmfApiError) as excinfo:
+        domain.validate_item_version(
+            item_label="productOrderItem[0]",
+            spec_ref={"id": retired["id"], "version": "2"},
+            version=retired,
+            action="modify",
+        )
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+    assert "does not exist" in str(excinfo.value.message)
+
+
+def test_retired_new_sales_rejection_fires_before_the_version_string_check() -> None:
+    """State/action rule first: retired + add with a mismatched string gets
+    the new-sales rejection (not the version-string one) — either way a 400
+    and nothing stored."""
+    retired = {**_ACTIVE_VERSION, "lifecycle_status": "retired"}
+    with pytest.raises(TmfApiError) as excinfo:
+        domain.validate_item_version(
+            item_label="productOrderItem[0]",
+            spec_ref={"id": retired["id"], "version": "2"},
+            version=retired,
+            action="add",
+        )
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+    assert "not available for new sales" in str(excinfo.value.message)
 
 
 def test_missing_required_characteristic_is_400_naming_it() -> None:

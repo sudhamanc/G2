@@ -369,32 +369,67 @@ def validate_revision_target(original_state: str) -> None:
         )
 
 
+#: The item ``action`` values that are lifecycle actions against the installed
+#: base — the only actions allowed to cite a ``retired`` version (the
+#: action-aware version-state rule; design › Detailed design §1, change
+#: allow-retired-versions-for-lifecycle-orders). The ``action`` is the
+#: accepted item's already-validated closed TMF622 enum (``ItemCreate.action``
+#: — Pydantic v2 at the boundary), so an unknown action never reaches this
+#: predicate (threat model TM-2; R-1 accepted by the factory, m-1578 — the
+#: installed-base validation of ``action`` is roadmap #11's scope).
+_RETIRED_LIFECYCLE_ACTIONS: frozenset[str] = frozenset({"modify", "delete"})
+
+
 def validate_item_version(
     *,
     item_label: str,
     spec_ref: Mapping[str, Any],
     version: Mapping[str, Any],
+    action: str,
 ) -> None:
     """Validate one item's spec reference against the fetched version (§4).
 
     - the version exists (the catalog client maps a 404 to a 400 before this
       call — "does not exist in the published catalog");
-    - ``lifecycleStatus == "active"`` (else 400 naming the version's state);
+    - the **action-aware** version-state rule: ``active`` passes for any
+      action; ``retired`` passes **iff** ``action ∈ {modify, delete}`` (a
+      lifecycle action against the installed base) — else 400 with the reason
+      "retired versions are not available for new sales"; ``draft``/``test``
+      (and any other non-``active``/non-``retired`` state) keep the delivered
+      rejection verbatim for **every** action;
     - the reference's ``version`` string, when present, equals the fetched
       version's version number (else 400 — "at a version that does not
-      exist").
+      exist"). The state/action rule fires **before** the version-string
+      check: a retired reference with a mismatched string on an ``add`` item
+      gets the new-sales rejection.
     """
     lifecycle = str(version.get("lifecycle_status", ""))
     if lifecycle != "active":
-        raise TmfApiError(
-            TmfErrorKind.VALIDATION,
-            reason="InvalidInput",
-            message=(
-                f"{item_label} references product specification version "
-                f"'{version.get('id')}' which is in state '{lifecycle}'; only "
-                "'active' versions may be referenced"
-            ),
-        )
+        if lifecycle == "retired" and action in _RETIRED_LIFECYCLE_ACTIONS:
+            # A lifecycle action against the installed base: the state check
+            # passes; the version-string check still applies below.
+            pass
+        elif lifecycle == "retired":
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=(
+                    f"{item_label} references product specification version "
+                    f"'{version.get('id')}' which is in state 'retired'; "
+                    "retired versions are not available for new sales "
+                    f"(item action '{action}')"
+                ),
+            )
+        else:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=(
+                    f"{item_label} references product specification version "
+                    f"'{version.get('id')}' which is in state '{lifecycle}'; only "
+                    "'active' versions may be referenced"
+                ),
+            )
     referenced = spec_ref.get("version")
     if referenced is not None and str(referenced) != str(version.get("version", "")):
         raise TmfApiError(

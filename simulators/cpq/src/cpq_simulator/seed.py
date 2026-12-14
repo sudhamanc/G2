@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from cpq_simulator.domain import SEVEN_SCENARIOS
+from cpq_simulator.domain import SCENARIO_SCRIPTS
 from cpq_simulator.store import CpqSimulatorStore
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,95 @@ AGREEMENT_DEMO_CUSTOMER_ID = "cust-1"
 #: must reference the seeded UUID, not a slug (deploy-2). Keep in sync with
 #: ``services/product-catalog/src/product_catalog/seed.py``.
 AGREEMENT_DEMO_PRODUCT_SPEC_ID = "2649e528-4c24-5fdf-a6b7-995c8d204650"
+
+#: The lifecycle-demo product specification the ``retired-*`` templates cite
+#: (change allow-retired-versions-for-lifecycle-orders › LLD §6.2): the
+#: deterministic UUIDv5 id of the catalog's lifecycle-demo seed —
+#: ``product_catalog.seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID`` (``uuid5`` of the
+#: seed namespace + ``"product-spec:lifecycle-demo-connectivity"``) — created
+#: **active** at version 1 with the single required ``bandwidthMbps`` integer
+#: characteristic (10–1000). The demo runbook retires it through the delivered
+#: TMF620 transition before the ``retired-*`` legs run. Keep in sync with
+#: ``services/product-catalog/src/product_catalog/seed.py``.
+LIFECYCLE_DEMO_PRODUCT_SPEC_ID = "ee2ff0aa-fe4d-5c52-a316-25bac14436df"
+
+
+def _lifecycle_product(bandwidth: int = 1000) -> dict[str, Any]:
+    """A product on the lifecycle-demo spec — the spec's only characteristic
+    is ``bandwidthMbps`` (integer, required, 10–1000; the templates submit
+    1000, valid)."""
+    return {
+        "@type": "Product",
+        "name": "Enterprise DIA circuit (legacy)",
+        "productSpecification": {
+            "id": LIFECYCLE_DEMO_PRODUCT_SPEC_ID,
+            "version": "1",
+            "@type": "ProductSpecificationRef",
+        },
+        "productCharacteristic": [
+            {"name": "bandwidthMbps", "valueType": "integer", "value": bandwidth},
+        ],
+    }
+
+
+def _lifecycle_order(
+    template_id: str,
+    name: str,
+    description: str,
+    *,
+    action: str,
+    revision: bool = False,
+) -> dict[str, Any]:
+    """One lifecycle-demo template: the delivered template shape (``
+    {{externalId}}`` external id, Site A / ``site-a``, customer ``customer-a``
+    "Acme Enterprises", ``ba-acme``, the delivered templates' requested dates)
+    with an item citing ``LIFECYCLE_DEMO_PRODUCT_SPEC_ID`` (``bandwidthMbps:
+    1000``) under the given ``action``; the two revision templates carry the
+    ``supplements`` ``orderRelationship`` with ``{{relatedOrderId}}``."""
+    product_order: dict[str, Any] = {
+        "@type": "ProductOrder",
+        "category": "enterprise",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": "{{externalId}}",
+            }
+        ],
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": action,
+                "quantity": 1,
+                "product": _lifecycle_product(),
+            }
+        ],
+        "place": [_place("Site A", "site-a")],
+        "relatedParty": [
+            {
+                "role": "customer",
+                "partyOrPartyRole": {
+                    "@type": "PartyRef",
+                    "id": "customer-a",
+                    "name": "Acme Enterprises",
+                },
+            }
+        ],
+        "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+        "requestedStartDate": "2026-12-15T00:00:00Z",
+        "requestedCompletionDate": "2027-01-15T00:00:00Z",
+    }
+    if revision:
+        product_order["orderRelationship"] = [
+            {"id": "{{relatedOrderId}}", "relationshipType": "supplements"}
+        ]
+    return {
+        "id": template_id,
+        "name": name,
+        "description": description,
+        "productOrder": product_order,
+    }
 
 
 def _agreement_reference(agreement_id: str) -> dict[str, str]:
@@ -413,6 +502,45 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
             "requestedCompletionDate": "2027-06-15T00:00:00Z",
         },
     },
+    # -- lifecycle-demo templates (allow-retired-versions-for-lifecycle-orders,
+    # LLD §6.2): five additive entries exercising the retired version's two
+    # legs — accepted lifecycle orders (disconnect/change), the rejected
+    # new-sales order, and the revision pair (modify accepted / add rejected)
+    # against a lifecycle order created in the demo (``{{relatedOrderId}}``;
+    # dedicated templates per the D5 choice — ``tpl-ott-dia-revision`` cites
+    # ``ps-dia``, the wrong version state).
+    "tpl-retired-disconnect": _lifecycle_order(
+        "tpl-retired-disconnect",
+        "Lifecycle demo — disconnect (delete) onto the retired version",
+        "Disconnect order: action delete citing the retired lifecycle-demo version; accepted as a lifecycle order.",
+        action="delete",
+    ),
+    "tpl-retired-change": _lifecycle_order(
+        "tpl-retired-change",
+        "Lifecycle demo — change (modify) onto the retired version",
+        "Change order: action modify citing the retired lifecycle-demo version; accepted as a lifecycle order.",
+        action="modify",
+    ),
+    "tpl-retired-new-sales": _lifecycle_order(
+        "tpl-retired-new-sales",
+        "Lifecycle demo — new sale (add) onto the retired version",
+        "New-sales order: action add citing the retired lifecycle-demo version; rejected 400 naming item/version/state/reason (no retry).",
+        action="add",
+    ),
+    "tpl-retired-revision-modify": _lifecycle_order(
+        "tpl-retired-revision-modify",
+        "Lifecycle demo — revision (modify) onto the retired version",
+        "Revision amending the lifecycle order: action modify citing the retired version; accepted, the original unchanged apart from the revision relationship.",
+        action="modify",
+        revision=True,
+    ),
+    "tpl-retired-revision-add": _lifecycle_order(
+        "tpl-retired-revision-add",
+        "Lifecycle demo — revision (add) onto the retired version",
+        "Revision whose new item action add cites the retired version; rejected 400, the original order untouched.",
+        action="add",
+        revision=True,
+    ),
 }
 
 
@@ -508,7 +636,7 @@ def seed_all(store: CpqSimulatorStore, *, restore_config: bool = False) -> SeedS
             templates_seeded += 1
 
     scenarios_seeded = 0
-    for script in SEVEN_SCENARIOS.values():
+    for script in SCENARIO_SCRIPTS.values():
         item = {
             **CpqSimulatorStore.scenario_key(script.name),
             **script.to_item(),

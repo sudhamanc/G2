@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T17:53:46.779Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-installed-base-read-and-adopt-threat-model-c26c4514-ef9e-4ad7-a91a-66223b42038e",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1640"
+}

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from cpq_simulator.domain import SCENARIO_NAMES, validate_scenario_name
 from cpq_simulator.seed import SEED_TEMPLATES
 
 PUBLIC_TARGET = "https://abc123.execute-api.us-east-2.amazonaws.com"
@@ -290,7 +291,7 @@ def test_budget_guard_rejects_over_budget_config(api: Any) -> None:
     assert "budget" in payload["message"]
 
 
-def test_list_scenarios_returns_the_seven_seeded_scripts(api: Any) -> None:
+def test_list_scenarios_returns_the_twelve_seeded_scripts(api: Any) -> None:
     client, _target, _sqs, _events, _db = api
     status, scenarios, _headers = client.call("GET", "/scenarios")
     assert status == 200
@@ -302,10 +303,24 @@ def test_list_scenarios_returns_the_seven_seeded_scripts(api: Any) -> None:
         "cancellation",
         "slow",
         "downstream-error",
+        # the lifecycle-demo legs (allow-retired-versions-for-lifecycle-orders)
+        "retired-disconnect",
+        "retired-change",
+        "retired-new-sales",
+        "retired-revision",
+        "retired-revision-rejected",
     }
     happy = next(s for s in scenarios if s["name"] == "happy")
     assert happy["templateId"] == "tpl-ott-dia-3site"
     assert happy["injection"] == {"latencyMs": 0, "failureRate": 0}
+    # The revision legs require a related order; the rest do not.
+    retired_rev = next(s for s in scenarios if s["name"] == "retired-revision")
+    assert retired_rev["requiresRelatedOrderId"] is True
+    retired_new = next(s for s in scenarios if s["name"] == "retired-new-sales")
+    assert retired_new["requiresRelatedOrderId"] is False
+    # Every scenario name the config validator accepts is listed here.
+    for name in SCENARIO_NAMES:
+        assert validate_scenario_name(name) == name
 
 
 def test_list_templates_paging_and_headers(api: Any) -> None:

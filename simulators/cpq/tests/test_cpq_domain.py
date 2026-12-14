@@ -13,7 +13,7 @@ from galaxy_common.tmf import TmfApiError
 
 from cpq_simulator.domain import (
     BUDGET_MS,
-    SEVEN_SCENARIOS,
+    SCENARIO_SCRIPTS,
     AttemptOutcome,
     Identity,
     RetryPolicy,
@@ -37,9 +37,11 @@ from cpq_simulator.domain import (
 # ---------------------------------------------------------------------------
 
 
-def test_seven_seeded_scripts_match_the_design_table() -> None:
-    """The seven seeded scripts carry the design §3.1 table's values."""
-    assert set(SEVEN_SCENARIOS) == {
+def test_seeded_scripts_match_the_design_table() -> None:
+    """The seeded scripts carry the design §3.1 table's values — seven
+    delivered + the five lifecycle-demo legs (allow-retired-versions-for-
+    lifecycle-orders §6.3) = twelve."""
+    assert set(SCENARIO_SCRIPTS) == {
         "happy",
         "invalid-payload",
         "duplicate-submission",
@@ -47,30 +49,57 @@ def test_seven_seeded_scripts_match_the_design_table() -> None:
         "cancellation",
         "slow",
         "downstream-error",
+        "retired-disconnect",
+        "retired-change",
+        "retired-new-sales",
+        "retired-revision",
+        "retired-revision-rejected",
     }
-    happy = SEVEN_SCENARIOS["happy"]
+    happy = SCENARIO_SCRIPTS["happy"]
     assert happy.template_id == "tpl-ott-dia-3site"
     assert happy.kind == "order"
     assert happy.identity == "new"
     assert not happy.requires_related_order_id
-    dup = SEVEN_SCENARIOS["duplicate-submission"]
+    dup = SCENARIO_SCRIPTS["duplicate-submission"]
     assert dup.identity == "repeat-last"
-    rev = SEVEN_SCENARIOS["revision"]
+    rev = SCENARIO_SCRIPTS["revision"]
     assert rev.requires_related_order_id and rev.template_id == "tpl-ott-dia-revision"
-    cancel = SEVEN_SCENARIOS["cancellation"]
+    cancel = SCENARIO_SCRIPTS["cancellation"]
     assert cancel.kind == "cancellation" and cancel.template_id == ""
     assert cancel.requires_related_order_id
-    slow = SEVEN_SCENARIOS["slow"]
+    slow = SCENARIO_SCRIPTS["slow"]
     assert slow.injection_latency_ms == 2000 and slow.injection_failure_rate == 0
-    downstream = SEVEN_SCENARIOS["downstream-error"]
+    downstream = SCENARIO_SCRIPTS["downstream-error"]
     assert (
         downstream.injection_latency_ms == 0
         and downstream.injection_failure_rate == 100
     )
 
 
+def test_lifecycle_scripts_match_the_design_table() -> None:
+    """The five lifecycle-demo scenario scripts (§6.3 table): the right
+    templates, all deterministic (latency 0, failure 0 — the rejected legs
+    follow the ``invalid-payload`` precedent: recorded, never retried), the
+    revision pair requiring a related order."""
+    expected = {
+        "retired-disconnect": ("tpl-retired-disconnect", False),
+        "retired-change": ("tpl-retired-change", False),
+        "retired-new-sales": ("tpl-retired-new-sales", False),
+        "retired-revision": ("tpl-retired-revision-modify", True),
+        "retired-revision-rejected": ("tpl-retired-revision-add", True),
+    }
+    for name, (template_id, requires_related) in expected.items():
+        script = SCENARIO_SCRIPTS[name]
+        assert script.template_id == template_id
+        assert script.kind == "order"
+        assert script.identity == "new"
+        assert script.requires_related_order_id is requires_related
+        assert script.injection_latency_ms == 0
+        assert script.injection_failure_rate == 0
+
+
 def test_scenario_script_round_trips_through_its_item_shape() -> None:
-    for script in SEVEN_SCENARIOS.values():
+    for script in SCENARIO_SCRIPTS.values():
         from cpq_simulator.domain import ScenarioScript
 
         assert ScenarioScript.from_item(script.to_item()) == script
@@ -84,11 +113,11 @@ def test_validate_scenario_name_rejects_unknown() -> None:
 
 
 def test_injection_resolution_config_override_wins_else_scenario_default() -> None:
-    slow = SEVEN_SCENARIOS["slow"]
+    slow = SCENARIO_SCRIPTS["slow"]
     assert resolve_injection(None, None, slow) == (2000, 0)
     # config override applies over any scenario (the demo story)
     assert resolve_injection(500, 100, slow) == (500, 100)
-    assert resolve_injection(None, 42, SEVEN_SCENARIOS["happy"]) == (0, 42)
+    assert resolve_injection(None, 42, SCENARIO_SCRIPTS["happy"]) == (0, 42)
 
 
 def test_same_key_gives_identical_outcome_and_different_seed_differs() -> None:
@@ -131,8 +160,8 @@ def test_planned_latency_is_bounded_by_the_configured_value() -> None:
 
 def test_different_templates_get_distinct_identities() -> None:
     """Spec: 'Different templates get distinct identities' (identity branch)."""
-    happy = SEVEN_SCENARIOS["happy"]
-    invalid = SEVEN_SCENARIOS["invalid-payload"]
+    happy = SCENARIO_SCRIPTS["happy"]
+    invalid = SCENARIO_SCRIPTS["invalid-payload"]
     first = resolve_identity(scenario=happy, counter=1, template_id=happy.template_id)
     second = resolve_identity(
         scenario=invalid, counter=1, template_id=invalid.template_id
@@ -144,7 +173,7 @@ def test_different_templates_get_distinct_identities() -> None:
 
 
 def test_explicit_trigger_identity_wins_over_derived() -> None:
-    happy = SEVEN_SCENARIOS["happy"]
+    happy = SCENARIO_SCRIPTS["happy"]
     identity = resolve_identity(
         scenario=happy,
         counter=1,
@@ -157,7 +186,7 @@ def test_explicit_trigger_identity_wins_over_derived() -> None:
 
 def test_duplicate_submission_returns_the_original_result_identity_branch() -> None:
     """Spec: 'Duplicate submission returns the original result' (identity)."""
-    dup = SEVEN_SCENARIOS["duplicate-submission"]
+    dup = SCENARIO_SCRIPTS["duplicate-submission"]
     prior = Identity(
         external_id="cpq-tpl-ott-dia-3site-1",
         idempotency_key="cpq-key-tpl-ott-dia-3site-1",
@@ -169,7 +198,7 @@ def test_duplicate_submission_returns_the_original_result_identity_branch() -> N
 
 
 def test_repeat_last_without_a_prior_submission_is_400() -> None:
-    dup = SEVEN_SCENARIOS["duplicate-submission"]
+    dup = SCENARIO_SCRIPTS["duplicate-submission"]
     with pytest.raises(TmfApiError) as exc:
         resolve_identity(
             scenario=dup, counter=1, template_id=dup.template_id, prior=None

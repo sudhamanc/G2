@@ -27,7 +27,7 @@ __all__ = [
     "IDENTITY_RE",
     "RELATED_ORDER_PLACEHOLDER",
     "SCENARIO_NAMES",
-    "SEVEN_SCENARIOS",
+    "SCENARIO_SCRIPTS",
     "SQS_TARGET_RE",
     "AttemptOutcome",
     "Identity",
@@ -143,9 +143,11 @@ class ScenarioScript:
         )
 
 
-#: The seven seeded scripts (design §3.1 table). Cancellation has no template
-#: (built from ``relatedOrderId`` in code, §3.4).
-SEVEN_SCENARIOS: dict[str, ScenarioScript] = {
+#: The seeded scenario scripts (design §3.1 table; the set grows to twelve
+#: with the lifecycle-demo legs of allow-retired-versions-for-lifecycle-orders
+#: — the constant was ``SEVEN_SCENARIOS`` while seven was true).
+#: Cancellation has no template (built from ``relatedOrderId`` in code, §3.4).
+SCENARIO_SCRIPTS: dict[str, ScenarioScript] = {
     script.name: script
     for script in (
         ScenarioScript(
@@ -218,16 +220,71 @@ SEVEN_SCENARIOS: dict[str, ScenarioScript] = {
             injection_latency_ms=0,
             injection_failure_rate=100,
         ),
+        # -- lifecycle-demo legs (allow-retired-versions-for-lifecycle-orders
+        # §6.3): lifecycle actions against the installed base citing the
+        # lifecycle-demo spec (retired by the demo runbook first). All five
+        # are deterministic (no injection) — the ``invalid-payload`` precedent
+        # for the rejected legs (rejection recorded, never retried).
+        ScenarioScript(
+            name="retired-disconnect",
+            description="Disconnect (action delete) citing the retired lifecycle-demo version; accepted as a lifecycle order (201 acknowledged).",
+            template_id="tpl-retired-disconnect",
+            kind="order",
+            identity="new",
+            requires_related_order_id=False,
+            injection_latency_ms=0,
+            injection_failure_rate=0,
+        ),
+        ScenarioScript(
+            name="retired-change",
+            description="Change (action modify) citing the retired lifecycle-demo version; accepted as a lifecycle order.",
+            template_id="tpl-retired-change",
+            kind="order",
+            identity="new",
+            requires_related_order_id=False,
+            injection_latency_ms=0,
+            injection_failure_rate=0,
+        ),
+        ScenarioScript(
+            name="retired-new-sales",
+            description="New-sale (action add) citing the retired lifecycle-demo version; the target rejects it with the TMF 400 naming item/version/state/reason (recorded, no retry — the invalid-payload precedent).",
+            template_id="tpl-retired-new-sales",
+            kind="order",
+            identity="new",
+            requires_related_order_id=False,
+            injection_latency_ms=0,
+            injection_failure_rate=0,
+        ),
+        ScenarioScript(
+            name="retired-revision",
+            description="Revision (action modify) amending the lifecycle order onto the retired version; accepted, the original unchanged apart from the revision relationship. Run with relatedOrderId = the lifecycle order's id.",
+            template_id="tpl-retired-revision-modify",
+            kind="order",
+            identity="new",
+            requires_related_order_id=True,
+            injection_latency_ms=0,
+            injection_failure_rate=0,
+        ),
+        ScenarioScript(
+            name="retired-revision-rejected",
+            description="Revision whose new item (action add) cites the retired version; rejected 400, the original order untouched. Run with relatedOrderId = the lifecycle order's id.",
+            template_id="tpl-retired-revision-add",
+            kind="order",
+            identity="new",
+            requires_related_order_id=True,
+            injection_latency_ms=0,
+            injection_failure_rate=0,
+        ),
     )
 }
 
 #: The closed set of scenario names (contract enums).
-SCENARIO_NAMES: tuple[str, ...] = tuple(SEVEN_SCENARIOS)
+SCENARIO_NAMES: tuple[str, ...] = tuple(SCENARIO_SCRIPTS)
 
 
 def validate_scenario_name(name: Any) -> str:
-    """A scenario name must be one of the seven seeded scripts (else 400)."""
-    if not isinstance(name, str) or name not in SEVEN_SCENARIOS:
+    """A scenario name must be one of the seeded scripts (else 400)."""
+    if not isinstance(name, str) or name not in SCENARIO_SCRIPTS:
         raise TmfApiError(
             TmfErrorKind.VALIDATION,
             reason="InvalidInput",

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T19:02:09.032Z",
+  "author": "technical-designer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Migration range 0029–0038 is too small: the LLD needs 21 one-statement migration files (3 ALTERs + 8 tables + 10 async indexes) — request 0029–0059 or serialization",
+  "body": "The LLD for add-pm-assignment-and-checklists specifies 21 migration statements for services/project-management/migrations/ (3 ALTERs on delivered tables — folded to the minimum via DSQL's multi-action ALTER grammar, verified against the current user guide — 8 new tables, 10 CREATE INDEX ASYNC files), but the hld-3 allocation gives this change numbers 0029–0038 ONLY: 10 numbers for 21 one-statement-per-file migrations (galaxy_common.db.migrate executes each file in its own transaction; DSQL rule 9 forbids two DDL statements in one). Two changes picking the same number breaks the schema_migrations ledger; running out mid-set blocks the build. This is the m-1530 collision risk in its numeric form — the allocation was made before the LLD counted the statements. ASK: grow this change's range to 0029–0059 (30 numbers; the design specifies logical units M01–M21 in strict order and the build maps them to the final allocation starting at 0029), or re-serialize the four changes' migration writes. Nothing else in the change depends on the numbers; the design already tells build to confirm the allocation before writing files. Ref: openspec/changes/add-pm-assignment-and-checklists/design.md › Detailed design › Migration range note + Data model (M01–M21).\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "services/project-management/migrations"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "lld",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1643"
+}
