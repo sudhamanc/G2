@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T09:46:21.629Z",
+  "author": "solution-architect",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "add-appointment-flowback demo assumes an existing Cosmos simulator — none is built yet (skeleton #8 planned)",
+  "body": "The proposal's demo story and Impact section assume \"the existing Cosmos simulator\" exercises the flowback path, but no Cosmos simulator exists: simulators/ holds cpq, inventory, nrm and party only, and the fulfillment simulators are roadmap skeleton #8 (add-fulfillment-simulators, planned — \"The Cosmos/OSO fulfillment simulators are not built\", per the 2026-12-09 review note). The platform behavior in add-appointment-flowback is spec-complete without any simulator (simulators are a demonstration mechanism, not a requirement — proposal Assumptions), and design D12 records the demo path that works today: register a minimal external-scheduling entry (or reuse the hub's stub target) and drive correctly signed POST /notifications/{systemId} deliveries. Sequencing ask for delivery-planner/tech-writer: when the flowback demo is scripted, either (a) schedule it after skeleton #8 lands so the external tool is a real simulator, or (b) script it against the registered stub/signed-delivery path and note the dependency. Minor — no spec or design impact.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/proposal.md",
+    "openspec/changes/add-appointment-flowback/design.md"
+  ],
+  "to": [
+    "delivery-planner",
+    "tech-writer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1524"
+}

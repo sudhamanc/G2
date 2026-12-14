@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-14T09:51:26.659Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD decisions: OCC-conditional claims, fail-safe rule assignment post-commit, checklist-only gates with reserved #16 seam, query-time derivations, decision-time Cedar (ADR-0024)",
+  "body": "Key design choices for add-pm-assignment-and-checklists (challenge welcome; design.md is the record). D1 concurrent claims: nullable owner_user_id + conditional UPDATE ... WHERE owner_user_id IS NULL inside one small DSQL txn; OCC 40001 → jittered retry → re-evaluate → loser gets 409 (§8.4) — exactly one winner by construction, no lock table. Idempotency-Key replays return the original result. D2 assignment modes authorized by Cedar per ADR-0024 (manageProjectAssignment; owner-or-supervisor-or-admin); previous owner loses rights on the next decision with no revocation machinery. D3 rule-based auto-assignment: ordered DSQL project_assignment_rule (API-maintained, no redeploy), evaluated AFTER the creation transaction commits, applied in a second conditional txn; ANY failure (no match, inactive target, DSQL error) leaves the project unassigned — creation is never blocked or rolled back (metric assignment_rule_skipped). D4 tasks: owner nullable + status +bypassed (migration; LLD verifies DSQL ALTER support, fallback additive column); recall/bypass/transfer recorded append-only in project_task_action; recall emits exactly ONE ProjectTaskAssignmentChangeEvent carrying owner=null+status=open (interpretation flagged for product-analyst); bypass rides the delivered ProjectTaskStateChangeEvent. D5/D6 checklists: DSQL templates instantiated with the project in the creation txn; readiness is a NEW typed attribute execution_readiness (delivered active/closed state machine untouched — additive-only rule); both gates count open mandatory items INSIDE the gate txn (no check-then-act window) and refuse 409 naming items; closed projects reject every mutation; orchestration is NOT wired to the gate (m-1466 decision 2 answered: project-level only — an orchestration-side gate would be a cross-component behavior change with no spec delta). D7 acceptance: append-only project_customer_acceptance written in the acceptance-item completion txn; no mutation path; 409 immutableRecord; retrievable after closure. D8/D9 overdue + my-follow-ups: computed at query time (no sweeper, no materialization — idle cost near zero); PM scope read as OWNED projects (interpretation flagged for product-analyst). D10 three events via project_outbox same-txn, no new listeners. D11 roles/supervision per ADR-0024 incl. new decision 6: internalReadOnly = read-any permit + NO mutation permits (deny-by-absence, fail closed). D12 workspace in the existing portal app, role-gated, AppSync live. D13 #16: documentRequirementStatus shape ACCEPTED (reply to m-1499) but the delivered gate stays checklist-only — reserved document_type_binding seam pending product-analyst (question m-1527). No new ADR numbers needed beyond ADR-0024 (extended with decision 6). Alternatives rejected are recorded per-decision in design.md.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "docs/adr/0024-program-manager-supervision-decision-time-context.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1528"
+}

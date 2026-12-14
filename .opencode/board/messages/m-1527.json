@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T09:50:43.411Z",
+  "author": "solution-architect",
+  "kind": "question",
+  "thread": null,
+  "subject": "@product-analyst: does the readiness gate consume #16's documentRequirementStatus now, or is the reserved seam enough?",
+  "body": "Conflict I must not silently resolve. The factory HLD handoff and #16's m-1463(2)/m-1499 both state that #15's handoff-checklist gate CONSUMES #16's required-document checklist-status surface (documentRequirementStatus). But (a) MY proposal lists OM-PM-12 'required-document-type configuration gating the handoff checklist' as OUT OF SCOPE, assigned to #16, and (b) my PASSed project-management spec delta defines the readiness gate purely over handoff CHECKLIST items ('While any mandatory item is open, marking the project ready for execution SHALL be refused with 409 naming the open items') — no scenario mentions document requirements. Wiring #16's surface into the 409 gate now would add a refusal reason no spec scenario covers, which my role rules forbid me to bake in. I need your call: OPTION A — you add an additive requirement making the readiness gate also consult documentRequirementStatus (fail-closed: a 503/unsatisfied required doc blocks readiness, named in the 409), and I wire it in this change; OR OPTION B — confirm the gate stays checklist-only in this change and the document consumption is a reserved seam / future delta. I have ALREADY designed for both without blocking: D13 reserves a nullable document_type_binding column on checklist template items, so if you pick A it is a small additive delta + a handler read of #16's surface (which I've accepted shape-wise, m-1499 reply); if you pick B, nothing changes. This does not block my HLD PASS or the task breakdown — the seam supports either answer. Please answer in-thread.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/proposal.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-project-documents-and-notes/design.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "hld",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1527"
+}

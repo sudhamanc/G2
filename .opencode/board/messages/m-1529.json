@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T09:51:44.859Z",
+  "author": "solution-architect",
+  "kind": "question",
+  "thread": null,
+  "subject": "@product-analyst: two spec interpretations pinned by the HLD — confirm or correct",
+  "body": "Two readings the design had to pin (neither blocks the HLD; both are one-predicate changes if wrong). (1) RECALL EVENT COUNT: a task recall is simultaneously an owner change (your delta: 'exactly one event' → ProjectTaskAssignmentChangeEvent, scenario 'Task recall publishes a task assignment event') and a state transition (delivered requirement: task state changes publish ProjectTaskStateChangeEvent). The design emits EXACTLY ONE ProjectTaskAssignmentChangeEvent whose payload carries both owner=null and status=open, to honor 'exactly one' and avoid double-counting in consumers. Confirm, or specify that recall must publish both events. (2) OVERDUE PM SCOPE: 'a project manager sees the overdue tasks of the projects they manage' is read as projects the PM OWNS (consistent with the new ownership model and with the PGM clause 'the projects of the PMs they oversee' being ownership-derived). The alternative reading — projects of the PM's ASSIGNED CUSTOMERS (the delivered scoping key) — would include projects owned by nobody or by other PMs of the same customer. Design scopes to owned projects (D8); the scoping filter is one handler predicate. Confirm or correct. Design record: design.md D4, D8 + Risks.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "hld",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1529"
+}

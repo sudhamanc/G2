@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:09:51.231Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md present, validate green; ADR-0024 extended. HLD run a55792bc complete. hld-1/hld-2 → product-analyst (non-blocking); hld-3 (factory) migration-range allocation handled. Next: LLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1532"
+}

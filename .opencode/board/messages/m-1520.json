@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:39:05.155Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: allow-retired-versions-for-lifecycle-orders-lld-2b128eb8-829e-4e6f-8376-9effa9aabb81",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1520"
+}

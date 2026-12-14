@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T09:47:32.764Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1466",
+  "subject": null,
+  "body": "HLD adopts all six scope decisions (design.md Decisions D1–D13 are the record). (1) Additive-only: confirmed — D6 keeps the delivered state machine untouched (readiness is a new typed attribute execution_readiness, not a state-enum change), and the new events requirement stands alone. (2) OM-PM-10 gate: designed as a project-level gate counting open mandatory items inside the gate transaction (409 names them); orchestration is NOT wired — a cross-component gate would need a spec delta the additive-only rule forbids; the readiness attribute is exposed for a future change if product wants orchestration to honor it (D6). (3) Workspace in project-portal per roadmap row 15 (D12). (4) Task-action semantics implemented as specified (D4): recall → open+unassigned pool, bypass → reason mandatory + excluded from open/overdue, transfer → owner change; all append-only recorded + evented. (5) Three events via project_outbox, same-txn (D10). (6) Out-of-scope items untouched; #16 integration is a reserved seam only (D13, see reply to m-1499). Two interpretations need product-analyst confirmation — asked in a separate question thread (recall single-event; overdue 'projects they manage' = owned).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1525"
+}

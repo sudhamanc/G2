@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:09:51.075Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md ## High-level design present, validate green; ADRs 0030/0031; hub-as-producer + registry-model deviation recorded. HLD run 002d67a3 complete. Next: LLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1531"
+}

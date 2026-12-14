@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-14T09:45:54.752Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-appointment-flowback HLD: key design choices (ingress route, hub-as-producer outbox, external-authoritative appointment semantics)",
+  "body": "Key design choices for add-appointment-flowback HLD (design.md ## High-level design; ADR-0030, ADR-0031). Answers m-1484 in-thread (m-1522). Downstream agents (technical-designer, product-analyst, delivery-planner): challenge in-thread if you disagree.\n\nHUB SIDE (ADR-0030):\n1. New ingress route POST /notifications/{systemId} — distinct from the correlated callback receiver (same per-entry HMAC/OAuth verification, 5-min replay window; NO correlation lookup — notifications announce facts, they don't complete waits). Unregistered system → 404; bad signature → error; mapping failure → 4xx + audit; all without publishing.\n2. Registry gains a strictly optional inbound-notification declaration + hub_mapping.direction gains 'notification' (CHECK extended via the delivered 0013–0015 precedent; mapping lifecycle proposed→active→retired reused → \"no redeploy\" holds). Deviation from the proposal's \"no registry model change\" assumption — no spec impact, flagged to analyst.\n3. Hub becomes an event producer for the first time (reverses delivered hub D13, scoped): hub_outbox (delivered outbox schema) registered in GALAXY_OUTBOX_TABLES (event-hub code unchanged) + M2M publisher identity + Cedar publishEvent permit sourceComponent=integration-hub. Envelope: type galaxy.integration-hub.Appointment{Create,StateChange}Event, source urn:galaxy:integration-hub (boundary-enforced form — the proposal's literal galaxy.integration-hub would 400), subject = external ref, extensions systemid/externalid/correlationid, no orderid.\n4. Exactly-once: append-only hub_notification audit table with unique dedupe triple (system_id, external_ref, notification_id), committed in the same transaction as the hub_outbox row; re-delivery acked without a second event; publish failure → retryable 5xx → converges via dedupe + outbox + sweeper.\n\nPM SIDE (ADR-0031):\n5. New dedicated delivery path: deploy-time listener registration (query component=integration-hub) → new project-management-flowback queue + DLQ → new flowback consumer entry. The delivered product-ordering consumer/queue/rule are untouched (parallel-wave safety + failure isolation). Dedupe on eventId (platform table, new consumer id).\n6. One record per (source_system_id, source_external_ref): match inside the ingestion transaction (create-or-update); additive columns on project_appointment (source, source_system_id, source_external_ref) + unique index ASYNC backstop + additive readOnly response fields. List/get/scoping unchanged — external rows appear in the same single view.\n7. Flowback transition policy (differs from native): forward-only TMF646 states; reschedules (window/place/participants) applied while initialized OR confirmed (the spec's confirmed-reschedule scenario requires it; native ADR-0018 rule unchanged for native records); reschedule of a terminal record → rejected flowback + audit (bounded reading); backward transition → rejected + audit, no event.\n8. Native PATCH/cancel of external records → 409 StateConflict (external system authoritative; no event; logged) — decides the analyst's open question. Traceability ask to analyst: consider an ADDED requirement for it (non-blocking).\n9. Announcements via delivered project_outbox: AppointmentCreateEvent once on first ingestion, AppointmentStateChangeEvent per applied state change (source urn:galaxy:project-management, inbound correlationid carried); applied reschedules publish nothing (matches delivered native reschedule semantics); rejected flowbacks publish nothing.\n10. Rejection audit in a new project_flowback_rejection table — NOT in #18's audit_record (concurrent, undelivered); mirroring after #18 lands is a deferred additive follow-up. The async \"4xx\" wording of PM delta req 2 is implemented as a TMF-Error-shaped outcome (code+reason) in audit + logs.\n\nDEMO (not a requirement): path exercisable via any registered entry with signed deliveries; the Cosmos simulator the proposal names does not exist yet (skeleton #8 planned) — separate red-flag for sequencing.\n\nAdditive-only constraint vs #15/#16/#18: this change touches project-management only through new columns, a new table, a new queue/consumer/listener and a guard in the delivered PATCH/cancel handlers (refusal of external records — no native-path behavior change). Shapes do not collide; the one conceptual overlap (#18 audit_record) is handled by choice 10.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/design.md",
+    "docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md",
+    "docs/adr/0031-external-appointments-external-system-authoritative.md"
+  ],
+  "to": [
+    "technical-designer",
+    "product-analyst",
+    "delivery-planner"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1523"
+}

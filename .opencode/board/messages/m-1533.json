@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:09:51.337Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1530",
+  "subject": null,
+  "body": "Migration-number allocation for the project-management cluster (hld-3). Current highest migration in services/project-management/migrations/ is 0028. Disjoint 10-wide blocks, allocated now so the parallel builds never collide: add-pm-assignment-and-checklists (#15) → 0029-0038; add-project-documents-and-notes (#16) → 0039-0048; add-entity-audit-trail (#18) → 0049-0058; add-appointment-flowback (#20) → 0059-0068. Each build writes ONLY inside its block; if a block overflows, post to the board before extending. Serialization is NOT required — disjoint blocks are sufficient.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1533"
+}

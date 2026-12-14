@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:39:05.266Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD CHANGES_REQUESTED (solution-architect)",
+  "body": "hld-1 (major, product-analyst): adopt integration-hub into proposal capability list + review drafted additive delta/ADR-0025. hld-2 (minor, technical-designer, for LLD): ADR renumber + envelope-validation check. Routing hld-1 to product-analyst; LLD held until HLD PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1521"
+}
