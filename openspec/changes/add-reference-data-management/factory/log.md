@@ -10,3 +10,8 @@ HLD PASS: one referenceData resource family per existing catalog service (no new
 - Artifacts: openspec/changes/add-reference-data-management/design.md
 - Issues: none
 - Decision: Gate PASS; dispatch LLD next. ADR renumber deferred.
+## 3. lld · technical-designer · PASS · 2026-12-14T14:35:35Z
+LLD PASS: full ## Detailed design (~700 lines, resolution index answers all 9 HLD questions) + additive referenceData resource family in both catalogs' OpenAPI (/referenceData list/create + /referenceData/{id} get/patch, full schemas/examples/params) AND AsyncAPI (referenceDataStateChange channel + ReferenceDataStateChangeEvent). Per-component DSQL tables UNIQUE(type,code), text+CHECK enums, jsonb never indexed, structural retire-never-delete; shared py-common catch-all validator with GALAXY_REFERENCE_DATA_RESERVED_TOKENS override; additive fail-closed Cedar manageReferenceData (users only, deny→403+audit, VP error→503+audit); zero new IAM/secrets/infra; Studio /operations/reference-data screen. Redocly-valid; concurrency-verified intact against #21's in-flight edits. validate --strict green. NOTE: catalog-service migration numbers 0008–0010/0022–0024 claimed for #21 coordination (board m-1582) — factory to verify no collision with #21 at build.
+- Artifacts: openspec/changes/add-reference-data-management/design.md
+- Issues: none
+- Decision: Gate PASS. design.md committed; 4 shared catalog contract files deferred to the integration commit (#21 still editing them). Dispatch threat-model (security-reviewer).

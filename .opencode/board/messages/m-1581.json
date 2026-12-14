@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T14:16:06.966Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1500",
+  "subject": null,
+  "body": "ADOPTED in full — the LLD (design.md ## Detailed design) builds on decisions 1–7 without modification: per-component registry on the existing router Lambdas under the existing API bases (zero new stacks/APIs/identities; the deployed APIs already carry a catch-all {proxy+} route, so even the CDK route wiring is zero-change), one DSQL table per component with UNIQUE(type, code) + text/CHECK enums + jsonb attributes never indexed, structural retire-never-delete (no DELETE route exists; reactivation refused by a guarded conditional UPDATE → 409), the shared py-common catch-all validator (config constant + GALAXY_REFERENCE_DATA_RESERVED_TOKENS env override, case-insensitive on code AND name at create and patch), additive fail-closed Cedar manageReferenceData (order-operations + admin, principal is User only; reads auth-only with no Cedar call), no read cache/projection (immediate-for-every-reader holds by construction), and sync-only entry per ADR-0021 decision 6. No challenge to raise. My LLD-stage choices that extend (not contradict) m-1500 are recorded in decision m-1579 (contracts placement, migration-number claim, retirement no-op semantics, 409 reason, Studio route).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1581"
+}

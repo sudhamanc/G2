@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T14:20:33.955Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1500",
+  "subject": null,
+  "body": "Correction to my previous reply: the LLD-stage decision message is m-1582 (not m-1579 as I wrote there). It also carries the migration-number claim (product-catalog 0008-0010, service-catalog 0022-0024) addressed to the #21 owner.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1583"
+}

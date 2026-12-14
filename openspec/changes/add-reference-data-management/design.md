@@ -3,8 +3,9 @@
 > **Ownership:** everything in this file up to (but not including)
 > `## Detailed design` — the template sections plus `## High-level design` —
 > is owned by the **solution-architect** (HLD stage). `## Detailed design` is
-> owned by the **technical-designer** (LLD stage) and is intentionally a
-> placeholder listing the questions it must answer.
+> owned by the **technical-designer** (LLD stage) and is complete — it answers
+> every question listed under "For detailed design" (resolution index at the
+> top of the section).
 
 ## Context
 
@@ -615,7 +616,683 @@ The security reviewer builds the threat model from this section.
 
 ## Detailed design
 
-*(placeholder — owned by the technical-designer, LLD stage)*
+> **LLD (technical-designer).** Adopts HLD decisions D1–D10, ADR-0021 and the
+> board m-1500 decisions **in full** — nothing below contradicts the specs or
+> the HLD. Every "For detailed design" question is answered; the resolution
+> index maps Q1–Q9 to the answering subsection.
+
+### Resolution index ("For detailed design" Q1–Q9)
+
+| Q | Question | Answered in |
+|---|---|---|
+| 1 | Retirement mechanics: merge-patch `status` handling, 409 detection order, no-op `status: "active"` | §Data model › State machine; §Contracts (`ReferenceDataUpdate`) |
+| 2 | Code case sensitivity | §Data model › Uniqueness and case sensitivity |
+| 3 | DSQL DDL for both tables | §Data model › Tables |
+| 4 | Cedar policy text + 403/503 audit mapping | §Security and IAM |
+| 5 | OpenAPI fragments + AsyncAPI channels, `fields=` allow-list, header behavior, generation | §Contracts |
+| 6 | Env-var wiring for the reserved-token override + validator unit tests | §Configuration; §Test design hooks |
+| 7 | Studio routes, shared components, invalidation, error states, testids, app-shell decision tree | §UI |
+| 8 | Idempotency wiring for create | §Handlers; §Data model › DynamoDB |
+| 9 | Test plan hooks | §Test design hooks |
+
+### Contracts (Q5)
+
+**Placement — additive edits to the existing per-component contract files,
+not new files.** The proposal's "one new fragment per component" is
+implemented as an additive *fragment of* each component's contract
+(`contracts/openapi/product-catalog.yaml`, `contracts/openapi/service-catalog.yaml`),
+following the delivered precedent (every resource family of a component lives
+in that component's one contract file — e.g. service-catalog already carries
+three families). One deployed HTTP API = one contract file = one generated
+client namespace; a separate fragment file would split the client for no gain.
+Recorded as a board decision for the planner/reviewer to challenge.
+
+**`contracts/openapi/product-catalog.yaml` — added (strictly additive; no
+existing operation, parameter, response or schema is modified):**
+
+- Tag `referenceData`.
+- Paths (server base `/tmf-api/productCatalogManagement/v5`):
+  - `GET /referenceData` — `listReferenceData`: paging (`offset`/`limit` with
+    `X-Total-Count` = **filtered** total, `X-Result-Count`), `fields=`
+    selection, filters `type` (enum `vendor|accessProvider|reasonCode`) and
+    `status` (enum `active|retired`), both exact match and combinable.
+  - `POST /referenceData` — `createReferenceData`: required
+    `Idempotency-Key`; 201 + `Location`; 400 (unknown/missing type naming the
+    value, catch-all naming the offending value, empty/oversized `code`/`name`,
+    create payload carrying `status`, unknown keys, missing key →
+    `MissingIdempotencyKey`), 401, 403, 409 (duplicate `(type, code)` naming
+    the existing entry), 500, 503.
+  - `GET /referenceData/{id}` — `getReferenceData`: 200 / 401 / 404 (unknown
+    **and malformed** ids) / 500. Retired entries readable.
+  - `PATCH /referenceData/{id}` — `patchReferenceData`:
+    `application/merge-patch+json`, optional `Idempotency-Key`; the complete
+    state machine and the 400/404/409 detection order are pinned in the
+    operation description (see §Data model › State machine); 200 / 400 / 401 /
+    403 / 404 / 409 / 500 / 503.
+- Components added: parameters `ReferenceDataId`, `ReferenceDataFields`
+  (top-level allow-list: `id`, `href`, `@type`, `type`, `code`, `name`,
+  `description`, `status`, `attributes`, `createdAt`, `updatedAt`; unknown
+  attribute → 400; nested member names such as `attributes.country` → 400,
+  the delivered service-catalog top-level-only rule), `ReferenceDataTypeFilter`,
+  `ReferenceDataStatusFilter`; responses `ReferenceDataBadRequest`,
+  `ReferenceDataForbidden`, `ReferenceDataNotFound`, `ReferenceDataConflict`
+  (reason `StateConflict` for both 409 cases; examples for every operation);
+  schemas `ReferenceData`, `ReferenceDataCollection`, `ReferenceDataCreate`
+  (closed: `{type, code, name, description, attributes}` — `status` rejected),
+  `ReferenceDataUpdate` (closed: `{name, description, attributes, status}`;
+  `null` values rejected; immutable `type`/`code` rejected). Generic delivered
+  responses (`Unauthorized`, `InternalServerError`, `ServiceUnavailable`) and
+  parameters (`CorrelationId`, `Offset`, `Limit`, `IdempotencyKey`,
+  `IdempotencyKeyOptional`) and headers are reused by `$ref`.
+- Truthfulness edits (descriptions only, no behavior): the `info.description`
+  gains a reference-data bullet and the event sentence now names both events.
+
+**`contracts/openapi/service-catalog.yaml` — the identical family** for types
+`milestoneCode` / `jeopardyCode` under `/tmf-api/serviceCatalogManagement/v5`
+(same operations, components and schemas; type enums and examples use the
+service-catalog types; `ReferenceDataBadRequest` additionally names the
+cross-component case — another component's type such as `reasonCode` — as a
+400). Info edits: "four resource families" + reference-data bullet + the
+events paragraph now covers the fourth event.
+
+**`contracts/asyncapi/product-catalog.yaml` and
+`contracts/asyncapi/service-catalog.yaml` — one new channel each:**
+
+- Channel `referenceDataStateChange` + message
+  `ReferenceDataStateChangeEvent` + operation `publishReferenceDataStateChange`
+  + schema `ReferenceDataStateChange` (`data.event.referenceData` =
+  `{id, type, code, status}` required, `name` optional convenience).
+- Envelope invariants as delivered: CloudEvents 1.0,
+  `type = galaxy.<component>.ReferenceDataStateChangeEvent`,
+  `source = urn:galaxy:<component>`, `subject` = entry id, `datacontenttype =
+  application/json`, `correlationid` extension required, **`orderid` omitted**
+  (the event name contains no `Order` — the hub's order-scoped rule accepts
+  the absence), `data.eventId` == envelope `id`, at-least-once (sweeper),
+  consumers dedupe on `eventId`. Payload references the platform
+  `TmfEventPayload` (`event-hub.yaml`), never redefined.
+- One example per direction (create → `status: active`, retirement →
+  `status: retired`). Info descriptions updated to name both/four events.
+
+**Versioning.** Purely additive operations and schemas — no existing operation,
+field or status code changes, so `info.version` stays `1.0.0` (the API's
+versioning axis is the base-path major `v5`, unchanged). The reference-data
+resources join the existing bases; no new server, host or path prefix.
+
+**Generation.** `packages/api-clients` regenerates from the updated specs
+(`openapi-typescript` + `openapi-fetch`) — the Studio screens and any future
+consumer use **only** generated clients (no hand-written models; AGENTS.md
+§8.1). **Lint:** all four files verified Redocly-clean at LLD time
+(`npx --yes @redocly/cli lint <file>`); the build re-runs lint as a gate.
+
+### Data model (Q1, Q2, Q3)
+
+#### Tables
+
+One table per component, created by the existing migration custom resources
+(one DDL statement per file, `schema_migrations` ledger, DSQL rules §8.4 /
+galaxy-dsql). **Migration-number claim (board decision):** product-catalog
+`0008`–`0010` (current max `0007`), service-catalog `0022`–`0024` (current max
+`0021`). `add-catalog-effective-dates-and-promotion` (#21) plans its catalog
+migrations with `NNNN` placeholders and archives **last** (#28 → #22 → #21),
+so it continues from these numbers when it builds.
+
+`services/product-catalog/migrations/0008_product_reference_data.sql`:
+
+```sql
+-- 0008 — Operational reference-data registry (add-reference-data-management,
+-- design › Data model; ADR-0021 decision 2). One DDL statement per file (DSQL
+-- rule 9). UUID PK via gen_random_uuid(); the type and status enums are
+-- text + CHECK (DSQL has no CREATE TYPE); UNIQUE(type, code) is the
+-- concurrency guard for creation (OM-CAT traceability, requirement
+-- "unique within a type"); every filtered/sorted field (type, status) is a
+-- typed column; attributes is jsonb and is NEVER indexed, filtered or sorted
+-- on (DSQL rule 5 — nothing in the spec filters attributes).
+CREATE TABLE product_catalog_reference_data (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  type         text NOT NULL,
+  code         text NOT NULL CHECK (char_length(code) BETWEEN 1 AND 128),
+  name         text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 256),
+  description  text,
+  status       text NOT NULL DEFAULT 'active',
+  attributes   jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by   text NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_product_reference_data_type_code
+    UNIQUE (type, code),
+  CONSTRAINT ck_product_reference_data_type
+    CHECK (type IN ('vendor', 'accessProvider', 'reasonCode')),
+  CONSTRAINT ck_product_reference_data_status
+    CHECK (status IN ('active', 'retired'))
+);
+```
+
+`0009_idx_product_reference_data_type.sql`:
+`CREATE INDEX ASYNC idx_product_reference_data_type ON product_catalog_reference_data (type);`
+`0010_idx_product_reference_data_status.sql`:
+`CREATE INDEX ASYNC idx_product_reference_data_status ON product_catalog_reference_data (status);`
+
+`services/service-catalog/migrations/0022_service_reference_data.sql` — the
+identical shape with `type IN ('milestoneCode', 'jeopardyCode')` and constraint
+names `uq_sc_reference_data_type_code`, `ck_sc_reference_data_type`,
+`ck_sc_reference_data_status` (the delivered service-catalog `sc_` naming
+convention); `0023`/`0024` — `CREATE INDEX ASYNC idx_sc_reference_data_type /
+idx_sc_reference_data_status ON service_catalog_reference_data (type/status)`.
+
+Notes: `created_by` is the caller's `sub` (audit; the HLD data-ownership row
+"timestamps + created-by"). No `row_version` column — entries are
+low-contention single-row updates and OCC retry plus the guarded retirement
+update make it unnecessary (the delivered `row_version` exists for hot pattern
+content, a different profile). No `TRUNCATE`, no temp tables, no `CREATE TYPE`,
+no sequences. Parameterized SQL only; identifiers are module constants.
+
+#### Uniqueness and case sensitivity (Q2)
+
+`UNIQUE (type, code)` on `text` columns is **exact and case-sensitive** by
+construction — no normalization (no lowercasing, no trimming of stored values)
+is applied anywhere: `ACME` and `acme` are distinct codes and both are
+accepted under one type. This satisfies every spec scenario (the deltas never
+require case folding) and is pinned in the OpenAPI descriptions and contract
+tests (a create pair differing only in case must both return 201). The
+**catch-all check is deliberately the opposite rule** — case-*insensitive*
+token matching per the spec (OM-CAT-19); the two rules are independent and
+neither substitutes for the other. Uniqueness holds **irrespective of status**
+(the constraint does not mention `status`), so a retired code can never be
+reused; the same `code` under a different type is accepted (the unique pair,
+not the code alone, is guarded).
+
+#### State machine (Q1)
+
+```
+            create (always)
+               ───────────▶ active ──────────▶ retired
+                              │   PATCH {status: retired}    (no path back)
+                              │     200 + one event
+               active ◀───────┘  PATCH {status: active} on active: 200 no-op, no event
+                                 PATCH {status: retired} on retired: 200 no-op, no event
+                                 PATCH {status: active} on retired: 409 StateConflict
+```
+
+- **Retirement mechanics.** `PATCH {status: "retired"}` on an active entry:
+  one guarded conditional update
+  `UPDATE … SET status = 'retired', updated_at = now() WHERE id = %s AND status = 'active'`
+  **plus the outbox row in the same DSQL transaction**; rowcount 1 → 200 +
+  exactly one `ReferenceDataStateChangeEvent`. Rowcount 0 → reload: the row is
+  `retired` (a concurrent retirement or a re-application) → **200 no-op, no
+  second event** (the first request already published it). The guard makes the
+  race effect-free by construction.
+- **Reactivation.** `PATCH {status: "active"}` on a retired entry is detected
+  from the loaded row **before any update** → 409 `StateConflict`, state
+  unchanged, no event. There is **no DELETE route in the contract or the
+  router at all** — retire-never-delete is structural (ADR-0021 decision 2).
+- **No-op `status: "active"` on an active entry → 200, no event** (pinned
+  choice). Rationale: the command is idempotent by domain design — the same
+  posture the delivered contracts take for state-idempotent commands
+  ("re-applying the same lifecycle state … has no further effect"); a 409
+  would break harmless client retries. Every delta scenario stays green: the
+  deltas pin only `active → retired` = 200 and `retired → active` = 409.
+  `retired → retired` follows the same no-op rule (200, no event).
+- **Detection order for PATCH (pinned).** (1) closed key allow-list / `null`
+  values → 400 `InvalidInput` naming the key; (2) immutable `type`/`code`
+  present → 400 (a payload-validity fault in **every** state); (3) new `name`
+  a reserved catch-all token (case-insensitive) → 400 naming the value;
+  (4) entry lookup → 404; (5) `status` transition rules → 409. Payload
+  validity therefore precedes state evaluation: a patch carrying both `code`
+  and `status: "active"` on a retired entry is a **400** (step 2 wins over
+  step 5). Content patches (`name`/`description`/`attributes` only) publish
+  **no event** — the spec ties events to create and retirement only.
+- **Create never accepts `status`** (closed payload; carrying it → 400 naming
+  the key) — entries always start `active`, mirroring the delivered
+  "create never accepts `lifecycleStatus`" convention.
+
+#### Outbox rows (delivered tables — zero schema/registry change)
+
+Each successful create and retirement writes its outbox row **in the same DSQL
+transaction** as the change, into the already-sweeper-registered tables
+`product_catalog_outbox` / `service_catalog_outbox` (py-common `OUTBOX_DDL`
+shape: `id` uuid == envelope `eventId`, `aggregate_id` = entry id,
+`event_type = 'ReferenceDataStateChangeEvent'`, `payload` jsonb = the full
+CloudEvents envelope, `created_at`, `published_at` NULL until published).
+`OutboxWriter.write` runs `assert_no_secrets` on the full envelope before the
+row is written (fail closed); `HubPublisher.publish` runs right after commit
+with the component's existing M2M token and marks the row published with a
+conditional `UPDATE … WHERE published_at IS NULL` (publisher/sweeper races are
+effect-free). Publish failure never affects the API response; the registered
+sweeper republishes rows unpublished past 60 s — at-least-once, consumers
+dedupe on `eventId`. **No hub change, no `GALAXY_OUTBOX_TABLES` change, no
+new event type source.**
+
+#### DynamoDB (Q8)
+
+**No new DynamoDB table.** Creation rides the delivered shared
+`galaxy-idempotency` table through `tmf_handler`'s `IdempotencySpec`:
+
+- Effective key `{handler}#{principal}#{sha256(Idempotency-Key)}` (delivered
+  `build_effective_key`) — handler-scoped to the component, **principal-scoped**
+  (two callers with the same key value get independent records), bounded value.
+- Retention/TTL: the delivered 24 h expiry (`_EXPIRES_AFTER_SECONDS`, TTL
+  attribute on the shared table) — no TTL design work.
+- **Failure does not consume the key**: the delivered handler records the
+  result only for a committed command; a 400/403/409/5xx leaves no record, so
+  a corrected re-submission with the same key executes. A duplicate key whose
+  original **succeeded** returns the original status and body (same resource
+  id) and creates exactly one entry.
+- The `UNIQUE (type, code)` guard is the backstop against double writes across
+  *different* keys (a second create with a different key and the same pair →
+  409).
+- PATCH/GET carry no idempotency requirement (PATCH: optional key — the
+  command is state-idempotent by design; GET: read-only methods are never
+  idempotency-wrapped, delivered rule).
+
+**Callback correlation:** N/A — this change has no callback surface (no
+external system ever calls the platform; the only inbound edge is the REST API).
+
+#### OCC hot spots
+
+None specific to this resource. There is no shared aggregate row (unlike the
+plan coordinator's plan row): entries are independent rows. Concurrency
+profiles:
+
+- **Concurrent creates, same `(type, code)`, different keys:** the `UNIQUE`
+  constraint is the arbiter — one INSERT commits, the other fails with a
+  unique violation (SQLSTATE `23505`), mapped deterministically to **409
+  naming the existing entry** (reload by `(type, code)` for the message). This
+  is not an OCC retry — the constraint makes exactly one winner.
+- **Concurrent patches to one entry:** whole-transaction OCC retry via
+  `galaxy_common.db.transaction` (SQLSTATE `40001` / DSQL `OC000`, jittered
+  exponential backoff, ≤ 5 attempts — §8.4), re-evaluating the loaded row
+  after retry (a reactivation that raced into `retired` still ends in 409).
+- **Concurrent retire vs retire:** the guarded conditional update (above) —
+  effect-free by construction, no retry needed.
+- Transactions stay small and short: one INSERT (+ outbox row) or one guarded
+  UPDATE (+ outbox row) per command; no multi-row spans.
+
+### Workflows
+
+**There are no durable functions in this change — zero executions.** The
+registry is plain request/response data maintenance inside the existing
+event-driven router Lambdas; AGENTS.md §2.2 (plan items as durable executions)
+applies to order fulfillment only, and the HLD NFR section already rules out
+execution-lifetime concerns. The pinned non-applicability, explicitly:
+
+- **Callbacks (`wait_for_callback`):** none — no external system ever completes
+  a platform wait; the API is request/response.
+- **Wait-for-condition polling:** none (nothing to poll; no external system).
+- **Per-step retry policy:** N/A for durable steps. The handler-side retry
+  surface is exactly: DSQL OCC retry (delivered `transaction`, §8.4) and
+  idempotency replay. Retry ownership stays layered (AGENTS.md §2.4): the
+  outbox sweeper owns event-redelivery retries; nothing retries in two layers.
+- **Compensation (saga):** N/A — every mutation is a single small transaction
+  (row + outbox row commit atomically); there is no multi-system work to
+  compensate. A failed publish is *not* compensated — the sweeper republishes
+  (the committed change is the source of truth).
+- **PONR:** N/A (no plan items). The closest analogue — the retirement point
+  after which an entry cannot be reactivated — is the state machine in §Data
+  model, enforced structurally (no UPDATE path back to `active` exists).
+- **Jeopardy timers:** N/A. **1-year rollover guard:** N/A (no executions —
+  nothing approaches the durable limit). **Invocation type / qualified alias:**
+  N/A — the existing router Lambdas keep their existing invocations (API
+  Gateway proxy); no alias, version or execution-lifetime change.
+- **Coordinator logic / plan-item eligibility:** N/A.
+
+The "workflow" this change does have is the **handler transaction flow**
+(§Handlers) plus the **async outbox → hub → bus → listener** propagation
+(HLD Flow 2), with the sweeper as the recovery path.
+
+### Handlers
+
+**Router dispatch (both components, additive).** The deployed HTTP APIs carry
+one catch-all proxy route (`{API_BASE}/{proxy+}`, ANY) wired to the single
+router Lambda — **zero CDK route/integration changes**. Each router's
+first-segment dispatch gains `referenceData` alongside its existing families
+(product-catalog: `productSpecification`; service-catalog:
+`serviceSpecification`/`decompositionRule`/`fulfillmentPattern`/
+`decompositionEvaluation`); an unmatched segment still answers the delivered
+TMF-shaped 404. The `X-Correlation-Id` bound (TM-03) is enforced by the
+existing dispatch pre-check unchanged.
+
+**New route module per component** — `services/product-catalog/src/product_catalog/reference_data.py`
+and `services/service-catalog/src/service_catalog/reference_data.py` (thin
+handlers over a domain service, AGENTS.md §8.5):
+
+| Route | `tmf_handler` name | Auth | Idempotency | Domain call → output | Events |
+|---|---|---|---|---|---|
+| `GET /referenceData` | `referenceData.list` | token only | — (GET never wrapped) | `list_entries(offset, limit, type?, status?)` → page + `X-Total-Count` (filtered total) / `X-Result-Count` | none |
+| `POST /referenceData` | `referenceData.create` | token + Cedar `manageReferenceData` | `IdempotencySpec(required=True)` | `create_entry(body)` → 201 resource + `Location` | exactly one per success |
+| `GET /referenceData/{id}` | `referenceData.item` (GET branch) | token only | — | `get_entry(id)` → resource or 404 | none |
+| `PATCH /referenceData/{id}` | `referenceData.item` (PATCH branch) | token + Cedar | `IdempotencySpec(required=False)` | `patch_entry(id, merge_patch)` → updated resource or 400/404/409 | exactly one per retirement |
+
+The `/{id}` handler follows the delivered `item_handler` pattern (one handler,
+method-branched business function): the GET branch performs **no** Cedar call
+(reads are auth-only, D5); the PATCH branch authorizes **before** any load
+(the path id needs no DB read — the delivered sr-1 ordering). Each `tmf_handler`
+gets `auth=auth_config()` (required-by-default, handler-side auth so 401s keep
+the TMF `Error` body — the delivered pattern).
+
+**Create flow (pinned order).** (1) boundary parse — Pydantic v2 closed model
+(`{type, code, name, description, attributes}`; unknown key → 400 naming the
+key, including `status`/`id`/`href`/timestamps; required `type`/`code`/`name`;
+lengths per contract); (2) `type` ∈ the component's fixed tuple
+(`REFERENCE_DATA_TYPES = ("vendor", "accessProvider", "reasonCode")` /
+`("milestoneCode", "jeopardyCode")`) — unknown **or missing** → 400 naming the
+offending value; (3) `code`/`name` non-empty and within bounds → 400;
+(4) shared catch-all validator on `code` then `name` (case-insensitive) → 400
+naming the offending value; (5) one DSQL transaction: `INSERT` (status
+`active`, `created_by` = caller `sub`) **+ `OutboxWriter.write`** (event spec
+`EventSpec(component, "ReferenceDataStateChangeEvent", subject=entry id,
+event={"referenceData": {id, type, code, name, status}}, order_id=None)`);
+unique violation → reload the existing pair → 409 `StateConflict` naming it;
+(6) after commit: `HubPublisher.publish` (never raises — log + metric on
+failure, response unaffected), conditional mark-published. Nothing is stored
+and no event exists on any rejection path.
+
+**Patch flow (pinned order).** auth + Cedar → closed allow-list / `null` check
+(400) → immutable `type`/`code` check (400) → catch-all check on the new `name`
+(400) → load (404) → status rules or content update (§Data model › State
+machine; the retirement UPDATE is guarded and carries the outbox row in the
+same transaction) → commit → publish on retirement only. Whole transaction
+wrapped in the delivered OCC retry.
+
+**Shared py-common module (Q6).** New `packages/py-common/src/galaxy_common/reference_data.py`:
+
+- `RESERVED_CATCHALL_TOKENS` — the frozen default list (casefolded):
+  `generic, unknown, n/a, none, other, misc, tbd, various, multiple, all, default`.
+- `reserved_tokens()` — reads the env override
+  `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` (comma-separated; each token
+  casefolded and whitespace-trimmed) on **every call** (low-volume admin
+  path; makes the override testable without module reload), falling back to
+  the constant when unset/empty.
+- `assert_entry_values_ok(code, name)` — case-insensitive membership check on
+  both fields; raises `TmfApiError(VALIDATION, reason="InvalidInput",
+  message naming the offending value)` — the same error primitive the delivered
+  domain validators raise, so the handler stays a thin mapper.
+- `REFERENCE_STATUS_TRANSITIONS` + `next_status(current, requested)` — the
+  state machine of §Data model as a pure function (unit-testable without DB).
+
+Both components import the same module, so OM-CAT-19 enforcement is literally
+one rule in two places. The type tuples stay **per component** (each service
+owns its fixed set; the table `CHECK` constraints are the database-level
+backstop). The list is deliberately not API-maintainable (ADR-0021 decision 3
+— circularity).
+
+**Query shaping (both lists).** Delivered `parse_paging` / `parse_fields` /
+`apply_fields_one` reuse: schema-violating or empty `offset=`/`limit=` → 400
+(no silent clamping); `fields=` top-level allow-list, unknown attribute → 400;
+filters exact-match, combined with AND; `X-Total-Count` = the filtered total
+(`SELECT count(*)` with the same predicate), `X-Result-Count` = page size.
+Malformed (non-UUID) path id → 404 (the delivered `uuid_or_404` — no resource
+at that id; no information leak).
+
+### Integration
+
+**None — there is no external integration in this change.** No connector type,
+no transport, no mapping template, no simulator scenario, no callback receiver,
+no registry row: the registry has no external system behind it (proposal
+scope; HLD Integration table row "External systems — None"). The only
+outbound edges are the delivered platform ones, reused as-is:
+
+- **Hub publish boundary** — `POST /tmf-api/event/v4/publish` after commit with
+  each component's existing dedicated M2M client (ADR-0001/0003/0004 — no new
+  identity, no new secret); failure absorbed by the sweeper.
+- **Hub outbox sweeper** — already registered for both outbox tables; zero
+  change.
+- **Cognito JWKS / Verified Permissions** — delivered authN/authZ paths.
+
+No caller-supplied URL is ever fetched — there is no SSRF surface (the only
+outbound URL is the fixed hub publish endpoint from stack config).
+
+### MCP and agents
+
+**None in this change** (proposal scope; no agent calls any tool, so no tool
+names, guardrails or eval cases ship). The seam for future consumers: each
+component's `referenceData` operations in the OpenAPI contracts are kept
+strictly TMF630-conformant and are the future AgentCore Gateway tool surface —
+the `catalog-design` agent would expose product-catalog types, an
+orchestration/fallout agent would read `jeopardyCode` (roadmap #14), with no
+rework. Consumers that *validate* references at point of use are separate
+future changes (roadmap #6, #14) — this change delivers and governs the
+registry only.
+
+### UI (Q7)
+
+**Apps:** Galaxy Studio only — no Project Portal change.
+
+**Route (pinned):** `/operations/reference-data` — one screen, a component
+segmented control (`product-catalog` | `service-catalog`) switching the type
+enum, the generated client and the API base. One **shared** screen component
+parameterized by component (the HLD's open question "share one list component"
+— answer: yes, one implementation, two component scopes; the two type sets are
+the only difference). Rationale: the maintenance workflow is identical, the
+role gate is identical, and the showcase gains nothing from duplicated screens.
+
+**App-shell decision tree (Risks mitigation, pinned):** at build time, if
+`apps/studio` is still absent → land a **minimal studio shell** (Vite + React
+19 + TanStack Router/Query + the `packages/ui-kit` design tokens + Cognito
+PKCE with in-memory tokens + a minimal authenticated app frame) containing
+**only**: the auth guard + login redirect, `/operations/reference-data`, and a
+404 route — nothing pre-built for other Studio areas. If a parallel change
+landed the full shell first → add the route to the existing router and skip
+the scaffold (the screens are simply routes). The planner resolves which
+branch applies at build time; both branches keep this change's footprint at
+the reference-data routes.
+
+**Components (`packages/ui-kit` + studio-local):**
+
+- `DataTable` — the list (columns: type, code, name, status, updated; row
+  actions edit / retire). Virtualization not needed at registry scale.
+- `StatusBadge` — `active` → success tone (green) **with icon + label**;
+  `retired` → neutral/gray with icon + label (status never by color alone).
+- `ConfirmAction` — retirement confirmation dialog stating the irreversibility
+  ("retired entries cannot be reactivated").
+- Create/edit dialog: typed fields (type select restricted to the component's
+  fixed types, code, name, description) + `JsonEditor` for `attributes`
+  (typed key-value JSON; value shapes preserved, never schema-checked per type
+  — the HLD Open Question's pinned answer: preservation + typed-storage
+  validation only).
+- `EmptyState` (with the create CTA), `ErrorState` (retry + correlation id).
+
+**States (galaxy-ui quality bar):** loading skeleton on the list; empty state;
+error state with retry and the request's correlation id; **permission-denied
+state** — create/edit/retire affordances are hidden/disabled from
+`cognito:groups` (order-operations/admin), and a server 403 still renders the
+TMF error message (the UI mirrors Cedar but is never the enforcement point).
+**Validation feedback:** the server's TMF 400 message (e.g. the catch-all
+rejection naming the reserved value) renders in the form's error banner and
+the list's error state — the spec's "UI surfaces the catch-all rejection"
+scenario is the server message, not a client-side rule.
+
+**Data + live updates:** generated api-client + TanStack Query only. Mutations
+(`useMutation`) invalidate the list query on success — **no AppSync Events
+channel is required** (D6/D10: there is no server-side cache to invalidate;
+the events exist for external consumers). No polling. Demo/test data comes
+from the API (entries created through the screens), never hard-coded.
+
+**`data-testid` conventions (Playwright):** `reference-data-screen`,
+`reference-data-component-toggle`, `reference-data-component-product`,
+`reference-data-component-service`, `reference-data-list`,
+`reference-data-row-{id}`, `reference-data-status-{id}`,
+`reference-data-create-button`, `reference-data-form-dialog`,
+`reference-data-field-type|code|name|description|attributes`,
+`reference-data-submit`, `reference-data-error-banner`,
+`reference-data-edit-{id}`, `reference-data-retire-{id}`,
+`reference-data-confirm-retire`, `reference-data-empty-state`,
+`reference-data-permission-note`.
+
+### Security and IAM (Q4)
+
+**Cedar — one additive fail-closed action per catalog stack.** Two new
+`verifiedpermissions.CfnPolicy` resources in the **existing** policy store
+(`GalaxyIdentity::Action` namespace; `name/`-prefixed VP names per the
+delivered ICA fix), one per catalog stack, following the delivered
+`name/catalogManagerManageProductSpecification` naming precedent and the
+inventory-sync `manageInventoryAssignment` statement shape:
+
+- `name/productCatalogManageReferenceData` (Galaxy-dev-ProductCatalog stack)
+- `name/serviceCatalogManageReferenceData` (Galaxy-dev-ServiceCatalog stack)
+
+Identical statement text (the action entity type is shared; VP is
+allow-only, so two permits compose safely and each stack owns its own policy
+resource):
+
+```cedar
+permit(principal, action == GalaxyIdentity::Action::"manageReferenceData", resource)
+when { principal is User && (principal.roles.contains("admin")
+     || principal.roles.contains("order-operations")) };
+```
+
+- `principal is User` **only** — a machine (Client) principal has no `roles`
+  attribute, so the type guard short-circuits the roles lookup and fails
+  closed instead of erroring (the delivered ICA-08 pattern): **no M2M system
+  client can ever mutate the registry**. Publishing keeps using each
+  component's existing publish-binding policy (unchanged).
+- `order-operations` is the already-seeded role (no role seed, no Cognito
+  group change); `admin` is also covered by the delivered `adminFullAccess`
+  blanket — naming it documents the intent (the inventory-sync precedent).
+- **Decision path:** every mutation handler calls the delivered
+  `galaxy_common.policy.authorize` before any work (components never
+  hand-assemble Cedar requests). deny → **403 `Forbidden` + `denied` audit
+  entry**; VP timeout/throttling/error → **503 `PolicyServiceUnavailable` +
+  `failed` audit entry, fail closed — never a silent allow** (TM-05: an audit
+  write failure propagates as a contained 500 and the request *stays denied*).
+- **Reads: no Cedar call at all** (D5 — auth-only; there is no
+  customer-scoping dimension, product-catalog D8 rationale; the spec's read
+  requirement is "any authenticated caller"). No read audit.
+- **Build-stage verification (the m-0015 lesson — moto cannot prove Cedar):**
+  deploy smoke must show order-operations ACCEPTED on a mutation, a
+  customer-project-manager user denied 403, and a **system client** denied on
+  a mutation; the test-only `GALAXY_POLICY_FORCE_FAIL=true` toggle pins the
+  503 fail-closed path.
+
+**IAM — zero new grants, zero new roles.** The new routes ride the existing
+router Lambdas and their existing execution roles:
+
+- DSQL: the delivered cluster-level connect grants cover the new tables in the
+  **same database** (grants are not per-table); the migration custom resource
+  applies the DDL with the existing DSQL admin-role grant.
+- Idempotency: the existing `galaxy-idempotency` grants (all five verbs —
+  `GetItem`/`PutItem`/`UpdateItem`/`ConditionCheckItem`/`DeleteItem`, the
+  m-0928/m-0015 shared-gateway lesson; delivered, unchanged).
+- Verified Permissions `IsAuthorized`, hub publish binding (M2M token +
+  Secrets Manager read), CloudWatch/X-Ray: all delivered.
+- No new stack, no new HTTP API, no new Lambda, no new queue, no new schedule,
+  no new secret, no new wildcard ARN; `cdk-nag` clean with no new
+  acknowledgments; Cognito, policy store, outbox sweeper registry,
+  ComponentIdentities and EventHub all unchanged.
+
+**Secrets:** none new — publishing reuses each component's existing Secrets
+Manager M2M secret (resolved at runtime, in memory only). `OutboxWriter`
+runs `assert_no_secrets` on the full envelope before any row is written
+(fail closed); reference-data payloads are structurally incapable of carrying
+credentials (typed fields + `attributes` JSON, both guarded).
+
+**Callback authentication:** N/A — no callback surface exists.
+
+**Input validation:** Pydantic v2 closed models at every boundary (create and
+merge-patch; unknown keys → 400 naming the key; **explicit `null` values →
+400**, consistent with the m-1366 ruling's strict closed-payload posture);
+fixed-type check; catch-all validator; `X-Correlation-Id` bounded per each
+component's delivered rule (product-catalog ≤ 128 chars; service-catalog
+`^[A-Za-z0-9._-]{1,64}$`); `Idempotency-Key` required on create (absent → 400
+`MissingIdempotencyKey`); parameterized SQL only; no caller-supplied URL
+fetches. Trust boundaries and the rest of the security posture are as pinned
+in the HLD Security section (handler-side auth so 401s keep the TMF `Error`
+body; no gateway authorizer).
+
+### Configuration
+
+- **New environment variable (additive, both router Lambdas, via each
+  catalog stack's existing function env):**
+  `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` — optional comma-separated override
+  of the reserved catch-all list; each token casefolded and whitespace-trimmed
+  on read; unset/empty → the `py-common` default constant
+  (`RESERVED_CATCHALL_TOKENS`, §Handlers). Read per validation call, so tuning
+  the list is an env change (no code release) — the D3 config seam. Malformed
+  entries (empty after trim) are ignored, never fatal.
+- **No new SSM parameters, no feature flags, no new stack outputs.** All
+  existing env of both stacks is unchanged.
+- The reserved-token list is deliberately **not** API-maintainable and **not**
+  a table (ADR-0021 decision 3): operations editing the rule through the
+  registry the rule governs would be circular; tuning it is governance config.
+
+### Error model
+
+Every failure is a TMF-shaped `Error` (`code`, `reason` non-empty; `message`,
+`status`, `referenceError`, `@type` optional). There are **no downstream
+systems to map** — the only external dependencies are Cognito (authN),
+Verified Permissions (authZ) and DSQL, and their failures map as follows:
+
+| Situation | Status | `reason` | Notes |
+|---|---|---|---|
+| Missing / invalid / expired / wrong-type token, bad audience | 401 | `Unauthorized` (delivered sub-reasons `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`) | every route, read and write alike |
+| Cedar explicit deny on a mutation | 403 | `Forbidden` | + `denied` audit; nothing changed, no event |
+| Verified Permissions error/timeout on a mutation | 503 | `PolicyServiceUnavailable` | **fail closed** + `failed` audit; never a silent allow |
+| Unknown or missing `type` on create | 400 | `InvalidInput` | message names the offending value |
+| `code`/`name` a reserved catch-all token (case-insensitive), create or patch | 400 | `InvalidInput` | message names the offending value (OM-CAT-19) |
+| Empty/oversized `code`/`name`; create carrying `status`; unknown payload key (create or patch, incl. immutable `type`/`code`); explicit `null` patch value | 400 | `InvalidInput` | message names the offending key/value |
+| Create without `Idempotency-Key` | 400 | `MissingIdempotencyKey` | §8.2 |
+| `X-Correlation-Id` over the component's bound; empty/invalid `offset`/`limit`/`fields`/filter values | 400 | `InvalidInput` | boundary validation before any mutation |
+| Unknown entry id (also malformed/non-UUID) | 404 | `NotFound` | no information leak |
+| Duplicate `(type, code)` on create (irrespective of status) | 409 | `StateConflict` | message names the existing entry (id); the same code under another type is **not** a conflict |
+| Reactivation of a retired entry | 409 | `StateConflict` | state unchanged, no event |
+| DSQL OCC retries exhausted / connection failure | 503 | `ServiceUnavailable` | delivered mapping |
+| Concurrent duplicate command still in progress (idempotency record) | 503 | `CommandInProgress` | delivered mapping |
+| Unexpected failure | 500 | `InternalServerError` | contained generic message; logged with the correlation id |
+
+**Downstream mapping notes:** hub publish failure is **never** surfaced to the
+caller (the change already committed; the sweeper recovers — log + metric
+only). No event is published on **any** error row above. The 409 pair shares
+one reason (`StateConflict`) — both are conflicts with the current state of
+the entry; the messages disambiguate (the delivered product-catalog already
+uses `StateConflict` for its non-uniqueness 409s).
+
+### Test design hooks (Q9)
+
+**No simulators, no seed data required** — there is no external system; smoke
+and integration tests create entries through the API itself (the demo story
+doubles as the seed: `SITE_ACCESS_DENIED` reason code, `UNDERLAY_SLIP`
+jeopardy code, vendor `ACME-FIBER`).
+
+- **Unit (py-common + both services):** the catch-all validator (case-
+  insensitivity — `GENERIC`/`Generic`/`n/a`; whitespace trim; env override
+  adds and removes tokens; fallback to the default constant; the **patch**
+  path through `next_status`/`assert_entry_values_ok`); the state machine as a
+  pure function (all four status cases incl. no-ops and the reactivation
+  409); create validation **order** (unknown type before catch-all; immutable
+  key before status rules); repository SQL parameterization (no f-strings).
+- **Contract (`tests/contract/`):** extend `test_product_catalog_contract.py`
+  / `test_service_catalog_contract.py` — Schemathesis against the updated
+  specs through the delivered `product_catalog_wsgi.py` /
+  `service_catalog_wsgi.py` harnesses (the build registers the new routes in
+  the harnesses, as delivered). Pinned cases: negative-data rejection
+  (explicit `"@type": null`, unknown type, catch-all code/name, duplicate
+  pair, reactivation), the **case-sensitivity pair** (`ACME` + `acme` both
+  201), no-op `status` 200 with no second event, paging headers under filters
+  (`X-Total-Count` = filtered total), `fields=` allow-list (unknown attribute
+  400), `Idempotency-Key` replay (same status + same id, exactly one entry),
+  missing-key 400, negative auth (401 on every new route).
+- **Integration:** DSQL local container (async-index statements adapted per
+  galaxy-dsql; dev cluster for the cloud run); the delivered policy fake
+  (`GALAXY_POLICY_FORCE_FAIL=true` → 503 fail-closed; allow/deny fakes → 201/
+  403); idempotency against moto DynamoDB (replay, failure-does-not-consume);
+  outbox assertions (row written in the same transaction; exactly one per
+  create/retirement; zero per rejection; content edits publish nothing).
+- **Durable-workflow tests:** N/A — no executions exist.
+- **UI:** Vitest components (loading/empty/error/permission-denied states;
+  validation banner shows the server's 400 message); Playwright e2e of the
+  demo story on the `data-testid`s in §UI (create from the UI with no deploy,
+  catch-all rejection surfaced, retire → excluded from `status=active` filter,
+  still in the unfiltered list).
+- **E2E smoke (dev, us-east-2, `aws-toolkit`):** the Migration Plan step 5
+  list verbatim (401 unauthenticated; 403 CPM-role; 201 + `Location` for
+  order-operations; 400 naming `Generic` with nothing stored; 409 duplicate;
+  retire → 200 → readable `retired` + excluded from the active filter; 409
+  reactivation; idempotency replay; exactly one event per
+  create/retirement on the bus delivered to a registered listener; nothing
+  published for rejections) — plus the build-stage Cedar verification rows
+  (system client denied on mutation; `GALAXY_POLICY_FORCE_FAIL` → 503).
+- **Agent evals:** none (no agents in this change).
+
+*End of Detailed design — LLD complete (technical-designer).*
 
 ## For detailed design
 

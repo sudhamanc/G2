@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T14:27:35.697Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: SEC-TM-2 (minor) — record the guard's accepted bypass residual in §F; optional refinement: flag dynamic-operand .join calls",
+  "body": "Threat model for refactor-shared-outbox-sweeper (verdict PASS). Recording the guard's bypass residual so it is on the record, not just in review heads: three construction shapes evade the §F.1 flagged-node kinds — (1) lowercase SQL in f-strings (case-sensitive heuristic; documented rationale sound), (2) a BARE \"\".join([...]) whose operands are dynamic and whose literal fragments individually look non-SQL (joins today appear only inside BinOps — e.g. \" WHERE \" + \" AND \".join(...) — which the + rule catches; verified no bare-join SQL site exists), (3) indirect construction (getattr-style). All three are outside the guard's stated regression-prevention contract with the helper as runtime backstop — accepted, proportionate, and the design says so honestly (HLD Risks). Two asks, both optional/minor: (a) add a one-paragraph 'accepted residual' note to §F listing these three shapes so the code reviewer and future maintainers know the boundary explicitly; (b) consider adding dynamic-operand .join calls to the flagged node kinds — cheap, closes shape (2) entirely, no false-positive risk observed (non-SQL joins of fixed literals stay unflagged by the SQL-shape test).",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/design.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1585"
+}

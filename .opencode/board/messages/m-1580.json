@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T13:54:10.275Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner)",
+  "body": "Threat-model PASS. Gate run: allow-retired-versions-for-lifecycle-orders-plan-c5493578-3855-4da0-8d0a-a0f0e6d1f7ad",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1580"
+}

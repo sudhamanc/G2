@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T14:25:56.252Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: SEC-TM-1 (minor) — pin SQL_IDENTIFIER_RE to fullmatch / \\Z; Python's $ anchor also matches before a trailing newline",
+  "body": "Threat model for refactor-shared-outbox-sweeper (verdict PASS; full analysis in factory/threat-model.md). One precision finding on the §B helper spec: SQL_IDENTIFIER_RE is written as ^[a-z_][a-z0-9_]*$ and matched with re.match/re.search semantics. In Python, $ also matches immediately before a TRAILING NEWLINE, so \"product_ordering_outbox\\n\" would pass validation. Exploitability: none — a newline is whitespace in SQL and the character class is still identifier-only, so nothing injectable can hide behind it (and the two pre-existing platform regexes, events.py:52 and sweeper.py:69, share the shape). But this regex becomes the platform's canonical fail-closed validator (ADR-0033); the strict form is re.fullmatch(...) or a \\Z anchor. Ask: pin re.fullmatch or \\Z in design.md §B and in the §C.2 helper unit tests (add the trailing-newline case to the rejection list). Severity minor — rides as a build-time fix, not a re-design.",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/design.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1584"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T14:35:36.151Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design + additive referenceData contracts (OpenAPI+AsyncAPI, both catalogs), Redocly-valid, concurrency-verified. LLD run 03fd7eff complete; shared contract commits deferred to integration. Catalog migration numbers cross-#21 coordination tracked. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1586"
+}
