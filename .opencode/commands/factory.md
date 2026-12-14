@@ -1,5 +1,5 @@
 ---
-description: Run the Galaxy software factory on a high-level requirement (scope → requirements → design → plan → build → test → review → docs → deploy → archive)
+description: Run the Galaxy 2.0 software factory on a high-level requirement (scope → requirements → design → plan → build → test → review → docs → archive)
 agent: factory
 subagent: false
 ---

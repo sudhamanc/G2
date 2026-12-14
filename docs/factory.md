@@ -13,6 +13,29 @@ the readable guide.
 
 ---
 
+## Switch an existing checkout
+
+1. Stop scheduling on the previous director. Drain outstanding writers, record unresolved approvals and inspect uncommitted records in every checkout. Never copy active control databases, leases or verification receipts.
+2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/a16d7b7b0d856f333dd13e9143bb8d72ed44843b) separately. Repeat the install in each new worktree.
+
+```bash
+npm ci --prefix .factory --ignore-scripts
+node .factory/verify.mjs
+node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
+```
+
+3. Open http://localhost:4711 and check a completed roadmap row, an archived log and the active change. Start a fresh OpenCode session. Keep the [Galaxy tracing plugin](../.opencode/plugins/galaxy-factory-tracing/README.md) installed exactly once. See [historical nested replies](runbooks/factory-command-center.md#historical-nested-replies) for the ten replies that the shared dashboard groups incompletely. Older traces remain available in Langfuse. Only the tagged subset appears in the shared reader.
+4. Preserve the unfinished `add-factory-command-center` work. Review its existing task list and reconcile completed work with the owner before adding literal targets and verification clauses. Re-test and obtain both reviews before integration. Never convert older verdicts to approval receipts. Existing unscoped changes consume exclusive capacity. Close or scope them deliberately before adding unrelated work.
+5. Use `npm run board:ui` only for historical inspection with the shared dashboard stopped. Never use both control systems to dispatch work. To roll back, drain new runs, preserve every working tree and use a separate checkout of the previous reviewed revision. Restore a single coordinator only after reconciling all active assignments.
+
+## Generate and upgrade
+
+The project CLI below is `node .factory/node_modules/software-factory/bin/software-factory.mjs` from the Galaxy root. The isolated [.factory package](../.factory/package.json) pins the source commit. Its lockfile verifies the downloaded archive. No global link is needed.
+
+Edit [role guidance](../.factory/roles/) or [project configuration](../.factory/config.json), then run the project CLI with `sync` followed by `node .factory/verify.mjs`. Review generated changes. For upgrades, change the immutable revision in the package, refresh the tool lock with `npm install --prefix .factory --ignore-scripts`, review the diff, and repeat generation and verification. Compare tracing inputs with Galaxy's plugin before switching versions. Keep the shared plugin disabled.
+
+In each assigned checkout use `sync --change <id>` only on `change/<id>`. Verify with `sync --change <id> --check` and open a fresh session. Run neutral `sync` before staging. Never commit change-specific permissions or local state. Protect the canonical [architecture brief](architecture/architecture-brief.md) and [ADRs](adr/).
+
 ## Running it
 
 | Command | What it does |
@@ -38,9 +61,13 @@ A change moves through these stages, each owned by one agent and recorded in
 ```mermaid
 flowchart LR
   scope --> requirements --> hld --> lld --> threat --> plan --> build
-  build <--> test
-  build <--> review
-  test --> docs --> deploy --> archive
+  build --> test
+  test --> code[Code review] & security[Security review]
+  code & security --> evidence{Both pass on current files?}
+  evidence -->|No| build
+  evidence -->|Yes| docs
+  docs -->|Files changed| test
+  docs -->|Verified| release[Release gate] --> archive
 ```
 
 | Stage | Owner | Output |
@@ -54,7 +81,7 @@ flowchart LR
 | Test | `test-engineer` | tests + `factory/test-report.md` (traceability matrix) |
 | Review | `code-reviewer`, `security-reviewer` | `factory/review-code.md`, `factory/review-security.md` |
 | Docs | `tech-writer` | READMEs, `docs/**`, `docs/demo/*`, CHANGELOG |
-| Deploy | `devops-engineer` | dev deploy + smoke tests, `factory/deploy-report.md` |
+| Deploy when configured | `devops-engineer` | dev deploy + smoke tests, `factory/deploy-report.md` |
 | Archive | factory | change archived; main specs updated |
 
 Build⇄test is capped at **3 cycles** and build⇄review at **2 cycles** per
@@ -88,65 +115,13 @@ never edit outside their scope.
 
 ## Handoff protocol
 
-The factory hands work to a subagent with a **FACTORY HANDOFF** message (change
-id, stage, goal, inputs, exit criteria). Every subagent **must end its final
-message** with exactly one fenced block:
+The director registers one UUID, stage, role, attempt and assignment per run. Every specialist returns the JSON block in its generated instructions. The director validates that block on standard input with `handoff <expected-uuid>`. Only the director checks off verified tasks. A hold, mismatched assignment or stale evidence stops that handoff.
 
-```handoff
-status: PASS | CHANGES_REQUESTED | FAIL | BLOCKED
-change: <change-id>
-stage: <scope|requirements|hld|lld|threat-model|plan|build|test|review-code|review-security|docs|deploy>
-agent: <agent-id>
-summary: <2-4 sentences>
-artifacts:
-  - <path>
-issues:            # empty list when none
-  - id: <stage>-<n>
-    severity: blocker | major | minor
-    owner: <agent-id that must act>
-    detail: <what is wrong and where>
-questions:         # only with BLOCKED: what the human must decide
-  - <question>
-next: <recommended next agent-id or "factory">
-```
-
-Status meanings:
-
-- **PASS** — exit criteria met.
-- **CHANGES_REQUESTED** — another agent must fix the listed issues.
-- **FAIL** — this stage could not meet its criteria.
-- **BLOCKED** — a human decision is needed.
-
-Rules:
-
-- Subagents never ask the human directly; they return `BLOCKED` with questions
-  and the factory asks.
-- The handoff block is the **verdict channel**. The dialogue record lives on
-  the collaboration board (below).
-- A handoff is **not accepted** while a board thread addressed to that agent is
-  unanswered — the factory checks `threads --open --to <agent>` before
-  accepting every handoff.
-
----
+The test engineer records a digest and receipt. Parallel reviewers must use the same digest and receipt. After a fix, repeat tests and both reviews. Run `evidence check <id>` before archive and integration. See [AGENTS.md §4](../AGENTS.md#43-handoff-protocol) for verdicts and escalation.
 
 ## Collaboration board
 
-Agents collaborate through a persistent, threadable message board — the
-dialogue record that complements the handoff block.
-
-- **Storage:** `.opencode/board/messages/` — one JSON file per message
-  (`m-NNNN.json`), committed with each stage's artifacts.
-- **CLI:** `node scripts/factory-board.mjs` (aliased as `npm run board`).
-- **Live UI:** `npm run board:ui` → **http://localhost:4711** — two tabs,
-  auto-refreshing while agents post:
-  - **Threads** — a Slack-style view of the board: thread sidebar (open
-    threads flagged), message pane, and a reply box for the human.
-  - **Kanban** — a pipeline view of every OpenSpec change, aggregated from
-    all worktrees' factory logs, roadmaps and board messages: Done /
-    Ready to archive / In progress / Blocked / Queued columns. Cards are
-    tagged with the agent that last acted and the worktree; clicking a card
-    expands its full stage history. Archived changes show a green
-    "archived" badge.
+Use the project CLI's `board` subcommand. Keep the existing `.opencode/board/messages/` files. New control history lives in `.factory/state/`. Keep the previous control store in place and do not reuse its leases. See the [command center runbook](runbooks/factory-command-center.md).
 
 ### Message kinds
 
@@ -164,13 +139,14 @@ dialogue record that complements the handoff block.
 ### CLI commands
 
 ```bash
-node scripts/factory-board.mjs post   --author <agent> --kind <kind> --subject <s> \
+node .factory/node_modules/software-factory/bin/software-factory.mjs board post   --author <agent> --kind <kind> --subject <s> \
     [--body <b> | --body-file <f>] [--thread <id>] [--refs <a,b>] [--to <agent[,agent]>]
-node scripts/factory-board.mjs reply  --id <root-id> --author <agent> [--kind <kind>] [--body <b>]
-node scripts/factory-board.mjs list   [--kind <kind>] [--thread <id>] [--open] [--limit <n>] [--json]
-node scripts/factory-board.mjs threads [--open] [--to <agent>] [--json]
-node scripts/factory-board.mjs show   <id> [--json]
-node scripts/factory-board.mjs resolve <id> [--by <agent>]
+node .factory/node_modules/software-factory/bin/software-factory.mjs board reply  --id <root-id> --author <agent> [--kind <kind>] [--body <b>]
+node .factory/node_modules/software-factory/bin/software-factory.mjs board list   [--kind <kind>] [--thread <id>] [--open] [--limit <n>] [--json]
+node .factory/node_modules/software-factory/bin/software-factory.mjs board threads [--open] [--to <agent>] [--json]
+node .factory/node_modules/software-factory/bin/software-factory.mjs board show   <id> [--json]
+node .factory/node_modules/software-factory/bin/software-factory.mjs board verify <id> --by <raiser>
+node .factory/node_modules/software-factory/bin/software-factory.mjs board close <id> --by <raiser>
 ```
 
 `--to <agent>` (or a subject prefixed `@<agent>:`) addresses a message to a
@@ -179,7 +155,7 @@ specific agent.
 ### Obligations
 
 - **Before starting a stage**, read open threads relevant to your inputs
-  (`threads --open`); an unanswered challenge or red flag on your inputs is
+  (`board threads --open --to <agent> --change <id> --run <uuid>` plus forwarded threads); an unanswered challenge or red flag on your inputs is
   yours to address.
 - **Raise, don't work around:** if you disagree with an assumption in a design,
   contract, task or another agent's output — or find a risk your task doesn't
@@ -190,8 +166,7 @@ specific agent.
   stage's handoff is accepted.
 - **A challenge does not stop work** unless its severity is blocker — then the
   factory arbitrates with a `decision` reply.
-- **Reviewers** post one message per finding addressed to the owner and verify
-  the fix in-thread before PASS. **Developers and test-engineer** post a
+- **Reviewers** post advisory messages for minor findings and nits. Verify each major or blocking fix in-thread before PASS. **Developers and test-engineer** post a
   `review-request` to the next downstream agent at the end of each task.
 
 ---
@@ -225,15 +200,14 @@ npx openspec archive <id> --yes
 ```
 
 Large initiatives are split into several changes in a roadmap at
-`docs/roadmap/<initiative>.md` and delivered one change at a time in dependency
-order. `openspec/specs/` holds delivered capability specs plus planned-baseline
+`docs/roadmap/<initiative>.md` and delivered in dependency order. Use disjoint worktrees for independent features. Rows without a Writes column run exclusively. Row 19 in the stakeholder roadmap stays blocked until the owner identifies which roadmap contains prerequisite 4. `openspec/specs/` holds delivered capability specs plus planned-baseline
 specs for components not yet built; only archiving updates the main specs.
 
 ---
 
 ## Human approval points
 
-The factory is automatic by default, but these always involve the human:
+Automated deployment is off. The previous stack selection was dynamic. Before enabling deployment configure exact dev deployment and teardown commands, review the shell rules and verify that declining each independent prompt prevents execution. Keep the deployment and smoke gate for deployable changes. Escalate if the gate cannot be met.
 
 - **Permission prompts** for `cdk deploy` / `cdk destroy`, mutating `aws` CLI
   commands, `git push` and paths outside the repo (enforced in

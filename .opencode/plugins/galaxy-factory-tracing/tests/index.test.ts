@@ -404,6 +404,7 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
       `change=${CHANGE}`,
       "stage=build",
       "environment=dev",
+      "project=galaxy-2-0",
     ]);
     const segmentOptions = segment?.options as { asType: string; parentSpanContext: { traceId: string } };
     expect(segmentOptions.asType).toBe("span");

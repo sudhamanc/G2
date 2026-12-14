@@ -483,7 +483,7 @@ uv sync        # Python workspace venv + dev tools
 | `npm run check` | the one-command repository gate (lint + typecheck + test) |
 | `npm run infra:check` | `check` + `cdk synth` — region-confinement, required-tags and cdk-nag must report zero findings |
 | `npm run smoke` | post-deploy smoke test against the health endpoint |
-| `npm run board:ui` | [Factory command center](docs/runbooks/factory-command-center.md) → http://localhost:4711 |
+| `node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard` | [Factory command center](docs/runbooks/factory-command-center.md) → http://localhost:4711 |
 
 Deployment is human-gated: `cdk deploy` / `cdk destroy` require approval. See
 the [deploy runbook](docs/runbooks/deploy-dev.md).
@@ -491,6 +491,16 @@ the [deploy runbook](docs/runbooks/deploy-dev.md).
 ---
 
 ## Built by the software factory
+
+Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/a16d7b7b0d856f333dd13e9143bb8d72ed44843b). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
+
+```bash
+npm ci --prefix .factory --ignore-scripts
+node .factory/verify.mjs
+node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
+```
+
+Open the dashboard at http://localhost:4711 and launch OpenCode from the same checkout. For existing sessions follow the [cutover steps](docs/factory.md#switch-an-existing-checkout) before dispatch. Preserve the existing tracing plugin and its separate dependency setup. Project overrides live in `.factory/roles/` and `.factory/config.json`. Regenerate with `node .factory/node_modules/software-factory/bin/software-factory.mjs sync` after edits.
 
 Every major change in this repo — proposal, specs, design, threat model, plan,
 build, test, review, docs, deploy, archive — is driven by the **opencode
