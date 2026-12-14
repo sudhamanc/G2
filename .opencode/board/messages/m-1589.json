@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T14:40:11.258Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer)",
+  "body": "SQL-hardening verified sound + fail-closed; outbox reliability preserved; 2 minor build-time findings (SEC-TM-1/2) ride to build. Threat-model run ee7043fd complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1589"
+}

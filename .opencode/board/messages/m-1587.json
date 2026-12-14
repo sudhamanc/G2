@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T14:35:36.376Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-reference-data-management-threat-model-d31c3a40-9d57-4440-a2d1-c65f78d19db7",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1587"
+}

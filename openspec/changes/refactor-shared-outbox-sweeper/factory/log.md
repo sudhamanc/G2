@@ -15,3 +15,8 @@ LLD PASS (skip_specs refactor): ## Detailed design §A–§J (~930 lines) — ex
 - Artifacts: openspec/changes/refactor-shared-outbox-sweeper/design.md
 - Issues: none
 - Decision: Gate PASS (no contracts — skip_specs). Dispatch threat-model (security-reviewer) focused on SQL-hardening soundness + behavior preservation.
+## 4. threat-model · security-reviewer · PASS · 2026-12-14T14:40:11Z
+STRIDE threat model verified against code: SQL-composition helper SOUND and fail-closed (SQL_IDENTIFIER_RE class [a-z0-9_] excludes every injection metacharacter; fragments structurally fixed + runtime-screened; ValueErrors non-leaking; 12-group Phase C + Phase A arithmetically cover all 133 flagged nodes, self-correcting via Phase D tree test); AST guard bypass-resistant within its regression-prevention contract; shared outbox tail preserves at-least-once/eventId-dedupe/conditional-mark (no event loss/harmful duplication). skip_specs confirmed (only delta = additive orchestration PublishFailures metric). Two MINOR build-time findings, non-blocking: SEC-TM-1 (m-1584) pin re.fullmatch/\Z for the canonical identifier regex + trailing-newline test; SEC-TM-2 (m-1585) record guard's accepted bypass residual. threat-model.md 344 lines.
+- Artifacts: openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md
+- Issues: threat-model-1 (minor, technical-designer, build-time): SEC-TM-1 regex anchor; threat-model-2 (minor, technical-designer, build-time): SEC-TM-2 guard residual
+- Decision: Gate PASS; minor SEC-TM-1/2 ride to build. Dispatch plan (delivery-planner) — instruct it to include both as tasks.
