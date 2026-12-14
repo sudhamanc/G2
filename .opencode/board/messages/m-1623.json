@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T17:28:32.268Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: [threat-model TM-2 major] consumer dedup marker written before commit → silent notification-loss window",
+  "body": "Threat-model finding TM-2 (major). The event consumer writes the DynamoDB dedup fast-path marker (conditional `attribute_not_exists(event_id)`) BEFORE rule evaluation and the DSQL commit (design › Workflows 1 step 2). A crash/timeout between the marker write and the commit leaves marker-present + notification-absent; the SQS redelivery hits the marker and acks — silent notification loss. This contradicts the design's own guarantee (\"a resolution-source outage degrades to retries/DLQ, never to silent loss\") and the spec's no-silent-miss availability requirement. The DSQL unique key (source_event_id, recipient_user_id, channel) already prevents duplicates authoritatively, so the marker is purely a skip optimization and need not precede processing. Required fix: read-check (skip if marker present) → process → write the marker AFTER the commit succeeds (best-effort; a missing marker after a crash is harmless because the unique key dedups). The spec scenario \"redelivered event produces no duplicate notification\" is preserved. Full analysis: openspec/changes/add-notification-service/factory/threat-model.md §5.1 TM-2.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md:945",
+    "openspec/changes/add-notification-service/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1623"
+}

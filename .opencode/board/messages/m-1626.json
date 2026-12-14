@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T17:28:32.465Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: [threat-model TM-5 minor] pin email content type + CR/LF stripping for rendered subject; UI must render body as text",
+  "body": "Threat-model finding TM-5 (minor). Rendered-content injection is not fully pinned. Templates are admin-authored pure {{token}} substitution (good — no execution), but substituted VALUES come from platform data (task titles, order states). Gaps: (a) the email content type is unspecified — HTML would let event-derived values inject markup; (b) no CR/LF handling for the rendered subject (header-injection defense at the transport boundary); (c) the in-app body must render as text in the UI. Required fix: pin in design › Templates/Integration — emails are plain text (or HTML-escape all interpolated values); strip CR/LF from rendered subject and to/from at the transport boundary; add a note for the owning UI change (render body as text, never dangerouslySetInnerHTML). Agent-side handling is already covered (eval case 4). Full analysis: factory/threat-model.md §5.1 TM-5.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md:1118",
+    "contracts/openapi/simulators/email-capture.yaml:411"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1626"
+}

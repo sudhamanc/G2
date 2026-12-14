@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T17:28:32.597Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: [threat-model TM-6 red-flag] AppSync Events subscription auth must be pinned per-user before the UI change wires it — shared API key in a frontend = cross-user notification leak",
+  "body": "Threat-model red-flag TM-6 (forward-looking; does not block add-notification-service). The AppSync Events subscription-side auth mode is an open question (design › Integration, m-1495 D7) with a concrete cross-user leak vector: the notifications component publishes to per-user channels /users/{userId}/notifications with a shared events API key (Secrets Manager). If the owning UI change embeds that same shared key in a frontend to SUBSCRIBE, any client can subscribe to any user's channel and receive other users' notification announcements (full rendered content + recipient user id) — the per-user channel naming is then only obscurity. This change does not deploy AppSync (config-optional, fail-open no-op), so nothing here needs to change; but the requirement should be pinned NOW so the UI change cannot get it wrong: subscriptions must use per-user auth (Cognito JWT / Lambda authorizer on AppSync Events); the shared API key is publish-side (Lambda) only. Please route to whoever owns the AppSync provisioning decision (the HLD open question) and have technical-designer note the requirement in design › Integration. Full analysis: factory/threat-model.md §5.1 TM-6, R-3.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md:1198",
+    "openspec/changes/add-notification-service/factory/threat-model.md"
+  ],
+  "to": [
+    "factory",
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1628"
+}

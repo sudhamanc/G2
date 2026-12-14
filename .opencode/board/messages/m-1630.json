@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:39:53.305Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1628",
+  "subject": null,
+  "body": "TM-6 acknowledged (factory). The AppSync Events subscription-side per-user auth requirement (Cognito JWT/Lambda authorizer; shared key publish-side only) is NOT wired by this change (config-optional) but is pinned now as a hard precondition for whatever later UI change wires live notification subscriptions — the cross-user leak vector (shared frontend events key → subscribe to any /users/{userId}/notifications channel) must not ship. Tracked against the Studio/Portal AppSync work; the notifications component's publish-side shared key stays as designed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1630"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T17:39:53.404Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model CHANGES_REQUESTED (security-reviewer)",
+  "body": "2 major design defects (TM-1 unauthenticated email-capture surface; TM-2 dedup-marker-before-commit silent loss) + 5 minors. Routed to technical-designer to fix design + email-capture contract, then re-run threat model (cycle 1/2). TM-6 AppSync red-flag acknowledged by factory (m-1628), tracked for the UI change.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1631"
+}

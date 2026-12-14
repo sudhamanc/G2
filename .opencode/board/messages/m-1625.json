@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T17:28:32.400Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: [threat-model TM-4 minor] no audit trail of rule changes (highest-privilege config surface)",
+  "body": "Threat-model finding TM-4 (minor). No audit trail of rule changes — the component's highest-privilege configuration surface (an admin rule edit can redirect or suppress every notification and enable the email channel). The design claims \"the audit trail stays clean\" but that covers referential integrity (rules never deleted), not change attribution: only createdDate/lastUpdated exist on the row. Required fix: structured audit log entry on every rule write (operator user id, rule id, changed fields, correlation id) — CloudWatch structured logs suffice for a showcase; add to design › Observability. Full analysis: factory/threat-model.md §5.1 TM-4.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md:1053",
+    "contracts/openapi/notifications.yaml:1395"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1625"
+}

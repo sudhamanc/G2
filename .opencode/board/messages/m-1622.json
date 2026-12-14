@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T17:28:32.196Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: [threat-model TM-1 major] email-capture simulator capture surface unauthenticated on a public endpoint (PII read + demo poisoning)",
+  "body": "Threat-model finding TM-1 (major). The email-capture simulator's capture surface (POST /v1/emails + GET inbox reads) is unauthenticated (`security: []`) on a public API Gateway HTTP API endpoint. The design's stated mitigation — \"only ever called from within AWS … fixed internal URL\" — does not hold: no VPC/private endpoint is possible under §7, so the URL is internet-reachable. Impact: (a) anyone reaching the endpoint can read every captured email — internal user email addresses (PII) plus full notification content; (b) fake captures can be injected, poisoning test/demo assertions. This violates AGENTS.md §8.6 (\"every API is authenticated\") and breaks the platform precedent: every other delivered simulator requires auth (cosmos/cpq/nrm/oso/party: cognitoBearer; inventory: apiKeyAuth). Required fix (design/contract level): gate the capture surface following the inventory simulator's apiKeyAuth precedent — a shared API key from Secrets Manager presented by the capture transport, and required for inbox reads (or admin Cognito); the control API stays as designed. If an unauthenticated surface is genuinely intended, record it as an explicit risk-accepted decision in ADR-0028 — not as contract prose. Full analysis: openspec/changes/add-notification-service/factory/threat-model.md §5.1 TM-1.\n",
+  "refs": [
+    "contracts/openapi/simulators/email-capture.yaml:72",
+    "openspec/changes/add-notification-service/design.md:1345",
+    "openspec/changes/add-notification-service/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1622"
+}

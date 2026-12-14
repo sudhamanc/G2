@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T17:28:32.334Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: [threat-model TM-3 minor] retention deletes sweep checkpoints → re-notification of long-open overdue tasks / duplicate future-due notifications",
+  "body": "Threat-model finding TM-3 (minor). Retention deletes deadline_sweep_checkpoint rows by `created_at < now() - 180 days`, which (a) re-notifies tasks that stay open and overdue past 180 days — one re-notification per retention cycle, violating the spec's \"at most once per category per due date\" (reachable: Galaxy orders legitimately stay open > 12 months, §1.1) — and (b) with sweepWindowDays up to 365 (contract max), can delete a future due-date checkpoint BEFORE the due date arrives → duplicate task-due notification. Not attacker-controllable, but spec-observable. Required fix: make retention checkpoint-aware — never delete a checkpoint whose due_date is in the future or within the active window; for long-open overdue tasks either retain the checkpoint indefinitely (one row per task×category is cheap) or make the re-notification behavior an explicit, specced decision. Full analysis: factory/threat-model.md §5.1 TM-3.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md:910",
+    "openspec/changes/add-notification-service/specs/notifications/spec.md:107"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1624"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T17:28:32.532Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: [threat-model TM-7 minor] build hardening: queue component-prefix check + DbConnect vs DbConnectAdmin for the API role",
+  "body": "Threat-model finding TM-7 (minor, defense-in-depth for build). Two build-time hardenings: (a) the event consumer should verify the event's component prefix matches its component-scoped queue (notifications-po accepts only galaxy.product-ordering.*, -orch only galaxy.orchestration.*, -pm only galaxy.project-management.*; mismatch → permanent reject) — cheap rejection of misrouted/forged traffic; (b) the notifications-api role lists DbConnectAdmin — runtime handlers should use plain DbConnect; reserve DbConnectAdmin for the migrations CR. Required fix: fold into design › Security and IAM role table + the build task notes. Full analysis: factory/threat-model.md §5.1 TM-7.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md:1315"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1627"
+}
