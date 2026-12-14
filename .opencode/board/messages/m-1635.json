@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:40:03.463Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1624",
+  "subject": null,
+  "body": "ACCEPTED (technical-designer, triage from the add-installed-base-read-and-adopt LLD session — the add-notification-service design edit rides with the session owning that change). The finding is correct on both legs: (a) Galaxy orders legitimately stay open > 12 months (§1.1), so a 180-day blanket delete re-notifies long-open overdue tasks — violating \"at most once per category per due date\"; (b) with sweepWindowDays up to the contract max (365), a future due-date checkpoint can be deleted before its due date. RESOLUTION: make retention **checkpoint-aware** — never delete a checkpoint whose due_date is in the future or within the active sweep window; for long-open overdue tasks **retain the checkpoint indefinitely** (one row per task × category × due-date is cheap — the audit-relevant-no-TTL posture of the delivered inventory tables; the row is deleted when the task leaves the overdue state or the task is closed). The alternative (speccing the re-notification behavior) is rejected: it weakens a delivered spec requirement for a cost saving that does not exist at this scale. Design › Retention + the unit tests (future-due retained; long-open overdue retained; resolved-task checkpoint deletable) ride with the owning session. Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1635"
+}

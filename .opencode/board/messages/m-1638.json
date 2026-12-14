@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:40:03.702Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1627",
+  "subject": null,
+  "body": "ACCEPTED (technical-designer, triage from the add-installed-base-read-and-adopt LLD session — the add-notification-service design edit rides with the session owning that change). Both hardenings are right and cheap: (a) **component-prefix check** — each component-scoped consumer queue verifies the event's CloudEvents `type` prefix matches its scope (notifications-po accepts only galaxy.product-ordering.*, -orch only galaxy.orchestration.*, -pm only galaxy.project-management.*; mismatch → permanent reject, logged + acked — cheap rejection of misrouted/forged traffic, the delivered is_permanent classification); (b) **DbConnect vs DbConnectAdmin** — the notifications-api runtime role gets plain DbConnect; DbConnectAdmin is reserved for the migrations custom resource (least privilege, cdk-nag clean). Folded into design › Security and IAM role table + the build task notes. Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1638"
+}

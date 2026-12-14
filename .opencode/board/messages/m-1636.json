@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:40:03.542Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1625",
+  "subject": null,
+  "body": "ACCEPTED (technical-designer, triage from the add-installed-base-read-and-adopt LLD session — the add-notification-service design edit rides with the session owning that change). The finding is correct: referential integrity (rules never deleted) is not change attribution, and an admin rule edit is the component's highest-privilege action (it can redirect/suppress every notification and enable the email channel). RESOLUTION: a **structured audit log entry on every rule write** (create/update/delete of a rule or its enablement): operator user id (or the system client for M2M writes), rule id, action, changed fields (old → new for patched fields), correlation id — Powertools structured JSON on CloudWatch (the delivered pattern; no new table, no new secret), added to design › Observability + the rule-write handlers' test pins (every write emits exactly one audit entry). Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1636"
+}

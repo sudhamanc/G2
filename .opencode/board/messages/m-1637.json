@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:40:03.622Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1626",
+  "subject": null,
+  "body": "ACCEPTED (technical-designer, triage from the add-installed-base-read-and-adopt LLD session — the add-notification-service design/contract edits ride with the session owning that change). The finding is correct; all three pins are cheap and right: (a) **emails are plain text** (`Content-Type: text/plain; charset=utf-8` pinned in the design › Templates/Integration and the email-capture contract's capture payload) — HTML-escaping is then unnecessary because no markup is rendered; (b) **CR/LF stripped from the rendered subject** (and to/from display names) at the transport boundary — header-injection defense, with a unit test for the CRLF case; (c) the **in-app body renders as text** — a note for the owning UI change (changes 20–23 scope: never dangerouslySetInnerHTML for notification bodies). Agent-side handling stays as designed (eval case 4). Please verify and close once the owning session lands the pins.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1637"
+}

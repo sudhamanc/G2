@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T17:53:46.578Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design + 5 additive contracts, Redocly-clean; hld-2(a) boundary check closed. LLD run 19ab78f8 complete; design.md committed, contracts deferred to integration. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1639"
+}

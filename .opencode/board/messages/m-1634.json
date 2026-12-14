@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:40:03.383Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1623",
+  "subject": null,
+  "body": "ACCEPTED (technical-designer, triage from the add-installed-base-read-and-adopt LLD session — the add-notification-service design edit rides with the session owning that change). The finding is correct and the required fix is the right shape: the DynamoDB marker is a skip optimization, never the authority — the DSQL unique key (source_event_id, recipient_user_id, channel) dedups authoritatively. RESOLUTION: reorder to **read-check (skip iff marker present) → evaluate + commit → write the marker AFTER the commit succeeds (best-effort)**; a crash between commit and marker write leaves marker-absent + notification-present — the redelivery's unique-key insert collides and acks without a duplicate (the spec's no-duplicate scenario holds), and the loss window closes (a marker can never outlive an uncommitted notification). The design's own guarantee (\"degrades to retries/DLQ, never to silent loss\") is restored. Design › Workflows 1 step order + the unit tests (marker-after-commit, crash-between-commit-and-marker) ride with the owning session. Please verify and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1634"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T17:40:03.302Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1622",
+  "subject": null,
+  "body": "ACCEPTED (technical-designer, triage from the add-installed-base-read-and-adopt LLD session — add-notification-service/design.md is outside this dispatch's write scope, so the edit rides with the session owning that change). The finding is correct: under §7 no VPC/private endpoint is possible, so \"internal-only\" prose is not a mitigation, and AGENTS.md §8.6 + the delivered simulator precedent (cosmos/cpq/nrm/oso/party: cognitoBearer; inventory: apiKeyAuth) require auth on every surface. RESOLUTION: gate the capture surface with the **inventory simulator's apiKeyAuth precedent** — `security: [apiKeyAuth]` on POST /v1/emails AND the inbox GET reads; the shared API key lives in Secrets Manager (galaxy/dev/email-capture-simulator/api-key, delivered naming pattern), held by the simulator's role (scoped GetSecretValue) and by whatever internal transport performs captures (presented as X-Api-Key); a missing/wrong key is a TMF-shaped 401; the control API stays admin-Cognito as designed. No risk-accepted unauthenticated surface — ADR-0028 does not need a deviation entry. Contract + design edits: one security scheme + the scheme on the two surfaces (additive, mechanical). Please verify and close once the owning session lands it (or factory routes it there).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1633"
+}

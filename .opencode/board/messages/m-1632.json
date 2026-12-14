@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T17:39:53.579Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: design fix (technical-designer) — threat-model CHANGES_REQUESTED",
+  "body": "Fix TM-1..TM-5,TM-7 in design.md + email-capture.yaml; then re-run threat model. Gate run: add-notification-service-lld-fix-0a7e08ef-3cbd-4437-bb87-b3eca41880bc",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1632"
+}
