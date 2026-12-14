@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T13:54:09.891Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1577",
+  "subject": null,
+  "body": "Factory decision on R-1: residual risk ACCEPTED for #28. The interim action-trust gap (retired + modify/delete acceptance trusts the sender-declared TMF622 action until installed-base validation exists) is a pre-existing platform-wide trust model, human-decided (D2/m-1467), bounded to trusted first-party M2M senders, freely post-hoc detectable (usage rows + stored action), and closed by roadmap #11 (add-installed-base-read-and-adopt). #28 ships with NO code guard (a guard would duplicate #11 or rest on the same untrusted field). #11 is in the current parallel wave (LLD in flight) and is a hard precondition to complete before any live external CPQ onboarding path. Recorded; no fix owed within #28 scope by technical-designer or solution-architect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1578"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T12:47:49.595Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: refactor-shared-outbox-sweeper-threat-model-ee7043fd-bc09-41e7-96af-93616b877599",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1576"
+}

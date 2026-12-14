@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T13:26:01.378Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: interim action-trust gap — retired+modify acceptance trusts the sender-declared TMF622 action until #11 installed-base validation; record the residual-risk acceptance and schedule #11 before any live external CPQ is onboarded",
+  "body": "Threat-model stage of allow-retired-versions-for-lifecycle-orders (#28). FINDING (minor, cross-change risk — outside #28's scope to fix): the new rule accepts a retired catalog version iff the item's TMF622 action is modify/delete, but action is a SENDER-DECLARED field with no server-side installed-base check. A holder of manageProductOrder (CPQ M2M client / admin) can label a genuinely new-sale item as modify and cite a retired version, bypassing the new-sales block. Note this trust is pre-existing, not introduced by #28: today a sender can already label a new item modify against an ACTIVE version (no installed-base validation exists anywhere — accept.py step 5 and the revision guard, accept.py:276-291, never check item↔installed-base or revision-item↔original-item consistency); #28 only extends the consequence of that trust from active to retired versions. Blast radius is low: authenticated first-party senders only (fail-closed Cedar), the breach is a commercial-policy violation (retired product sold), not confidentiality/integrity/availability, and it is detectable after the fact (product_order_item.action + product_spec_usage rows record every retired reference; rejections are logged outcome=rejected-permanent). The trust model itself was decided by the human (D2 2026-12-12, adopted m-1467): modify/delete-labeled items ARE the lifecycle definition. Server-side enforcement belongs to roadmap #11 (installed-base read for change/move/suspend/disconnect orders; #12 depends on it) — proposal scope explicitly excludes it. ASKS for factory: (1) record the residual-risk acceptance (threat-model.md R-1 is the analysis; verdict PASS — no in-scope fix owed by technical-designer/solution-architect); (2) schedule #11 — and treat it as a precondition before the live-CPQ onboarding demo path replaces the simulator with an external sender, so the action-trust premise is replaced by verification while the sender is less trusted; (3) if a cheaper interim detection is ever wanted, the usage rows already carry it — no code needed in #28.",
+  "refs": [
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/design.md",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/threat-model.md",
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1577"
+}

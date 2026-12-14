@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T13:54:10.010Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer)",
+  "body": "STRIDE delivered; R-1 action-trust residual risk ACCEPTED (m-1577), #11 gated before live-CPQ onboarding. Threat-model run 166081da complete. Next: plan (delivery-planner).",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1579"
+}

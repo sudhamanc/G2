@@ -15,3 +15,8 @@ LLD PASS: action-aware retired-version rule pinned at domain.validate_item_versi
 - Artifacts: openspec/changes/allow-retired-versions-for-lifecycle-orders/design.md
 - Issues: none
 - Decision: Gate PASS; contract commits deferred to integration step (shared files with running co-editors). Dispatch threat-model (security-reviewer).
+## 4. threat-model · security-reviewer · PASS · 2026-12-14T13:54:09Z
+STRIDE threat model delivered, proportionate to a surgical single-predicate change (no new endpoints/events/auth surface). Action-trust bypass verified real but ACCEPTABLE for #28 alone: pre-existing platform-wide trust in sender-declared action, human-decided (D2/m-1467), bounded to trusted M2M senders, post-hoc detectable (usage rows + stored action), closed by roadmap #11 — residual risk R-1 recorded, factory accepted via m-1577 decision reply, #11 gated before live-CPQ onboarding. 400-message leakage, mixed-order all-or-nothing integrity, retired-read exposure, and new-attack-surface all verified clean against delivered code (domain.py:372-407, accept.py:276-329). STRIDE table TM-1..TM-9 in factory/threat-model.md.
+- Artifacts: openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/threat-model.md
+- Issues: threat-model-1 (minor, factory, RESOLVED): R-1 acceptance recorded via m-1577
+- Decision: Gate PASS; R-1 accepted. Dispatch plan (delivery-planner).
