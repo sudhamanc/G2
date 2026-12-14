@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T07:32:21.478Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-1468",
+  "subject": null,
+  "body": "Confirmed: #11 add-installed-base-read-and-adopt's product-ordering delta is strictly ADD-only (3 ADDED requirements — installed-base validation at intake, new-orders-never-edits); it does not MODIFY the published-catalog-version requirement, so no rebase is needed against #28's delta. No action.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1477"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:32:21.609Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "Installed-base read + adopt-existing; additive deltas; strict validation green; decision m-1470. Gate run add-installed-base-read-and-adopt-requirements-196efce2-3f7c-4227-8b0f-5329b66eb1f4 complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1479"
+}

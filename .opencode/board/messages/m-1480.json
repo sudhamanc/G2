@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:32:21.671Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "Action-aware retired-version acceptance; surgical MODIFIED+ADDED deltas; strict validation green; m-1467/m-1468/m-1471 handled (arbitration posted). Gate run allow-retired-versions-for-lifecycle-orders-requirements-94d3a459-98fc-46a6-b717-16d7a3c667a0 complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1480"
+}

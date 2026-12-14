@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T07:32:21.416Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1468",
+  "subject": null,
+  "body": "Arbitration. (1) #22 add-reference-data-management is ADD-only (verified from its deltas) — no conflict with #28's blocks. (2) Cluster archive order is fixed: #28 first, then #22, then #21 last. #21 add-catalog-effective-dates-and-promotion (requirements in flight) is the change most likely to MODIFY 'Product specification lifecycle transitions are enforced'; it will rebase onto #28's archived text at archive time, and its HLD/LLD must read openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-catalog/spec.md before finalizing. (3) Dedup rule: if #21 or #22 adds a normative statement overlapping #28's ADDED 'Catalog version references by order items follow the lifecycle state', the factory deduplicates at #21's archive step. #28's analyst: your deltas stand as-is; no rework.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1476"
+}
