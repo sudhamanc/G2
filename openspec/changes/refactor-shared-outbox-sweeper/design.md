@@ -690,9 +690,39 @@ Trust boundaries and deltas for the security reviewer's threat model:
 
 ## Detailed design
 
-<!-- Owned by technical-designer: contract-free (no contracts/ change), DSQL DDL
-     (none — no schema change), the py-common module/test layout, the guard's exact
-     AST heuristic and tree location, per-commit-group diffs. -->
+*Owned by technical-designer (2026-12-14). This section is the buildable spec for
+Phases A–D. Every API below was verified against the delivered code on
+2026-12-14 (the emitter tails, the ten repository marks, the nine-plus SQL
+construction sites, the test inventory, and an AST audit of the guard heuristic —
+evidence cited inline). Where this section refines the HLD's wording, the
+refinement is called out and recorded on the board (decision thread on
+m-1549).*
+
+**Scope note — why the standard LLD subsections are mostly "none".** This change
+is a `skip_specs` internal refactor of `galaxy_common` + service code:
+
+- **Contracts:** none added or changed (`contracts/openapi/**`,
+  `contracts/asyncapi/**` untouched — no operation, envelope, event type or
+  header changes; there is no contract versioning note to make). The LLD gate is
+  this section.
+- **Data model / DDL:** none — no schema change, no migration files, no new
+  indexes; the `*_outbox` tables and `event_sweep_state` are exactly as deployed.
+- **Workflows / handlers / durable executions:** none — no Lambda handler,
+  durable step, coordinator transition or invocation shape changes; the
+  orchestration plan coordinator and plan-item executions are untouched (HLD ›
+  Key flows).
+- **MCP / agents / model profiles:** none.
+- **UI:** none.
+- **Integration / simulators:** none — no connector, mapping, registry or
+  simulator change.
+
+What follows specifies, in build order: the shared outbox module (§ A), the
+`galaxy_common.db` SQL-composition helpers (§ B), the py-common test design
+including the relocated conditional-mark scenarios (§ C), the Phase B per-service
+migration (§ D), the Phase C SQL migration (§ E — with an audit-corrected group
+set), the Phase D guard (§ F), the convergence deltas (§ G), and the
+configuration / security / error-model / test-hook notes (§ H–§ I), then the
+resolution of every "For detailed design" question (§ J).
 
 ### For detailed design
 
@@ -727,3 +757,866 @@ approach):
    project-management's `_paged_query`/INSERT column-value constants.
 7. Whether the `OutboxWriter` INSERT migration to the helper (Phase A) needs any
    `events.py` public-surface change (it should not — internal composition only).
+### A. Shared outbox tail — `packages/py-common/src/galaxy_common/outbox.py` (Phase A)
+
+**Module placement and imports.** New file `galaxy_common/outbox.py`. It imports
+from `galaxy_common.db` (`transaction`, `Executor`, `ConnectionProvider`, and the
+§ B composition helpers), `galaxy_common.events` (`EventSpec`, `OutboxRow`,
+`OutboxWriter`, `Publisher`, `HubPublishError`) and `galaxy_common.observability`
+(`setup_observability`). `events.py` never imports `outbox.py` — no cycle; the
+in-transaction phase stays in `events.py`, the post-commit phase lives here
+(HLD D-H1). `__all__ = ["OutboxBinding", "mark_outbox_published"]`.
+
+**Module-level observability** (same pattern as every service `events.py`,
+verified 2026-12-14):
+
+```python
+_observability = setup_observability()
+_logger = _observability.logger      # CorrelationFilter + RedactionFilter attached
+_metrics = _observability.metrics    # namespace = POWERTOOLS_METRICS_NAMESPACE (Galaxy in Lambda)
+```
+
+The `setup_observability()` logger stamps `correlation_id` on every record
+(AGENTS.md §8.5) and applies `RedactionFilter` (§8.6). One extra `Observability`
+object per process is harmless (services already construct one each; Powertools
+Logger/Tracer/Metrics are cheap and Lambda-env aware).
+
+#### A.1 `OutboxBinding` — exact API
+
+```python
+@dataclass(frozen=True)
+class OutboxBinding:
+    """One component's wiring of the shared outbox tail — the three irreducible
+    per-component values and nothing else (no logic lives here to drift)."""
+
+    table: str                                  # registry key, e.g. "product_ordering_outbox"
+    publisher: Callable[[], Publisher | None]   # FACTORY, resolved per publish call
+    provider_default: ConnectionProvider | None = None
+    _writer: OutboxWriter = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        # Fail closed at construction — the same validation OutboxWriter.__init__
+        # performs today (events.py:269-272), so a bad registry key can never
+        # reach SQL text. Uses the § B helper (no value echoed into the message).
+        safe_identifier(self.table)
+        object.__setattr__(self, "_writer", OutboxWriter(self.table))
+
+    def write(self, conn: Executor, spec: EventSpec, *, correlation_id: str) -> OutboxRow:
+        """Thin pass-through to the owned writer: identical fail-closed
+        ``assert_no_secrets`` semantics (runs BEFORE any row is written),
+        identical envelope/row-id behavior. No new behavior."""
+        return self._writer.write(conn, spec, correlation_id=correlation_id)
+
+    def publish(self, rows: Sequence[OutboxRow], *, provider: ConnectionProvider | None = None) -> None:
+        """The canonical post-commit tail (§ A.2). Never raises."""
+```
+
+Design notes (resolving HLD "For detailed design" Q2):
+
+- **Frozen dataclass** with one `field(init=False)` computed in `__post_init__`
+  (a small mutable class was rejected — the binding is configuration, and
+  frozen matches `EventSpec`/`RetryPolicy` style in py-common).
+- **`publisher` is a factory**, resolved **per row inside `publish`** (HLD D-H2
+  step 1). Every delivered `deps.get_publisher()` is a lazily cached module
+  global (verified: product-ordering deps.py:80-92, service-catalog deps.py:120-131),
+  so per-row resolution is a dict-free global read — zero cost, and it keeps the
+  test seam (tests swap `deps.set_publisher(...)` between calls) working exactly
+  as today.
+- **`provider_default`** lets a binding carry its provider (service-catalog's
+  sink, § D.10). Resolution in `publish`: `effective = provider if provider is not
+  None else self.provider_default`. For the nine module-level bindings
+  `provider_default` is `None`, so `effective=None` → `db.transaction` builds the
+  env-default provider exactly as today's shims do — behavior identical.
+- **`write()` is exposed** and the binding owns the single `OutboxWriter`
+  instance (HLD D-H1). Phase B does **not** rewrite per-service write helpers:
+  they keep `OutboxWriter(table=OUTBOX_TABLE).write(...)` (two `OutboxWriter`
+  instances per process at most — both stateless beyond the validated table name;
+  zero behavior difference). This answers HLD Open Question 2: cosmetic either
+  way; the minimum-diff choice is chosen.
+- **Invalid table fails at import time** (`ValueError` from `safe_identifier`),
+  the same fail-closed moment `OutboxWriter.__init__` rejects it today.
+
+#### A.2 `publish()` — canonical per-row-absorb algorithm (the contract)
+
+Per row, **in write order**:
+
+```python
+def publish(self, rows, *, provider=None):
+    effective = provider if provider is not None else self.provider_default
+    for row in rows:
+        publisher = self.publisher()                    # factory, per row
+        if publisher is None:
+            _logger.warning(
+                "no hub publisher configured; the sweeper will publish",
+                extra={"eventId": row.id},
+            )
+            continue                                     # skip row; NO metric
+        try:
+            publisher.publish(row.envelope)
+        except HubPublishError as exc:
+            _logger.warning(
+                "hub publish failed; the outbox sweeper will recover the row",
+                extra={"eventId": row.id, "status": exc.status},
+            )
+            _metrics.add_metric("PublishFailures", "Count", 1)
+            continue
+        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
+            _logger.warning(
+                "hub publish errored; the outbox sweeper will recover the row",
+                extra={"eventId": row.id, "error_type": type(exc).__name__},
+            )
+            _metrics.add_metric("PublishFailures", "Count", 1)
+            continue
+        # publish succeeded → conditional mark in its OWN transaction (per row,
+        # exactly as the eight canonical tails do today; batching the marks
+        # would change the OCC/race shape — behavior preservation wins).
+        def work(conn: Executor, row_id: str = row.id) -> None:
+            mark_outbox_published(conn, row_id, self.table)
+        try:
+            db.transaction(work, provider=effective)
+        except Exception as exc:  # noqa: BLE001 — marking is best-effort
+            _logger.warning(
+                "outbox publish marking failed; the sweeper will republish "
+                "(consumers dedupe on eventId)",
+                extra={"eventId": row.id, "error_type": type(exc).__name__},
+            )
+        # loop continues: one failing row never blocks later rows
+```
+
+The error-semantics matrix (normative — the py-common suite in § C pins every
+row):
+
+| Case | Log (WARNING, extras) | Metric | Row outcome |
+|---|---|---|---|
+| Publisher factory returns `None` | `"no hub publisher configured; the sweeper will publish"` `{eventId}` | — (none, per service-catalog's canonical form) | skip; sweeper publishes |
+| `HubPublishError` from `publish` | `"hub publish failed; the outbox sweeper will recover the row"` `{eventId, status}` | `PublishFailures` +1 | continue to next row |
+| Any other exception from `publish` | `"hub publish errored; the outbox sweeper will recover the row"` `{eventId, error_type}` | `PublishFailures` +1 | continue to next row |
+| Publish succeeded | — | — | conditional mark in its own `db.transaction` (OCC retry unchanged) |
+| Marking fails (any exception, incl. `OccExhaustedError`, connection loss) | `"outbox publish marking failed; the sweeper will republish (consumers dedupe on eventId)"` `{eventId, error_type}` | — | absorb; row stays unpublished; sweeper republishes |
+| `rows` empty | — | — | no-op |
+
+Hard properties (each pinned by a test in § C):
+
+1. **Never raises** — every failure mode is absorbed; the API response is
+   unaffected (the state change already committed).
+2. **Per-row isolation** — a failing row never blocks later rows.
+3. **No added idempotency layer.** The tail keeps at-least-once semantics:
+   idempotency is consumer-side (dedupe on `eventId`; envelope `id` == row id)
+   and the conditional mark makes publisher/sweeper races effect-free. Adding a
+   dedupe layer here would change specified behavior (event-hub: "Consumers are
+   idempotent on event id") — it is deliberately absent (HLD D-H2).
+4. **Log content is minimal** — `eventId` / `status` / `error_type` only; never
+   the envelope or payload (no secrets, no PII; `RedactionFilter` still applies).
+5. **Marking is one small transaction per row** — the per-row `db.transaction`
+   shape (and its jittered OCC retry) is exactly today's.
+
+#### A.3 `mark_outbox_published(conn, row_id, table)` — the shared conditional mark
+
+```python
+def mark_outbox_published(conn: Executor, row_id: str, table: str) -> None:
+    """The conditional mark, composed through the § B helper (dogfooded from
+    day one). SQL text is byte-identical to the ten deleted repository copies:
+    ``UPDATE <table> SET published_at = now() WHERE id = %s AND published_at
+    IS NULL`` with ``row_id`` bound."""
+    conn.execute(
+        update_from(
+            table,
+            set_fragments=("published_at = now()",),
+            where=("id = %s", "published_at IS NULL"),
+        ),
+        (row_id,),
+    )
+```
+
+`table` is validated by `update_from` → `safe_identifier` on **every call**
+(fail-closed `ValueError`); `row_id` is always a bound parameter — the two
+injection-style tests (service-catalog `EVIL`, orchestration `hostile`) move
+verbatim to py-common and now guard this shared statement (§ C.3). The
+event-hub sweeper keeps its own copy of the statement (recovery owner, out of
+scope per m-1483 D1); the texts are identical.
+
+#### A.4 Re-exports (`galaxy_common/__init__.py`)
+
+Add to the imports and `__all__`: `OutboxBinding`, `mark_outbox_published`
+(from `galaxy_common.outbox`) and the § B helper names `safe_identifier`,
+`column_list`, `order_by_clause`, `select_from`, `count_from`, `insert_into`,
+`update_from` (from `galaxy_common.db`), per the module's curated-re-export
+convention. Services may import from either the submodules (existing style) or
+the package root.
+
+### B. Validated SQL composition — additions to `galaxy_common/db.py` (Phase A)
+
+The handoff's named home; the public surface lives in `db.py` (HLD D-H4,
+ADR-0033). All additions are new symbols — nothing existing changes behavior.
+Stdlib only (`re` is already imported); no new dependencies.
+
+```python
+SQL_IDENTIFIER_RE: Final = re.compile(r"^[a-z_][a-z0-9_]*$")
+# The platform's existing identifier family — the same pattern as
+# events._TABLE_NAME_RE and the sweeper's TABLE_NAME_RE (verified 2026-12-14:
+# all three are ^[a-z_][a-z0-9_]*$). Uppercase, dots, spaces, quotes, digits
+# as first char, semicolons and any non-identifier character are rejected.
+
+def safe_identifier(name: str) -> str:
+    """Validated pass-through. Raises ValueError on any mismatch — fail closed.
+    The message NEVER echoes the rejected value (a rejected value could be
+    request-derived one day; echoing it into logs would be log injection).
+    Example message: "invalid SQL identifier (must match SQL_IDENTIFIER_RE)"."""
+
+def column_list(*columns: str) -> str:
+    """Each column validated by safe_identifier; joined with ", ".
+    ("id, service_order_id, state" — matches the existing constant text shape.)"""
+
+def order_by_clause(*terms: str) -> str:
+    """Each term: a bare identifier, or identifier + optional direction
+    (``ASC``/``DESC``, matched case-insensitively; pattern
+    ``^[a-z_][a-z0-9_]*( (ASC|DESC))?$`` case-folded). Joined with ", ".
+    Verified against every real caller (2026-12-14): "created_at", "due_date",
+    "generated_at DESC", "valid_for_start", "position", "version DESC",
+    "order_item_id ASC", "system_of_record", "id", "created_at DESC"."""
+
+def select_from(
+    columns: Sequence[str],
+    table: str,
+    *,
+    where: Sequence[str] | None = None,
+    order_by: Sequence[str] | None = None,
+    limit_offset: bool = False,
+) -> str:
+    """SELECT <column_list(columns)> FROM <table>
+       [ WHERE <w1 AND w2 ...> ]
+       [ ORDER BY <order_by_clause(order_by)> ]
+       [ LIMIT %s OFFSET %s ]        (only when limit_offset=True)"""
+
+def count_from(table: str, *, where: Sequence[str] | None = None) -> str:
+    """SELECT COUNT(*) FROM <table>[ WHERE <w1 AND w2 ...>]
+    (COUNT(*) is not an identifier — hence its own composer; the platform's
+    paging helpers need exactly this shape.)"""
+
+def insert_into(table: str, columns: Sequence[str]) -> str:
+    """INSERT INTO <table> (<col, col, ...>) VALUES (%s, %s, ...)
+    — one bound placeholder per column, generated from the column count."""
+
+def update_from(
+    table: str,
+    *,
+    set_fragments: Sequence[str],
+    where: Sequence[str] | None = None,
+) -> str:
+    """UPDATE <table> SET <s1>, <s2>[ WHERE <w1 AND w2 ...>]
+    (The shared outbox mark — § A.3 — is exactly
+    ``update_from(table, set_fragments=("published_at = now()",),
+    where=("id = %s", "published_at IS NULL"))``.)"""
+```
+
+**Semantics (normative):**
+
+1. **Identifier validation is runtime and fail-closed.** `table`, every column
+   and every ORDER BY term passes `SQL_IDENTIFIER_RE` (or the direction suffix
+   pattern) before interpolation; anything else raises `ValueError` at
+   composition time. This is the injection-reachable surface: after migration a
+   request-derived value reaching a sort field, column list or table name
+   errors before SQL text exists (project-management's `order_by` was the one
+   construct a step away from that — HLD › Security).
+2. **Clause fragments (`where`, `set_fragments`) are fixed literals**, joined
+   with `AND` / `, ` **inside** the helper. They are *not* identifier-validated
+   (they are clause text, not identifiers) — the guarantee they never become
+   dynamic is **structural**: the § F guard rejects f-string/concat/format/%-built
+   SQL outside the helper, so a fragment can only ever be a plain literal or a
+   module constant at a call site. As defense in depth the helpers additionally
+   reject fragments containing `;`, `--` or `/*` with `ValueError` (no current
+   fragment contains any of them; this costs nothing and closes the
+   statement-terminator/comment escape even against a determined bypass).
+3. **Error messages never echo rejected values** (HLD Q1): `ValueError` family,
+   messages name the helper and the rule, not the value. (The pre-existing
+   `OutboxWriter.__init__` message is untouched — its test pins today's
+   behavior; the binding validates via `safe_identifier` first anyway, § A.1.)
+4. **`limit_offset` appends the literal `" LIMIT %s OFFSET %s"`** — values stay
+   bound; this replaces every `_LIST_LIMIT_OFFSET`-style constant.
+5. **Generated SQL is byte-identical** to the statements being migrated (same
+   column order, same `", "`/`" AND "` joins, same placeholder shape) — § E
+   pins this with golden assertions per repository group.
+
+**Answer to HLD Q1 (WHERE/SET fragment joining):** it does **not** get its own
+public helper — fragment joining rides inside `select_from` / `count_from` /
+`update_from` (each takes `Sequence[str]` fragments and joins them internally).
+A standalone `join_fragments` helper would invite call sites back into
+`frag + ...` composition; keeping joining inside the statement composers is the
+point of the exercise.
+
+**Phase A also migrates `OutboxWriter`'s own INSERT** (`events.py:299-303`) to
+`insert_into(self._table, ("id", "aggregate_id", "event_type", "payload"))` —
+generated text identical (`INSERT INTO <t> (id, aggregate_id, event_type,
+payload) VALUES (%s, %s, %s, %s)`). **No `events.py` public-surface change**
+(answer to HLD Q7): `write()`'s signature, the `assert_no_secrets` ordering and
+the `OutboxRow` return are untouched; only the statement composition inside
+changes. `OutboxWriter.__init__` keeps its existing table validation and message.
+
+**Why `db.py` and not a new `sqlsafe.py`:** the handoff names `galaxy_common.db`
+as the home, `db.py` already owns the DSQL access conventions the helpers
+protect, and the guard allow-list stays one entry. The module docstring gains a
+paragraph on the composition rules (§8.4: values bound, identifiers validated,
+no f-string-built SQL outside these helpers).
+
+### C. py-common test design (Phase A) — the safety net lands BEFORE any service switches
+
+Two new test files in `packages/py-common/tests/` (naming follows the existing
+`test_common_events.py` convention):
+
+#### C.1 `test_common_outbox.py` — the canonical error matrix
+
+Fakes (answer to HLD Q3): `FakeExecutor` from `galaxy_common.testing` (records
+`executed` / `committed` / `rolled_back`); a test-local `_RecordingProvider`
+(`connect()` → `FakeExecutor`, optionally raising on `connect`/transaction to
+drive the marking-failure case); `InMemoryPublisher` for success; two local
+failure publishers raising `HubPublishError(500, "hub down")` and a bare
+`RuntimeError`; a `_RecordingMetrics` stub monkeypatched onto
+`galaxy_common.outbox._metrics` (Powertools `Metrics` is a no-op outside Lambda,
+so the metric is asserted through the seam — the existing service tests never
+asserted it either); `caplog` for log assertions (the pattern the service
+`test_events.py` suites already use successfully with the Powertools logger).
+
+Error-matrix cases (one test each; all pin § A.2's properties):
+
+1. `test_publish_publishes_and_marks_rows_in_write_order` — two rows; publish
+   order == write order; one mark transaction **per row**; each mark's SQL is
+   the conditional UPDATE against the binding's table with the row id bound.
+2. `test_hub_publish_error_is_absorbed_and_metriced` — row 1 raises
+   `HubPublishError`; assert warn log (`eventId`, `status`), `PublishFailures`
+   +1, row 2 still publishes and marks; function returns `None`.
+3. `test_unexpected_publish_exception_is_absorbed_and_metriced` — same shape
+   with `RuntimeError`; log carries `error_type` only (never the message
+   payload), metric +1, loop continues.
+4. `test_none_publisher_skips_without_metric` — factory returns `None`: warn
+   log `"no hub publisher configured; the sweeper will publish"`, **no**
+   `PublishFailures`, no mark, no raise (service-catalog's canonical form,
+   made uniform).
+5. `test_marking_failure_is_absorbed` — provider raises inside `db.transaction`
+   (e.g. `OccExhaustedError`): warn log, row stays unmarked, **later rows
+   still processed**, never raises.
+6. `test_publish_never_raises_full_matrix` — parametrized over all failure
+   modes above, asserting the function returns `None` in every case.
+7. `test_empty_rows_is_noop` — no publisher call, no transaction, no log.
+8. `test_publisher_factory_resolved_per_call` — set publisher A, publish;
+   `deps`-style swap to B, publish again; each call uses the factory's current
+   result (the test seam the services rely on).
+9. `test_provider_argument_wins_over_provider_default` — binding carries a
+   default provider; an explicit `provider=` argument is the one used for the
+   mark transaction (and `None` falls back to the default).
+10. `test_binding_rejects_invalid_table_at_construction` — `OutboxBinding(
+    table="product_ordering_outbox; DROP TABLE x", ...)` raises `ValueError`
+    at construction (fail closed, before any publish); the message does not
+    echo the rejected value.
+11. `test_write_passes_through_to_owned_writer` — `write()` delegates to the
+    owned `OutboxWriter`: a secret-shaped envelope raises `SecretLeakError`
+    and writes no row (the fail-closed `assert_no_secrets` ordering is
+    preserved through the pass-through).
+12. `test_tail_logs_carry_no_payload` — caplog over a full publish: the
+    envelope JSON, `spec.event` body and any secret-shaped value never appear
+    in log output (only `eventId`/`status`/`error_type` extras).
+
+#### C.2 `test_sql_composition.py` — helper unit tests
+
+- `safe_identifier`: accepts the registry table names and real column names;
+  rejects uppercase, leading digits, spaces, dots, quotes, `;`, `--`, empty
+  string, and the two hostile test strings; `ValueError` message does not
+  contain the rejected value.
+- `column_list`: `", "` join; per-column validation (a hostile column in the
+  middle rejects the whole list).
+- `order_by_clause`: bare identifier, `ASC`, `DESC`, lowercase direction;
+  rejects `"created_at; DROP TABLE x"`, `"1=1"`, `"created_at DESC; --"`,
+  dynamic-looking terms.
+- `select_from` / `count_from` / `insert_into` / `update_from`: exact output
+  shape with and without `where` / `order_by` / `limit_offset`; `insert_into`
+  placeholder count == column count; fragment rejection of `;`, `--`, `/*`.
+- **Byte-shape golden:** `select_from` over orchestration's real plan columns
+  equals the legacy f-string statement text exactly
+  (`"SELECT id, service_order_id, ... FROM orchestration_plan WHERE id = %s"`),
+  and `update_from` reproduces the ten repository copies' mark text exactly.
+  (The per-repository goldens of § E pin the rest.)
+
+#### C.3 The relocated conditional-mark scenarios (verbatim from the ten services)
+
+These move **verbatim** (same assertions, same hostile strings) from the ten
+repository test files to `test_common_outbox.py`, retargeted at the shared
+`mark_outbox_published(conn, row_id, table)`. Design-time inventory (grep
+2026-12-14 — the complete set; the delivery planner re-verifies per group, § D.4):
+
+| Source (service · test file · line) | Scenario |
+|---|---|
+| product-ordering · test_product_ordering_repository.py:462 | `test_mark_outbox_published_is_conditional` — canonical: SQL contains `published_at = now()` and `published_at IS NULL`, params == `(row_id,)` |
+| service-ordering · test_repository.py:408 | canonical (same assertions) |
+| orchestration · test_repository.py:417 | canonical |
+| orchestration · test_repository.py:513 | **`hostile`** row id `"'; DROP TABLE orchestration_plan; --"` flows through the mark: bound as a param, SQL text unchanged |
+| inventory-sync · test_repository.py:544 | canonical, incl. the second-call no-op assertion (`row-2` already published) |
+| billing-bridge · test_repository.py:544 | canonical, double-call shape |
+| party-account · test_repository.py:490 | canonical |
+| model-registry · test_repository.py:350 | canonical (incl. the return-value line — the shared function returns `None` like the copies) |
+| product-catalog · test_product_catalog_repository.py:361 | canonical |
+| service-catalog · test_service_catalog_repository.py:197 | **`EVIL`** = `"x'; DROP TABLE service_catalog_spec; --"` in the hostile-ids list |
+| service-catalog · test_guards.py:421 | combined `test_find_active_rule_and_mark_published` — the **mark portion** (`"published_at IS NULL" in sql`) relocates; the `find_active_rule` portion stays in service-catalog (its repository keeps that function) |
+
+Twelve call sites across ten services — matching the HLD's ~11 estimate. The
+canonical scenario is parameterized over all ten registry table names so the
+shared statement is pinned once per table; the two injection-style cases and
+the combined-guard mark assertion are preserved individually.
+
+### D. Phase B — outbox migration, one service per commit group (10 groups)
+
+**Group order (HLD D-H7, canonical first / deviants last):**
+product-ordering → service-ordering → orchestration → inventory-sync →
+party-account → billing-bridge → project-management → product-catalog →
+model-registry → service-catalog.
+
+**The canonical per-service group (9 of the 10)** — two steps, one commit group,
+suite green within the group:
+
+*Step 1 — binding + shim (additive, behavior-identical):*
+
+```python
+# services/<svc>/src/<pkg>/events.py — add next to the existing OUTBOX_TABLE:
+from galaxy_common.outbox import OutboxBinding
+...
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
+
+def publish_rows(
+    rows: Sequence[OutboxRow], *, provider: ConnectionProvider | None
+) -> None:
+    """<the existing docstring, unchanged>"""
+    OUTBOX.publish(rows, provider=provider)
+```
+
+The signature is **identical** (`rows`, keyword-only `provider`, `-> None`), so
+the ~25 production call sites (`accept.py`, `writes.py`, `projection.py`,
+`plan_builder.py`, `commands.py::_publish_outbox_rows`, the sink paths, …) and
+all their tests are untouched (HLD D-H3). The per-service `_logger`/`_metrics`
+and the `repository` import may become unused in `events.py` after the body
+swap — remove them only if the linter says so (mechanical; no behavior).
+
+*Step 2 — delete the copies (the relocated scenarios already live in py-common
+since Phase A):*
+
+- `repository.py`: delete `mark_outbox_published`, its `_MARK_OUTBOX_PUBLISHED`
+  constant (seven services) or the inline statement (model-registry,
+  party-account, project-management — the three inline variants, verified
+  2026-12-14), and the `__all__` entry.
+- tests: delete the duplicated conditional-mark test(s) inventoried in § C.3
+  for that service (scenario preserved in py-common). This is the **only**
+  permitted per-service test edit beyond the two combined-case line removals
+  (service-catalog `test_guards.py`: drop the `repo.mark_outbox_published(db,
+  "1")` line + its assert, keep `find_active_rule`; `test_service_catalog_
+  repository.py`: drop the `EVIL` list entry; orchestration `test_repository.py`:
+  drop the `hostile` line at :513, keep the rest of that test).
+
+*Verification within the group:* `uv run pytest services/<svc>/tests -q` green;
+`uv run ruff check services/<svc>` + `uv run mypy` (workspace config) clean for
+touched files; `uv run pytest packages/py-common/tests -q` still green (untouched).
+
+**D.1–D.9 per-service specifics** (all follow the canonical shape; only the
+deltas are listed):
+
+| # | Service | Deltas |
+|---|---|---|
+| 1 | product-ordering | None — canonical `publish_rows` (events.py:208-248). Mark copy: `_MARK_OUTBOX_PUBLISHED` constant (repository.py:214, 672-676). Test: test_product_ordering_repository.py:462. |
+| 2 | service-ordering | None — canonical (events.py:288-…; repository.py:203, 737-741; test_repository.py:408). |
+| 3 | orchestration | **Metric convergence lands here**: the tail today omits `PublishFailures` (events.py:300-340, verified 2026-12-14) — the shim gains it automatically (§ G). Repository mark at :277, :1202-1206; tests test_repository.py:417 + :513 hostile line. `commands.py::_publish_outbox_rows` keeps calling `events.publish_rows` (untouched). |
+| 4 | inventory-sync | None — canonical (events.py:246-…; repository.py:264, 857-861; test_repository.py:544). Domain confirm-by sweeper untouched (m-1483 D1). |
+| 5 | party-account | None — canonical (events.py:248-…; **inline** mark copy repository.py:792; test_repository.py:490). |
+| 6 | billing-bridge | None — canonical (events.py:208-…; repository.py:258, 878-882; test_repository.py:544). Charge-start sweeper untouched. |
+| 7 | project-management | None — canonical (events.py:498-…; **inline** mark copy; the largest suite). |
+| 8 | product-catalog | **Single-row deviant**: `publish_state_change(row, *, provider)` (events.py:118-157) becomes `OUTBOX.publish([row], provider=provider)` — signature preserved, delegation only. Mark copy: repository.py:130, 471-475; test_product_catalog_repository.py:361. |
+| 9 | model-registry | **Env-driven table deviant**: `OUTBOX_TABLE = outbox_table()` (events.py:64-73) stays exactly as is — import-time env resolution preserved (HLD D-H2); the binding receives the resolved constant. Mark copy: inline (repository.py:485-…); test_repository.py:350. |
+| 10 | service-catalog | **Sink deviant (§ D.10 below).** Mark copy: repository.py:1070-1078; tests test_service_catalog_repository.py:197 (EVIL entry) + test_guards.py:421 (combined — mark line removed, rest kept). |
+
+**D.10 — service-catalog: the sink owns its binding (refines HLD D-H2 wording).**
+`HubEventSink` receives `publisher` and `provider` **as constructor parameters**
+(events.py:124-135, verified 2026-12-14) — tests inject through that seam. A
+module-level `OUTBOX` bound to `deps.get_publisher` would bypass the injected
+seams and break the sink's tests. Therefore: **no module-level binding for
+service-catalog**; instead the sink builds its own:
+
+```python
+# HubEventSink.__init__ — alongside the existing self._writer:
+self._outbox = OutboxBinding(
+    table=OUTBOX_TABLE, publisher=publisher, provider_default=provider
+)
+
+# HubEventSink._publish — the whole body becomes:
+def _publish(self, row: OutboxRow) -> None:
+    self._outbox.publish([row])
+```
+
+The sink's lifecycle glue (`TransitionSink`/`UnitListener`: `_pending`
+accumulation, `attempt_started`/`aborted` clearing, publish-on-`committed()` in
+write order, events.py:137-164) is **unchanged** — only the tail body moves
+(HLD D-H6). The `None`-publisher skip, the metric and the marking semantics are
+now the shared tail's (§ A.2) — service-catalog loses nothing; it *is* the
+canonical `None` case. Same API, same semantics, seams preserved; the HLD's
+"`_publish` body delegates to `OUTBOX.publish([row])`" is satisfied modulo the
+binding's location (recorded on the board).
+
+**D.4 — pre-deletion verification protocol (answer to HLD Q4).** Before each
+group's Step 2, grep the service for `mark_outbox_published` and confirm the
+hit set is exactly: `repository.py` (def + constant + `__all__`), the service's
+test file(s) from § C.3, and nothing else. After Step 2 the only remaining hit
+platform-wide is `services/event-hub/src/event_hub/sweeper.py` (its own
+recovery copy — out of scope) and `galaxy_common/outbox.py`. The § C.3 table is
+the design-time inventory (2026-12-14); a per-group re-grep catches anything
+the parallel wave added.
+
+**Rollback:** each group is an independently revertible commit (nothing
+persisted changes shape); reverting a group restores that service's tail and
+the py-common suite stays green (the relocated scenarios test the shared
+module, not the service copies).
+
+### E. Phase C — SQL migration (audit-corrected: **12** repository groups, not 9)
+
+**E.0 — What the audit found (evidence, 2026-12-14).** The guard heuristic of
+§ F was prototyped as a throwaway AST script and run over the whole production
+tree (`services/*/src`, `packages/*/src`, `simulators/*/src`, repo Python 3.13)
+*before* pinning this section. Results that correct the HLD's inventory:
+
+1. **The guard's concatenation rule reaches three files the HLD's "nine
+   repositories with f-string SQL" set does not contain.** The HLD counted
+   f-string sites; §8.4's rule (and the proposal's guard wording) also covers
+   *concatenation-built* SQL. Under the § F heuristic (f-string/`.format`/`%`
+   always flagged when SQL-shaped; `+`-concatenation flagged when it carries a
+   runtime-determined operand), these files carry flagged nodes beyond the nine:
+   - **party-account** `repository.py` — 4 dynamic sites (the role/account
+     list paging: `" WHERE " + join(...)`, `<dyn> ORDER BY <dyn> LIMIT %s
+     OFFSET %s`, two filtered selects);
+   - **model-registry** `repository.py` — 10 dynamic sites (filter paging ×3,
+     the patch UPDATE `"... SET " + ", ".join(assignments) + ... WHERE id = %s`);
+   - **identity-access** `audit_entries.py` — 3 dynamic sites (the ICA-09
+     audit paging: `_AUDIT_COUNT_BASE + where`, `_SELECT_ALL_AUDIT + where +
+     _AUDIT_ORDER_BY + _AUDIT_LIMIT_OFFSET`, the `where` builder).
+   For the guard to be **green on arrival** with the two-entry allow-list (HLD
+   D-H5 / ADR-0033), Phase C must migrate these too. They are small, the same
+   mechanical pattern, and behavior-preserving — **Phase C is 12 groups**. This
+   is recorded as an LLD decision on the board (reply in-thread on m-1549) for
+   challenge; it adds scope inside the already-bundled SQL half, contradicts no
+   spec (`skip_specs`), and shrinks rather than grows the guard's allow-list.
+2. **One false positive proves the regex needs care:** `simulators/inventory/
+   store.py:141` builds the DynamoDB key `f"UPDATE#{update_id}"` — a bare
+   `\bUPDATE\b` keyword flags it. The § F heuristic therefore requires
+   `UPDATE <ident> SET` (never bare `UPDATE`), which removes it; the simulator
+   needs no change and no allow-list entry.
+3. **Per-file flagged-node inventory** (outermost construction nodes; the guard
+   is authoritative at implementation time): billing-bridge 17 · identity-access
+   3 · integration-hub 17 · inventory-sync 19 · model-registry 10 ·
+   orchestration 15 · party-account 4 · product-catalog 5 · product-ordering 15
+   · project-management 5 · service-catalog 15 · service-ordering 7 ·
+   py-common `events.py` 1 (Phase A, § B) · **134 total** (133 after the
+   simulator false positive is removed by the tightened regex).
+4. The nine HLD repositories also carry **dynamic paging-helper concatenation**
+   (`select_sql + where + order_by + _LIST_LIMIT_OFFSET` shapes in orchestration
+   `_list_page`, product-ordering/service-ordering/inventory-sync/billing-bridge/
+   service-catalog list helpers, product-catalog's paged query) and
+   **dynamic patch-UPDATE builders** (product-ordering `.format(sets=...)` at
+   repository.py:663, :986, :1105; service-ordering :728; model-registry :236) —
+   all inside the migration set, covered by patterns (b) and (c) below.
+
+**E.1 — The migration patterns (all mechanical; generated SQL byte-identical):**
+
+- **(a) Column-list f-string SELECTs → `select_from`.** The `_X_COLUMNS` string
+  constants (comma-joined plain column names — verified for orchestration,
+  service-catalog, inventory-sync, billing-bridge, integration-hub,
+  product-ordering, service-ordering, product-catalog 2026-12-14: no aliases,
+  no expressions) become `tuple[str, ...]` constants; each statement becomes one
+  helper call:
+  `_SELECT_SPEC = select_from(_SPEC_COLUMNS, "service_catalog_spec", where=("id = %s",))`.
+  Where a constant bakes in a tail (`"... WHERE spec_id = %s ORDER BY position"`),
+  the tail rides `where=` / `order_by=`. Column tuples reused by `_row_to_dict`
+  (project-management already keeps them as tuples) are shared, not duplicated.
+- **(b) Paging helpers → `count_from` + `select_from(..., limit_offset=True)`.**
+  The `where = " WHERE " + " AND ".join(clauses)` builder disappears (joining
+  lives inside the helper); fragments are the fixed condition literals from the
+  existing `_*_LIST_CONDITIONS` dicts (verified: integration-hub
+  `_SYSTEM_LIST_CONDITIONS`/`_MAPPING_LIST_CONDITIONS`, orchestration
+  `_PLAN_LIST_CONDITIONS`, identity-access `_AUDIT_CONDITIONS`, and the
+  per-service equivalents — all fixed `"column = %s"` literals). project-
+  management's `_paged_query` changes signature from
+  `(select_sql, count_sql, where, order_by, ...)` to
+  `(table, columns, where, order_by, offset, limit, ...)` — all 7 call sites
+  pass single-table selects and plain `SELECT COUNT(*) FROM <table>` counts
+  (verified 2026-12-14), so the helper shape covers every one; `order_by`
+  arrives as a term string exactly as today (`"generated_at DESC"` et al.) and
+  `order_by_clause` validates it.
+- **(c) Dynamic patch-UPDATEs → `update_from`.** The `sets`/`assignments`
+  fragments come from the fixed `_*_PATCHABLE_*_COLUMNS` dicts
+  (`"column = %s"` literals) plus fixed extras (`"order_payload = %s"`,
+  `"updated_at = now()"`); the builder becomes
+  `update_from(table, set_fragments=(*sets, "updated_at = now()"), where=("id = %s",))`.
+  The f-string `f"{column} = %s"` fragment builders are *not* SQL-shaped (no
+  keyword) and stay — only the statement composition moves.
+- **(d) integration-hub's `WHERE {where}` fragment joining** → the clauses go
+  into `select_from(..., where=("deleted_at IS NULL", *clauses), order_by=...,
+  limit_offset=True)` / `count_from(..., where=...)`; `_SYSTEM_LIST_ORDER`,
+  `_LIST_LIMIT_OFFSET`, `_MAPPING_LIST_ORDER` constants are deleted (their text
+  is regenerated by the helpers).
+- **(e) project-management's INSERT f-strings → `insert_into`.**
+  `insert_into("project_ra_item", _RA_ITEM_COLUMNS)` regenerates
+  `(id, customer_project_id, ...) VALUES (%s, ... )` byte-identically (11
+  columns ↔ 11 placeholders — verified against `_RA_INSERT_COLUMNS`/
+  `_RA_INSERT_VALUES`, repository.py:861-870); the `_RA_INSERT_COLUMNS`/
+  `_VALUES`/`_TASK_*` string constants are deleted; the existing column tuples
+  (used by `_row_to_dict`) are the single source.
+- **(f) Statically-constant concatenation is NOT migrated and NOT flagged.**
+  `_SELECT_PROFILE + " WHERE id = %s"`-style sites (module constant + plain
+  literal fragment — model-registry, party-account, project-management and
+  others) are fixed SQL text: fully reviewable, request-uninfluencable, and
+  outside the guard's stated contract (§ F). Normalizing them to helper calls
+  is a **noted optional follow-up**, not this change — migrating them would
+  roughly double the Phase C diff for zero safety gain (the HLD's
+  behavior-preservation budget goes to the flagged nodes).
+
+**E.2 — Group order (12):** product-catalog → product-ordering →
+service-ordering → orchestration → inventory-sync → billing-bridge →
+service-catalog → integration-hub → project-management → party-account →
+model-registry → identity-access. (HLD order for the nine — column-list-only
+first, the two composition-heavy cases last — then the three audit-found
+groups, smallest first.)
+
+**E.3 — Byte-shape verification per group (answer to HLD Q6).** For every
+migrated constant in the group:
+
+1. **Before editing**, capture the generated SQL text (the fakedb
+   `executed[-1][0]` or a one-liner printing the constant).
+2. **Golden assertions**: add a small `# composed-statement goldens` section to
+   the service's repository test file asserting each migrated constant `==` the
+   captured text (exact string equality — this is the byte-identity proof, and
+   it survives the migration as a regression pin).
+3. Existing suite green per group (the fakedb `on(...)` substring patterns and
+   the SQL-substring asserts keep matching because the text does not change);
+   ruff/mypy clean for touched files.
+
+No behavior change is possible beyond text identity: values stay `%s`-bound,
+parameter order and placeholders are unchanged, and the helpers only regenerate
+the same statement text.
+
+**Rollback:** per-group revert; goldens make any text drift visible at the
+group's own commit, not later.
+
+### F. Phase D — the repository guard: `tests/repo/test_no_fstring_sql.py`
+
+**Tree and wiring (answer to HLD Q3 / Open Question 3).** One self-contained
+file, `tests/repo/test_no_fstring_sql.py` (new `tests/repo/` tree alongside
+`tests/security`, `tests/contract`). It is collected by the bare root
+`uv run pytest` (root `pyproject.toml` `testpaths = ["services", "packages",
+"tests"]` — verified 2026-12-14) and by `tests/run_all_pytest.py` (which
+appends `ROOT/"tests"` as its own target), hence by the existing `npm run check`
+flow. No new CI infrastructure (the repo has no GitHub Actions — HLD D-H5).
+**Python version note for the implementer:** the guard must run under the repo
+environment (uv, Python 3.13) like every other suite — the audit's first run on
+a system Python (<3.10) hit `SyntaxError` on `match`/`type`-statement files
+(e.g. party-account `sync.py`, service-catalog `common.py`); `uv run pytest`
+never does.
+
+**F.1 — Detection algorithm (prototyped and run against the tree; § E.0):**
+
+1. **Scope:** every `*.py` under `services/*/src`, `packages/*/src`,
+   `simulators/*/src` (skip `__pycache__`). `tests/` everywhere is excluded —
+   fixtures legitimately contain hostile SQL strings (the relocated injection
+   scenarios live there).
+2. **Module constant map:** per file, `Name -> str` for module-level
+   `Assign`/`AnnAssign` whose value is a string constant (so
+   `f"SELECT {_COLUMNS} FROM t"` resolves its interpolated column constant).
+3. **Flagged construction nodes:**
+   - `JoinedStr` (f-strings) — **always**, when SQL-shaped;
+   - `Call` to `.format` on a string-like receiver — **always**, when
+     SQL-shaped;
+   - `BinOp` `%` with a string-like left side — **always**, when SQL-shaped;
+   - `BinOp` `+` chains — **only when at least one operand is not statically
+     resolvable** (a `Name` outside the constant map, a `Call`, an attribute,
+     a subscript, a non-str constant): the runtime-determined class, which is
+     the injection-reachable one. Statically-constant concatenation of SQL
+     literals is documented as outside the guard's contract (§ E.1(f)) — it is
+     fixed text, reviewable, and cannot be request-influenced.
+   Nested `+` chains count once (outermost node) to avoid double-reporting.
+4. **Text approximation:** literals + constant-map-resolvable names +
+   `<dyn>` holes for runtime pieces; the SQL-shape test runs on that text.
+5. **SQL-shape heuristic (case-sensitive — production SQL is uppercase; the
+   error-message f-strings that saturate service-catalog's repository are
+   mixed-case and must NOT flag):** any of
+   `SELECT\b` · `INSERT\s+INTO` · `DELETE\s+FROM` · `UPDATE\s+\S+\s+SET` ·
+   `ORDER\s+BY` · `WHERE`. The `UPDATE` rule requires the `SET` tail — a bare
+   `\bUPDATE\b` false-positives on the simulator's DynamoDB key
+   `f"UPDATE#{id}"` (evidence: § E.0 item 2). Docstrings are plain `Constant`
+   nodes, never construction nodes — they are not scanned.
+6. **Failure output:** one `assert`-style failure per file listing every
+   violation as `path:line [kind] snippet` plus the remediation pointer
+   ("compose via `galaxy_common.db` helpers (`select_from`/`count_from`/
+   `insert_into`/`update_from`/`column_list`/`order_by_clause`), or — only with
+   a rationale comment and review — add the file to `ALLOWLIST`").
+
+**F.2 — Allow-list (exactly two entries, explicit, commented, cannot silently
+grow):**
+
+```python
+ALLOWLIST: dict[str, str] = {
+    # The validated composition helper itself — the ONLY sanctioned
+    # interpolation point (ADR-0033). Every identifier it interpolates is
+    # regex-validated and fail-closed.
+    "packages/py-common/src/galaxy_common/db.py": "the SQL-composition helper",
+    # event-hub's recovery sweeper: its two `{table}` interpolations are
+    # regex-validated (TABLE_NAME_RE, D9/T-7) and the sweeper is the recovery
+    # owner — out of scope per board m-1483 D1. Migrating it to the helper is
+    # a noted follow-up (would shrink this list to the helper alone).
+    "services/event-hub/src/event_hub/sweeper.py": "regex-validated {table} interpolation; out of scope (m-1483 D1)",
+}
+```
+
+Widening it is a review-visible diff — never a silent config (HLD › Security).
+
+**F.3 — Guard self-tests (in the same file; the detector is a pure function
+`find_violations(source: str) -> list[Violation]` so it is testable without
+touching the tree):**
+
+- **Synthetic positives (must flag):** `f"SELECT {cols} FROM t"`; an f-string
+  referencing a module constant column list; `" WHERE " + " AND ".join(x)`;
+  `"... SET " + ", ".join(assignments) + " WHERE id = %s"`;
+  `"...".format(sets=...)`; `"... WHERE %s" % (x,)`; a multi-line f-string
+  with constant parts.
+- **Synthetic negatives (must NOT flag):** error-message f-strings
+  (`f"Version {version} already exists"`); plain string literals containing
+  SQL keywords; statically-constant concatenation (`_SELECT_X + " WHERE id = %s"`
+  where `_SELECT_X` is a module constant); docstrings containing SQL; the
+  DynamoDB key `f"UPDATE#{update_id}"`; `", ".join(...)` of non-SQL fragments;
+  `%s` placeholders inside plain literals.
+- **Tree test:** walk the scoped tree and assert zero violations — this *is*
+  the build gate (root `uv run pytest`, `npm run check`).
+- **Negative demonstration (HLD Phase D exit):** the synthetic positives prove
+  a reintroduced f-string fails; the test report additionally records a
+  one-off manual demo — a scratch file with one f-string SQL placed under
+  `services/*/src`, guard run, failure observed, file deleted (never committed).
+
+**F.4 — Why pytest and not ruff/scripts (HLD D-H5 rationale, unchanged):**
+ruff has no custom rules; there is no GitHub Actions to wire; the root pytest
+invocation is already the cross-cutting check home and gives per-file failure
+messages. A bespoke `scripts/` lint was the acceptable alternative — rejected
+as a second check mechanism for no gain.
+
+**Landing order:** Phase D lands **last**, after all 12 Phase C groups (plus
+Phase A's `events.py` migration), so the tree test is green on arrival with the
+two-entry allow-list. (The HLD's allow-list-shrinking variant — guard first
+with a temporary list of not-yet-migrated files — remains acceptable to the
+delivery planner but is not required and not specified here.)
+
+### G. Convergence deltas (each deliberate; each additive or already-specified)
+
+| # | Deviation today | After the refactor | Behavior impact |
+|---|---|---|---|
+| 1 | **orchestration's tail omits `PublishFailures`** (events.py:300-340 logs only — the other nine emit; the hub alarm watches `PublishFailures` in the `Galaxy` namespace, set by `POWERTOOLS_METRICS_NAMESPACE=Galaxy` on every Lambda, `infra/lib/constructs/galaxy-python-function.ts`) | The shared tail emits the metric like the other nine | **Additive observability — closes a real alarm blind spot.** No event/API change; the existing alarm picks it up with no infra change |
+| 2 | **service-catalog tolerates a `None` publisher** (skip-with-log) while the other nine assume non-null | `None` → warn + skip is the uniform tail behavior (§ A.2) | None in production (the other nine's factories never return `None` when wired; service-catalog's returns `None` only when `GALAXY_HUB_PUBLISH_URL` is unset — its skip is preserved, now as the canonical case) |
+| 3 | **product-catalog's single-row `publish_state_change`** | Signature-identical shim delegating to `OUTBOX.publish([row], ...)` | None — identical semantics, one row |
+| 4 | **model-registry's env-driven table** (`GALAXY_OUTBOX_TABLE`, import-time resolution) | Preserved exactly: `outbox_table()` stays; the binding receives the resolved constant | None |
+| 5 | **Log wording diverges** (three near-identical variants; marking-failure text wraps differently) | Converges to the canonical § A.2 wording, through the shared `setup_observability()` logger — `CorrelationFilter` stamps `correlation_id` on every record (§8.5), `RedactionFilter` applies (§8.6) | None observable: verified 2026-12-14 that no test asserts exact tail log text (the only match platform-wide is a comment in project-management's test_events.py:216); log *content* rules unchanged (`eventId`/`status`/`error_type`, never the envelope) |
+| 6 | **Ten repository mark copies + ten tail copies** | One shared implementation; per-component wiring reduced to a logic-free `OutboxBinding` | None — the point of the change: drift becomes structurally impossible |
+
+Idempotency/recovery contract is untouched everywhere: at-least-once, consumer
+dedupe on `eventId`, sweeper republish, quarantine after 5, per-table
+containment.
+
+### H. Configuration, security, observability, error model
+
+- **Configuration:** no new environment variables, SSM parameters or feature
+  flags. Existing wiring is untouched: `GALAXY_OUTBOX_TABLES` (sweeper
+  registry), `GALAXY_OUTBOX_TABLE` (model-registry), `GALAXY_HUB_PUBLISH_URL`,
+  `GALAXY_DSQL_*`, `POWERTOOLS_METRICS_NAMESPACE`, `GALAXY_OCC_*`. No CDK
+  change; no deploy-time action beyond the normal code deploy.
+- **IAM / secrets:** no role, policy or credential change — the tail calls the
+  same hub publish boundary with the same per-component M2M tokens (unchanged
+  `m2m.py` per ADR-0003/m-1483 D4); no new network egress (the hub URL is the
+  existing env-configured boundary; SSRF posture unchanged — the tail never
+  calls user input); no new secret paths.
+- **SQL safety (the hardening's point):** every interpolated identifier passes
+  `SQL_IDENTIFIER_RE` at composition time and fails closed (`ValueError`, value
+  never echoed); clause fragments are fixed literals (guard-enforced) and
+  additionally rejected if they contain `;`, `--` or `/*`; values remain
+  `%s`-bound everywhere. The `tests/repo` guard makes f-string/format/%-built
+  and runtime-concatenated SQL-shaped strings a build failure outside the
+  helper.
+- **Error model:** the helpers raise the `ValueError` family only (fail closed,
+  no value echo). `OutboxBinding.publish` never raises (§ A.2) — publish and
+  marking failures are absorbed, logged and metriced; `db.transaction`'s
+  existing semantics (`OccExhaustedError` after bounded jittered retry,
+  connection invalidation on `OperationalError`) are unchanged — the mark path
+  simply absorbs whatever they raise, as every tail does today. No HTTP surface
+  changes (no API contract exists to change — `skip_specs`).
+- **Observability:** `PublishFailures` metric name + `Galaxy` namespace
+  unchanged; correlation id on every tail log line (strengthened — previously
+  depended on each service's logger setup); no envelope/payload ever logged.
+
+### I. Test design hooks (simulators / seed data)
+
+None required: no simulator behavior changes, no seed data, no demo-script
+changes. The demo path (order → events → sweeper recovery) runs on the same
+wires; the existing per-service suites, the py-common suites (which gain § C),
+the contract suites (`tests/contract`, untouched — no contract changed) and the
+new guard are the whole test surface. Coverage: py-common gains the relocated +
+new tests (the ≥80% changed-package threshold applies to `galaxy_common` and
+the touched service packages; the shims are two-liners fully covered through
+the untouched call-site tests).
+
+### J. Resolution of the HLD's "For detailed design" questions
+
+1. **Helper API surface (§ B):** `safe_identifier(name)`, `column_list(*columns)`,
+   `order_by_clause(*terms)`, `select_from(columns, table, *, where, order_by,
+   limit_offset)`, plus `count_from`, `insert_into`, `update_from` (the audit
+   showed the platform's real statements need the COUNT/INSERT/UPDATE composers
+   — `select_from` alone cannot express them). WHERE/SET fragment joining rides
+   inside the statement composers (no standalone fragment helper — § B). Errors:
+   `ValueError` family, fail closed, rejected values never echoed.
+2. **`OutboxBinding` (§ A.1):** frozen dataclass; `publish(rows, *, provider=None)`
+   with `provider_default` fallback; `write()` exposed and the binding owns the
+   writer, but Phase B leaves per-service write helpers on `OutboxWriter`
+   (minimum diff; behavior identical — HLD Open Question 2 resolved); re-exports
+   added to `galaxy_common/__init__.py` (§ A.4).
+3. **py-common test layout (§ C):** `test_common_outbox.py` (12-case error
+   matrix + the relocated conditional-mark scenarios verbatim, including both
+   injection-style cases and the combined-guard mark portion) +
+   `test_sql_composition.py` (helper units + byte-shape goldens); fakes via
+   `galaxy_common.testing.FakeExecutor`/`InMemoryPublisher`, a test-local
+   recording provider, a monkeypatched metrics recorder and `caplog`.
+4. **Pre-deletion verification (§ D.4, § C.3):** the complete grep inventory
+   (12 call sites across 10 services, listed with files and lines) and the
+   per-group protocol: binding+shim → suite green → delete repository copies +
+   relocated tests → suite green, all within one commit group per service.
+5. **Guard implementation (§ F):** exact node patterns (`JoinedStr`, `.format`,
+   `BinOp %`, `BinOp +` with a dynamic operand), the case-sensitive SQL-shape
+   heuristic with the tightened `UPDATE … SET` rule (simulator false-positive
+   evidence), scope (`services|packages|simulators */src`; `tests/` excluded),
+   the two-entry commented allow-list, and synthetic positive/negative self-
+   tests plus the tree test. Location: `tests/repo/test_no_fstring_sql.py`.
+6. **Phase C mechanics (§ E):** 12 groups (audit-corrected — party-account,
+   model-registry, identity-access join because the guard's concatenation rule
+   reaches their dynamic sites); six migration patterns (a)–(f); byte-shape
+   equality proven per group by captured-text golden assertions plus the
+   existing suites; integration-hub's fragment joining and project-management's
+   `_paged_query`/INSERT lists are patterns (b)/(d)/(e), done last among the
+   nine as the HLD ordered.
+7. **`OutboxWriter` INSERT migration (§ B):** internal composition only —
+   `insert_into` regenerates the identical statement; no `events.py` public
+   surface change; its existing table validation and error message stay.
+
+**HLD Open Questions (deferrable) — resolved here:** (1) migrating the
+sweeper's two `{table}` interpolations to the helper stays a **follow-up**
+(allow-listed with rationale; shrinking the list to the helper alone);
+(2) write helpers stay on `OutboxWriter` in Phase B (§ A.1); (3) guard tree
+name/location and heuristic pinned to `tests/repo/test_no_fstring_sql.py` with
+the § F.1 algorithm.
+
+### Migration-plan deltas vs the HLD (recorded for the factory)
+
+- **Phase A** gains one mechanical edit: `events.py`'s INSERT composed via
+  `insert_into` (§ B) — it was already in the HLD's Phase A ("migrate
+  `OutboxWriter`'s own INSERT to the helper"); this section pins the exact call.
+- **Phase B**: unchanged (10 groups, order, per-group green). One refinement:
+  service-catalog's binding is sink-owned, not module-level (§ D.10).
+- **Phase C**: **12 groups, not 9** (§ E.0 — audit evidence; board decision
+  posted on m-1549). Everything else as the HLD ordered.
+- **Phase D**: unchanged (1 group, two-entry allow-list, green on arrival),
+  with the heuristic and tree location pinned (§ F).
+- **Exit criteria**: unchanged — all suites, py-common, contract suites and
+  the guard green; `npx openspec validate refactor-shared-outbox-sweeper
+  --strict` passes; no spec deltas (`skip_specs`).

@@ -10,3 +10,8 @@ HLD PASS (skip_specs behavior-preserving refactor): new galaxy_common/outbox.py 
 - Artifacts: openspec/changes/refactor-shared-outbox-sweeper/design.md
 - Issues: ADR 0032/0033 commit deferred to cleanup pass
 - Decision: Gate PASS; dispatch LLD (technical-designer). This is a refactor — LLD gate is ## Detailed design + PASS, no contract deltas (skip_specs).
+## 3. lld · technical-designer · PASS · 2026-12-14T12:47:49Z
+LLD PASS (skip_specs refactor): ## Detailed design §A–§J (~930 lines) — exact OutboxBinding/write/publish API with canonical never-raises per-row-absorb error matrix + byte-identical shared mark_outbox_published; validated SQL-composition helpers in galaxy_common.db (SQL_IDENTIFIER_RE, safe_identifier, column_list/order_by_clause/select_from + count_from/insert_into/update_from, ;/--//* fragment rejection, non-echoing ValueErrors); phased A→B(10 service groups, signature-identical shims ~25 call sites)→C(12 repository groups, audit-corrected)→D migration; pytest AST guard tests/repo/test_no_fstring_sql.py (prototyped heuristic, 2-entry allow-list); all 7 'For detailed design' + 3 Open Questions resolved. validate --strict green; decision m-1569; two HLD refinements recorded for challenge (Phase C group count, service-catalog sink-owned binding).
+- Artifacts: openspec/changes/refactor-shared-outbox-sweeper/design.md
+- Issues: none
+- Decision: Gate PASS (no contracts — skip_specs). Dispatch threat-model (security-reviewer) focused on SQL-hardening soundness + behavior preservation.

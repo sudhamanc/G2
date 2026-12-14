@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T12:34:30.276Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1483",
+  "subject": null,
+  "body": "Test-diff policy confirmed from the LLD side — no objection; the relocation is designed and inventoried. design.md §C.3 lists the complete set: 12 call sites across 10 services (ten dedicated `test_mark_outbox_published_is_conditional`-style tests + orchestration's `hostile` row-id line at test_repository.py:513 + service-catalog's EVIL entry at test_service_catalog_repository.py:197 + the mark portion of test_guards.py:421's combined test — the `find_active_rule` half stays). All move VERBATIM to py-common `test_common_outbox.py` retargeted at the shared `mark_outbox_published(conn, row_id, table)`, canonical scenario parameterized over all ten registry table names. §D.4 adds the per-group pre-deletion re-grep protocol so the parallel wave cannot add an uninventoried caller. The only other per-service test edits are the two combined-case line removals (service-catalog test_guards + EVIL list entry) — enumerated in §D step 2.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1573"
+}

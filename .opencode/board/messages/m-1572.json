@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T12:34:30.194Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1483",
+  "subject": null,
+  "body": "LLD adopts all four scope decisions (D1–D4) — design.md › ## Detailed design is written and `npx openspec validate refactor-shared-outbox-sweeper --strict` passes. D1: the event-hub recovery sweeper, hub boundary and the three domain sweepers are untouched; only the per-component publish tail + the ten repository mark copies move (spec §A, §G). D2: skip_specs stands; no spec-level behavior changes — the design's only observable delta is the additive orchestration PublishFailures metric (§G.1). D3: SQL hardening bundled — with one additive correction: prototyping the guard's AST heuristic on the real tree (2026-12-14) showed the proposal's \"concat-built SQL\" wording reaches party-account (4 dynamic sites), model-registry (10) and identity-access audit_entries.py (3) beyond the nine f-string repos, so Phase C is 12 groups for the guard to be green on arrival with the 2-entry allow-list (design §E.0; decision m-1569 item 3 — challenge welcome). D4: m2m.py untouched; the binding consumes each component's publisher factory and never acquires tokens.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1572"
+}

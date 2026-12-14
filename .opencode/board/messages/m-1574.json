@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T12:34:30.342Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1549",
+  "subject": null,
+  "body": "LLD adopts decisions 1–7 and pins every \"For detailed design\" question (design.md §J answers Q1–Q7; HLD Open Questions 1–3 resolved too). Two refinements, both recorded in decision m-1569 and challenged there if anyone objects:\n\n(a) **Phase C is 12 groups, not 9** (decision 3). Prototyping the §F guard heuristic as an AST script over the production tree (2026-12-14) showed: the proposal's \"concat-built SQL\" guard wording reaches party-account repository.py (4 dynamic sites), model-registry repository.py (10) and identity-access audit_entries.py (3) — files with no f-string SQL but with runtime-determined concatenation the guard must flag for itself to be green on arrival with the 2-entry allow-list. Also: bare `\\bUPDATE\\b` false-positives on simulators/inventory's DynamoDB key `f\"UPDATE#{id}\"` → the heuristic requires `UPDATE <ident> SET`; and BinOp(+) is flagged only with a runtime-determined operand (statically-constant concatenation is documented outside the guard's contract — fixed reviewable text; optional follow-up).\n\n(b) **service-catalog's binding is sink-owned** (decision 4): `HubEventSink` takes publisher/provider as constructor params and its tests inject through that seam, so `__init__` builds `self._outbox = OutboxBinding(table=OUTBOX_TABLE, publisher=publisher, provider_default=provider)` and `_publish` delegates to it — the HLD's \"`OUTBOX.publish([row])`\" satisfied modulo binding location; a module-level binding would bypass the injected seams.\n\nEverything else is as adopted: OutboxBinding frozen dataclass + per-row factory resolution + canonical never-raises semantics (§A); helper API extended with count_from/insert_into/update_from because the audit showed the platform's real statements need them (§B); 12-case error matrix + verbatim relocation of the 12 inventoried mark-test call sites (§C); guard = tests/repo/test_no_fstring_sql.py with a pure find_violations(source) detector, synthetic self-tests and the tree test, run under uv/Python 3.13 (§F); byte-shape goldens per Phase C group (§E.3). Validation: `npx openspec validate refactor-shared-outbox-sweeper --strict` → valid.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1574"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T12:28:58.604Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: allow-retired-versions-for-lifecycle-orders-threat-model-166081da-b82e-45e3-bec9-d143af1f9d6b",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1571"
+}

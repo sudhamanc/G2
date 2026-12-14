@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T12:47:49.391Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design §A–§J complete, validate green (skip_specs — no contracts). LLD run 1e330c42 complete. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1575"
+}
