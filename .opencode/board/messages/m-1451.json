@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.576Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #17: new notifications capability — event-driven in-app + email notifications (OM-PM-80/81/82). Gate run: add-notification-service-requirements-2ad5909c-82bc-476d-93b8-958b8c8a3773. Shared-checkout rules given: write only under openspec/changes/add-notification-service/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1451"
+}

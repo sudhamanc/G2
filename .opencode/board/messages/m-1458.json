@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-14T07:18:33.999Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-entity-audit-trail: scope decisions — three strictly-additive capability deltas, no new capability, no UI",
+  "body": "Key scope decisions for add-entity-audit-trail (OM-PM-95, OM-NFR-52), recorded in openspec/changes/add-entity-audit-trail/proposal.md: (1) No new capability — the trail attaches to product-ordering, project-management and orchestration, the capabilities that own the audited entities; deltas are ADDED-only, honoring the parallel-wave rule (#11/#15/#16/#20 touch product-ordering and project-management concurrently). (2) OM-PM-95's four levels map to: order/item → ProductOrder/ProductOrderItem; site → project-management site entity; task → project tasks + RAID items; plan-item history is covered under orchestration as the fulfillment-side item trail. (3) No new events: entries are written transactionally with the state change (outbox-consistent); publishing audit entries as hub events is out of scope until a consumer exists (#17 notification service consumes domain events, not audit entries). (4) Existing audit ownership is untouched: identity-access keeps security-op audit, integration-hub keeps registry audit, model-registry keeps profile audit; the studio cockpit's existing audit-trail requirement gets its data from this change, but no studio/project-portal delta is added. (5) Retention (OM-NFR-53, 7y) and audit UI screens are out of scope. Alternatives rejected: a single cross-component audit capability (would cut across component ownership and duplicate §2.1 boundaries); MODIFY of the orchestration 'diff MUST be auditable' requirement (parallel-wave rule; instead the new ADDED requirement makes it concrete without changing the existing text). Challenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/proposal.md"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1458"
+}

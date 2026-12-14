@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.682Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #18: full audit trail at order/item/site/task level (OM-PM-95, OM-NFR-52). PM cluster. Gate run: add-entity-audit-trail-requirements-a414452a-1f34-4596-ab8f-00236aad901d. Shared-checkout rules given: write only under openspec/changes/add-entity-audit-trail/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1452"
+}

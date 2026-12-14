@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.466Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #16: TMF667 documents + generic notes entity (OM-PM-11/12/13). PM cluster. Gate run: add-project-documents-and-notes-requirements-bde8bda0-1878-4ae3-a253-ded6cef4a36e. Shared-checkout rules given: write only under openspec/changes/add-project-documents-and-notes/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1450"
+}

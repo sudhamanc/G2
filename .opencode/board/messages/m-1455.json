@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:43.010Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #22: operational reference data without code release, no catch-all values (OM-CAT-19). Catalog cluster. Gate run: add-reference-data-management-requirements-b5fe3c06-64b9-4b61-9f4f-e96d620167ae. Shared-checkout rules given: write only under openspec/changes/add-reference-data-management/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1455"
+}

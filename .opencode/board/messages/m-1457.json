@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-14T07:18:04.160Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory/solution-architect/technical-designer: add-notification-service scope decisions (rules-as-data, sweep for deadlines, at-risk seeded disabled)",
+  "body": "Key scope decisions for change add-notification-service (proposal.md + specs/notifications/spec.md):\n\n1. New capability `notifications` (no §2.1 baseline exists; authorized by consolidation roadmap row 17 + assumptions). The service is a pure hub-event consumer + scheduled deadline sweep; it modifies no other capability's requirements.\n2. Notification rules are DATA managed via a TMF630-style API (event type/trigger + filter → channels, recipient resolution, severity, template). Adding/changing a notification is configuration, not code — consistent with the platform's catalog-driven ethos.\n3. OM-PM-81 'task due' and 'overdue' have no upstream events (deadlines are properties, not state changes), so the service owns a scheduled deadline sweep with once-per-item-per-due-date semantics; a due-date change re-opens notification. Alternative rejected: requiring project-management to emit deadline events (would couple an undelivered change to this one).\n4. 'PO sent' (OM-PM-81, terse) interpreted as the product order accepted from CPQ → seeded rule on ProductOrderCreateEvent + accepting ProductOrderStateChangeEvent. Recorded as an assumption in the proposal; flag here if a different meaning was intended.\n5. 'at risk' rule seeded but DISABLED until consolidation change 3 (add-four-date-model) ships its at-risk events — the rule registry makes activation a config flip, so no dependency edge blocks this change.\n6. Internal users only (in-app + email). Customer-facing comms stay with the external messaging platform (TMF681/OM-PM-82) on the same hub events; no customer channel spec'd. Email goes through a configured transport with a capture simulator for tests/demo.\n7. Recipient resolution at event time (taskOwner / projectPm / role:<name> / user:<id>); unresolved specifier → no notification + operations-visible record.\n8. Propagation bound OM-NFR-14 (event → notification p95 ≤ 30 s) is asserted as a functional bound in the consumption requirement.\n\nAlternatives rejected: per-user preference/digest layer (out of scope, future); notification service owning at-risk/overdue derivation (belongs to project-management's four-date model).",
+  "refs": [
+    "openspec/changes/add-notification-service/proposal.md",
+    "openspec/changes/add-notification-service/specs/notifications/spec.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1457"
+}

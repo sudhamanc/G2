@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.792Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #20: externally scheduled appointment status flows back as events (OM-PM-51). PM cluster. Gate run: add-appointment-flowback-requirements-e668e425-f467-42c9-a2b2-67739c76ee8a. Shared-checkout rules given: write only under openspec/changes/add-appointment-flowback/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1453"
+}

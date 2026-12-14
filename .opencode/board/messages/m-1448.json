@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.240Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #11: read external installed base for change/move/suspend/disconnect orders; bulk adopt-existing (OM-INV-03/04, OM-INT-08). Gate run: add-installed-base-read-and-adopt-requirements-196efce2-3f7c-4227-8b0f-5329b66eb1f4. Shared-checkout rules given: write only under openspec/changes/add-installed-base-read-and-adopt/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1448"
+}

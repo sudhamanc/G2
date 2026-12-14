@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.128Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. full-platform #25: consolidate duplicated outbox sweeper/event-publish into galaxy_common, close SQL-safety gap (hygiene refactor). Gate run: refactor-shared-outbox-sweeper-requirements-24742722-b69d-4a56-96c9-f0c86f27887e. Shared-checkout rules given: write only under openspec/changes/refactor-shared-outbox-sweeper/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1447"
+}

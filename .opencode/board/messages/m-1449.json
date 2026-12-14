@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:57:42.352Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — parallel wave",
+  "body": "User authorized parallel wave over all ready roadmap changes. consolidation #15: Program Manager persona, unassigned queue, assignment modes, checklists, my-follow-ups (OM-PM-01..05 etc). PM cluster running parallel with #16/#18/#20. Gate run: add-pm-assignment-and-checklists-requirements-527aff67-089d-4ab3-a781-c1e591db223c. Shared-checkout rules given: write only under openspec/changes/add-pm-assignment-and-checklists/, no mutating git.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1449"
+}
