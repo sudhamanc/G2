@@ -20,3 +20,8 @@ STRIDE threat model verified against code: SQL-composition helper SOUND and fail
 - Artifacts: openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md
 - Issues: threat-model-1 (minor, technical-designer, build-time): SEC-TM-1 regex anchor; threat-model-2 (minor, technical-designer, build-time): SEC-TM-2 guard residual
 - Decision: Gate PASS; minor SEC-TM-1/2 ride to build. Dispatch plan (delivery-planner) — instruct it to include both as tasks.
+## 5. plan · delivery-planner · PASS · 2026-12-14T17:00:44Z
+Plan PASS: tasks.md — 41 owner-tagged verifiable tasks in Phase A–D order (backend-developer 29, test-engineer 8, tech-writer 2, devops-engineer 2). Phase A py-common core (db.py SQL helpers with SEC-TM-1 fullmatch pin task 1.2, OutboxBinding tail, pre-migration error matrix + verbatim scenario relocation); Phase B ten service emitter commit groups (canonical-first, signature-identical shims, convergence deltas 2.4/2.11/2.12/2.13 as own tasks); Phase C twelve audit-corrected repository SQL groups (byte-shape goldens); Phase D AST guard (SEC-TM-2 as task 4.2). Groups run strictly sequentially (A→B→C→D per D-H7). validate --strict green; isPlanningComplete:true; decision m-1615.
+- Artifacts: openspec/changes/refactor-shared-outbox-sweeper/tasks.md
+- Issues: none
+- Decision: Gate PASS. BUILD DISPATCH HELD: largest build in the wave (29 backend tasks, 10-service + 12-repo refactor) and it touches services/product-catalog where retired-versions is building — serialize, do not run concurrent. Also holding pending the open throttle question. Will dispatch Phase A (py-common core) when safe.

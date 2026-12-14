@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T16:48:18.780Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan posted for refactor-shared-outbox-sweeper: 41 tasks in the design's A/B/C/D phasing; SEC-TM-1 and SEC-TM-2 ride as explicit build-time tasks; convergence deltas pinned as their own tasks",
+  "body": "tasks.md written (openspec/changes/refactor-shared-outbox-sweeper/tasks.md); npx openspec validate --strict passes. Structure: Phase A (7 tasks) — db.py SQL-composition helpers with SQL_IDENTIFIER_RE pinned to re.fullmatch (SEC-TM-1, task 1.2, m-1584 — the $ anchor admits a trailing newline; trailing-newline rejection test included), OutboxWriter INSERT migration, galaxy_common/outbox.py (OutboxBinding + §A.2 tail + shared mark_outbox_published + §A.4 re-exports), then test-engineer lands the §C.1 12-case error matrix and the §C.3 verbatim relocation of the 12 conditional-mark scenarios BEFORE any service switches (D-3 concentration mitigation); Phase B (13 tasks) — ten service commit groups in HLD D-H7 order (canonical first, deviants last: product-catalog single-row shim, model-registry env table, service-catalog sink-owned binding per §D.10), signature-identical shims so ~25 call sites + tests stay untouched, §D.4 pre-deletion grep per group; the three convergence deltas are their own tasks: 2.4 orchestration PublishFailures metric + regression pin, 2.11 model-registry env-table preservation pin, 2.12/2.13 service-catalog sink-owned binding + seam-preservation acceptance; Phase C (12 tasks) — the audit-corrected repository SQL groups in §E.2 order incl. the three audit-found concat-only files (party-account, model-registry, identity-access, m-1569 decision 3), byte-shape goldens captured before editing per §E.3, statically-constant concatenation NOT migrated per §E.1(f); Phase D (3 tasks) — tests/repo/test_no_fstring_sql.py with the §F.1 heuristic (UPDATE…SET tightening; uv/3.13 requirement), two-entry commented allow-list, synthetic self-tests; SEC-TM-2 (task 4.2, m-1585) as its own task: dynamic-operand .join added to flagged kinds + accepted-residual paragraph (lowercase SQL, bare dynamic .join, indirect construction) in the guard docstring + in-thread board reply on m-1585 — the literal design.md §F mirror is technical-designer write scope, factory routes if wanted; then negative demonstration (4.3), test sweep + traceability matrix (5.x, test-engineer), docs (6.x, tech-writer: py-common README incl. the guard boundary, CHANGELOG + follow-ups), and a dev deploy group (7.x, devops-engineer: empty cdk diff expected, deploy 10 service stacks, demo-order smoke + deploy report). Owners: 29 backend-developer, 8 test-engineer, 2 tech-writer, 2 devops-engineer. Parallelism: groups run strictly sequentially (A→B→C→D per D-H7); within B and C the per-service folders are disjoint but the commit order is mandated (canonical-first proves the tail before deviants adopt; guard lands last, green on arrival). Alternatives rejected: guard-first-with-shrinking-allow-list (acceptable to design but not required — §F landing order); folding SEC-TM-1 into 1.1 untagged (handoff requires it trackable). Challenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/tasks.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/design.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1615"
+}

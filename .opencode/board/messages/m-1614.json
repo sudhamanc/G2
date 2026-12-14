@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T16:37:10.221Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-entity-audit-trail-threat-model-d6068b87-c58e-45a4-bd47-e772ad0e9af4",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1614"
+}

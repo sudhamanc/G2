@@ -15,8 +15,10 @@
   "stage": "threat-model",
   "severity": "minor",
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1323"
+  "id": "m-1323",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-14T16:48:18.711Z"
 }
