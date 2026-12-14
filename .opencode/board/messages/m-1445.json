@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-14T06:51:26.709Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-fulfillment-simulators: scope stays in the simulators capability; no integration-hub refinement",
+  "body": "Key choices in the requirements artifacts (openspec/changes/add-fulfillment-simulators/proposal.md + specs/simulators/spec.md), for downstream challenge: (1) SCOPE — the delta touches only the `simulators` capability. The integration-hub callback contract (HMAC-SHA256 over '<timestamp>.<raw body>', X-Galaxy-Signature/X-Galaxy-Timestamp, 5-min replay window, correlation by system id + external ref) already fully describes the simulator-side signing obligation, so the simulators spec references that contract instead of duplicating or modifying it. Alternative rejected: a MODIFIED integration-hub delta — no hub requirement changes. (2) SCENARIO SET — happy-path, partial-failure, timeout, late-callback, rejection-after-accept, fail-first-succeeds-on-retry. rejection-after-accept is the deliberate-failure scenario the Act-3 demo recovers from with saga compensation; partial-failure gives deterministic mixed site outcomes for the fan-out demo. (3) CONVENTIONS — control base paths /_sim/cosmos and /_sim/oso follow /_sim/cpq and /_sim/nrm; admin role reused from identity-access; no new roles, no events emitted by simulators. (4) Two separate simulators (Cosmos, OSO) with shared behavior specified once in the shared requirements (idempotency, callbacks, polling, scenarios, config, control auth, history, cancellation) and per-system requirements for the vendor surfaces only. Alternatives rejected: one combined fulfillment simulator (the roadmap and registry kinds keep Cosmos and OSO distinct systems); TMF-shaped simulator APIs (vendor-like is the whole point — mappings live in the hub).",
+  "refs": [
+    "openspec/changes/add-fulfillment-simulators/proposal.md",
+    "openspec/changes/add-fulfillment-simulators/specs/simulators/spec.md"
+  ],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1445"
+}

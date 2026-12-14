@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T06:44:26.222Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: requirements (product-analyst) — run add-fulfillment-simulators-requirements-c499f5ea-68f5-4267-b5df-fdc76ed5902f",
+  "body": "Roadmap continuation: order-walking-skeleton #8 add-fulfillment-simulators is the next unblocked change (6 add-orchestration archived 2026-12-12; 8 depends only on 7 integration-hub, done). Dispatched product-analyst in requirements mode to create the change (proposal + simulators spec deltas). Gate run: add-fulfillment-simulators-requirements-c499f5ea-68f5-4267-b5df-fdc76ed5902f",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1444"
+}
