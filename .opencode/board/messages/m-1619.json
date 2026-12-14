@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T17:12:43.844Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [minor F-3, advisory] code charset — pin a pattern or record the freedom as accepted",
+  "body": "Threat model (factory/threat-model.md §6 F-3 + §7 R-3): code accepts any characters (no pattern in contract or DDL). Blast radius is bounded today (React escaping; no consumer built), but roadmap #6 vendor routing and #14 KPI/milestone consumers will embed codes in routing keys, predicates and reports. Recommended: pin code pattern ^[A-Za-z0-9._-]{1,128}$ (every spec scenario code matches: ACME-FIBER, SITE_ACCESS_DENIED, M-42, UNDERLAY_SLIP) in contract + DDL CHECK — the cheapest moment, before consumers and data exist; OR explicitly record the freedom as accepted in ADR-0021/design and carry the consumer obligation ('codes are opaque strings: parameterize, never concatenate/embed raw in expressions/URLs') into the #6/#14 changes. Either resolution is fine; silence is not. Minor/advisory — does not block planning.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/design.md",
+    "docs/adr/0021-reference-data-registry-per-component-tmf630.md",
+    "openspec/changes/add-reference-data-management/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1619"
+}

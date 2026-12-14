@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T17:12:43.774Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [minor F-2] bounds on description and attributes (read/event amplification)",
+  "body": "Threat model (factory/threat-model.md §6 F-2): description has no maxLength in the contracts or a DDL CHECK, and attributes (jsonb, additionalProperties:true) has no size bound — an authenticated writer can store arbitrarily large/dense values that ride every collection read and can echo into event payloads. Fix: pin description maxLength (suggest 2000) in both OpenAPI schemas + a DDL CHECK (char_length(description)<=2000, nullable), and cap serialized attributes (~16 KB) at the Pydantic boundary with a TMF 400 naming the field; update the LLD create/patch validation steps + Error model. Minor — does not block planning.",
+  "refs": [
+    "contracts/openapi/product-catalog.yaml",
+    "contracts/openapi/service-catalog.yaml",
+    "openspec/changes/add-reference-data-management/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1618"
+}

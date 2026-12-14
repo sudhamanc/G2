@@ -15,3 +15,8 @@ LLD PASS: full ## Detailed design (~700 lines, resolution index answers all 9 HL
 - Artifacts: openspec/changes/add-reference-data-management/design.md
 - Issues: none
 - Decision: Gate PASS. design.md committed; 4 shared catalog contract files deferred to the integration commit (#21 still editing them). Dispatch threat-model (security-reviewer).
+## 4. threat-model · security-reviewer · PASS · 2026-12-14T17:20:38Z
+STRIDE threat model (296 lines) verified against LLD + contracts + delivered code. Catch-all validator enforced case-insensitively on code AND name at create+patch (gap: casefold-only → F-1 minor); Cedar manageReferenceData fail-closed verified end-to-end (deny→403+audit, VP error→503+audit, User-only ICA-08, FORCE_FAIL pin — no fail-open); downstream poisoning: code/name bounded 128/256 but description/attributes unbounded (F-2 minor) + code no charset (F-3 advisory, residual R-3 for #6/#14); retire-never-delete structural (no DELETE route, guarded UPDATE, UNIQUE holds); event integrity defended by delivered hub boundary (source validation + per-component publish binding verified in publish.py, eventId dedupe); zero new IAM/secrets/infra confirmed against infra/lib. 3 minor findings (m-1617/1618/1619) for technical-designer — none changes specs, none blocks planning. factory/threat-model.md.
+- Artifacts: openspec/changes/add-reference-data-management/factory/threat-model.md
+- Issues: threat-model-1/2/3 (minor, technical-designer): F-1 unicode-normalize catch-all check; F-2 bound description/attributes; F-3 code charset (or accept R-3) — fold into plan/build
+- Decision: Gate PASS; advance to plan. Instruct delivery-planner to fold F-1/F-2/F-3 as tasks.

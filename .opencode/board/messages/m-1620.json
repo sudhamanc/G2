@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T17:20:38.248Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer)",
+  "body": "Cedar gating fail-closed verified; retire-never-delete structural; event integrity defended. 3 minor findings (F-1/F-2/F-3) → fold into plan/build. Threat-model run d31c3a40 complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1620"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T17:11:21.561Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [minor F-1] catch-all validator — normalize unicode before matching (OM-CAT-19 bypass via fullwidth/homoglyph/zero-width)",
+  "body": "Threat model (factory/threat-model.md §6 F-1): assert_entry_values_ok matches casefold-only. Reserved tokens bypass via unicode variants — fullwidth Ｕｎｋｎｏｗｎ, zero-width padded Gen\\u200beric, homoglyph scripts — and input leading/trailing whitespace-trim before comparison is only implied by a test hook, not pinned. Fix (design › Handlers › py-common module): NFKC-normalize input + reserved list + env tokens, strip whitespace and unicode Cc/Cf, then casefold-compare; comparison-only (stored values untouched so case-sensitive uniqueness is unaffected); add unit cases (fullwidth, zero-width, padded). Spec scenarios stay green. Minor — does not block planning; fold into design before build.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/design.md",
+    "openspec/changes/add-reference-data-management/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1617"
+}
