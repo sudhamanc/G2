@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:32:21.904Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: add-installed-base-read-and-adopt-hld-6c5ffd3c-c86f-4f17-ac38-65f80d31cdeb",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1481"
+}

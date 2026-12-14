@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:32:21.966Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: allow-retired-versions-for-lifecycle-orders-hld-f355f29c-553a-4ec5-95e5-3edba675a1f8",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1482"
+}

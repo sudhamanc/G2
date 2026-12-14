@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-14T07:35:15.200Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Scope decisions for refactor-shared-outbox-sweeper: publish-tail extraction (not a sweeper move), skip_specs, bundled SQL hardening, m2m out of scope",
+  "body": "Scope decisions for `refactor-shared-outbox-sweeper` (full-platform roadmap #25), recorded at the requirements stage for downstream challenge. Refs: openspec/changes/refactor-shared-outbox-sweeper/proposal.md, docs/roadmap/full-platform.md (row 25).\n\n**D1 — \"outbox sweeper + event-publish code\" is scoped to the per-component publish tail, not a sweeper move.** Evidence: the scheduled outbox *recovery* sweeper exists only in `services/event-hub/src/event_hub/sweeper.py` (iterates `GALAXY_OUTBOX_TABLES`, quarantine after 5 attempts) and is already shared — its correct home per AGENTS.md §2.4. What is duplicated per service is the publish tail: 8 components re-implement `publish_rows`, product-catalog re-implements it as `publish_state_change`, service-catalog inlines the loop; 10 repositories re-implement the conditional `mark_outbox_published` UPDATE; 10 services re-declare `OUTBOX_TABLE` wiring. The change extracts that tail + wiring into `galaxy_common` and deletes the per-service copies. Downstream agents must NOT move or re-implement the event-hub sweeper, and must NOT touch the domain sweepers (inventory-sync confirm-by polling, billing-bridge charge-start polling, orchestration jeopardy/re-invoke) — those are service-specific business logic. Alternatives rejected: moving the event-hub sweeper into py-common (would invert component ownership; event-hub owns TMF688 delivery); extracting domain sweepers (no shared shape; would couple unrelated domains).\n\n**D2 — `skip_specs: true` (no spec delta).** Pure behavior-preserving refactor: envelopes, TMF event type names, outbox schema, recovery and dedupe semantics are all unchanged, and the existing specs that cover them (event-hub \"The outbox sweeper republishes unpublished events\" / \"Consumers are idempotent on event id\", py-common \"State change and event commit atomically via the outbox\" / \"Event envelope follows the platform event convention\", each emitter's \"state changes are announced as events\") stay true. No spec mandates the duplication being removed. The openspec CLI accepts zero deltas with `skip_specs: true` for pure refactors; `npx openspec validate refactor-shared-outbox-sweeper --strict` passes. The decision is recorded in the proposal's Capabilities section. Alternative rejected: inventing a py-common requirement to satisfy validation — explicitly discouraged by the CLI guidance.\n\n**D3 — SQL hardening stays bundled with the outbox extraction (roadmap #25 bundles them).** Nine repositories build SQL with f-strings (`f\"SELECT {_COLUMNS} FROM …\"`; project-management `f\"… ORDER BY {order_by} …\"`), violating the letter of AGENTS.md §8.4 though not injectable today (values bound, identifiers module constants). The change adds a validated safe-composition helper in `galaxy_common.db`, migrates the nine repositories, and adds a CI guard against f-string/concatenation-built SQL outside the helper. The two halves are separable; noted in the proposal's Assumptions in case the factory prefers to split — but the roadmap row is the sanctioned scope, so no split is proposed.\n\n**D4 — m2m.py duplication explicitly out of scope.** 11 services carry near-identical M2M token providers, but each has a distinct client/audience/secret path and it is not outbox code; recorded as a follow-up in the proposal's Out of scope. Alternative rejected: folding it in (scope creep beyond roadmap #25; would enlarge a mechanical change).\n\nChallenge welcome in-thread; a blocker would route to the factory for a `decision` reply.\n",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/proposal.md",
+    "docs/roadmap/full-platform.md"
+  ],
+  "to": [
+    "solution-architect",
+    "technical-designer",
+    "delivery-planner"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1483"
+}

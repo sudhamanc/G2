@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T07:36:02.219Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@technical-designer,@solution-architect: add-appointment-flowback scope decisions (event naming, additive-only deltas, flowback-in only)",
+  "body": "Key scope decisions for add-appointment-flowback (OM-PM-51, roadmap row 20), recorded for challenge:\n\n1. EVENT NAMING — the hub republishes accepted external appointment notifications under the TMF646 event names AppointmentCreateEvent / AppointmentStateChangeEvent with envelope type galaxy.integration-hub.<EventType> and source=galaxy.integration-hub (extensions systemid, externalid, correlationid); project-management's own events keep source=galaxy.project-management, and consumers disambiguate by source. Rationale: keeps event names TMF-conformant per AGENTS.md §8.1 while reusing the delivered appointment domain. Alternatives rejected: (a) a bespoke non-TMF event name for the hub leg (breaks the TMF event-name convention); (b) hub forwards the raw payload and project-management maps it (mapping ownership belongs to the hub per AGENTS.md §2.3).\n\n2. ADDITIVE-ONLY DELTAS — both deltas (project-management, integration-hub) contain ADDED requirements only; no delivered requirement is MODIFIED or REMOVED, per the parallel-wave constraint with the project-management cluster (#15/#16/#18). Delivered native appointment behavior (booking, TMF646 lifecycle, scoping, events) is untouched.\n\n3. SCOPE BOUNDARY — flowback (inbound) only per OM-PM-51: no outbound Galaxy→external booking push, no native PATCH/cancel semantics defined for externally sourced records (external system authoritative; open design question), no polling reconciliation, and no simulator requirement (roadmap assumption: simulators are a demonstration mechanism; the existing Cosmos simulator exercises the path).\n\n4. ONE RECORD PER EXTERNAL APPOINTMENT — matched by (system id, external reference); an unresolvable project reference is rejected 4xx + audited, never silently created. Please challenge in-thread if you disagree.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/proposal.md",
+    "openspec/changes/add-appointment-flowback/specs/project-management/spec.md",
+    "openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1484"
+}
