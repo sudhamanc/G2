@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:20:30.503Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: add-entity-audit-trail-hld-af761351-7ac7-4514-98f2-de8779c90238",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1460"
+}

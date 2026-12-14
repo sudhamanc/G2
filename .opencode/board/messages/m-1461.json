@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:21:30.435Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "New notifications capability, 9 reqs / 24 scenarios; strict validation green; decision m-1457. Gate run add-notification-service-requirements-2ad5909c-82bc-476d-93b8-958b8c8a3773 complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1461"
+}
