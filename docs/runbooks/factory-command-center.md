@@ -1,6 +1,6 @@
 # Galaxy Factory command center
 
-Use Node 24.5+ (tested on Node 26) and a trusted local checkout. Start `npm run board:ui` and open http://localhost:4711. For a second instance use `npm run board:ui -- --port 4791`. The server binds to IPv4 loopback only. Do not proxy it. The person at the machine acts as `human`. Reload after the eight-hour page session expires. Drafts are in memory; copy unfinished text before reloading.
+Use Node 24.5+ (tested on Node 26) and a trusted local checkout. Follow the [Factory cutover](../factory.md#switch-an-existing-checkout) first. Start `node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard` and open http://localhost:4711. If the port is occupied, pass `--port 4791` to the dashboard command. Keep a single coordinator. The server binds to IPv4 loopback only. Do not proxy it. The person at the machine acts as `human`. Reload after the eight-hour page session expires. Drafts are in memory; copy unfinished text before reloading.
 
 ## Two-minute walkthrough
 
@@ -10,6 +10,8 @@ Use Node 24.5+ (tested on Node 26) and a trusted local checkout. Start `npm run 
 4. Open Agents for recent runner heartbeats, and Insights for observed performance, costs and trace waterfalls. Choose a period and open a trace to see the contributing observations. Busy time is a union of observed intervals; not all factory runs emit agent spans. Missing telemetry is not proof of inactivity.
 
 ## Telemetry
+
+The existing Galaxy plugin is the only trace producer. New segments add `project=galaxy-2-0` to the existing stage tags. Before the cutover, traces had no project tag. Inspect those in the existing Langfuse project or the legacy command center. The shared reader intentionally limits its query to the Galaxy tag. A missing historical trace in this view does not imply that a run was lost.
 
 Install the existing [factory tracing plugin dependencies](../../.opencode/plugins/galaxy-factory-tracing/README.md). The server uses the `aws-toolkit` profile and the existing `galaxy/langfuse` secret in `us-east-2` when telemetry is requested. No browser keys. Langfuse US reads are filtered to `source=factory`, capped at eight pages of 500 observations, cached for one minute. Partial windows and missing prices are labeled. Check source tags, time window and local profile access if unavailable.
 
@@ -21,9 +23,24 @@ Under **By model**, enter incremental USD prices per million tokens, including e
 
 The reader discovers tagged factory stages first and joins their descendants by parent ID within the same trace. Session usage recorded as metadata appears separately under **Insights → Tokens & cost**. These snapshots can overlap. They are not per-call charges and a reported zero does not establish a provider bill. Only complete structured usage on generation and embedding observations is totaled. Historical executions can be visible even when no current runner is attached.
 
+## Historical nested replies
+
+The original board contains ten replies addressed to eight other replies. The pinned dashboard groups direct children under each root. Its warning about eight missing roots refers to these intermediate replies. All referenced files exist. Follow the links below for the complete conversation or use the project CLI with `board show <nested-reply-id>`. Keep the original message IDs and parent relationships intact.
+
+| Original thread | Intermediate reply | Nested replies |
+|---|---|---|
+| [m-0343](../../.opencode/board/messages/m-0343.json) | [m-0344](../../.opencode/board/messages/m-0344.json) | [m-0386](../../.opencode/board/messages/m-0386.json) |
+| [m-0345](../../.opencode/board/messages/m-0345.json) | [m-0348](../../.opencode/board/messages/m-0348.json) | [m-0387](../../.opencode/board/messages/m-0387.json) |
+| [m-0349](../../.opencode/board/messages/m-0349.json) | [m-0353](../../.opencode/board/messages/m-0353.json) | [m-0392](../../.opencode/board/messages/m-0392.json) |
+| [m-0400](../../.opencode/board/messages/m-0400.json) | [m-0406](../../.opencode/board/messages/m-0406.json) | [m-0423](../../.opencode/board/messages/m-0423.json) |
+| [m-0403](../../.opencode/board/messages/m-0403.json) | [m-0407](../../.opencode/board/messages/m-0407.json) | [m-0424](../../.opencode/board/messages/m-0424.json) |
+| [m-0522](../../.opencode/board/messages/m-0522.json) | [m-0529](../../.opencode/board/messages/m-0529.json) | [m-0444](../../.opencode/board/messages/m-0444.json) |
+| [m-0570](../../.opencode/board/messages/m-0570.json) | [m-0572](../../.opencode/board/messages/m-0572.json) | [m-0573](../../.opencode/board/messages/m-0573.json) |
+| [m-0395](../../.opencode/board/messages/m-0395.json) | [m-0980](../../.opencode/board/messages/m-0980.json) | [m-1029](../../.opencode/board/messages/m-1029.json), [m-1034](../../.opencode/board/messages/m-1034.json), [m-1037](../../.opencode/board/messages/m-1037.json) |
+
 ## Operator controls
 
-Only new participating factory sessions follow the [dispatch protocol](../../.opencode/agents/factory.md). Runner state lives under the current checkout's private Git directory in `factory-board/controls.sqlite`. Each checkout controls only its own participating runs. A recent heartbeat means the runner is reachable, not that any specific step has stopped.
+Fresh sessions follow the [dispatch protocol](../../.opencode/agents/factory.md). New controls and evidence live under the coordinator and feature checkouts’ ignored `.factory/state/` directories respectively. Leave the previous control store intact. Older sessions must drain before switching. Legacy control actions never authorize a fresh run.
 
 Choose a run in Agents, confirm the target and action, then check the operator log. Pause takes effect at the next checkpoint; Resume releases that hold. A failed eligible test/review may offer Retry. Never use this to repeat a deployment. A requested action is not a verdict. On stale or indeterminate receipt check the dispatch ID against the factory session and status log before intervening. Do not delete a live ledger or start a replacement attempt to clear a hold.
 

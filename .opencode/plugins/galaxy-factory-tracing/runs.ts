@@ -112,6 +112,8 @@ export interface ChildSessionCreatedEvent {
 }
 
 export interface TaskDispatchEvent {
+  parentID: string;
+  callID: string;
   /**
    * The subagent-dispatch tool's execute.before input (opencode 2.4.5
    * names it `subagent`; `task` is also matched — m-0985); the handoff
@@ -173,6 +175,7 @@ interface Segment {
 
 interface SessionState {
   sessionID: string;
+  parentID: string;
   role: string;
   segment: Segment;
   agent: Observation;
@@ -183,16 +186,30 @@ export interface RunTracerDeps {
   tracer: ObservationFactory;
   createTraceId: (seed: string) => Promise<string>;
   environment: string;
+  /** Project tag (`project=<slug>`) so several projects can share one Langfuse project. */
+  project?: string;
   maxObservationChars?: number;
   /** Reads a session's first message (ctx.session.context); the handoff fallback source. */
   readFirstMessage?: (sessionID: string) => Promise<string | null>;
   warn?: (message: string) => void;
 }
 
-/** Best-effort: a handoff block's `summary:` line when present, else the raw text. */
+/** Emit only the summary, with the legacy line format still supported. */
 function extractHandoffSummary(text: string): string {
-  const match = /^summary:\s*(.+)$/m.exec(text);
-  return match && match[1] ? match[1] : text;
+  const start = text.lastIndexOf("```json");
+  if (start >= 0) {
+    const body = text.slice(start + 7).trim();
+    if (body.length > 65539 || !body.endsWith("```")) return "";
+    try {
+      const result: unknown = JSON.parse(body.slice(0, -3));
+      return result && typeof result === "object" && "summary" in result && typeof result.summary === "string"
+        ? result.summary
+        : "";
+    } catch {
+      return "";
+    }
+  }
+  return /^summary:[ \t]*(.+)$/m.exec(text)?.[1] ?? "";
 }
 
 /** Extract the task prompt (the handoff text) from a subagent-dispatch tool input. */
@@ -212,10 +229,10 @@ export class FactoryRunTracer {
   private readonly deps: RunTracerDeps;
   private readonly maxChars: number;
   private readonly segments = new Map<string, Segment>();
+  private readonly opening = new Map<string, Promise<Segment | null>>();
   private readonly sessions = new Map<string, SessionState>();
   private readonly pendingTools = new Map<string, Observation>();
-  private currentSegment: Segment | null = null;
-  private lastTaskHandoff: HandoffBlock | null = null;
+  private readonly dispatches = new Map<string, Map<string, HandoffBlock | null>>();
   private ended = false;
 
   constructor(deps: RunTracerDeps) {
@@ -241,13 +258,15 @@ export class FactoryRunTracer {
    * the (change, stage) segment, and open the role-named agent observation.
    */
   async onChildSessionCreated(event: ChildSessionCreatedEvent): Promise<void> {
-    if (this.ended) return;
+    if (this.ended || this.sessions.has(event.sessionID)) return;
     const handoff = await this.resolveHandoff(event);
+    if (this.ended) return;
     if (!handoff) {
       this.warn(`no parseable FACTORY HANDOFF for child session ${event.sessionID}; not traced`);
       return;
     }
     const segment = await this.openSegment(handoff.change, handoff.stage);
+    if (!segment || this.ended || this.sessions.has(event.sessionID)) return;
     const role = handoff.role;
     const count = (segment.roleCounts.get(role) ?? 0) + 1;
     segment.roleCounts.set(role, count);
@@ -256,10 +275,17 @@ export class FactoryRunTracer {
       name,
       asType: "agent",
       input: event.handoffText !== undefined ? this.truncate(event.handoffText) : undefined,
-      metadata: { change: handoff.change, stage: handoff.stage, role, sessionID: event.sessionID },
+      metadata: {
+        change: handoff.change,
+        stage: handoff.stage,
+        role,
+        sessionID: event.sessionID,
+        ...(handoff.run ? { run: handoff.run } : {}),
+      },
     });
     this.sessions.set(event.sessionID, {
       sessionID: event.sessionID,
+      parentID: event.parentID,
       role,
       segment,
       agent,
@@ -268,6 +294,11 @@ export class FactoryRunTracer {
   }
 
   private async resolveHandoff(event: ChildSessionCreatedEvent): Promise<HandoffBlock | null> {
+    // A session.created event names a parent but no tool call. Reserve the
+    // fallback before awaiting context, and never guess between siblings.
+    const calls = this.dispatches.get(event.parentID);
+    const fallback = calls?.size === 1 ? calls.values().next().value : null;
+    if (calls) for (const id of calls.keys()) calls.set(id, null);
     // Primary: the child session's first message.
     let text = event.handoffText;
     if (text === undefined && this.deps.readFirstMessage) {
@@ -277,60 +308,74 @@ export class FactoryRunTracer {
         text = undefined;
       }
     }
-    if (text !== undefined) {
-      const parsed = parseHandoff(text);
-      if (parsed) return parsed;
-    }
-    // Fallback: the most recent recorded task-dispatch handoff.
-    return this.lastTaskHandoff;
+    return text === undefined ? fallback ?? null : parseHandoff(text);
   }
 
-  private async openSegment(change: string, stage: string): Promise<Segment> {
+  private async openSegment(change: string, stage: string): Promise<Segment | null> {
     const key = this.segmentKey(change, stage);
     const existing = this.segments.get(key);
-    if (existing) {
-      this.currentSegment = existing;
-      return existing;
+    if (existing) return existing;
+    const pending = this.opening.get(key);
+    if (pending) return pending;
+    const creation = this.createSegment(key, change, stage);
+    this.opening.set(key, creation);
+    try {
+      return await creation;
+    } finally {
+      this.opening.delete(key);
     }
+  }
+
+  private async createSegment(key: string, change: string, stage: string): Promise<Segment | null> {
     const traceId = await this.deps.createTraceId(`galaxy-factory:${change}:${stage}`);
+    if (this.ended) return null;
     const root = this.deps.tracer.openStageSegment({
       name: `factory-stage:${change}:${stage}`,
       traceId,
-      tags: ["source=factory", `change=${change}`, `stage=${stage}`, `environment=${this.deps.environment}`],
+      tags: [
+        "source=factory",
+        `change=${change}`,
+        `stage=${stage}`,
+        `environment=${this.deps.environment}`,
+        ...(this.deps.project ? [`project=${this.deps.project}`] : []),
+      ],
       metadata: { change, stage, startedAt: new Date().toISOString() },
     });
     const segment: Segment = { change, stage, root, roleCounts: new Map(), factoryAgent: null };
     this.segments.set(key, segment);
-    this.currentSegment = segment;
     return segment;
   }
 
   /** Record a subagent-dispatch tool call so a child session can fall back to its handoff. */
   onTaskDispatch(event: TaskDispatchEvent): void {
+    if (this.ended) return;
     const prompt = extractTaskPrompt(event.input);
-    if (prompt === null) return;
-    const parsed = parseHandoff(prompt);
-    if (parsed) this.lastTaskHandoff = parsed;
+    const calls = this.dispatches.get(event.parentID) ?? new Map<string, HandoffBlock | null>();
+    calls.set(event.callID, prompt === null ? null : parseHandoff(prompt));
+    this.dispatches.set(event.parentID, calls);
   }
 
   /** A tool call is about to run in some session. */
   onToolBefore(event: ToolBeforeEvent): void {
     if (this.ended) return;
-    const parent = this.observationParentFor(event.sessionID);
+    const parent = this.observationParentFor(event.sessionID, event.callID);
     if (!parent) return;
     const tool = this.deps.tracer.openChild(parent, {
       name: event.tool,
       asType: "tool",
       input: this.truncate(event.input),
     });
-    this.pendingTools.set(event.callID, tool);
+    this.pendingTools.set(`${event.sessionID}\u0000${event.callID}`, tool);
   }
 
   /** A tool call finished; pair it by call id and end the tool observation. */
   onToolAfter(event: ToolAfterEvent): void {
-    const tool = this.pendingTools.get(event.callID);
+    const calls = this.dispatches.get(event.sessionID);
+    if (calls?.delete(event.callID) && !calls.size) this.dispatches.delete(event.sessionID);
+    const key = `${event.sessionID}\u0000${event.callID}`;
+    const tool = this.pendingTools.get(key);
     if (!tool) return;
-    this.pendingTools.delete(event.callID);
+    this.pendingTools.delete(key);
     const output =
       event.status === "completed"
         ? this.truncate(event.result ?? "")
@@ -379,6 +424,7 @@ export class FactoryRunTracer {
 
   /** A session went idle / errored / was deleted: end its agent observation. */
   onSessionEnd(event: SessionEndEvent): void {
+    this.dispatches.delete(event.sessionID);
     const session = this.sessions.get(event.sessionID);
     if (!session) return;
     // End dangling generations first (the design: dangling generations end on idle/error).
@@ -394,12 +440,20 @@ export class FactoryRunTracer {
   /**
    * The observation a tool call nests under: the session's agent observation
    * for a tracked subagent, else a `factory` agent observation under the
-   * current segment for the factory root session (best-effort).
+   * parent's unambiguous active segment. Never borrow another root's span.
    */
-  private observationParentFor(sessionID: string): Observation | null {
+  private observationParentFor(sessionID: string, callID: string): Observation | null {
     const session = this.sessions.get(sessionID);
     if (session) return session.agent;
-    const segment = this.currentSegment;
+    const handoff = this.dispatches.get(sessionID)?.get(callID);
+    let segment = handoff ? this.segments.get(this.segmentKey(handoff.change, handoff.stage)) : undefined;
+    if (handoff === undefined) {
+      for (const child of this.sessions.values()) {
+        if (child.parentID !== sessionID) continue;
+        if (segment && segment !== child.segment) return null;
+        segment = child.segment;
+      }
+    }
     if (!segment) return null;
     if (!segment.factoryAgent) {
       segment.factoryAgent = this.deps.tracer.openChild(segment.root, {
@@ -426,7 +480,8 @@ export class FactoryRunTracer {
       segment.root.end();
     }
     this.segments.clear();
-    this.currentSegment = null;
+    this.dispatches.clear();
+    this.opening.clear();
   }
 }
 
