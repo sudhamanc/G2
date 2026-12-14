@@ -492,7 +492,7 @@ the [deploy runbook](docs/runbooks/deploy-dev.md).
 
 ## Built by the software factory
 
-Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/a16d7b7b0d856f333dd13e9143bb8d72ed44843b). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
+Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/84f812b183e4032f4e7aa787e76f3eddaa8aa9ce). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
@@ -502,9 +502,11 @@ node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
 
 Open the dashboard at http://localhost:4711 and launch OpenCode from the same checkout. For existing sessions follow the [cutover steps](docs/factory.md#switch-an-existing-checkout) before dispatch. Preserve the existing tracing plugin and its separate dependency setup. Project overrides live in `.factory/roles/` and `.factory/config.json`. Regenerate with `node .factory/node_modules/software-factory/bin/software-factory.mjs sync` after edits.
 
-Every major change in this repo — proposal, specs, design, threat model, plan,
+Before resuming an active change, confirm the intended outcome in an independent project Markdown document. Follow the [validation and lessons workflow](docs/factory.md#independent-validation-and-lessons). Review project-local suggestions under **Insights → Lessons**.
+
+Every major change in this repo — proposal, specs, validation, design, threat model, plan,
 build, test, review, docs, deploy, archive — is driven by the **opencode
-software factory**: a pipeline of specialist agents (product analyst, solution
+software factory**: a pipeline of specialist agents (product analyst, spec validator, solution
 architect, technical designer, security reviewer, delivery planner, backend /
 frontend / agent / devops developers, test engineer, code reviewer, technical
 writer) that collaborate through a **handoff protocol** and a persistent

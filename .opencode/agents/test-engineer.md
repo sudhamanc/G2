@@ -185,6 +185,18 @@ permissions:
     resource: "software-factory evidence *"
     effect: deny
   - action: "shell"
+    resource: "software-factory validation"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory validation *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory sync"
     effect: deny
   - action: "shell"
@@ -228,6 +240,18 @@ permissions:
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs evidence *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons *"
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs sync"
@@ -362,7 +386,7 @@ The change's `specs/**` (the oracle), `design.md`, the contracts, `factory/threa
 
 1. **Traceability.** List every `#### Scenario:` across the change's spec deltas. For each, find or write at least one automated test and record it in the matrix.
 2. **Write the missing tests** at the right level: unit gaps (especially error paths), contract tests against changed API contracts, integration tests (with fakes or simulators for external systems), end-to-end tests for critical user flows, and smoke tests the release engineer can run after deploy.
-3. After writing tests, run `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest <id>` immediately before and after the suite. If the values differ, discard the result and retry only after writers stop. On PASS include the verified digest in your report and JSON handoff. **Run everything relevant**, with coverage on changed packages:
+3. Confirm `node .factory/node_modules/software-factory/bin/software-factory.mjs validation check <id>` returns the assigned `validationRun` key before preparing tests and after running them. If validation is stale or replaced, return BLOCKED and request a fresh assignment. After writing tests, run `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest <id>` immediately before and after the suite. If the values differ, discard the result and retry only after writers stop. On PASS include the verified digest in your report and JSON handoff. **Run everything relevant**, with coverage on changed packages:
    - `Run the affected Python and npm suites, contract and workflow tests, deterministic agent evals and applicable Playwright flows. Report scenario coverage.`
    Also run `npx openspec validate <id> --strict`. Re-run a failing test once to rule out flakiness; report flaky tests as defects.
 4. **Write `openspec/changes/<id>/factory/test-report.md`:**
@@ -370,6 +394,7 @@ The change's `specs/**` (the oracle), `design.md`, the contracts, `factory/threa
    ```markdown
    # Test report: <change-id>
    Verdict: PASS | FAIL
+   Validation receipt: <validationRun>
    Implementation digest: <SHA-256>
    Run: <UTC timestamp> · <git sha>
 
@@ -426,6 +451,7 @@ Return exactly one fenced JSON object as the final block. Use the values from th
   "questions": [],
   "threads": [],
   "digest": null,
+  "validationRun": null,
   "testRun": null,
   "next": "factory"
 }
@@ -434,7 +460,7 @@ Return exactly one fenced JSON object as the final block. Use the values from th
 - List every changed file and artifact as a project-relative path. List thread IDs for the director to forward. Report checks as PASS, FAIL or SKIP. Include evidence of actual checks, never secrets or raw logs.
 - Use PASS only with at least one successful check and no failures. For CHANGES_REQUESTED or FAIL, return each issue with `id`, `severity`, `owner` and `detail`. Assign the role responsible for the affected artifact, including the planner, test engineer or writer when applicable. An advisory minor or nit may accompany PASS only with `"disposition": "advisory"`.
 - For BLOCKED, list specific questions for the director in `questions`. Specialists never ask the human directly. The director controls subsequent assignments.
-- For PASS at test, review-code or review-security, include your report path in `artifacts` and the verified implementation digest in `digest`. For either review also echo `testRun` from the assignment. Return BLOCKED if the implementation changes during verification. Other stages leave these fields null.
+- For PASS at test, review-code or review-security, include your report path in `artifacts` and the verified implementation digest in `digest`. At test, echo the assigned `validationRun`. For either review echo `testRun` from the assignment. Return BLOCKED if the implementation changes during verification. Other stages leave these fields null.
 
 ## Collaboration board
 

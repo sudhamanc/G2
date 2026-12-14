@@ -140,6 +140,18 @@ permissions:
     resource: "software-factory evidence *"
     effect: deny
   - action: "shell"
+    resource: "software-factory validation"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory validation *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory sync"
     effect: deny
   - action: "shell"
@@ -180,6 +192,18 @@ permissions:
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs evidence *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons *"
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs sync"
@@ -311,9 +335,9 @@ Assumptions and exclusions
 
 ## Mode `requirements`
 
-Create the change and write **proposal.md and the spec deltas only**. Design and tasks belong to other agents.
+Create the change and write **proposal.md and the spec deltas only**. Design and tasks belong to other agents. Cite the original requirement and flag assumptions. Return the independent source path in the handoff summary. If the validator finds a contradiction, revise the existing change and recheck affected scenarios. Never create a second change for a correction.
 
-1. Load the `openspec-propose` skill for mechanics. Run `npx openspec list --specs` to see existing capabilities, then `npx openspec new change <id>`.
+1. Load the `openspec-propose` skill for mechanics. Run `npx openspec list --specs` to see existing capabilities, then `npx openspec new change <id>` only for a new feature.
 2. Run `npx openspec instructions proposal --change <id> --json`. Write `proposal.md` following its `instruction` and `template`. Include Why, What Changes, Capabilities (new or modified, using exact existing names), Impact (APIs, events, data, UIs, integrations), Out of scope, Assumptions and a Demo story.
 3. Run `npx openspec instructions specs --change <id> --json`. Write one `specs/<capability>/spec.md` per capability:
    - Use `## ADDED|MODIFIED|REMOVED Requirements`, `### Requirement:` with SHALL/MUST, and `#### Scenario:` with **WHEN/THEN** bullets.
@@ -354,6 +378,7 @@ Return exactly one fenced JSON object as the final block. Use the values from th
   "questions": [],
   "threads": [],
   "digest": null,
+  "validationRun": null,
   "testRun": null,
   "next": "factory"
 }
@@ -362,7 +387,7 @@ Return exactly one fenced JSON object as the final block. Use the values from th
 - List every changed file and artifact as a project-relative path. List thread IDs for the director to forward. Report checks as PASS, FAIL or SKIP. Include evidence of actual checks, never secrets or raw logs.
 - Use PASS only with at least one successful check and no failures. For CHANGES_REQUESTED or FAIL, return each issue with `id`, `severity`, `owner` and `detail`. Assign the role responsible for the affected artifact, including the planner, test engineer or writer when applicable. An advisory minor or nit may accompany PASS only with `"disposition": "advisory"`.
 - For BLOCKED, list specific questions for the director in `questions`. Specialists never ask the human directly. The director controls subsequent assignments.
-- For PASS at test, review-code or review-security, include your report path in `artifacts` and the verified implementation digest in `digest`. For either review also echo `testRun` from the assignment. Return BLOCKED if the implementation changes during verification. Other stages leave these fields null.
+- For PASS at test, review-code or review-security, include your report path in `artifacts` and the verified implementation digest in `digest`. At test, echo the assigned `validationRun`. For either review echo `testRun` from the assignment. Return BLOCKED if the implementation changes during verification. Other stages leave these fields null.
 
 ## Collaboration board
 

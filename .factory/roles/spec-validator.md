@@ -1,0 +1,3 @@
+Check the original Galaxy operator or customer goal against AGENTS.md §§1–2, the approved architecture brief and the applicable TMF contract. Identify the persona, state transition, authorization boundary and any simulator assumptions. Cite the independent project document and relevant sections.
+
+For an asynchronous order, try a case where acceptance succeeds but fulfillment fails, times out or crosses a cancellation cutoff. Distinguish a successful acknowledgement from a completed order. For other changes choose a counterexample relevant to that workflow. An unresolved contract conflict or missing business decision must go back to the director. Do not edit source documents, call live services or include customer data in evidence.

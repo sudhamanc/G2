@@ -28,7 +28,7 @@ assert.ok(read('docs/architecture/architecture-brief.md').trim());
 for (const item of standards(root, config)) assert.ok(item.pass, item.name + ' ' + item.detail);
 
 const output = render(root, config);
-const roles = ['factory','product-analyst','solution-architect','technical-designer','delivery-planner',
+const roles = ['factory','product-analyst','spec-validator','solution-architect','technical-designer','delivery-planner',
   'backend-developer','frontend-developer','agent-developer','devops-engineer','test-engineer',
   'code-reviewer','security-reviewer','tech-writer'];
 for (const id of roles) {
@@ -37,6 +37,12 @@ for (const id of roles) {
   assert.doesNotMatch(agent, /^model:|\{\{/m);
   if (id !== 'factory') assert.ok(agent.includes('"attempt":') && agent.includes('"assigned":'), id + ' handoff');
 }
+const validator = output.get('agents/spec-validator.md');
+assert.match(validator, /validate-spec/);
+assert.doesNotMatch(validator, /action: "edit"\n\s+resource: [^\n]+\n\s+effect: allow/);
+assert.match(output.get('agents/test-engineer.md'), /validationRun/);
+assert.ok(output.get('agents/factory.md').includes(config.cli + ' lessons save'));
+assert.ok(output.get('agents/factory.md').includes(config.cli + ' validation check'));
 for (const name of ['factory','factory-status','factory-resume']) assert.ok(output.has('commands/' + name + '.md'));
 for (const [name, value] of output) assert.ok(read('.opencode/' + name) === value, name + ' requires neutral sync');
 for (const item of [...Object.values(config.developers), ...Object.values(config.roles)]) {
@@ -47,6 +53,10 @@ const ref = execFileSync('git', ['branch', '--show-current'], {cwd: root, encodi
 if (ref.startsWith('change/')) {
   const change = ref.slice('change/'.length);
   const scoped = render(root, config, {change});
+  const digestGrant = 'resource: "' + config.cli + ' validation digest ' + change + ' *"\n    effect: allow';
+  assert.ok(scoped.get('agents/spec-validator.md').includes(digestGrant));
+  assert.ok(!validator.includes(digestGrant));
+  assert.ok(scoped.get('agents/test-engineer.md').includes('resource: "' + config.cli + ' validation check ' + change + '"\n    effect: allow'));
   for (const [stage, owner] of [['review-code','code-reviewer'], ['review-security','security-reviewer'], ['test-report','test-engineer']]) {
     const grant = 'resource: "' + config.paths.changes + '/' + change + '/factory/' + stage + '.md"\n    effect: allow';
     for (const role of roles) {

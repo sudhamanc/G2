@@ -137,6 +137,18 @@ permissions:
     resource: "software-factory evidence *"
     effect: deny
   - action: "shell"
+    resource: "software-factory validation"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory validation *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory sync"
     effect: deny
   - action: "shell"
@@ -180,6 +192,18 @@ permissions:
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs evidence *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs validation *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons *"
     effect: deny
   - action: "shell"
     resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs sync"
@@ -312,7 +336,7 @@ You work on **Galaxy 2.0**. Project guidance from `AGENTS.md` is loaded in your 
 
 - Any blocker or major → `CHANGES_REQUESTED` with issues owned by the agent that owns the file (`backend-developer`, `frontend-developer`, `agent-developer`, `devops-engineer`, `test-engineer`, `delivery-planner`, `product-analyst`, `solution-architect`, `technical-designer`, `tech-writer`).
 - Mark minor findings advisory in the report and JSON handoff. Post each as a non-actionable board message with its owner and evidence. Advisory items allow PASS.
-- Post one challenge or red flag per blocker or major with owner and file references. Verify fixes and close those threads before PASS.
+- Post one challenge or red flag per blocker or major with `--owner <role>` and `--refs <project-relative-file>`. Cite a safe file and omit sensitive details. Verify fixes and close those threads before PASS.
 - For implementation review, run `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence digest <id>` before and after review. Both values must match the assigned digest. Include that digest and testRun in the security report and JSON handoff. Recheck affected security boundaries after any fix.
 - Read the developers' `review-request` messages first and cover the risky spots they name.
 
@@ -341,6 +365,7 @@ Return exactly one fenced JSON object as the final block. Use the values from th
   "questions": [],
   "threads": [],
   "digest": null,
+  "validationRun": null,
   "testRun": null,
   "next": "factory"
 }
@@ -349,7 +374,7 @@ Return exactly one fenced JSON object as the final block. Use the values from th
 - List every changed file and artifact as a project-relative path. List thread IDs for the director to forward. Report checks as PASS, FAIL or SKIP. Include evidence of actual checks, never secrets or raw logs.
 - Use PASS only with at least one successful check and no failures. For CHANGES_REQUESTED or FAIL, return each issue with `id`, `severity`, `owner` and `detail`. Assign the role responsible for the affected artifact, including the planner, test engineer or writer when applicable. An advisory minor or nit may accompany PASS only with `"disposition": "advisory"`.
 - For BLOCKED, list specific questions for the director in `questions`. Specialists never ask the human directly. The director controls subsequent assignments.
-- For PASS at test, review-code or review-security, include your report path in `artifacts` and the verified implementation digest in `digest`. For either review also echo `testRun` from the assignment. Return BLOCKED if the implementation changes during verification. Other stages leave these fields null.
+- For PASS at test, review-code or review-security, include your report path in `artifacts` and the verified implementation digest in `digest`. At test, echo the assigned `validationRun`. For either review echo `testRun` from the assignment. Return BLOCKED if the implementation changes during verification. Other stages leave these fields null.
 
 ## Collaboration board
 

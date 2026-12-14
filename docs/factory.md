@@ -2,7 +2,7 @@
 
 Galaxy 2.0 is built by an **automated SDLC pipeline of opencode agents** — the
 software factory. You give it a high-level requirement; it drives the work
-through OpenSpec planning, design, threat modeling, planning, build, test,
+through OpenSpec requirements, independent validation, design, threat modeling, planning, build, test,
 review, docs, deployment and archive by handing off to specialist subagents.
 The human stays in the loop at approval points (deploys, escalations) and can
 watch everything on the [collaboration board](#collaboration-board).
@@ -16,7 +16,7 @@ the readable guide.
 ## Switch an existing checkout
 
 1. Stop scheduling on the previous director. Drain outstanding writers, record unresolved approvals and inspect uncommitted records in every checkout. Never copy active control databases, leases or verification receipts.
-2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/a16d7b7b0d856f333dd13e9143bb8d72ed44843b) separately. Repeat the install in each new worktree.
+2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/84f812b183e4032f4e7aa787e76f3eddaa8aa9ce) separately. Repeat the install in each new worktree.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
@@ -25,7 +25,7 @@ node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
 ```
 
 3. Open http://localhost:4711 and check a completed roadmap row, an archived log and the active change. Start a fresh OpenCode session. Keep the [Galaxy tracing plugin](../.opencode/plugins/galaxy-factory-tracing/README.md) installed exactly once. See [historical nested replies](runbooks/factory-command-center.md#historical-nested-replies) for the ten replies that the shared dashboard groups incompletely. Older traces remain available in Langfuse. Only the tagged subset appears in the shared reader.
-4. Preserve the unfinished `add-factory-command-center` work. Review its existing task list and reconcile completed work with the owner before adding literal targets and verification clauses. Re-test and obtain both reviews before integration. Never convert older verdicts to approval receipts. Existing unscoped changes consume exclusive capacity. Close or scope them deliberately before adding unrelated work.
+4. Preserve the unfinished `add-factory-command-center` work. Review its existing task list and reconcile completed work with the owner before adding literal targets and verification clauses. Obtain independent validation, re-test and obtain both reviews before integration. Never convert older verdicts to approval receipts. Existing unscoped changes consume exclusive capacity. Close or scope them deliberately before adding unrelated work.
 5. Use `npm run board:ui` only for historical inspection with the shared dashboard stopped. Never use both control systems to dispatch work. To roll back, drain new runs, preserve every working tree and use a separate checkout of the previous reviewed revision. Restore a single coordinator only after reconciling all active assignments.
 
 ## Generate and upgrade
@@ -40,7 +40,7 @@ In each assigned checkout use `sync --change <id>` only on `change/<id>`. Verify
 
 | Command | What it does |
 |---|---|
-| `/factory <high-level requirement>` | Runs the full pipeline: scope → requirements → HLD → LLD → threat model → plan → build → test → review → docs → deploy → archive |
+| `/factory <high-level requirement>` | Runs the full pipeline: scope → requirements → independent validation → HLD → LLD → threat model → plan → build → test → review → docs → deploy → archive |
 | `/factory-resume <change-id>` | Resumes from the last stage recorded in `openspec/changes/<id>/factory/log.md` |
 | `/factory-status` | Read-only status of the roadmap, changes and factory logs |
 
@@ -60,7 +60,9 @@ A change moves through these stages, each owned by one agent and recorded in
 
 ```mermaid
 flowchart LR
-  scope --> requirements --> hld --> lld --> threat --> plan --> build
+  scope --> requirements --> validation{Independent validation}
+  validation -->|Revise| requirements
+  validation -->|Pass| hld --> lld --> threat --> plan --> build
   build --> test
   test --> code[Code review] & security[Security review]
   code & security --> evidence{Both pass on current files?}
@@ -73,6 +75,7 @@ flowchart LR
 | Stage | Owner | Output |
 |---|---|---|
 | Scope / requirements | `product-analyst` | `proposal.md`, spec deltas in `specs/<capability>/spec.md` |
+| Validate spec | `spec-validator` | Counterexample and evidence for five checks |
 | HLD | `solution-architect` | `design.md` (HLD part), ADRs in `docs/adr/` |
 | LLD | `technical-designer` | `design.md` (LLD part), contracts in `contracts/` |
 | Threat model | `security-reviewer` | `factory/threat-model.md` |
@@ -95,6 +98,7 @@ change; beyond that the factory escalates to the human.
 |---|---|---|---|
 | `factory` (primary) | Delivery director / orchestrator | All | `openspec/changes/<id>/factory/log.md`, roadmap status |
 | `product-analyst` | Product owner / business analyst | Scope, Requirements | `docs/roadmap/*`, `proposal.md`, `specs/**` |
+| `spec-validator` | Independent requirements reviewer | Validate spec | Read-only |
 | `solution-architect` | Solution architect | HLD | `design.md` (HLD part), `docs/adr/*` |
 | `technical-designer` | Lead engineer | LLD | `design.md` (LLD part), `contracts/**` |
 | `security-reviewer` | AppSec engineer | Threat model, Security review | `factory/threat-model.md`, `factory/review-security.md` |
@@ -112,6 +116,16 @@ a model. Each agent's write scope is enforced by opencode permissions: agents
 never edit outside their scope.
 
 ---
+
+## Independent validation and lessons
+
+Before design, supply the original goal and a project Markdown document that independently establishes it. For example, a written cancellation policy can distinguish acknowledgment from fulfillment. Include that source in the approved base. A copy of the proposal cannot establish intent.
+
+In the feature checkout, run the project CLI with `validation digest <id> <source.md>`. The director assigns the hashes to a fresh `spec-validator`. The validator tries a counterexample and documents reachability, preconditions, downstream controls, scope and alternatives. Return contradictions to the analyst and escalate missing evidence.
+
+On resume, run `validation check <id>`. A missing or stale decision requires a new validation. The test engineer checks the assigned key (`validationRun`) before preparing tests and again after testing. Replacing the decision invalidates previous tests and both reviews. Existing archived work needs no backfill.
+
+After integration, the director can save a cue, a proposed action and a cited file from a review that its author verified and closed. Open **Insights → Lessons** in the coordinator to filter by recipient and inspect the source thread. Use `lessons list` to record withdrawals after a source is reopened or changed. Review suggestions manually. Keep private customer data and credentials out of lessons.
 
 ## Handoff protocol
 

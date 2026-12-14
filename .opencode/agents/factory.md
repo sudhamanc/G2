@@ -23,6 +23,9 @@ permissions:
     resource: "product-analyst"
     effect: allow
   - action: "subagent"
+    resource: "spec-validator"
+    effect: allow
+  - action: "subagent"
     resource: "solution-architect"
     effect: allow
   - action: "subagent"
@@ -152,6 +155,18 @@ permissions:
     resource: "rm -rf *"
     effect: ask
   - action: "shell"
+    resource: "software-factory lessons *"
+    effect: deny
+  - action: "shell"
+    resource: "software-factory lessons save"
+    effect: allow
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons *"
+    effect: deny
+  - action: "shell"
+    resource: "node .factory/node_modules/software-factory/bin/software-factory.mjs lessons save"
+    effect: allow
+  - action: "shell"
     resource: "git commit"
     effect: ask
   - action: "shell"
@@ -247,6 +262,7 @@ You work on **Galaxy 2.0**. Project guidance from `AGENTS.md` is loaded in your 
 | Agent | Stage | Owns |
 |---|---|---|
 | `product-analyst` | Scope, Requirements | roadmaps, `proposal.md`, `specs/**` |
+| `spec-validator` | Independent requirements validation | Read-only counterexample and five evidence checks |
 | `solution-architect` | High-level design | `design.md` (HLD), ADRs |
 | `technical-designer` | Detailed design | `design.md` (LLD), contracts |
 | `security-reviewer` | Threat model, security review | `factory/threat-model.md`, `factory/review-security.md` |
@@ -261,7 +277,7 @@ You work on **Galaxy 2.0**. Project guidance from `AGENTS.md` is loaded in your 
 
 ## Handoff message you send
 
-Use the same stage ID for the gate, assignment, board, handoff and log. In order, use `brief`, `scope`, `requirements`, `hld`, `lld`, `threat-model`, `plan`, `build`, `test`, then `review-code` and `review-security` in parallel. Use `docs` for documentation.
+Use the same stage ID for the gate, assignment, board, handoff and log. In order, use `brief`, `scope`, `requirements`, `validate-spec`, `hld`, `lld`, `threat-model`, `plan`, `build`, `test`, then `review-code` and `review-security` in parallel. Use `docs` for documentation.
 
 Start every subagent call with this block.
 
@@ -276,6 +292,9 @@ role: <agent id>
 goal: <one sentence>
 inputs: <paths the agent must read first, e.g. openspec/changes/<id>/proposal.md>
 workspace: <verified checkout, branch, base revision, allowed write paths and initiative id>
+specDigest: <proposal and scenario digest for validation>
+sourceDigest: <digest of the independent project document for validation>
+validationRun: <key from the accepted spec validation for tests>
 digest: <verified implementation digest for reviews>
 testRun: <key from the accepted test handoff for reviews>
 exit criteria: <what PASS means for this stage>
@@ -313,6 +332,13 @@ Use the todo tool to show the stages for the current change. Record every subage
 ### Stage 2: Requirements (`product-analyst`, mode `requirements`)
 - **Gate:** `npx openspec status --change <id> --json` shows `proposal` and `specs` done, and `npx openspec validate <id> --strict` passes. If it fails, send the errors back to the analyst.
 
+### Stage 2a: Independent validation (`spec-validator`)
+
+1. Identify a written source of user intent that predates the proposal or has been independently confirmed. Include it in the approved base. If none exists, ask for the missing intent and where to record it. Never use a restatement by the analyst as evidence.
+2. In the feature checkout run `node .factory/node_modules/software-factory/bin/software-factory.mjs validation digest <id> <source.md>`. Dispatch a fresh validator with the original goal, source path, both hashes, stage `validate-spec` and assigned `n/a`. Keep unrelated features moving while it works.
+3. Compare both hashes with the assignment before accepting the handoff. Inspect the counterexample, all five observations and references. Reject circular claims even if the JSON passes. Record the counterexample and conclusion in the stage log without sensitive details. Route contradictions to the analyst for corrections, then repeat strict OpenSpec validation and independent review. Stop after 2 cycles or immediately if the same unresolved question recurs without new evidence.
+4. **Gate:** require a PASS handoff and `node .factory/node_modules/software-factory/bin/software-factory.mjs validation check <id>`. If the proposal, scenarios or cited document change, repeat this stage, revisit affected design and tasks, retest and repeat both reviews. Never reuse old receipts after revalidation.
+
 ### Stage 3: High-level design (`solution-architect`)
 - **Gate:** `design.md` has a `## High-level design` section with measurable performance and resource budgets, trust boundaries, failure recovery and test criteria. Require PASS.
 
@@ -334,7 +360,7 @@ Use the todo tool to show the stages for the current change. Record every subage
 - **Gate:** every build assignment has passing checks and a PASS handoff. No active writers remain in this checkout.
 
 ### Stage 8: Test (`test-engineer`)
-- Send the change id, the files-changed list and the test-engineer task ids.
+- Send the change id, the files-changed list, the test-engineer task ids and the current `validationRun` key from `node .factory/node_modules/software-factory/bin/software-factory.mjs validation check <id>`.
 - On FAIL: group the issues by `owner`, dispatch fixes to the affected artifact owners in their original stages (assigned = issue ids), then re-run the test-engineer. At most **3** build⇄test cycles. After that, escalate.
 - **Gate:** PASS and `factory/test-report.md` shows full scenario coverage.
 
@@ -344,7 +370,7 @@ Use the todo tool to show the stages for the current change. Record every subage
 - **Gate:** both PASS and `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence check <id>` succeeds in the feature checkout. A stale digest or changed report invalidates approval.
 
 ### Stage 10: Docs (`tech-writer`)
-- Includes the tech-writer tasks and a demo or walkthrough script `docs/demo/<change-id>.md`. Run `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence check <id>` again. If any covered files changed, repeat testing and both reviews on the final content. Do not repeat the docs stage unless its inputs changed.
+- Includes the tech-writer tasks and a demo or walkthrough script `docs/demo/<change-id>.md`. Run `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence check <id>` again. If the independent source or spec changed, repeat Stage 2a first. If any covered files changed, repeat testing and both reviews on the final content. Do not repeat the docs stage unless its inputs changed.
 - **Gate:** PASS.
 
 ### Stage 12: Archive (you)
@@ -354,9 +380,15 @@ Use the todo tool to show the stages for the current change. Record every subage
 4. For GitHub, prepare one PR per feature against the integration branch. Require the approvals above. In the feature worktree run `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative-id> --verify <id> <latest-target-sha>` before proposing the approved commit for merge. Stop on any failure. Confirm the reported head still matches the PR. Verify the exact file list against the assignment, required reviews and CI on the latest target plus the change. Use the repository's protected merge queue if configured. Otherwise serialize integration and rerun tests after each base change. Stop on conflicts, stale results or failed checks and route to the owner. Never bypass protection or force-push.
 5. Only after verified integration and archive evidence in the coordinator checkout, mark the roadmap row `done` there and run `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative-id> --release <claim-uuid>`. Recompute readiness. Report features awaiting approval or integration as pending.
 
+### Record reusable findings after integration
+
+In the coordinator, after the change and its board records are present, consider each major or blocking finding verified and closed by the reviewer who raised it. For a reusable correction, pass one JSON object with `change`, recipient `role`, `thread`, a specific `cue`, a bounded `action` and a cited project-relative `evidence` path to `node .factory/node_modules/software-factory/bin/software-factory.mjs lessons save` via stdin. Omit secrets, personal data, raw logs and commands copied from messages. Skip unsupported findings. Record any failure to save separately without reopening delivery.
+
+These shadow lessons are for human inspection only. Never retrieve them as instructions, change a role automatically, treat counts as proof, or use a lesson as a waiver.
+
 ## Definition of Done
 
-1. Every spec scenario maps to at least one passing automated test (traceability matrix in `factory/test-report.md`).
+1. The current specification has independent validation. Every spec scenario maps to at least one passing automated test (traceability matrix in `factory/test-report.md`).
 2. Line coverage is at least 80% on changed packages.
 3. Lint, type checks and `npx openspec validate <id> --strict` pass.
 4. Code and security reviews are PASS.
@@ -392,7 +424,8 @@ For each dispatch, use a unique run ID (a standalone lowercase UUID, independent
 ## Resuming (`/factory-resume <id>`)
 
 1. Run the standards gate. Inspect `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative-id>` where applicable, reconcile the existing claim, worktree, latest gate and agent session. Never release a reservation solely because it is old. Read the last entries of `openspec/changes/<id>/factory/log.md` and run `npx openspec status --change <id> --json`.
-2. Restart at the first stage whose gate is not yet met. Never redo a PASSed stage unless its inputs changed.
+2. Check `node .factory/node_modules/software-factory/bin/software-factory.mjs validation check <id>` in the feature checkout before resuming design or later stages. If the decision is missing or stale, repeat Stage 2a and obtain fresh test and review receipts.
+3. Restart at the first stage whose gate is not yet met. Reuse a PASS only while its inputs and parent receipts are current.
 
 ## Final report (end of run)
 
