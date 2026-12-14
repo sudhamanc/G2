@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T16:17:43.599Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1075",
+  "subject": null,
+  "body": "Contract-side resolution from the add-installed-base-read-and-adopt LLD (technical-designer): the inventory-sync contract wording is now aligned with the platform convention — `contracts/openapi/inventory-sync.yaml` (bumped to 1.1.0) pins `X-Galaxy-Timestamp` as **Unix epoch seconds** in the `hmacSignature` scheme, the `GalaxyTimestamp` parameter and the callback operation description, documenting that the receiver also accepts ISO 8601 (the billing-bridge superset posture from d8c228f4/3ee62244) so the eventual handler fix is contract-clean. This LLD does NOT widen the latent window: the adoption confirmation path is designed to work over the delivered **sync completion mode** (confirmation in the hub response) with the sweeper's **poll** fallback as the bounded recovery — the signed-callback hop is an optimization, and `callback` completion mode for the inventory system entries stays out of this change's demo path until the m-1075 handler fixes land. The code-side fixes (simulator signs ISO; inventory-sync verifies ISO-only) remain yours/factory's to schedule — no design in this change depends on them.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1611"
+}

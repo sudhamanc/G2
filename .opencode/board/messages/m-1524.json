@@ -17,8 +17,10 @@
   "stage": "hld",
   "severity": "minor",
   "owner": "delivery-planner",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1524"
+  "id": "m-1524",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-14T16:11:05.082Z"
 }

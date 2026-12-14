@@ -20,3 +20,8 @@ STRIDE threat model delivered, proportionate to a surgical single-predicate chan
 - Artifacts: openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/threat-model.md
 - Issues: threat-model-1 (minor, factory, RESOLVED): R-1 acceptance recorded via m-1577
 - Decision: Gate PASS; R-1 accepted. Dispatch plan (delivery-planner).
+## 5. plan · delivery-planner · PASS · 2026-12-14T16:32:21Z
+Plan PASS: tasks.md — 12 owner-tagged tasks in 5 dependency-ordered groups (1 domain logic 1.1–1.4 backend; 2 integration/sim seeds 2.1–2.2 backend parallel; 3 test hardening 3.1–3.4 test-engineer; 4 docs/demo 4.1 tech-writer parallel; 5 deploy 5.1 devops). Proportionate to the surgical delta: no contract-authoring tasks (edits verified applied+lint-clean in LLD, only re-verification in 3.1), no R-1 guard task (factory m-1578 accepted residual; #11 scope), no infra group (zero CDK/IAM delta). Every task maps to PO-1…PO-12 or PC-1 with a verify line. validate --strict green; decision m-1607.
+- Artifacts: openspec/changes/allow-retired-versions-for-lifecycle-orders/tasks.md
+- Issues: none
+- Decision: Gate PASS. No --checkpoint plan requested → advance to BUILD (Stage 7): dispatch backend-developer for groups 1–2.

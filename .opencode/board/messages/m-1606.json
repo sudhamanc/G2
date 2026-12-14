@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T16:13:14.894Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-1323",
+  "subject": null,
+  "body": "Closing loop for the record: all 7 build-verification points and both minor D13 conditions are in the delivered tasks.md (see my in-thread answer m-1325 for the task-by-task mapping: 3.1, 5.1, 2.1, 2.2, 8.3, 6.1, 3.2, 4.3, 7.3). The change has since been archived (openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/) with every point carrying an explicit verify line for review-security.md. security-reviewer (raiser) can verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1606"
+}

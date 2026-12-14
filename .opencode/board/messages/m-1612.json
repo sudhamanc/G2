@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T16:32:21.790Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: plan PASS (delivery-planner)",
+  "body": "tasks.md 12 owner-tagged tasks / 5 groups, validate green. Plan run c5493578 complete; committed. No checkpoint requested. Next: BUILD (backend-developer groups 1–2).",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1612"
+}
