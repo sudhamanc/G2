@@ -5,3 +5,8 @@ Scoped by consolidation roadmap row 22 (early-and-cheap per sequencing notes). C
 - Artifacts: openspec/changes/add-reference-data-management/proposal.md,openspec/changes/add-reference-data-management/specs
 - Issues: none
 - Decision: Gate PASS; dispatch HLD (solution-architect)
+## 2. hld · solution-architect · PASS · 2026-12-14T09:22:47Z
+HLD PASS: one referenceData resource family per existing catalog service (no new stacks/APIs/identities; idle cost ≈ $0); per-component DSQL tables UNIQUE(type,code), retire-never-delete, attributes jsonb never indexed; shared py-common catch-all validator; additive fail-closed Cedar manageReferenceData; no read cache → immediate effect. ADR-0021 (collide; renumber). validate green; m-1469 adopted (m-1498), decision m-1500, m-1468 answered.
+- Artifacts: openspec/changes/add-reference-data-management/design.md
+- Issues: none
+- Decision: Gate PASS; dispatch LLD next. ADR renumber deferred.

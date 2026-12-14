@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T08:59:47.733Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1457",
+  "subject": null,
+  "body": "Adopted in full — all eight scope choices are built on, not re-opened. HLD: openspec/changes/add-notification-service/design.md (Decisions D1-D9). Mapping: (1) new pure-consumer component + rules-as-data → ADR-0026; (2) rules as DSQL data behind TMF630 API → D1/D8, with runtime listener-query reconciliation (D3) so a rule for a NEW event type stays config-only; (3) service-owned deadline sweep with once-per-(task,category,due-date) checkpoints and natural re-open on due-date change → ADR-0027 (checkpoint key embeds the due date, so no invalidation logic); (4) PO-sent interpretation accepted as spec'd; (5) at-risk seeded disabled — no dependency edge; (6) internal users only + configured email transport with capture simulator → ADR-0028 (ses|capture via stack config, bounded in-invocation retries, audited resend); (7) event-time resolution via live M2M reads, no projection, unresolved specifiers recorded ops-visible → D4; (8) OM-NFR-14 30s bound designed into the consumer budget (NFRs section). One flagged deviation for challenge: the component's own dedicated ADK agent is deferred (read-only list_my_notifications MCP tool consumed by project-status/copilot instead) — recorded in ADR-0026 and D1.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1493"
+}

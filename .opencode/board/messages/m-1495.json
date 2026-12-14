@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T09:01:03.725Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD design decisions for add-notification-service (component shape, sweep, email, dedup, live updates) — adopts m-1457",
+  "body": "Key choices in openspec/changes/add-notification-service/design.md (Decisions D1-D9; ADRs 0026/0027/0028), challengeable in-thread:\nD1/ADR-0026 — new services/notifications as a PURE hub-event consumer; rules as DSQL data behind a TMF630 API; fan-out-on-write per-recipient notification rows (owner-keyed reads make 'never another user's data' structural). FLAGGED DEVIATION: the component's own ADK agent is deferred — only the read-only list_my_notifications MCP tool ships (consumed by project-status/copilot); an agent with no persona/surface is dead weight. Alternatives rejected: fold into event-hub or project-management; per-event row with recipient list.\nD2 — plain SQS-driven Lambda consumer (no durable execution: no waits/sagas); two-layer dedup: DynamoDB consumed-event marker (fast path) + DSQL unique (source_event_id, recipient_user_id, channel) as the authoritative guarantee across partial-commit redeliveries.\nD3 — hub listener registration reconciled at runtime on rule writes (deploy-time CR seeds the six types), so enabling a rule for a NEW event type needs no deploy. Rejected: static CDK registration only.\nD4 — recipient resolution reads project-management/identity-access LIVE over the component M2M identity; no local projection (drift > read cost at showcase scale); unresolved specifiers recorded ops-visible.\nD5/ADR-0027 — deadline sweep: EventBridge Scheduler (hourly default) + authorized on-demand trigger for demos; live task reads; checkpoint unique on (task_id, category, due_date) committed in the same tx as the notification — restarts never re-notify, due-date change re-opens with no invalidation logic; ProjectTaskStateChangeEvent consumed only as a freshness aid.\nD6/ADR-0028 — email via EmailTransport abstraction: 'ses' (SES v2, execution role) or 'capture' (email-capture simulator, dev/demo default), selected by fixed stack config (no SSRF surface); in-app commits before any send; 3 bounded in-invocation retries then failed + audited ops resend; NO email queue (§2.4 forbids two retry layers).\nD7 — live UI: hub NotificationCreate/StateChangeEvent via outbox is the durable contract; AppSync Events per-user publish is best-effort/fail-open (AppSync provisioning ownership is an open question).\nD9 — MCP surface is read-only list_my_notifications only; mark-as-read and rule management stay human-endpoint-only.\nNo §2/§5/§7 deviation; idle cost ≈ /bin/zsh (no hourly-charged service). Rejected alternatives per design.md Decisions and ADRs.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "docs/adr/0026-notifications-shared-pure-consumer-component.md",
+    "docs/adr/0027-deadline-sweep-service-owned-checkpointed.md",
+    "docs/adr/0028-email-transport-abstraction-ses-capture-bounded-retries.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1495"
+}

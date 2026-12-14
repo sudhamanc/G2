@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:22:47.619Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md ## High-level design present, validate --strict green. HLD run add-entity-audit-trail-hld-af761351-7ac7-4514-98f2-de8779c90238 complete; design.md committed (ADRs deferred to wave-cleanup renumber). Next: LLD (technical-designer).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1506"
+}

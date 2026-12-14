@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T09:01:16.445Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-entity-audit-trail HLD: per-component transactional audit_record + shared galaxy_common.audit (ADR-0021); flat read-only TMF630-style AuditRecord collections with inherited authorization (ADR-0022)",
+  "body": "Key design choices for add-entity-audit-trail (design.md + ADRs). D1/ADR-0021: each of product-ordering, project-management, orchestration owns an append-only audit_record table in its OWN DSQL database, inserted in the SAME transaction as the state change (mirrors the delivered outbox pattern); homogeneous shape fixed by a new shared galaxy_common.audit module (typed columns for every filter field per §8.4, jsonb only for non-filtered old/new values and context). Redaction of PII at entry construction, fail-closed secret guard before insert. D4: dedup needs no new machinery — idempotent handlers (sync/async intake) + the coordinator's existing galaxy-event-dedupe claim + OCC state guards are two independent layers. D5/ADR-0022: one flat read-only AuditRecord collection per component (GET only; 405 TMF Error on writes; entity-existence check after authorize → 404; TMF630 paging/headers/fields=; newest first); authorization inherits each component's existing read model unchanged (Cedar order-read; ICA-09 PM scoping + readProjectData; plan-read) — no new role. D6: amendment diffs materialize one entry per plan item per revision (untouched/added/amended/cancelled/rejected, referencing the new generation + submitting actor), satisfying the 'unchanged items visibly untouched' scenario the delivered diff engine alone cannot. D7: per-component action CHECK vocabularies. D8: actor from verified claims, never anonymous; internal steps = component/system. Alternatives rejected (full list in ADRs): shared cross-component audit service (no cross-DB transactions, ownership), event-sourced projection (cannot meet same-transaction requirement), DynamoDB audit store (dual-write saga), nested per-entity routes, hub-published audit events (no consumer). Note for the factory: ADR numbers 0021/0022 collide with concurrently created ADRs from the parallel wave (slugs are unique); renumber at merge.",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/design.md",
+    "docs/adr/0021-per-component-transactional-audit-trail.md",
+    "docs/adr/0022-per-component-readonly-audit-history-collections.md"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1496"
+}

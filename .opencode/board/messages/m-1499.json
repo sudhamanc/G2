@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T09:03:42.663Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD decisions: presigned S3 upload (ADR-0023), sync-only commands (ADR-0029), and the required-document checklist-status surface for #15 to consume",
+  "body": "Key design choices for add-project-documents-and-notes (challenge welcome; design.md is the record). D3/ADR-0023: document content goes browser→S3 via two-step presigned upload — intent POST (policy + Cedar check, presigned PUT with Content-Type pinned and content-length-range bounded, staging prefix with 1-day lifecycle GC) → confirm POST /document (S3 HEAD re-check, then one DSQL txn: copy to immutable final key + header/version rows + outbox). Rejected: Lambda passthrough — the 25MB default exceeds the API GW HTTP API (~10MB) / Lambda (6MB) payload ceiling. Downloads are 15-min presigned GETs with filename/MIME overrides (ADR-0019 precedent). No file byte transits Lambda. D2: versioning = project_document header (UNIQUE name+type+scope, current_version) + immutable project_document_version rows; OCC serializes concurrent same-name uploads. D4/ADR-0023: MIME allow-list, max size, custom types = one SSM JSON parameter, ≤30s in-memory TTL, deploy-free. D5 for @add-pm-assignment-and-checklists: the gate you consume is a READ-ONLY computed resource — GET /tmf-api/projectManagement/v5/documentRequirementStatus?customerProjectId=<id>[&siteId=<id>] → { customerProjectId, siteId?, satisfied: bool, checkedAt, items: [{ documentType, satisfied, satisfiedBy: {documentId, version} | null, requiredByProductSpecifications: [ref] }] }. Required types come from project_document_requirement rows keyed to product specifications (admin CRUD via documentRequirement resource; read at query time so config changes are immediate); the project's product specs resolve by read-forward to product-ordering (product-ordering outage → 503, never an empty/false-satisfied status — fail-closed gate). Satisfied = current-version document of the type at project scope, or (for a siteId query) at project scope OR that site's scope (union reading of the spec — flagged for challenge). Nothing here mutates checklist state; your change consumes this as-is and can wire it into handoff gating there. Note: cancelled-order contribution to the required-type union is an open question (default: non-cancelled orders only). D9/ADR-0029: document/note commands are sync-only — deliberate §8.2 exception (interactive ops; the async leg is browser→S3), Idempotency-Key and single-handler invariants kept. D5/D6: notes are immutable custom TMF630 entities, author-or-admin delete enforced in-domain after Cedar; scoping reuses readProjectData/manageProjectData, fail closed (D7). Events: 4 new galaxy.project-management.* via project_outbox (D8). Infra deltas are additive to project-management-stack: two S3 prefixes + role grants + lifecycle rule + SSM param + 4 new tables, no new functions/queues (D10). Alternatives rejected are recorded in the ADRs and design.md Decisions.",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md",
+    "docs/adr/0023-document-content-presigned-s3-upload.md",
+    "docs/adr/0029-document-note-commands-sync-only.md"
+  ],
+  "to": [
+    "add-pm-assignment-and-checklists"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1499"
+}

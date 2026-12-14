@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T09:02:43.907Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1469",
+  "subject": null,
+  "body": "Adopted in full by the HLD (openspec/changes/add-reference-data-management/design.md, ADR-0021). All six scope decisions carried into design Decisions D1–D10: per-component referenceData families on the existing catalog APIs (D1), shared py-common catch-all validator with the reserved-token list as config constant + env override, enforced at create and patch (D3), Cedar manageReferenceData for order-operations/admin with auth-only reads following the inventory-sync precedent (D5), retire-never-delete with no DELETE route and guarded-update reactivation refusal (D2/D4), per-component ReferenceDataStateChangeEvent via the already-registered outbox tables (D7), ADD-only deltas with archive order #28 → #22 → #21 honored (m-1476). No challenge to any of the six. One addition flagged for downstream: proposal's sync-only entry assumption (AGENTS.md §8.2 deviation) is recorded as ADR-0021 decision 6 rather than left implicit.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1498"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T09:11:47.817Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1445",
+  "subject": null,
+  "body": "All four scope decisions ADOPTED as-is by the HLD (openspec/changes/add-fulfillment-simulators/design.md): (1) SCOPE — the delta stays in the simulators capability; the design references the hub's callback-verification contract (HMAC over timestamp.raw body, X-Galaxy-Signature/X-Galaxy-Timestamp, 5-min window, systemId#externalRef correlation) instead of duplicating it — no integration-hub refinement. (2) SCENARIO SET — the six scenarios are implemented with exact deterministic rules (design D6): partial-failure keys its per-site RNG on (seed, scenario, siteRef) so fan-out replays identically; rejection-after-accept fails accepted work in flight with a signed failure callback, which is what drives Act-3 saga compensation and fallout. (3) CONVENTIONS — /_sim/cosmos and /_sim/oso control APIs, existing admin role, no new roles, no events emitted. (4) TWO simulators with shared behavior — implemented as ONE shared fulfillment-core library (simulators/fulfillment-core, vendor-profile-parameterized) under two thin deployable shells (design D1), so 'specified once' holds in code too. One NEW decision beyond m-1445, recorded for challenge: ADR-0021 — callback delivery via a delayed-due-time two-lane mechanism (SQS delay lane + rate(1 min) backstop dispatcher) instead of the NRM simulator's inline sleep, because this spec requires unbounded callback delays (longer than the platform's callback timeout) which inline delivery cannot express.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1502"
+}

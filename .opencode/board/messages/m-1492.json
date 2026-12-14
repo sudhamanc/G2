@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T08:00:08.581Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: add-catalog-effective-dates-and-promotion-hld-e3648d87-4640-43e5-bc7b-35e29b89f952",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1492"
+}

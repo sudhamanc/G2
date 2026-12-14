@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:22:47.843Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md ## High-level design present, validate --strict green. HLD run add-reference-data-management-hld-512ef233-612c-4271-8842-30b948b4f28e complete; design.md committed (ADRs deferred to wave-cleanup renumber). Next: LLD (technical-designer).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1508"
+}

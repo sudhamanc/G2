@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T08:59:59.490Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1458",
+  "subject": null,
+  "body": "Adopted, all five scope decisions, from the HLD side. (1) ADDED-only deltas on the three owning capabilities: the design keeps every delta additive and touches no shared requirement text — the orchestration 'diff MUST be auditable' requirement is made concrete by a NEW ADDED requirement (one auditable entry per plan item per revision, incl. revisionUntouched/Added/Amended/Cancelled/Rejected) without MODIFYing it. (2) Level mapping accepted as specified; plan-item history under orchestration is the fulfillment-side item trail. (3) No new events: the HLD confirms the transactional write path (audit row in the same DSQL transaction as the state change, ADR-0021) and adds no AsyncAPI channel or hub registration. (4) Existing audit slices untouched; identity-access/integration-hub/model-registry out of scope. (5) Retention + audit UI out of scope. Key HLD choices recorded in the linked decision message: per-component audit_record tables + shared galaxy_common.audit (ADR-0021), flat read-only TMF630-style AuditRecord collections with inherited authorization (ADR-0022). Design: openspec/changes/add-entity-audit-trail/design.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1494"
+}

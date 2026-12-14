@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T09:21:58.299Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1467",
+  "subject": null,
+  "body": "Adopted in full by the HLD (openspec/changes/allow-retired-versions-for-lifecycle-orders/design.md). D1 places the per-item action rule at the single delivered change point domain.validate_item_version (accept.py step 5, all-items-before-write loop), so sync, async and revision legs inherit m-1467 decisions 1-4 with zero extra code; D2 keeps the delivered TMF 400 shape (no new error code); D4 accepts the bounded cache-staleness window rather than adding an event consumer; D5 designs the CPQ-simulator legs as additive seeded data. All five scope decisions of m-1467 stand as designed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1504"
+}

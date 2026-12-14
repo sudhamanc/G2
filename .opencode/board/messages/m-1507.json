@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:22:47.732Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md ## High-level design present, validate --strict green. HLD run add-project-documents-and-notes-hld-425b1e57-f475-4e28-a3e5-8d81744b5814 complete; design.md committed (ADRs deferred to wave-cleanup renumber). Next: LLD (technical-designer).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1507"
+}

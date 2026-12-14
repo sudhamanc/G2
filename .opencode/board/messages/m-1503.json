@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-14T09:12:39.725Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD key choices for add-fulfillment-simulators — two vendor-voice simulators over one shared core, outcome-plan + materialized status, two-lane callback delivery (ADR-0021)",
+  "body": "Design written: openspec/changes/add-fulfillment-simulators/design.md (Context, Goals/Non-Goals, D1-D10, Risks, Migration, Open Questions, full High-level design, For-detailed-design question list). Key choices for downstream challenge:\n\nD1 SHARED CORE — simulators/fulfillment-core (uv workspace library: work state machine, scenario engine, seeded determinism, callback signing/delivery, history, config guards) parameterized by a vendor profile; cosmos + oso are thin shells, each its own ADR-0008 stack (Galaxy-dev-CosmosSimulator / Galaxy-dev-OsoSimulator). Rejected: two self-contained copies (drift risk on identical logic).\n\nD2 VENDOR SURFACE — four endpoints per simulator with DISTINCT vendor voices: Cosmos POST/GET /v1/workOrders + GET list + POST /v1/workOrderCancellations (work ref in body, fixed path — hub invoke paths are verbatim; only the poll status path substitutes {id}); OSO the same shape as /v1/provisioningJobs. Work types (activate/terminate/amend x service categories) are SEEDED DATA with per-type status progressions, so new work shapes = configuration. Rejected: one endpoint per work kind.\n\nD3 DETERMINISTIC OUTCOME PLAN — accept computes and persists the whole work plan (plausible transitions with planned times, final outcome, callbackDueAt) and returns 201 immediately; status is MATERIALIZED ON READ (pure function of plan + clock), so polling correctness never depends on delivery machinery and replays assert on recorded fields only.\n\nD5 CALLBACK DELIVERY (ADR-0021, the one genuinely new pattern) — SQS delayed-message fast lane (<=15 min, ~second precision) + rate(1 min) Scheduler backstop (arbitrary delays, eventual-delivery guarantee), one dispatcher function per simulator, idempotent conditional delivery mark, config read at delivery time (mid-run callbackUrl repoint applies). Callback body = the vendor work resource (hub externalRefPath/responseMapping rule, NRM D5a(3)); signed per the hub's delivered contract with the registry callback secret from the hub-managed namespace. Alternatives rejected: inline sleep (NRM pattern — bounded by function/API-GW timeouts, cannot express delays past the platform's callback timeout); per-work one-shot schedules; backstop-only (spec-viable but 60 s happy-path latency hurts Act-3 pacing — named as the LLD fallback).\n\nD4/D6 SCENARIO MECHANICS — IDEM record written WITH the work before any hold (timeout-scenario retry returns the original); failed accepts do NOT consume the key (fail-first uses a FAILSEEN sighting record); partial-failure RNG keyed (seed, scenario, siteRef) — stable per site regardless of arrival order; failureRate is an overlay on CALL outcomes only (it does not alter rejection-after-accept's deterministic in-flight failure).\n\nD7/D8 AUTH — control APIs TMF630-style, handler-side Cognito JWT + existing admin role (no new role/Cedar policy); vendor APIs X-Api-Key from the hub-managed registry namespace; no M2M client (targets, not clients — NRM precedent). D10 — no events either direction; two OpenAPI contracts only.\n\nFlagged for security-reviewer: admin-configurable callbackUrl (SSRF-shaped; CPQ/NRM url_guard at config-write AND every send), split-secret topology (simulator role reads only its own api-key + registry callback-hmac), and the callback-secret-never-exposed scenario.\n\nOpen Questions (deferrable): registry system ids (cosmos/oso assumed — change 9 coordinates), smoke callback leg against real hub receiver vs stub, exact vendor status vocabularies, fulfillment-core folder placement.\n\nnpx openspec validate add-fulfillment-simulators --strict passes. Answered m-1445 (all four analyst decisions adopted; ADR-0021 flagged there too).",
+  "refs": [
+    "openspec/changes/add-fulfillment-simulators/design.md",
+    "docs/adr/0021-fulfillment-simulator-callback-delivery.md"
+  ],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1503"
+}

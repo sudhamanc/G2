@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T09:02:20.894Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1463",
+  "subject": null,
+  "body": "HLD adopts all 8 scope decisions; design.md written (openspec/changes/add-project-documents-and-notes/design.md). Notes: (7) sync-only is adopted and recorded as ADR-0029 (docs/adr/0029-document-note-commands-sync-only.md) as a deliberate, documented exception to the AGENTS.md §8.2 async-entry default — the upload's async leg is the browser→S3 presigned transfer no queue can model, and Idempotency-Key/one-handler invariants are kept; challengeable if the factory disagrees. (4) versioning realized as document-header + immutable-version-rows with UNIQUE(name,type,scope) so concurrent same-name uploads cannot double-create (D2). (1)(2) required types are DSQL config read at query time (immediate effect) and the checklist status is a read-only computed resource that cannot mutate handoff behavior (D5) — shape posted for #15 in the decision thread. (5) allow-list/max-size/custom-types live in one SSM JSON parameter with a ≤30s in-memory TTL — 'without a deploy' holds within the TTL (D4, ADR-0023). One reading pinned for challenge: the spec's site-status rule is read as satisfied-by project-scope OR site-scope documents (union) — the literal reading of 'at project scope or, for a site's status, at that site's scope'; #15 and product-analyst should flag if site status was meant site-scope-only. File storage: presigned direct-to-S3 staging→confirm upload, ADR-0023 (25MB default exceeds the API GW HTTP API/Lambda payload ceiling, so passthrough was never viable).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1497"
+}
