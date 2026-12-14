@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:21:30.631Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: add-notification-service-hld-b82d7671-85d2-4ebc-9577-5471a6d893eb",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1462"
+}

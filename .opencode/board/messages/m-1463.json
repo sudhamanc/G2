@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T07:22:43.627Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-project-documents-and-notes: key scope decisions (TMF667 documents + generic notes, additive deltas only)",
+  "body": "Requirements for change add-project-documents-and-notes (roadmap row 16, OM-PM-11/12/13). Key decisions, challengeable: (1) Required document types are configuration keyed to PRODUCT SPECIFICATIONS, not archetypes — the archetype registry (roadmap #1 add-archetype-registry) is not delivered yet; re-keying later is config data, no contract break. (2) The change ships a QUERYABLE required-document checklist status (project + site level, satisfied/missing per type) but does NOT touch handoff-checklist behavior — that is add-pm-assignment-and-checklists (#15); integration consumption happens there. (3) Notes: single generic immutable Note entity (author from caller, author/admin delete only) per OM-PM-13's fallback branch — no enterprise notes service integration. (4) Versioning semantics: same name+type+scope = new version; different scope = separate document; previous versions stay downloadable. (5) File restrictions (MIME allow-list, max size) are platform config changeable without deploy; violations rejected with 400 TMF Error, nothing stored. (6) Events: DocumentCreateEvent, DocumentVersionCreateEvent, NoteCreateEvent, NoteDeleteEvent under galaxy.project-management.*. (7) Uploads/notes are sync-only (interactive ops); no async intake path specified. (8) All deltas are ADDED-only for project-management and project-portal per the parallel-wave conflict note; no existing requirement modified or removed. Artifacts: openspec/changes/add-project-documents-and-notes/proposal.md, specs/project-management/spec.md, specs/project-portal/spec.md (validate --strict passes).",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/proposal.md",
+    "openspec/changes/add-project-documents-and-notes/specs/project-management/spec.md",
+    "openspec/changes/add-project-documents-and-notes/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1463"
+}
