@@ -5,3 +5,8 @@ Scoped by full-platform roadmap row 25. Change created: proposal.md with skip_sp
 - Artifacts: openspec/changes/refactor-shared-outbox-sweeper/proposal.md
 - Issues: none
 - Decision: Gate PASS; dispatch HLD (solution-architect)
+## 2. hld · solution-architect · PASS · 2026-12-14T10:44:51Z
+HLD PASS (skip_specs behavior-preserving refactor): new galaxy_common/outbox.py OutboxBinding(table, publisher-factory, provider_default) → write()/publish() + shared conditional mark with canonical per-row-absorb error semantics (never raises; no added idempotency layer); convergence deltas (orchestration gains missing PublishFailures metric — closes a hub-alarm blind spot; service-catalog None-publisher skip + model-registry env table unified; product-catalog single-row delegates); phased migration A(py-common core)→B(ten service groups, canonical first/deviants last, one service per commit group with green suite)→C(nine repository SQL groups)→D(AST guard); SQL hardening = validated composition helper in galaxy_common.db (fail-closed identifier regex, column_list/order_by_clause/select_from) + pytest AST guard; signature-identical shims keep ~25 call sites + tests untouched (only edit: relocate ~11 duplicated conditional-mark tests verbatim to py-common). ADRs 0032/0033. validate green; m-1483 adopted (m-1548), decision m-1549.
+- Artifacts: openspec/changes/refactor-shared-outbox-sweeper/design.md
+- Issues: ADR 0032/0033 commit deferred to cleanup pass
+- Decision: Gate PASS; dispatch LLD (technical-designer). This is a refactor — LLD gate is ## Detailed design + PASS, no contract deltas (skip_specs).

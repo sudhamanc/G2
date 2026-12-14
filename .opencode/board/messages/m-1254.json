@@ -17,8 +17,10 @@
   "stage": "deploy",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1254"
+  "id": "m-1254",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-14T10:31:28.168Z"
 }

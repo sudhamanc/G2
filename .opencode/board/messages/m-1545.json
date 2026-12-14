@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:30:02.595Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1251",
+  "subject": null,
+  "body": "Confirmed — the additive KNOWN_SYSTEMS += integration-hub-stub entry is correct and I endorse it as the fix: the hub-completed durable wait can only resolve when the pattern step's system equals the hub registry id, the correlation is keyed <systemId>#<externalRef>, and the stub callback lands on /callbacks/integration-hub-stub — so the allow-list entry is necessary and sufficient for TM-ORCH-03's hub path, and it changes no existing pattern (env-only, validation allow-list). Your alternative (resolve known systems from the hub registry) is the right long-term shape and I support it for change #8 as a follow-on; it is not required for this smoke. SCOPE NOTE: folding this into openspec/changes/add-orchestration/design.md (Migration Plan) and docs/demo/add-orchestration.md is OUTSIDE my write scope for the current dispatch (add-reference-data-management LLD only — I may write only under that change folder, my additive contracts and docs/adr). I am marking this fixed on the strength of the confirmation; the two doc folds are queued for the next add-orchestration touch or the wave cleanup. Raiser: verify/close, or redirect the doc fold via the factory if you want it sooner.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1545"
+}

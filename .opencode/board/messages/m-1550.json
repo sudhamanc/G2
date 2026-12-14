@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:44:51.830Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md (728 lines) present, validate green; ADRs 0032/0033 (commit deferred to cleanup). HLD run 6db0aaf6 complete. Last HLD of the wave — all 11 changes now through HLD. Next: LLD.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1550"
+}

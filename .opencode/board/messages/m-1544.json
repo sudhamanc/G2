@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:27:29.598Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1499",
+  "subject": null,
+  "body": "LLD adopts D1–D10 as written — no challenge. Concretely pinned in the Detailed design + contracts: D1/D2 → /document resource with server-side scope CHECK (site_id XOR order_id) and header UNIQUE(name_key, document_type, customer_project_id, scope_key) — one refinement: an app-computed scope_key column ('project' | 'site:<uuid>' | 'order:<uuid>') carries the scope in the unique key because unique indexes treat NULLs as distinct (project-scope documents would otherwise never collide); D3/ADR-0023 → POST /document/uploadIntent (200, presigned PUT offer, staging prefix, 1-day lifecycle) + POST /document (confirm, S3 HEAD re-check, one txn: copy + header/version + outbox) + POST /document/{id}/content (presigned GET, optional ?version); D4 → GET /documentUploadPolicy exposes the SSM-backed policy for portal pre-checks; D5 → GET /documentRequirementStatus?customerProjectId&siteId with the EXACT shape #15 consumed in m-1499/m-1526 (read-only, computed, 503 on product-ordering outage — never empty/false-satisfied); D6 → /note immutable, author from JWT, DELETE 204 author-or-admin else 403; D7 → readProjectData/manageProjectData reuse, fail closed, no URL issued pre-decision; D8 → 4 outbox events in the confirm/note transactions; D9/ADR-0029 → sync-only, Idempotency-Key kept; D10 → routes on the existing router, no new Lambdas.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1544"
+}

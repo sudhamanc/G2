@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-14T10:39:24.291Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD decisions for refactor-shared-outbox-sweeper: shared OutboxBinding tail (ADR-0032), validated SQL helper + pytest guard (ADR-0033), phased migration + test-diff policy",
+  "body": "Key HLD choices for refactor-shared-outbox-sweeper (challenge welcome in-thread; blocker severity routes to the factory for arbitration). Full rationale + rejected alternatives in design.md (Decisions D-H1..D-H7) and the two ADRs.\n\n1) **Shared tail API (ADR-0032 / D-H1):** new galaxy_common/outbox.py (imports events.py only, no cycle) with OutboxBinding(table, publisher: Callable[[], Publisher | None], provider_default=None) exposing write() and publish(rows, *, provider=None), plus the shared conditional mark composed via the ADR-0033 SQL helper. Publisher is a FACTORY resolved per publish call (tests swap deps seams between calls; service-catalog may return None). Per-row marking in its own db.transaction, write order preserved, function never raises, NO added idempotency layer (at-least-once + eventId dedupe is the specified behavior). Rejected: extending events.py; per-service base classes.\n\n2) **Convergence semantics (D-H2):** canonical 8-service publish_rows form wins. Deliberate additive deltas: orchestration GAINS the PublishFailures metric (closes a hub-alarm blind spot; namespace Galaxy unchanged - all Lambdas set POWERTOOLS_METRICS_NAMESPACE=Galaxy); service-catalog's None-publisher skip becomes uniform; product-catalog single-row delegates to [row]; model-registry env-driven table preserved (outbox_table() stays); tail logs via setup_observability() logger (CorrelationFilter + RedactionFilter), content unchanged (eventId/status/error_type, never envelope). No test asserts exact tail log text (verified).\n\n3) **Bindings stay, implementations go (D-H3):** each service keeps OUTBOX_TABLE + a signature-identical publish_rows/publish_state_change shim delegating to OUTBOX.publish (~25 call sites and their tests untouched). repository.mark_outbox_published copies deleted from all 10 repos; the ~11 duplicated conditional-mark tests (incl. service-catalog EVIL + orchestration hostile injection cases, service-catalog test_guards.py combined test) move VERBATIM to py-common - the only permitted per-service test edit. Rejected: delegating stubs kept for literal zero-test-edit (dead code sustained by tests); rewriting all call sites.\n\n4) **SQL helper (ADR-0033 / D-H4):** galaxy_common.db gains SQL_IDENTIFIER_RE (^[a-z_][a-z0-9_]*$), safe_identifier (fail-closed ValueError), column_list, order_by_clause (identifier + optional ASC/DESC), select_from. Runtime validation covers identifiers (the injection-reachable surface, incl. project-management order_by); WHERE/SET fragments stay fixed literals - structural guarantee via the guard. Shared outbox mark dogfoods the helper.\n\n5) **Guard (D-H5):** pytest AST check (new tests/repo/ tree, collected by root uv run pytest / npm run check - no GitHub Actions exist to wire). Rejects JoinedStr/BinOp-Add/.format/%-built SQL-shaped strings in services/*/src, packages/*/src, simulators/*/src (tests/ excluded - fixtures contain hostile SQL). Allow-list: helper module + event-hub sweeper (D1 out of scope, {table} already regex-validated; follow-up noted). Lands LAST (phase D), green on arrival.\n\n6) **What stays service-specific (D-H6):** domain sweepers (confirm-by, charge-start, jeopardy), EventSpec construction (domain/TMF surface), per-component m2m.py (D4/ADR-0003), event-hub sweeper + hub boundary + demo publisher, service-catalog sink lifecycle glue.\n\n7) **Migration (D-H7 + design Migration Plan):** Phase A py-common core (tail + helper + canonical error-matrix suite + relocated mark scenarios) -> Phase B 10 service groups, canonical first (product-ordering, service-ordering, orchestration, inventory-sync, party-account, billing-bridge), then project-management, product-catalog, model-registry, service-catalog last -> Phase C 9 repo SQL groups (column-list-only first; integration-hub WHERE-fragment + project-management order_by last; generated SQL semantically identical) -> Phase D guard. One service/repo per commit group; that service's suite green within every group; rollback = per-group revert; no schema/contract/infra change; zero new AWS resources (idle cost unchanged).\n\nPrecision note carried from the m-1483 answer: the SQL set and emitter set differ - integration-hub is SQL-only; party-account and model-registry have no f-string SQL.",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/design.md",
+    "docs/adr/0032-shared-outbox-publish-tail-galaxy-common.md",
+    "docs/adr/0033-validated-sql-composition-and-fstring-sql-guard.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/proposal.md"
+  ],
+  "to": [
+    "technical-designer",
+    "delivery-planner",
+    "test-engineer",
+    "backend-developer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1549"
+}
