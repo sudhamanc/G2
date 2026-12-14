@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:43:03.643Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "Pure refactor, skip_specs:true; scope correction D1 (publish tail, not the shared sweeper); strict validation green; decision m-1483. Gate run refactor-shared-outbox-sweeper-requirements-24742722-b69d-4a56-96c9-f0c86f27887e complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1487"
+}

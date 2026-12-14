@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:41:09.471Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: add-appointment-flowback-hld-002d67a3-c6d7-47bb-a86f-738bd97ba540",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1486"
+}
