@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T07:54:57.757Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Scope decisions for #21 add-catalog-effective-dates-and-promotion (OM-CAT-13/15/17)",
+  "body": "Key choices in the requirements deltas (proposal.md + specs/{product-catalog,service-catalog}/spec.md, validate --strict PASS), for downstream challenge:\n1. ENVELOPE MODEL: dev/test/prod is a catalog data dimension inside one deployment, not separate Galaxy deployments. Direct authoring is dev-only; test/prod receive content exclusively through approved promotions (403 otherwise) — makes promotion the single audited, approvable path into higher environments. Rejected alternative: allowing hotfix authoring in test (weaker governance; can be added later).\n2. EFFECTIVE-DATE ENFORCEMENT WITHOUT TOUCHING product-ordering: validFrom gates the transition to active (409 until the date); validTo triggers scheduled-maintenance retirement publishing the existing state-change events. In-flight orders stay on their started version via existing immutability + referenced-version protection. Rejected alternatives: auto-flip of exposed lifecycleStatus (dishonest state) and new order-intake window checks (would MODIFY product-ordering, out of roadmap row 21's capability scope).\n3. APPROVAL: platform-admin role approves/rejects; requester cannot self-approve (409). Approval applies the promotion synchronously (no approved-but-not-applied gap); atomicity + one-rollback-per-promotion + most-recent-only rollback are the safety valves. Rejected: a dedicated catalog-approver role (platform-admin already exists).\n4. AUDIT: per-component, immutable, read-only TMF630-style collection (405 on mutation), prior+new values per OM-CAT-17; rejected operations write nothing (mirrors the event rule). Rejected: a single cross-component audit API (not required by the requirement).\n5. PARALLEL CLUSTER: deltas are strictly ADDED; per factory arbitration m-1476/m-1489 no rebase against #28 is needed and no overlap with #28's version-reference rule. Archive order #28 → #22 → #21 respected.\nOut of scope: rule/pattern effective dates, pattern promotion, product-ordering intake changes, Studio/Portal screens, cross-deployment promotion.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/proposal.md",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/specs/product-catalog/spec.md",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/specs/service-catalog/spec.md"
+  ],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1490"
+}

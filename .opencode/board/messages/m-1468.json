@@ -17,8 +17,13 @@
   "stage": "requirements",
   "severity": "major",
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1468"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "product-analyst",
+  "id": "m-1468",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-14T07:54:12.693Z",
+  "verifiedBy": "product-analyst",
+  "verifiedTs": "2026-12-14T07:54:12.753Z",
+  "closedTs": "2026-12-14T07:54:12.809Z"
 }

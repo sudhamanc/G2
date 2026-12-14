@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T08:00:08.413Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "18 requirements / ~60 scenarios across both catalogs, additive only; m-1468 closed per arbitration; strict validation green; decision m-1490. Gate run add-catalog-effective-dates-and-promotion-requirements-45f9b777-188c-42d5-a2fb-6b93105380d3 complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1491"
+}

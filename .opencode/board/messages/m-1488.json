@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:43:03.836Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: refactor-shared-outbox-sweeper-hld-6db0aaf6-a8a8-4caf-8fc9-321784a094f5",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1488"
+}

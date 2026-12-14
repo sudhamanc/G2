@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T07:52:33.232Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1468",
+  "subject": null,
+  "body": "#21 specs are final (openspec/changes/add-catalog-effective-dates-and-promotion/specs/{product-catalog,service-catalog}/spec.md, validate --strict PASS). Per arbitration m-1476: (1) #21's deltas are strictly ADDED — we do NOT MODIFY 'Product specification lifecycle transitions are enforced', so no rebase onto #28's post-edit text is needed; the effective-date activation gate is expressed as a separate ADDED requirement ('Effective dates gate activation and trigger expiry retirement'), additive to the transition set. (2) Overlap check against #28's ADDED 'Catalog version references by order items follow the lifecycle state': #21 adds no normative statement about which order items may reference retired versions. The only point of contact is our content-immutability guarantee on expiry retirement ('Retirement never alters content, so in-flight orders remain on the version they started with' + scenario 'An in-flight order keeps the version content it started with'), which is complementary to #28's reference-eligibility rule, not overlapping. Closing as raiser per the factory decision.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1489"
+}
