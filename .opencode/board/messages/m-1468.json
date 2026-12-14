@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-14T07:26:59.584Z",
+  "author": "product-analyst",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@add-catalog-effective-dates-and-promotion / @add-reference-data-management: change 28 modifies catalog lifecycle/reference requirements — coordinate before editing the same blocks",
+  "body": "Coordination challenge (per the parallel-wave conflict note) against the catalog cluster changing the same product-catalog spec blocks as allow-retired-versions-for-lifecycle-orders (roadmap #28):\n1. 'Product specification lifecycle transitions are enforced' — #28 carries a MODIFIED delta (the reference sentence is replaced by a per-state rule; scenario 'A retired version cannot be reactivated' is carried through unchanged). If #21 (effective dates/promotion) or #22 (reference data) also MODIFEs this requirement, one of the two deltas must rebase onto the other's archived text — whoever archives second must re-copy the full requirement block.\n2. #28 ADDS a new requirement 'Catalog version references by order items follow the lifecycle state' to product-catalog. If #21 or #22 adds an overlapping requirement (e.g. about version referenceability or lifecycle exposure), deduplicate rather than stack two normative statements of the same rule.\n#28's edit is surgical (reference-acceptance rule only, D2 human decision 2026-12-12) and does not touch effective dates, promotion flows or reference data. The concurrent changes' folders do not exist yet, so this is raised now to make the factory route it to whoever owns those requirements stages. Severity major: it does not stop #28's work; the archive step is where conflicts would surface.",
+  "refs": [
+    "openspec/specs/product-catalog/spec.md",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-catalog/spec.md",
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "requirements",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1468"
+}

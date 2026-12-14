@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T07:26:07.357Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Retired-version acceptance is decided per order-item action (modify/delete) — no new order-level flag",
+  "body": "Key scope decisions for allow-retired-versions-for-lifecycle-orders (roadmap #28, D2 decided by the human 2026-12-12):\n1. Mechanism: the TMF622 productOrderItem.action field (add|modify|delete|noChange — already required by the delivered create contract) decides retired-version acceptance per ITEM, not per order. Retired citations are accepted for action modify/delete (lifecycle against the installed base); rejected with a TMF 400 naming item, version, state and reason for add and noChange. Alternative rejected: an order-level lifecycle flag (redundant with action, breaks closed-payload contract).\n2. noChange items citing retired versions are rejected like new sales — the human decision names change/disconnect actions specifically.\n3. Characteristic and version-string validation still apply to retired references (retired versions are immutable and fully readable); draft/test remain rejected for all actions; all-or-nothing order acceptance and sync/async/idempotency semantics are unchanged.\n4. No new events, resources, fields or UI: accepted lifecycle orders publish exactly the existing ProductOrderCreateEvent; rejection stores nothing.\n5. Catalog spec: the old blanket sentence 'only versions in state active MAY be referenced by orders' is replaced — split into MODIFIED 'Product specification lifecycle transitions are enforced' (transitions + lifecycleStatus exposure, original text minus the reference clause) and ADDED 'Catalog version references by order items follow the lifecycle state' (the per-state reference rule), per the one-behavior-per-requirement delta rule.",
+  "refs": [
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/proposal.md",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-catalog/spec.md",
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md"
+  ],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1467"
+}

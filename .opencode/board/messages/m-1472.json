@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:27:50.191Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "18 requirements across project-management/identity-access/project-portal, additive only; strict validation green; decision m-1466. Gate run add-pm-assignment-and-checklists-requirements-527aff67-089d-4ab3-a781-c1e591db223c complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1472"
+}

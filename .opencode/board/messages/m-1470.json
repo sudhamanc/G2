@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T07:27:08.900Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Scope decisions for add-installed-base-read-and-adopt (OM-INV-03/04, OM-INT-08)",
+  "body": "Key scope decisions in the proposal + spec deltas (openspec/changes/add-installed-base-read-and-adopt/):\n\n1. **Adopt-existing is NOT a TMF622 order.** OM-INT-08 asks for a lifecycle action that creates inventory without fulfillment work; modeling adoption as a dedicated bulk-load surface in inventory-sync keeps it out of the order state machine and orchestration engine. Alternative rejected: adoption as a TMF622 order (would pull in orchestration and the order state machine for an action with no fulfillment; revisit if stakeholders require it — raise before design).\n2. **Lifecycle intent = TMF622 item actions modify/delete.** Change, move, suspend/resume, disconnect are validated at reference level via action modify|delete against installed-base entries. Distinct lifecycle-action semantics, the allowed-action matrix and move coordination stay with change 12 (add-lifecycle-action-set). OM-INV-04 appears in both rows of the roadmap; here we spec only the 'new orders, never edits to the original order' rule, not modify/delete execution.\n3. **Live read, never projection fallback.** Installed-base reads and lifecycle intake validation hit the assigned source of truth live; unavailability fails intake cleanly with 503 (mirrors the catalog/agreement unavailability pattern). Projection stays a status view.\n4. **Adoption reuses fallout/idempotency semantics but is its own resource** with per-entry results (adopted/rejected/failed), because a migration batch needs partial success, not whole-instruction failure. New event: InventoryAdoptionStateChangeEvent; confirmation reuses per-type Product/Service/ResourceStateChangeEvent.\n5. **simulators delta included (one ADDED requirement):** the inventory simulator needs a seeded, filterable TMF637/638/639 read surface + reject/timeout read scenarios or the demo and contract tests cannot run. Additive only; the in-flight add-fulfillment-simulators change touches other simulator areas.\n6. **product-ordering delta is strictly additive** (3 ADDED requirements, no MODIFIED/REMOVED) per the parallel-conflict note with add-entity-audit-trail (#18).\n7. Retired-version acceptance for lifecycle orders (D2/OM-CAT-18) deliberately NOT covered here — change 28 owns it.",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/proposal.md",
+    "openspec/changes/add-installed-base-read-and-adopt/specs/inventory-sync/spec.md",
+    "openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md",
+    "openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1470"
+}

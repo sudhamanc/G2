@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-14T07:27:38.322Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1468",
+  "subject": null,
+  "body": "Addendum: #11 add-installed-base-read-and-adopt also touches product-ordering. #28 carries a MODIFIED delta on the requirement 'Orders are validated against the published catalog version they reference' (the version-state rule becomes action-aware). If #11 also MODIFEs that requirement (e.g. to validate installed-base reads at intake), the second-to-archive must rebase onto the first's archived text. If #11 only ADDS requirements (installed-base read, adopt-existing), there is no overlap and this note needs no action.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1471"
+}

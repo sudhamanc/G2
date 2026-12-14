@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T07:27:01.257Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Scope decisions for add-reference-data-management (OM-CAT-19)",
+  "body": "Key choices recorded for add-reference-data-management requirements (artifacts: openspec/changes/add-reference-data-management/proposal.md + specs/product-catalog/spec.md + specs/service-catalog/spec.md). (1) Component split per roadmap row 22: product-catalog owns types vendor/accessProvider/reasonCode; service-catalog owns milestoneCode/jeopardyCode — one TMF630-style referenceData resource family per component, fixed type set per component (unknown type = 400). (2) Catch-all enforcement (OM-CAT-19) is registry-level: reserved tokens (Generic, Unknown, N/A, None, Other, Misc, TBD, Various, Multiple, All, Default — case-insensitive) rejected with TMF 400 on code or name, at create and patch; duplicate (type, code) = 409. (3) Roles: mutations require order-operations or admin (inventory-sync precedent); reads need a valid token. (4) Entries are retired, never hard-deleted; no reactivation (409); status exposed so consumers can enforce active-only references. (5) Events: ReferenceDataStateChangeEvent per component on create and retirement, outbox same-transaction. (6) Delta is strictly ADDED-only against product-catalog/service-catalog specs to coexist with concurrent #21/#28. Alternatives rejected: single shared resource across components (splits ownership, breaks component API boundaries); open type registration (contradicts 'no code release' being about data, not schema); MODIFY deltas to existing catalog requirements (parallel-wave conflict rule). Challenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/proposal.md",
+    "openspec/changes/add-reference-data-management/specs/product-catalog/spec.md",
+    "openspec/changes/add-reference-data-management/specs/service-catalog/spec.md"
+  ],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1469"
+}
