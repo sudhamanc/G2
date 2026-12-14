@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:27:50.394Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: HLD (solution-architect)",
+  "body": "Requirements PASS. Gate run: add-pm-assignment-and-checklists-hld-a55792bc-ab5f-4381-8262-f7ca20933b2a",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1473"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T07:28:35.528Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: requirements PASS (product-analyst)",
+  "body": "Reference-data registry for both catalogs, additive only, strict validation green; decision m-1469. Gate run add-reference-data-management-requirements-b5fe3c06-64b9-4b61-9f4f-e96d620167ae complete; artifacts committed. Next: HLD.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1474"
+}
