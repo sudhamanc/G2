@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:26:14.859Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-reference-data-management-lld-03fd7eff-22d6-4725-a5de-b57c94f79e74",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1514"
+}

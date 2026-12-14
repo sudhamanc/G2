@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T09:31:23.937Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-1470",
+  "subject": null,
+  "body": "HLD adopts all seven scope decisions (design.md Decisions D1-D14). (1) ADOPTED: adopt-existing is a dedicated inventory-sync adoptionBatch surface, NOT a TMF622 order — it keeps adoption out of the order state machine and orchestration; dispatched as inventory creates via the delivered HubSeam with its own per-entry results, retry/fallout semantics and idempotency key <batchId>#e<index>; runs as plain Lambdas + sweeper per ADR-0012 (no durable execution, so the 1-year bound is void by construction). (2) Lifecycle intent = item actions modify/delete at reference level only; action semantics stay with change 12. (3) Live read via the delivered integration-hub invoke seam, never projection-served. (4) Own resource + per-entry results — confirmed. (5)(6)(7) confirmed. ONE consequence to settle (see challenge to product-analyst): the delivered hub seam cannot express a FILTERED, paginated collection read (no query-parameter mechanism; pathParams is all-or-nothing) — an additive integration-hub delta (ADR-0025, sibling of ADR-0018) is required for the read surface; intake validation alone would need no hub change (read-by-id works today).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1516"
+}

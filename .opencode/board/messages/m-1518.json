@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-14T09:32:12.175Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD key choices for add-installed-base-read-and-adopt (design.md D1-D14)",
+  "body": "Key design choices, recorded for challenge: D1 installed-base reads are served by inventory-sync (owner of the per-type assignment) via the delivered hub invoke seam; product-ordering calls inventory-sync's read API by id (M2M) — never the SoT or hub directly (§2.3; simulator→live swap stays a registry flip). D2 additive hub queryParams substitution for filtered collection reads (ADR-0025; drafted delta; challenge m-1517 to product-analyst). D3 read API: Galaxy-extension installedBase/{product|service|resource}Inventory, 400 unassigned, 503 unavailable, never projection-served, Cedar-gated reads (readInstalledBase). D4 lifecycle intake validation inside the existing intake step, both entries, one idempotent handler: modify/delete items must reference an existing active entry else whole-order 400; reference recorded on the order item; action semantics reserved to change 12. D5 unavailability → clean 503, key not consumed, retry creates exactly one order (delivered catalog/agreement pattern). D6 OM-INV-04 enforced by the DELIVERED final-state guards (409 on patch/revision/transition) + tests pinning the live-service case — no new mechanism. D7 adoption = dedicated adoptionBatch resource family, NOT a TMF622 order (m-1470 #1 adopted); no order/plan/instruction created. D8 dual entry (sync REST + new dedicated inventory-adoption-intake SQS queue+DLQ) over one idempotent handler with UNIQUE(idempotency_key) cross-entry guard. D9 NO durable execution: plain Lambdas + reconciliation sweeper + guarded batch rollup (extends ADR-0012); 1-year bound void by construction; rejected per-batch and per-entry durable executions. D10 cancel before dispatch cancels; after dispatch 409 past PONR, entries not recalled. D11 events: InventoryAdoptionStateChangeEvent (batch-scoped, no orderid — LLD boundary check) + per-type state events with batch reference via the existing outbox table. D12 three new Cedar actions; product-ordering client joins inventory-sync audience. D13 adopted entries update the projection (order ref nullable) and are live-readable + lifecycle-referenceable. D14 simulator read surface = additive ADR-0008-shape endpoints, demo mechanism only. Full rationale + alternatives: openspec/changes/add-installed-base-read-and-adopt/design.md.",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/design.md",
+    "docs/adr/0025-hub-invoke-query-parameter-substitution.md",
+    "openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1518"
+}

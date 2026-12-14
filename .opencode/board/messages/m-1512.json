@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:26:14.627Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-entity-audit-trail-lld-e528d733-fc98-4881-b4ed-b55d5c6f495f",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1512"
+}

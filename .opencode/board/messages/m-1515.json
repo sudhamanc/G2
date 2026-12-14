@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:26:14.993Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-fulfillment-simulators-lld-a0abf010-3dc5-4fcd-be26-c64f39f37efa",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1515"
+}

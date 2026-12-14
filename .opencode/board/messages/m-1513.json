@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:26:14.741Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-project-documents-and-notes-lld-fd6f9624-e319-4653-8942-0d62457711ea",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1513"
+}

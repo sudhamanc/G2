@@ -16,10 +16,11 @@
   "stage": null,
   "severity": null,
   "owner": null,
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-0926",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-12T04:16:32.675Z"
+  "fixedTs": "2026-12-12T04:16:32.675Z",
+  "closedTs": "2026-12-14T09:39:04.800Z"
 }
