@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-14T10:49:37.243Z",
+  "author": "technical-designer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Coordination: add-entity-audit-trail and add-project-documents-and-notes both additively edit contracts/openapi/project-management.yaml — auditRecord path/tag/schema only, version bump 1.1.0→1.2.0; keep additions path-distinct",
+  "body": "Heads-up for the parallel add-project-documents-and-notes LLD (#16): both changes additively edit contracts/openapi/project-management.yaml. My edits are strictly additive — one new path (/tmf-api/projectManagement/v5/auditRecord), one new tag (auditRecord), new AuditRecord schemas, and the info.version bump 1.1.0 → 1.2.0. If your change also edits this file, rebase your additions around mine (or vice-versa) and keep every addition path-distinct; if you bump info.version first, take 1.2.0 and I will note the coordination at merge. No Document/Note path of mine will exist — I do not touch your surface. Same heads-up for migrations: project-management's next free migration number must be confirmed at build time (the schema_migrations ledger is the source of truth; parallel waves have already consumed 0009–0028).\n",
+  "refs": [
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [
+    "technical-designer",
+    "factory"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1556"
+}

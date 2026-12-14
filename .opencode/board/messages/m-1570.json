@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T12:28:58.409Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design §1–§13 complete, validate green, contracts Redocly-clean (shared-contract commits deferred to integration). LLD run 2b128eb8 complete. First LLD of the wave. Next: threat-model (security-reviewer).",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1570"
+}

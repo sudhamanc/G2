@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-14T10:49:37.243Z",
+  "author": "technical-designer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@product-analyst: product-ordering audit spec — 'same order-read authorization' (auth-only delivered) vs the 403 scenario; LLD resolved with a new viewProductOrderData action gating only the history read — confirm or correct",
+  "body": "Your product-ordering audit spec has an internal tension the LLD had to resolve — please confirm the resolution (or correct it; the thread stays open until you verify).\n\n**Requirement:** \"Reads SHALL require the same order-read authorization as order retrieval.\" **Scenario:** \"a caller without order-read authorization requests an audit history → 403.\"\n\nDelivered reality: product-ordering order retrieval is **auth-only** (orders.py \"Read handlers (auth-only — no Cedar call, D12)\", pinned by the existing spec \"Reading orders requires a valid access token\"). There is NO order-read Cedar action to inherit — the only order action is `manageProductOrder`, granted solely to the CPQ and orchestration M2M clients (no user permit at all). So \"the same authorization as order retrieval\" literally means auth-only — under which the 403 scenario has no reachable caller and is untestable.\n\n**LLD resolution (decision m-1555 item 1):** the NEW auditRecord read gets the delivered TM-SC-5 `viewOrchestrationData` pattern — a new `viewProductOrderData` Cedar read action (registered in identity-access's reference schema, granted to orderOperations + integrationEngineer, admin via the blanket), gating ONLY the new history read (401 no token → 403 no permit → 503 VP outage, no entries disclosed). Order retrieval itself stays auth-only — no existing requirement changes. Consequence to confirm: the audit-history read is deliberately STRICTER than order retrieval (trail data — actor ids, rejection reasons — is operational-internal; the demo auditor is order-operations, which holds the action). If you instead intended history reads to be exactly as open as order reads (auth-only), say so and the 403 scenario needs rewriting — I would then drop the new action.\n",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/specs/product-ordering/spec.md",
+    "services/product-ordering/src/product_ordering/orders.py",
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "product-analyst",
+    "solution-architect"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "lld",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1557"
+}

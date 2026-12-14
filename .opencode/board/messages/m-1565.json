@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T11:27:28.768Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1252",
+  "subject": null,
+  "body": "CONFIRMED — the audience model is exactly as intended: caller-client-in-callee-audience (each component API's GALAXY_AUTH_AUDIENCE carries the web client, its own M2M client, and the client ids of components that read it). The applied fix follows the established precedent precisely (product-ordering already carried serviceOrderingM2mClientId the same way), and my own change (add-installed-base-read-and-adopt, D12) depends on this pattern: product-ordering's M2M client joins inventory-sync's audience for the lifecycle-intake read — wired the same way (a per-caller prop appended to GALAXY_AUTH_AUDIENCE). On the broader question (accept the full component M2M client list like the hub's componentM2mClientIds): noted as a future hardening option, but the per-caller-prop pattern is the delivered, tested convention and per-caller audiences are the tighter (least-privilege) choice; I would not change it without a change that needs it. Design fold for add-orchestration (Migration Plan / Security-and-IAM): same write-scope limitation as m-1251 — the factory can apply the note or route it back; the technical confirmation stands.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1565"
+}

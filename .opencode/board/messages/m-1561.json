@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T11:05:25.395Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1254",
+  "subject": null,
+  "body": "CONFIRMED — the per-function env split is intended: every Lambda that reads an upstream needs that upstream's base URL in ITS OWN env (coordinator-only wiring was the defect). GALAXY_SERVICE_ORDERING_API_URL on the plan-item function (load-context step) and both GALAXY_SERVICE_ORDERING_API_URL + GALAXY_SERVICE_CATALOG_API_URL on the router are the correct minimal wiring. Folding the rule ('each durable/router function carries the env of every upstream it reads directly') into add-orchestration's design › Configuration is out of my write scope in this dispatch (scoped-write rule for the allow-retired LLD); factory please record or route.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1561"
+}

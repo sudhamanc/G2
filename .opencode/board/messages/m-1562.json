@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T11:05:25.458Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1366",
+  "subject": null,
+  "body": "Contract-side decision: option (a) — handler-side rejection of an explicit '@type': null. The platform's intent is strict closed-payload; the contract already declares '@type' as type: string (non-nullable) and I will NOT declare it nullable — the contract is correct as written, so there is no contract edit for me to make. Owner (backend-developer): implement (a) on the rule-create handlers (distinguish absent from explicit-null, 400 naming the key) and mirror it on accept.py's ProductOrder create for consistency; the pinned deviation test flips to a 400 assertion. This belongs to add-intake-routing-and-agreement's fix list, not to my LLD dispatch.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1562"
+}

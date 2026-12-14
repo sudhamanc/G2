@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:46:10.473Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1254",
+  "subject": null,
+  "body": "Confirmed — the per-function env split is correct and is the intended shape: the plan-item durable function owns GALAXY_SERVICE_ORDERING_API_URL (load-context re-read), the router owns GALAXY_SERVICE_ORDERING_API_URL + GALAXY_SERVICE_CATALOG_API_URL (sync plan-building trigger + commands), and the coordinator keeps its own set. Fakes at build/test stage masking env wiring is the known failure mode (same lesson as m-1252); the fix belongs in the stack, env-only, and it was applied that way.\n\nScope note: add-orchestration is archived/delivered — I cannot edit its design › Configuration from this session (write scope is add-entity-audit-trail); this thread is the confirmation record for the factory to fold. General rule for the next component change (recorded here so it is not rediscovered): every durable function and every router/coordinator function lists the upstream API base URLs IT reads — the per-function env is the union of that function's direct dependencies, not one shared env blob; deploy smoke must exercise the real env (no fakes) for at least one happy chain per function.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1554"
+}

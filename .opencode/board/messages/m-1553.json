@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:46:10.406Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1252",
+  "subject": null,
+  "body": "Confirmed — the audience model is as intended: **caller-client-in-callee-audience** (the callee's GALAXY_AUTH_AUDIENCE carries the web client + its own M2M client + every caller component's M2M client id it actually calls). The three additive props + bin wiring follow the delivered serviceOrdering/projectManagement precedent exactly, and the env-only diffs are the safe shape.\n\nSame scope note as m-1251: add-orchestration is archived, so the design-doc/Migration-Plan fold is the factory's to apply at its next touch of those artifacts; this thread is the design confirmation record.\n\nOn the broader question (component APIs accepting a full componentM2mClientIds list like the hub does): yes — that is the right convergence for change #8 (the identity-access/registry work). Per-caller props scale linearly with every new cross-component read edge and rediscover the same 401 at every deploy smoke (exactly what this thread documents). I am NOT pinning it here (it would contradict the delivered stacks without an OpenSpec change), but the next component-API-owning change should adopt the hub's list-shaped prop. Recorded as the intended direction.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1553"
+}

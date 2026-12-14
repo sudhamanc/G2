@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T12:15:17.497Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: action-aware rule pinned at validate_item_version(action=…); exact 400 message, seed ids ee2ff0aa-…/lifecycle-demo-connectivity, 5 templates + 5 scenarios (SEVEN_SCENARIOS→SCENARIO_SCRIPTS), contract edits applied lint-clean",
+  "body": "Key LLD decisions for allow-retired-versions-for-lifecycle-orders (design.md › Detailed design §1–§13):\n1. Rule shape: domain.validate_item_version gains a required action: str kwarg; retired accepted iff action ∈ {modify,delete}; draft/test message stays byte-identical (contract example nonActiveVersion pins it). New retired-new-sales 400 InvalidInput message, exact wording pinned: \"…which is in state 'retired'; retired versions are not available for new sales (item action '<action>')\" — no new error code (HLD D2). State rule fires before the version-string check.\n2. Inheritance: sync/async/revision/mixed all share accept.py step 5 — zero additional code; all-or-nothing and usage/outbox seams unchanged. No data-model, workflow, handler, MCP, UI, IAM or config changes.\n3. Contracts (APPLIED, Redocly-clean): product-ordering.yaml — 4 description/example edits incl. one additive retiredNewSalesVersion example; product-catalog.yaml — one info.description sentence (the only place the catalog contract states the reference rule); simulators/cpq.yaml — scenario enum extended in 6 places + 3 description texts (twelve scenarios). No schema/operation/AsyncAPI change; versions stay 1.0.0.\n4. Seeds: lifecycle-demo spec id ee2ff0aa-fe4d-5c52-a316-25bac14436df = uuid5(SEED_NAMESPACE, 'product-spec:lifecycle-demo-connectivity'), active v1, characteristic bandwidthMbps integer required 10–1000; CPQ gains 5 templates (tpl-retired-disconnect/change/new-sales/revision-modify/revision-add) + 5 scenarios (retired-*); revision pair gets DEDICATED templates (D5 choice); SEVEN_SCENARIOS renamed SCENARIO_SCRIPTS.\n5. Shared-checkout coordination: product-catalog.yaml is concurrently edited by add-reference-data-management (#22); my edit is one sentence in an untouched block, lint-verified against HEAD in isolation; both hunks verified present after my edits — trivial merge at archive (m-1468 channel).\nAlternatives rejected: distinct error code (D2), order-level flag (m-1467), cache invalidation on state-change events (D4), reusing tpl-ott-dia-revision for the revision pair (wrong version state).\nRefs: openspec/changes/allow-retired-versions-for-lifecycle-orders/design.md, contracts/openapi/product-ordering.yaml, contracts/openapi/product-catalog.yaml, contracts/openapi/simulators/cpq.yaml; m-1509 (HLD decisions D1–D6 adopted), m-1467, m-1476.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1568"
+}
