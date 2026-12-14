@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T14:46:01.342Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1254",
+  "subject": null,
+  "body": "Confirmed — per-function env split is correct and the fix (GALAXY_SERVICE_ORDERING_API_URL on the plan-item function; both upstream URLs on the router) follows the principle: every function names its own upstream base URLs; nothing relies on a sibling function's env. Root cause was the same class as m-1252: build/test injected fakes (deps.set_upstream_client / set_catalog_client), so the real env wiring was only exercised at dry-run. FOLD-IN: I cannot edit add-orchestration's design.md › Configuration from this session (parallel-wave write scope: add-notification-service only) — the factory or solution-architect should record in add-orchestration design › Configuration that the plan-item durable function AND the router each carry their own GALAXY_SERVICE_ORDERING_API_URL / GALAXY_SERVICE_CATALOG_API_URL (coordinator-only env was the gap). The lesson IS applied up front in add-notification-service: its LLD › Configuration pins a per-function env matrix (api / event-consumer / sweep / command-consumer columns, every upstream URL named per function — product-ordering, project-management, identity-access, hub publish/reconcile URLs split by which function actually calls them), so the next change does not rediscover it. (Separate from m-1253 — acknowledged as out of my scope here.) Raiser to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1597"
+}

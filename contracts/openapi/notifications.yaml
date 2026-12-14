@@ -1,0 +1,1945 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Notifications API
+  summary: >
+    The shared notification service — configurable notification rules
+    (admin), recipient-scoped notification reads with mark-as-read, and the
+    operations surface (failed email deliveries, resend, unresolved
+    resolutions, on-demand deadline sweep). TMF630-styled; internal capability.
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `notifications` component's REST API (API Gateway HTTP API → Lambda),
+    served by the `Galaxy-dev-Notifications` stack. It is the platform's
+    single place where **attention signals become notifications**: the
+    component consumes hub events as a registered TMF688 listener and a
+    scheduled deadline sweep turns the whole machinery into per-recipient
+    in-app and email notifications for internal users (OM-PM-80/81). This is
+    an **internal capability** (no published TMF number); its resources
+    nevertheless follow the TMF630 conventions in full — `id` / `href` /
+    `@type` identity fields, `offset` / `limit` paging with `X-Total-Count`
+    and `X-Result-Count` response headers, `fields=` attribute selection,
+    `PATCH` with `application/merge-patch+json`, the TMF `Error` schema for
+    failures, an `Idempotency-Key` header on every state-changing command,
+    and an `X-Correlation-Id` header on every request and response.
+
+    Resources:
+
+    - **`notificationRule`** — rules-as-data: a rule declares a trigger
+      (an event type or the deadline-sweep trigger), an optional payload
+      filter, channels (`in-app`, `email`), recipient-resolution specifiers
+      (task owner, assigned project PM, role holders, named users), severity,
+      per-channel templates and an `enabled` flag. Admin-managed
+      (`manageNotificationRules`); adding or changing a notification is
+      configuration, not code — the next matching event is handled under the
+      new rule with no deploy. `name` is the unique natural key (idempotent
+      seeding); enable/disable is a `PATCH` of `enabled`.
+    - **`notification`** — one row per recipient (fan-out on write). The
+      list/get/mark-read surface is **owner-scoped by construction**: the
+      recipient is always the authenticated token subject, a filter or path
+      naming another user can only ever yield a TMF-shaped `404` carrying no
+      content. Mark-as-read is idempotent. `GET /notification/unreadCount`
+      is the bell's lightweight aggregate.
+    - **`notificationDelivery`** — the operations surface for email delivery
+      (`operateNotifications`): the failed/undelivered list, the attempt
+      history and the **audited resend** action (records operator and time).
+      A delivery failure never prevents the in-app notification from
+      existing.
+    - **`notificationUnresolvedResolution`** — the operations-visible record
+      of specifier-resolution gaps (a rule's specifier resolved to no one at
+      event time); read-only diagnosis, never a notification.
+    - **`deadlineSweep`** — the authorized on-demand sweep trigger (demo
+      path: fast-forward a task into its due-date window, then trigger).
+      The scheduled sweep itself is EventBridge Scheduler-driven and has no
+      REST surface.
+
+    **Announcements.** Every created notification and every state change
+    (read, delivery outcome) is published on the platform event hub as
+    `NotificationCreateEvent` / `NotificationStateChangeEvent` through the
+    transactional outbox — see `contracts/asyncapi/notifications.yaml`. The
+    hub events, not this API, feed connected Studio/Portal views.
+
+    **Agents.** The notifications OpenAPI is registered as an AgentCore
+    Gateway target; the single MCP tool `list_my_notifications` maps to
+    `GET /notification` with the recipient derived from the calling user's
+    token. No side-effecting operation is exposed as a tool.
+
+    Authentication is enforced platform-wide: every operation requires a
+    valid access token and is rejected with a TMF-shaped `401` otherwise.
+    Authorization is decided by the policy service (Amazon Verified
+    Permissions / Cedar) and **fails closed** — an unavailable policy
+    service yields a TMF-shaped `503`, never access. Rule management requires
+    `manageNotificationRules` (admin); the operations surface requires
+    `operateNotifications` (order-operations); the recipient-scoped
+    notification endpoints require no special policy **because the recipient
+    is always the token subject** (the scoping is structural, not policy).
+servers:
+  - url: /tmf-api/notificationManagement/v1
+    description: >
+      Base path of the deployed notifications HTTP API. The concrete host is
+      the `galaxy-dev-notifications` execute-api endpoint (stack output).
+security:
+  - cognitoBearer: []
+tags:
+  - name: notificationRule
+    description: >
+      Notification rules as data — trigger, filter, channels, recipient
+      specifiers, severity, templates, enabled flag (admin-managed).
+  - name: notification
+    description: >
+      The signed-in user's own notifications — list (newest first, unread
+      filter), unread count, read, mark-as-read (owner-scoped by construction).
+  - name: notificationDelivery
+    description: >
+      Operations view of email deliveries — failed/undelivered list, attempt
+      history, audited resend (order-operations).
+  - name: notificationUnresolvedResolution
+    description: >
+      Operations-visible record of specifier-resolution gaps (read-only).
+  - name: deadlineSweep
+    description: The authorized on-demand deadline-sweep trigger (demo path).
+paths:
+  /notificationRule:
+    get:
+      operationId: listNotificationRule
+      summary: List notification rules
+      description: >
+        Returns a paginated list of notification rules. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by
+        `enabled` or `category`. Requires the `manageNotificationRules`
+        authorization (admin); the seeded six-category rule set is visible
+        here on a fresh deployment (at-risk seeded `enabled: false`).
+      tags: [notificationRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: enabled
+          in: query
+          required: false
+          description: Filter by the rule's enabled state.
+          schema:
+            type: boolean
+        - name: category
+          in: query
+          required: false
+          description: Filter by notification category.
+          schema:
+            $ref: "#/components/schemas/NotificationCategory"
+      responses:
+        "200":
+          description: A page of notification rules.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRuleCollection"
+              examples:
+                seeded:
+                  summary: The jeopardy seed rule on a fresh deployment
+                  value:
+                    - id: "a1b2c3d4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/notificationManagement/v1/notificationRule/a1b2c3d4-0000-4000-8000-000000000001"
+                      "@type": "NotificationRule"
+                      name: "jeopardy-project-pm"
+                      category: "jeopardy"
+                      triggerKind: "event"
+                      eventTypes: ["PlanJeopardyRaisedEvent"]
+                      payloadFilter: {}
+                      channels: ["in-app"]
+                      recipientSpecifiers:
+                        - kind: "projectPm"
+                      severity: "warning"
+                      inAppTitleTemplate: "Jeopardy on order {{order.id}}"
+                      inAppBodyTemplate: "A plan item of order {{order.id}} is in jeopardy ({{event.time}})."
+                      emailSubjectTemplate: "Jeopardy on order {{order.id}}"
+                      emailBodyTemplate: "Order {{order.id}}: a plan item is in jeopardy. Correlation {{correlation.id}}."
+                      enabled: true
+                      createdDate: "2026-12-14T09:00:00Z"
+                      lastUpdated: "2026-12-14T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createNotificationRule
+      summary: Create a notification rule
+      description: >
+        Creates a notification rule. Requires an `Idempotency-Key` header; a
+        duplicate submission with the same key returns the original result
+        and creates no second rule. The **functional** no-duplicate guarantee
+        is the DSQL unique constraint on `name`: a create whose `name`
+        already exists is a `409` naming the existing rule, never a second
+        rule. Requires the `manageNotificationRules` authorization (admin);
+        an unauthorized caller is a TMF-shaped `403` and no rule is stored.
+
+        The payload is **closed** — an unknown attribute is rejected with a
+        TMF-shaped `400`. Validation rejects: an unknown channel value, a
+        `triggerKind: event` rule without `eventTypes`, a `triggerKind: sweep`
+        rule carrying `eventTypes`, an empty `recipientSpecifiers`, an empty
+        or malformed template (an unbalanced `{{` token), and a `task-due`
+        sweep rule without `sweepWindowDays`.
+
+        On success the rule takes effect for the **next** matching event or
+        sweep — no deploy. When the rule is enabled and references an event
+        type from a component the service does not yet deliver from, the
+        handler reconciles the hub listener registration (idempotent;
+        a reconcile failure never blocks or rolls back the rule commit — it
+        delays delivery for that event type until the next rule write
+        retries it).
+      tags: [notificationRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationRuleCreate"
+            examples:
+              jeopardy:
+                summary: An enabled jeopardy rule, in-app only
+                value:
+                  name: "jeopardy-project-pm"
+                  category: "jeopardy"
+                  triggerKind: "event"
+                  eventTypes: ["PlanJeopardyRaisedEvent"]
+                  channels: ["in-app"]
+                  recipientSpecifiers:
+                    - kind: "projectPm"
+                  severity: "warning"
+                  inAppTitleTemplate: "Jeopardy on order {{order.id}}"
+                  inAppBodyTemplate: "A plan item of order {{order.id}} is in jeopardy ({{event.time}})."
+                  emailSubjectTemplate: "Jeopardy on order {{order.id}}"
+                  emailBodyTemplate: "Order {{order.id}}: a plan item is in jeopardy."
+                  enabled: true
+              taskDue:
+                summary: A sweep-triggered task-due rule (no event type)
+                value:
+                  name: "task-due-owner"
+                  category: "task-due"
+                  triggerKind: "sweep"
+                  sweepWindowDays: 3
+                  channels: ["in-app", "email"]
+                  recipientSpecifiers:
+                    - kind: "taskOwner"
+                  severity: "info"
+                  inAppTitleTemplate: "Task due: {{task.title}}"
+                  inAppBodyTemplate: "Task {{task.title}} ({{task.id}}) is due on {{task.dueDate}}."
+                  emailSubjectTemplate: "Task due: {{task.title}}"
+                  emailBodyTemplate: "Task {{task.title}} is due on {{task.dueDate}}."
+                  enabled: true
+      responses:
+        "201":
+          description: >
+            The created rule. A duplicate submission with the same
+            `Idempotency-Key` returns this same result.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRule"
+              examples:
+                created:
+                  summary: The created rule
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/notificationManagement/v1/notificationRule/a1b2c3d4-0000-4000-8000-000000000001"
+                    "@type": "NotificationRule"
+                    name: "jeopardy-project-pm"
+                    category: "jeopardy"
+                    triggerKind: "event"
+                    eventTypes: ["PlanJeopardyRaisedEvent"]
+                    payloadFilter: {}
+                    channels: ["in-app"]
+                    recipientSpecifiers:
+                      - kind: "projectPm"
+                    severity: "warning"
+                    inAppTitleTemplate: "Jeopardy on order {{order.id}}"
+                    inAppBodyTemplate: "A plan item of order {{order.id}} is in jeopardy ({{event.time}})."
+                    emailSubjectTemplate: "Jeopardy on order {{order.id}}"
+                    emailBodyTemplate: "Order {{order.id}}: a plan item is in jeopardy."
+                    enabled: true
+                    createdDate: "2026-12-14T09:00:00Z"
+                    lastUpdated: "2026-12-14T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notificationRule/{id}:
+    parameters:
+      - $ref: "#/components/parameters/NotificationRuleId"
+    get:
+      operationId: retrieveNotificationRule
+      summary: Read a notification rule
+      description: >
+        Returns the rule with the given id. Requires the
+        `manageNotificationRules` authorization (admin).
+      tags: [notificationRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateNotificationRule
+      summary: Update a notification rule (incl. enable/disable)
+      description: >
+        Applies a merge patch to the rule — the TMF630 `PATCH` convention.
+        **Enable/disable is a patch of `enabled`**; there is no separate
+        action endpoint. Requires an `Idempotency-Key` header (a duplicate
+        submission returns the original result); requires the
+        `manageNotificationRules` authorization (admin).
+
+        Patchable fields: `eventTypes`, `payloadFilter`, `sweepWindowDays`,
+        `channels`, `recipientSpecifiers`, `severity`, the four template
+        fields and `enabled`. **Not patchable:** `name` (the natural key),
+        `category` and `triggerKind` (a rule that must change trigger or
+        category is disabled and replaced — the audit trail stays clean).
+        A patch producing an invalid rule (e.g. `triggerKind: event` emptied
+        of `eventTypes`, an unknown channel) is a TMF-shaped `400` and leaves
+        the stored rule unchanged.
+
+        A patch that flips `enabled` to `true` (or adds an event type) triggers
+        the hub listener reconcile for the referenced event types; the
+        reconcile is idempotent and never blocks the committed patch. The
+        updated rule takes effect for the next matching event — no deploy.
+      tags: [notificationRule]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/NotificationRuleUpdate"
+            examples:
+              addEmailChannel:
+                summary: The spec's no-deploy scenario — add the email channel
+                value:
+                  channels: ["in-app", "email"]
+              disable:
+                summary: Disable the rule (at-risk today, anything later)
+                value:
+                  enabled: false
+      responses:
+        "200":
+          description: The updated rule.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notification:
+    get:
+      operationId: listNotification
+      summary: List the calling user's notifications
+      description: >
+        Returns a page of the **authenticated caller's own** notifications,
+        newest first. The recipient is always the token subject — there is no
+        recipient parameter and no way to name another user: a caller asking
+        for another user's notifications simply gets their own (possibly
+        empty) list, so cross-user reads are structurally impossible. Supports
+        `offset` / `limit` paging, `fields=` attribute selection and filtering
+        by `unread` (boolean — the bell's filter), `category` and `orderId`.
+        Only `in-app` rows are listed (the email channel is a delivery record,
+        surfaced on the in-app row's `emailDelivery` summary and on the
+        operations `notificationDelivery` surface). Requires a valid token;
+        no special policy (owner-scoped by construction).
+      tags: [notification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: unread
+          in: query
+          required: false
+          description: When `true`, return only unread notifications.
+          schema:
+            type: boolean
+        - name: category
+          in: query
+          required: false
+          description: Filter by notification category.
+          schema:
+            $ref: "#/components/schemas/NotificationCategory"
+        - name: orderId
+          in: query
+          required: false
+          description: Filter by the referenced product order id.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: A page of the caller's notifications.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationCollection"
+              examples:
+                unread:
+                  summary: The spec scenario — pm-1's two unread notifications
+                  value:
+                    - id: "e1a2c3d4-0000-4000-8000-000000000006"
+                      href: "/tmf-api/notificationManagement/v1/notification/e1a2c3d4-0000-4000-8000-000000000006"
+                      "@type": "Notification"
+                      category: "jeopardy"
+                      severity: "warning"
+                      title: "Jeopardy on order po-1"
+                      body: "A plan item of order po-1 is in jeopardy (2026-12-14T10:00:00Z)."
+                      ruleId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      ruleName: "jeopardy-project-pm"
+                      orderId: "po-1"
+                      projectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      taskRef: null
+                      sourceEventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                      correlationId: "corr-abc-123"
+                      recipientUserId: "pm-1"
+                      channel: "in-app"
+                      state: "unread"
+                      emailDelivery:
+                        state: "sent"
+                        lastError: null
+                        updatedAt: "2026-12-14T10:00:04Z"
+                      createdDate: "2026-12-14T10:00:02Z"
+                      readDate: null
+                      lastUpdated: "2026-12-14T10:00:04Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notification/unreadCount:
+    get:
+      operationId: retrieveNotificationUnreadCount
+      summary: The calling user's unread-notification count
+      description: >
+        Returns the caller's unread in-app notification count — the bell's
+        lightweight aggregate (an owner-keyed `COUNT`, not a collection
+        read). Owner-scoped by construction, like every endpoint on this
+        surface. This is a **literal** path: it always wins over
+        `/notification/{id}` (the router matches literal segments before the
+        `{id}` template). Requires a valid token; no special policy.
+      tags: [notification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The unread count.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationUnreadCount"
+              examples:
+                count:
+                  summary: pm-1 has two unread notifications
+                  value:
+                    "@type": "NotificationUnreadCount"
+                    unreadCount: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notification/{id}:
+    parameters:
+      - $ref: "#/components/parameters/NotificationId"
+    get:
+      operationId: retrieveNotification
+      summary: Read one of the calling user's notifications
+      description: >
+        Returns the notification with the given id **only when it belongs to
+        the authenticated caller**. Another user's notification id is a
+        TMF-shaped `404` carrying no content of that notification — the
+        response is indistinguishable from a genuinely missing id, so the
+        endpoint discloses neither existence nor data across users (spec
+        scenario). Requires a valid token; no special policy.
+      tags: [notification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The caller's notification.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notification"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notification/{id}/read:
+    parameters:
+      - $ref: "#/components/parameters/NotificationId"
+    post:
+      operationId: markNotificationRead
+      summary: Mark one of the calling user's notifications read
+      description: >
+        Marks the notification read. **Idempotent by nature**: marking an
+        already-read notification is not an error, the state does not change
+        and no second `NotificationStateChangeEvent` is published — the
+        second call returns the same result (spec scenario: the unread count
+        decreases by exactly one across both calls). Another user's
+        notification id is a TMF-shaped `404` carrying no content; nothing is
+        marked. No `Idempotency-Key` is required: the operation is a state
+        idempotent set (documented scoping of AGENTS.md §8.2 — the async
+        entry and key machinery are reserved for the heavyweight command
+        APIs, see the change's design › Handlers).
+
+        A transition from unread to read publishes exactly one
+        `NotificationStateChangeEvent` through the transactional outbox.
+        Requires a valid token; no special policy.
+      tags: [notification]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The notification, now (still) read.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notification"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notificationDelivery:
+    get:
+      operationId: listNotificationDelivery
+      summary: List email deliveries (operations)
+      description: >
+        Returns a page of email delivery records — the operations view of the
+        `email` channel. Supports `offset` / `limit` paging, `fields=`
+        attribute selection and filtering by `state` (`failed` is the
+        operations worklist; `pending` and `sent` are diagnosable),
+        `recipientUserId` and `orderId`. Each record carries its full attempt
+        history (numbered auto attempts and audited resends with operator and
+        time). Requires the `operateNotifications` authorization
+        (order-operations); admins pass.
+      tags: [notificationDelivery]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: state
+          in: query
+          required: false
+          description: Filter by delivery state.
+          schema:
+            type: string
+            enum: [pending, sent, failed]
+        - name: recipientUserId
+          in: query
+          required: false
+          description: Filter by the recipient's user id.
+          schema:
+            type: string
+            minLength: 1
+        - name: orderId
+          in: query
+          required: false
+          description: Filter by the referenced product order id.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: A page of email delivery records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationDeliveryCollection"
+              examples:
+                failed:
+                  summary: The bounded-retries-exhausted worklist item
+                  value:
+                    - id: "d1a2c3d4-0000-4000-8000-000000000005"
+                      href: "/tmf-api/notificationManagement/v1/notificationDelivery/d1a2c3d4-0000-4000-8000-000000000005"
+                      "@type": "NotificationDelivery"
+                      notificationId: "e5a6b7c8-0000-4000-8000-000000000005"
+                      recipientUserId: "ops-1"
+                      recipientEmail: "ops-1@example.internal"
+                      subject: "Order po-2 accepted from CPQ"
+                      state: "failed"
+                      lastError: "EmailCaptureTransportError: connection refused (attempt 3 of 3)"
+                      attempts:
+                        - attemptNo: 1
+                          kind: "auto"
+                          status: "failed"
+                          errorReason: "EmailCaptureTransportError: connection refused"
+                          operatorUserId: null
+                          createdAt: "2026-12-14T10:00:03Z"
+                        - attemptNo: 2
+                          kind: "auto"
+                          status: "failed"
+                          errorReason: "EmailCaptureTransportError: connection refused"
+                          operatorUserId: null
+                          createdAt: "2026-12-14T10:00:05Z"
+                        - attemptNo: 3
+                          kind: "auto"
+                          status: "failed"
+                          errorReason: "EmailCaptureTransportError: connection refused"
+                          operatorUserId: null
+                          createdAt: "2026-12-14T10:00:09Z"
+                      orderId: "po-2"
+                      sourceEventId: "9e8d7c6b-5a4f-3e2d-1c0b-9a8f7e6d5c4b"
+                      correlationId: "corr-def-456"
+                      createdDate: "2026-12-14T10:00:02Z"
+                      lastUpdated: "2026-12-14T10:00:09Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notificationDelivery/{id}/resend:
+    parameters:
+      - $ref: "#/components/parameters/NotificationDeliveryId"
+    post:
+      operationId: resendNotificationDelivery
+      summary: Resend a failed email delivery (operations, audited)
+      description: >
+        Re-sends a delivery record's email through the configured transport
+        and records the outcome — the designed recovery after the bounded
+        automatic retries are exhausted. **Audited**: the resend attempt row
+        records the acting operator's user id and the time (visible in the
+        record's `attempts`). Requires an `Idempotency-Key` header (a
+        duplicate submission returns the original result and sends once).
+        Requires the `operateNotifications` authorization (order-operations).
+
+        A record whose state is `sent` is not re-sent: `409`
+        (`AlreadySent`). A `pending` record is not resendable (an
+        in-invocation send may still be in flight): `409`
+        (`NotResendable`). A resend failure records another attempt and keeps
+        the state `failed` with the new error — it never retries forever and
+        never touches the in-app notification. The resend is synchronous:
+        bounded in-invocation attempts (the same policy as automatic sends),
+        then the record stays `failed`.
+      tags: [notificationDelivery]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The updated delivery record (state `sent`, or `failed` with the new error).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationDelivery"
+              examples:
+                resent:
+                  summary: The spec scenario — the transport works again
+                  value:
+                    id: "d1a2c3d4-0000-4000-8000-000000000005"
+                    href: "/tmf-api/notificationManagement/v1/notificationDelivery/d1a2c3d4-0000-4000-8000-000000000005"
+                    "@type": "NotificationDelivery"
+                    notificationId: "e5a6b7c8-0000-4000-8000-000000000005"
+                    recipientUserId: "ops-1"
+                    recipientEmail: "ops-1@example.internal"
+                    subject: "Order po-2 accepted from CPQ"
+                    state: "sent"
+                    lastError: null
+                    attempts:
+                      - attemptNo: 1
+                        kind: "auto"
+                        status: "failed"
+                        errorReason: "EmailCaptureTransportError: connection refused"
+                        operatorUserId: null
+                        createdAt: "2026-12-14T10:00:03Z"
+                      - attemptNo: 2
+                        kind: "auto"
+                        status: "failed"
+                        errorReason: "EmailCaptureTransportError: connection refused"
+                        operatorUserId: null
+                        createdAt: "2026-12-14T10:00:05Z"
+                      - attemptNo: 3
+                        kind: "auto"
+                        status: "failed"
+                        errorReason: "EmailCaptureTransportError: connection refused"
+                        operatorUserId: null
+                        createdAt: "2026-12-14T10:00:09Z"
+                      - attemptNo: 1
+                        kind: "resend"
+                        status: "sent"
+                        errorReason: null
+                        operatorUserId: "ops-admin-1"
+                        createdAt: "2026-12-14T10:30:00Z"
+                    orderId: "po-2"
+                    sourceEventId: "9e8d7c6b-5a4f-3e2d-1c0b-9a8f7e6d5c4b"
+                    correlationId: "corr-def-456"
+                    createdDate: "2026-12-14T10:00:02Z"
+                    lastUpdated: "2026-12-14T10:30:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /notificationUnresolvedResolution:
+    get:
+      operationId: listNotificationUnresolvedResolution
+      summary: List unresolved recipient resolutions (operations)
+      description: >
+        Returns a page of the recorded specifier-resolution gaps: when a
+        rule's specifier resolved to no one at event time (a task with no
+        owner, an order with no assigned PM, an empty role), the gap is
+        recorded here — observably, for diagnosis — and no notification was
+        produced for that specifier. Read-only; supports `offset` / `limit`
+        paging, `fields=` selection and filtering by `ruleId` and `category`.
+        Requires the `operateNotifications` authorization (order-operations).
+      tags: [notificationUnresolvedResolution]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: ruleId
+          in: query
+          required: false
+          description: Filter by the rule the specifier belongs to.
+          schema:
+            type: string
+            minLength: 1
+        - name: category
+          in: query
+          required: false
+          description: Filter by notification category.
+          schema:
+            $ref: "#/components/schemas/NotificationCategory"
+      responses:
+        "200":
+          description: A page of unresolved-resolution records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationUnresolvedResolutionCollection"
+              examples:
+                taskWithoutOwner:
+                  summary: The spec scenario — task t-1 has no owner
+                  value:
+                    - id: "b1a2c3d4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/notificationManagement/v1/notificationUnresolvedResolution/b1a2c3d4-0000-4000-8000-000000000001"
+                      "@type": "NotificationUnresolvedResolution"
+                      ruleId: "c1a2c3d4-0000-4000-8000-000000000003"
+                      ruleName: "task-due-owner"
+                      category: "task-due"
+                      sourceRef: "sweep:t-1:task-due:2026-12-20"
+                      specifierKind: "taskOwner"
+                      specifierValue: null
+                      detail: "Task t-1 carries no owner; the taskOwner specifier resolved to no one."
+                      createdDate: "2026-12-14T09:00:10Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /deadlineSweep:
+    post:
+      operationId: triggerDeadlineSweep
+      summary: Trigger a deadline sweep on demand (operations)
+      description: >
+        Runs one deadline-sweep pass immediately — the authorized demo/ops
+        trigger ("fast-forward a task into its due-date window and watch the
+        sweep notify" must not wait for the hourly schedule). The run is
+        **fully idempotent**: the per-due-date checkpoints (unique
+        `(task_id, category, due_date)`) make an overlapping or repeated run
+        re-notify nothing already notified for that due date. Returns `202`
+        as soon as the run is accepted; the outcome is observable through the
+        notifications themselves and the sweep metrics. Requires an
+        `Idempotency-Key` header and the `operateNotifications` authorization
+        (order-operations).
+      tags: [deadlineSweep]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: The sweep run was accepted and is executing.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeadlineSweepTriggerResult"
+              examples:
+                accepted:
+                  summary: Accepted
+                  value:
+                    "@type": "DeadlineSweepTriggerResult"
+                    status: "accepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          description: >
+            A sweep run is already in flight (the overlap guard rejected this
+            trigger). TMF-shaped `429` with non-empty `code` and `reason`;
+            the in-flight run is unaffected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified). User tokens come
+        from the authorization-code + PKCE flow against the managed user directory;
+        machine tokens come from the client-credentials grant. This is the
+        **standard security scheme** every Galaxy component contract references
+        (see `contracts/openapi/identity-access.yaml`). Requests with a missing,
+        expired, malformed or tampered token are rejected with a TMF-shaped `401`
+        whose `code` and `reason` are non-empty.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command. A duplicate submission
+        with the same key returns the original result (same status and body) and
+        repeats no side effect. The key is scoped to the authenticated principal.
+        The functional no-duplicate guarantee for rules is the DSQL unique
+        constraint on `name` (a duplicate create is a `409`, never a second
+        rule).
+      schema:
+        type: string
+        minLength: 1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Correlation id for the request. When absent the handler generates one; the
+        same value is returned in the `X-Correlation-Id` response header and
+        carried through logs, audit entries, policy decisions, notifications
+        (`correlationId`) and the published events' `correlationid` extension.
+      schema:
+        type: string
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Zero-based index of the first item of the page (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (TMF630 paging).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 50
+    Fields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `title,state`. An unknown attribute
+        is rejected with a TMF-shaped `400` (selection never reaches SQL).
+      schema:
+        type: string
+    NotificationRuleId:
+      name: id
+      in: path
+      required: true
+      description: The notification rule id.
+      schema:
+        type: string
+        format: uuid
+    NotificationId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The notification id. The resource is returned **only** when it belongs
+        to the authenticated caller; another user's id is a `404` carrying no
+        content (indistinguishable from a missing id).
+      schema:
+        type: string
+        format: uuid
+    NotificationDeliveryId:
+      name: id
+      in: path
+      required: true
+      description: The email-delivery record id.
+      schema:
+        type: string
+        format: uuid
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection (TMF630 paging).
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page (TMF630 paging).
+      schema:
+        type: integer
+    XCorrelationId:
+      description: The request's correlation id, echoed on every response.
+      schema:
+        type: string
+    Location:
+      description: The href of the created resource.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: >
+        The request failed validation (for example an unknown channel value,
+        an event-triggered rule without `eventTypes`, a sweep rule carrying
+        `eventTypes`, an empty `recipientSpecifiers`, a malformed template
+        token, an unknown `fields=` attribute, a non-UUID path segment, or a
+        command submitted without its required `Idempotency-Key` header —
+        reason `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped
+        `400` with non-empty `code` and `reason`; the message names the
+        invalid field. No state is stored.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unknownChannel:
+              summary: The spec scenario — an unknown channel value
+              value:
+                code: "400"
+                reason: InvalidValue
+                message: "channels[1]: unknown channel 'sms'; allowed: in-app, email"
+                status: "400"
+    Unauthorized:
+      description: >
+        The access token is missing, expired, malformed or tampered.
+        TMF-shaped `401` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missing:
+              summary: No token
+              value:
+                code: "401"
+                reason: Unauthorized
+                message: "A valid access token is required"
+                status: "401"
+    Forbidden:
+      description: >
+        The caller is authenticated but the policy service denies the
+        operation (for example rule management without
+        `manageNotificationRules`, or the operations surface without
+        `operateNotifications`). TMF-shaped `403` with non-empty `code` and
+        `reason`; no state is stored. An unavailable policy service yields
+        `503` (fail closed), never this.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            denied:
+              summary: The spec scenario — no rule-management policy
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "No policy grants manageNotificationRules to this principal"
+                status: "403"
+    NotFound:
+      description: >
+        The resource does not exist **for this caller**. On the
+        owner-scoped notification endpoints this also covers another user's
+        notification id — deliberately indistinguishable from a genuinely
+        missing resource, carrying no content of the other user's row.
+        TMF-shaped `404` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missing:
+              summary: Another user's notification id
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Notification not found"
+                status: "404"
+    Conflict:
+      description: >
+        A state or uniqueness conflict: a rule create whose `name` already
+        exists (reason `AlreadyExists`, naming the existing rule), a patch
+        colliding with a concurrent update (OCC exhaustion, reason
+        `Conflict`), or a resend on a record that is not `failed` (reason
+        `AlreadySent` / `NotResendable`). TMF-shaped `409` with non-empty
+        `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalServerError:
+      description: >
+        An unexpected server-side fault. TMF-shaped `500` with non-empty
+        `code` and `reason`; the message never contains a secret, an email
+        body or another user's data.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: >
+        A dependency is unavailable — the policy service (authorization
+        fails **closed**, reason `PolicyServiceUnavailable`), DSQL, or an
+        upstream read source. TMF-shaped `503` with non-empty `code` and
+        `reason`; the request can be retried.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            policy:
+              summary: Policy service unavailable (fail closed)
+              value:
+                code: "503"
+                reason: PolicyServiceUnavailable
+                message: "Authorization decision unavailable; request denied"
+                status: "503"
+  schemas:
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (TMF630). `code` and `reason` are always
+        non-empty; the message never contains a secret, an email body or
+        another user's data. Structurally identical to the `Error` schema in
+        `contracts/openapi/identity-access.yaml`.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+          description: The error code (mirrors the HTTP status as a string).
+        reason:
+          type: string
+          description: A short, stable machine-readable reason token.
+        message:
+          type: string
+          description: A human-readable description, safe to log and display.
+        status:
+          type: string
+          description: The HTTP status as a string.
+        referenceError:
+          type: string
+          description: A URI to further error information, when available.
+        "@type":
+          type: string
+          description: When sub-classing, the super-class error type.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+    NotificationCategory:
+      type: string
+      description: >
+        The OM-PM-81 notification category. `at-risk` is reserved — the seed
+        rule ships disabled until `add-four-date-model` ships its at-risk
+        status events.
+      enum: [jeopardy, milestone-reached, po-sent, task-due, overdue, at-risk]
+    RecipientSpecifier:
+      type: object
+      description: >
+        One recipient-resolution specifier, evaluated **at event time**
+        against current assignments (never a stored roster):
+
+        - `taskOwner` — the task's current owner (sweep categories; `value`
+          must be absent);
+        - `projectPm` — the PM assigned to the order's customer, resolved
+          order → relatedParty customer → customerAssignment (order-scoped
+          categories; `value` must be absent);
+        - `role` — every active holder of the named role (`value` = the role
+          name, e.g. `order-operations`);
+        - `user` — the named user (`value` = the user id, Cognito `sub`).
+
+        A specifier resolving to no one produces no notification and is
+        recorded as an unresolved resolution (operations-visible). The same
+        user reached by two specifiers for one event gets exactly one
+        notification per channel (resolution deduplicates on user id).
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum: [taskOwner, projectPm, role, user]
+          description: The specifier kind.
+        value:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          description: >
+            Required for `role` (the role name) and `user` (the user id);
+            must be absent for `taskOwner` and `projectPm`.
+    NotificationRule:
+      type: object
+      description: >
+        A notification rule — rules-as-data. Trigger, filter, channels,
+        recipient specifiers, severity, templates and the enabled flag; the
+        consumer evaluates enabled rules per event batch (no cache), so a
+        rule edit takes effect for the next matching event with no deploy.
+
+        **Matching.** An event matches a rule when the rule is `enabled`,
+        the event's TMF name is in `eventTypes` (event-triggered rules), and
+        every path in `payloadFilter` is present in the event's `data` with
+        a value in the configured allowed set (a path absent from the event
+        makes the rule not match — the filter restricts, it never widens).
+        Sweep categories (`task-due`, `overdue`) are matched by the deadline
+        sweep, never by events.
+
+        **Templates.** `{{token}}` substitution from a fixed context map
+        (see the change's design › Templates): pure string substitution —
+        no expressions, no functions, no network or file access; an unknown
+        token renders as the empty string.
+      required:
+        - id
+        - href
+        - "@type"
+        - name
+        - category
+        - triggerKind
+        - channels
+        - recipientSpecifiers
+        - severity
+        - inAppTitleTemplate
+        - inAppBodyTemplate
+        - emailSubjectTemplate
+        - emailBodyTemplate
+        - enabled
+        - createdDate
+        - lastUpdated
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the rule resource.
+        "@type":
+          type: string
+          const: NotificationRule
+          description: The resource type, `NotificationRule`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: >
+            The unique natural key — the idempotent-seeding key (the seed
+            rules carry stable names) and the duplicate-create `409` key.
+            Not patchable.
+        category:
+          $ref: "#/components/schemas/NotificationCategory"
+        triggerKind:
+          type: string
+          enum: [event, sweep]
+          description: >
+            `event` — the rule fires on consumed hub events (`eventTypes`
+            required, `sweepWindowDays` must be absent); `sweep` — the rule
+            fires from the deadline sweep (`eventTypes` must be absent;
+            `task-due` additionally requires `sweepWindowDays`). Not
+            patchable.
+        eventTypes:
+          type: array
+          description: >
+            The TMF event names this rule listens to (the last segment of the
+            CloudEvents `type`, e.g. `PlanJeopardyRaisedEvent`). Required
+            (min 1) when `triggerKind` is `event`; must be empty when
+            `triggerKind` is `sweep`. The at-risk seed rule reserves
+            `PlanItemAtRiskRaisedEvent` while disabled — when
+            `add-four-date-model` ships its real event type, aligning the
+            rule is a data edit, not a deploy.
+          items:
+            type: string
+            minLength: 1
+        payloadFilter:
+          type: object
+          description: >
+            Dot-path filter over the event's `data` (e.g.
+            `event.productOrder.state`), each path mapped to one or more
+            allowed values. **Match semantics:** every configured path must
+            be present in the event data and its value must be in the
+            allowed set; a path absent from the event makes the rule not
+            match. Compared as strings (numbers/booleans included); an empty
+            object (the default) matches every event of the rule's types.
+            Opaque `jsonb` storage — never indexed, evaluated in the
+            consumer.
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: array
+                items:
+                  type: string
+                minItems: 1
+        sweepWindowDays:
+          type: integer
+          minimum: 0
+          maximum: 365
+          description: >
+            The task-due look-ahead window in days (a task whose due date is
+            within this many UTC days from today matches `task-due`).
+            Required for the `task-due` seed rule; must be absent for
+            event-triggered rules and for `overdue` (past-due needs no
+            window).
+        channels:
+          type: array
+          description: >
+            The delivery channels: `in-app` (the recipient's notification
+            list) and/or `email` (through the configured transport). A
+            recipient without an email address on file gets in-app only — no
+            send is attempted and that is not a failure. An `email`-only rule
+            produces delivery records but no listable in-app row.
+          items:
+            type: string
+            enum: [in-app, email]
+          minItems: 1
+          uniqueItems: true
+        recipientSpecifiers:
+          type: array
+          minItems: 1
+          description: The recipient-resolution specifiers (see the schema).
+          items:
+            $ref: "#/components/schemas/RecipientSpecifier"
+        severity:
+          type: string
+          enum: [info, warning, critical]
+          description: The notification severity (drives Studio/Portal styling).
+        inAppTitleTemplate:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The in-app title template (`{{token}}` substitution).
+        inAppBodyTemplate:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: The in-app body template (`{{token}}` substitution).
+        emailSubjectTemplate:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The email subject template (`{{token}}` substitution).
+        emailBodyTemplate:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: The email body template (`{{token}}` substitution).
+        enabled:
+          type: boolean
+          description: >
+            Whether the rule is evaluated. Disabled rules produce nothing and
+            never drive listener registration (the at-risk seed ships
+            `false`).
+          default: true
+        createdDate:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    NotificationRuleCreate:
+      type: object
+      description: >
+        The rule-create payload — **closed** (`additionalProperties: false`):
+        an unknown attribute is rejected with a TMF-shaped `400`, never
+        silently dropped. `enabled` defaults to `true`; the seed rules set
+        their own values. Validation rules are documented on
+        `createNotificationRule`.
+      additionalProperties: false
+      required:
+        - name
+        - category
+        - triggerKind
+        - channels
+        - recipientSpecifiers
+        - severity
+        - inAppTitleTemplate
+        - inAppBodyTemplate
+        - emailSubjectTemplate
+        - emailBodyTemplate
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        category:
+          $ref: "#/components/schemas/NotificationCategory"
+        triggerKind:
+          type: string
+          enum: [event, sweep]
+        eventTypes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        payloadFilter:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: array
+                items:
+                  type: string
+                minItems: 1
+        sweepWindowDays:
+          type: integer
+          minimum: 0
+          maximum: 365
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [in-app, email]
+          minItems: 1
+          uniqueItems: true
+        recipientSpecifiers:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RecipientSpecifier"
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        inAppTitleTemplate:
+          type: string
+          minLength: 1
+          maxLength: 512
+        inAppBodyTemplate:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        emailSubjectTemplate:
+          type: string
+          minLength: 1
+          maxLength: 512
+        emailBodyTemplate:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        enabled:
+          type: boolean
+          default: true
+    NotificationRuleUpdate:
+      type: object
+      description: >
+        The merge-patch payload (RFC 7386) — closed. `name`, `category` and
+        `triggerKind` are **not** patchable (present with a different value →
+        `400`; the rule is replaced, not morphed). Setting a patchable field
+        to `null` resets it to its default where one exists (e.g.
+        `payloadFilter: null` → `{}`); `enabled` accepts `true`/`false`.
+      additionalProperties: false
+      properties:
+        eventTypes:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        payloadFilter:
+          type:
+            - object
+            - "null"
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: array
+                items:
+                  type: string
+                minItems: 1
+        sweepWindowDays:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 365
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [in-app, email]
+          minItems: 1
+          uniqueItems: true
+        recipientSpecifiers:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RecipientSpecifier"
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        inAppTitleTemplate:
+          type: string
+          minLength: 1
+          maxLength: 512
+        inAppBodyTemplate:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        emailSubjectTemplate:
+          type: string
+          minLength: 1
+          maxLength: 512
+        emailBodyTemplate:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        enabled:
+          type: boolean
+    NotificationRuleCollection:
+      type: array
+      description: A page of notification rules.
+      items:
+        $ref: "#/components/schemas/NotificationRule"
+    NotificationEmailDeliverySummary:
+      type: object
+      description: >
+        The email-delivery summary carried on an in-app notification row —
+        the sibling `email`-channel record of the same (recipient, source).
+        Null when the rule has no `email` channel or the recipient has no
+        email address on file.
+      required:
+        - state
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [pending, sent, failed]
+          description: The delivery outcome.
+        lastError:
+          type:
+            - string
+            - "null"
+          description: The last error reason when `failed`, else null.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the outcome was last recorded.
+    Notification:
+      type: object
+      description: >
+        One notification for one recipient (fan-out on write — the row **is**
+        the read model). `channel` is always `in-app` on the list/get/read
+        surface (the `email` channel is a delivery record, surfaced through
+        `emailDelivery` and the operations `notificationDelivery` endpoint).
+        `sourceEventId` is the consumed event's id — or, for sweep-produced
+        notifications, the deterministic synthetic id
+        `sweep:<taskId>:<category>:<dueDate>` (ADR-0027). The unique key
+        `(source_event_id, recipient_user_id, channel)` is the authoritative
+        dedup guarantee.
+      required:
+        - id
+        - href
+        - "@type"
+        - category
+        - severity
+        - title
+        - body
+        - ruleId
+        - sourceEventId
+        - correlationId
+        - recipientUserId
+        - channel
+        - state
+        - createdDate
+        - lastUpdated
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the notification resource.
+        "@type":
+          type: string
+          const: Notification
+          description: The resource type, `Notification`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        category:
+          $ref: "#/components/schemas/NotificationCategory"
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        title:
+          type: string
+          description: The rendered title (template substitution applied).
+        body:
+          type: string
+          description: The rendered body (template substitution applied).
+        ruleId:
+          type: string
+          format: uuid
+          description: The rule that produced the notification.
+        ruleName:
+          type:
+            - string
+            - "null"
+          description: The producing rule's name (denormalized for display).
+        orderId:
+          type:
+            - string
+            - "null"
+          description: The referenced product order id, when the category is order-scoped.
+        projectId:
+          type:
+            - string
+            - "null"
+          description: The referenced customer project id, when resolvable.
+        taskRef:
+          type:
+            - object
+            - "null"
+          description: The referenced task (sweep categories), when any.
+          properties:
+            id:
+              type: string
+            title:
+              type: string
+            dueDate:
+              type: string
+              format: date-time
+        sourceEventId:
+          type: string
+          description: >
+            The consumed event's `eventId`, or the deterministic synthetic
+            sweep id `sweep:<taskId>:<category>:<dueDate>`.
+        correlationId:
+          type: string
+          description: >
+            The correlation id carried from the source event (or the triggering
+            request for the on-demand sweep) — retrievable with the
+            notification (spec scenario).
+        recipientUserId:
+          type: string
+          description: The recipient's user id (the token subject for reads).
+        channel:
+          type: string
+          const: in-app
+          description: Always `in-app` on this surface.
+        state:
+          type: string
+          enum: [unread, read]
+          description: The read state (in-app rows only).
+        emailDelivery:
+          description: The email-delivery summary, when the rule includes the `email` channel.
+          anyOf:
+            - $ref: "#/components/schemas/NotificationEmailDeliverySummary"
+            - type: "null"
+        createdDate:
+          type: string
+          format: date-time
+          description: Creation timestamp (the list sorts on it, newest first).
+        readDate:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When marked read, else null.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    NotificationCollection:
+      type: array
+      description: A page of notifications (newest first).
+      items:
+        $ref: "#/components/schemas/Notification"
+    NotificationUnreadCount:
+      type: object
+      description: The caller's unread in-app notification count.
+      required:
+        - unreadCount
+      properties:
+        "@type":
+          type: string
+          const: NotificationUnreadCount
+          description: The resource type, `NotificationUnreadCount`.
+        unreadCount:
+          type: integer
+          minimum: 0
+          description: The number of the caller's unread in-app notifications.
+    NotificationDeliveryAttempt:
+      type: object
+      description: >
+        One send attempt. `kind: auto` attempts are the bounded in-invocation
+        retries (at most 3, then the record is `failed` — no further automatic
+        attempts); `kind: resend` attempts are the audited operations resends
+        (each carrying the acting operator's user id and time).
+      required:
+        - attemptNo
+        - kind
+        - status
+        - createdAt
+      properties:
+        attemptNo:
+          type: integer
+          minimum: 1
+          description: The attempt number within its kind (auto attempts 1..3; resends numbered separately).
+        kind:
+          type: string
+          enum: [auto, resend]
+        status:
+          type: string
+          enum: [sent, failed]
+        errorReason:
+          type:
+            - string
+            - "null"
+          description: The transport error reason when `failed`, else null.
+        operatorUserId:
+          type:
+            - string
+            - "null"
+          description: The acting operator for `resend` attempts (audit); null for `auto`.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the attempt was made.
+    NotificationDelivery:
+      type: object
+      description: >
+        An email delivery record (the operations surface): the rendered
+        subject, the outcome, the full attempt history and the resend audit.
+        A delivery failure never prevents the in-app notification from
+        existing.
+      required:
+        - id
+        - href
+        - "@type"
+        - notificationId
+        - recipientUserId
+        - subject
+        - state
+        - attempts
+        - createdDate
+        - lastUpdated
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the delivery record.
+        "@type":
+          type: string
+          const: NotificationDelivery
+          description: The resource type, `NotificationDelivery`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        notificationId:
+          type: string
+          format: uuid
+          description: The in-app notification row this delivery belongs to.
+        recipientUserId:
+          type: string
+          description: The recipient's user id.
+        recipientEmail:
+          type:
+            - string
+            - "null"
+          format: email
+          description: >
+            The recipient's email address at resolution time. Null never
+            occurs on this surface (a recipient without an address gets no
+            send and no record) — present for operations diagnosis only;
+            never logged.
+        subject:
+          type: string
+          description: The rendered email subject (template substitution applied).
+        state:
+          type: string
+          enum: [pending, sent, failed]
+          description: >
+            `pending` — a send is in flight; `sent` — delivered; `failed` —
+            the bounded automatic retries are exhausted (recovery: resent
+            endpoint).
+        lastError:
+          type:
+            - string
+            - "null"
+          description: The last error reason when `failed`, else null.
+        attempts:
+          type: array
+          description: The attempt history (auto attempts, then resends), oldest first.
+          items:
+            $ref: "#/components/schemas/NotificationDeliveryAttempt"
+        orderId:
+          type:
+            - string
+            - "null"
+          description: The referenced product order id, when the category is order-scoped.
+        sourceEventId:
+          type: string
+          description: The source event id or synthetic sweep id.
+        correlationId:
+          type: string
+          description: The correlation id carried from the source.
+        createdDate:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        lastUpdated:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    NotificationDeliveryCollection:
+      type: array
+      description: A page of email delivery records.
+      items:
+        $ref: "#/components/schemas/NotificationDelivery"
+    NotificationUnresolvedResolution:
+      type: object
+      description: >
+        An operations-visible record of a specifier that resolved to no one
+        at event time. Read-only diagnosis — no notification was produced for
+        it. `sourceRef` is the event id or the synthetic sweep id.
+      required:
+        - id
+        - href
+        - "@type"
+        - ruleId
+        - category
+        - sourceRef
+        - specifierKind
+        - createdDate
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier (server-assigned).
+        href:
+          type: string
+          description: Unique URI used to access the record.
+        "@type":
+          type: string
+          const: NotificationUnresolvedResolution
+          description: The resource type, `NotificationUnresolvedResolution`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        ruleId:
+          type: string
+          format: uuid
+          description: The rule whose specifier failed to resolve.
+        ruleName:
+          type:
+            - string
+            - "null"
+          description: The rule's name (denormalized for display).
+        category:
+          $ref: "#/components/schemas/NotificationCategory"
+        sourceRef:
+          type: string
+          description: The event id or synthetic sweep id the resolution was evaluated for.
+        specifierKind:
+          type: string
+          enum: [taskOwner, projectPm, role, user]
+          description: The specifier kind that resolved to no one.
+        specifierValue:
+          type:
+            - string
+            - "null"
+          description: The specifier's configured value (`role`/`user` kinds), else null.
+        detail:
+          type:
+            - string
+            - "null"
+          description: A human-readable diagnosis (e.g. "task t-1 carries no owner").
+        createdDate:
+          type: string
+          format: date-time
+          description: When the gap was recorded.
+    NotificationUnresolvedResolutionCollection:
+      type: array
+      description: A page of unresolved-resolution records (newest first).
+      items:
+        $ref: "#/components/schemas/NotificationUnresolvedResolution"
+    DeadlineSweepTriggerResult:
+      type: object
+      description: The on-demand sweep trigger acceptance.
+      required:
+        - status
+      properties:
+        "@type":
+          type: string
+          const: DeadlineSweepTriggerResult
+          description: The resource type, `DeadlineSweepTriggerResult`.
+        status:
+          type: string
+          const: accepted
+          description: The run was accepted and is executing (checkpointed — idempotent).

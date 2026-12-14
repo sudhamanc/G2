@@ -10,3 +10,8 @@ HLD PASS: new notifications component — pure hub-event consumer (SQS+DLQ, two-
 - Artifacts: openspec/changes/add-notification-service/design.md
 - Issues: none
 - Decision: Gate PASS; dispatch LLD (technical-designer) next. ADR renumber deferred to wave cleanup.
+## 3. lld · technical-designer · PASS · 2026-12-14T15:00:38Z
+LLD PASS: full ## Detailed design (12 subsections, all 11 HLD 'For detailed design' questions resolved) for the new notifications component — DSQL/DynamoDB data model (18 migrations, jsonb config blobs with jsonb_typeof CHECKs since DSQL has no array columns), four-Lambda handler set, recipient-resolution call chains verified against delivered contracts + CPQ seed, MCP tool surface, UI contract, per-function IAM, config matrix, error model, test hooks. Three NEW Redocly-clean zero-warning contracts: notifications OpenAPI (TMF630 rules + owner-scoped notifications + ops surface), AsyncAPI (2 announcement events + consumed-events), email-capture simulator. Applied m-0928 five-verb idempotency grant, m-1252 audience pattern, m-1254 per-function env split. validate --strict green; decision m-1599 (L1–L8), one HLD D3 refinement (component-scoped hub registrations) recorded challengeable on m-1495.
+- Artifacts: openspec/changes/add-notification-service/design.md,contracts/openapi/notifications.yaml,contracts/asyncapi/notifications.yaml,contracts/openapi/simulators/email-capture.yaml
+- Issues: none
+- Decision: Gate PASS. All artifacts new files (no shared contention) — committed. Dispatch threat-model (security-reviewer).

@@ -1,0 +1,567 @@
+openapi: 3.1.0
+info:
+  title: Galaxy Email Capture Simulator API
+  summary: >
+    The email transport stand-in — a vendor-style capture endpoint (record
+    sent emails for tests and demos) plus an admin-protected control API
+    (scenario, latency, reset, inbox listing).
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The `simulators/email-capture` component's REST API (API Gateway HTTP API
+    → Lambda), served by the `Galaxy-dev-EmailCaptureSimulator` stack
+    (ADR-0008 shape). The email-capture simulator is the **email transport
+    stand-in**: the notifications component's `capture` `EmailTransport`
+    (ADR-0028, the dev/demo default) POSTs every email here, and tests and
+    demos assert sent content — subject, body, recipient — **without a real
+    mail system**. No real mail system is built anywhere in Galaxy
+    (AGENTS.md §9); switching the platform to SES is a configuration change
+    (`GALAXY_EMAIL_TRANSPORT=ses`), with this contract describing only the
+    transport's own send shape, not SES.
+
+    The API has **two surfaces**:
+
+    - **Capture API** (base path `/v1`). The transport's send endpoint and
+      the inbox. **Deliberately vendor-style, not TMF** — its resource shapes
+      are the simulator's own and its errors are vendor-style. It is
+      **unauthenticated by design** (non-production capture; the endpoint is
+      only ever called from within AWS by the notifications component over
+      the fixed stack-configured URL — never user-editable, so there is no
+      SSRF surface; ADR-0028). It exposes: email capture
+      (`POST /v1/emails` — every POST is one recorded message; bounded
+      platform retries re-POST and each attempt is recorded, so the inbox is
+      an exact record of what the transport sent); the captured-inbox listing
+      (filters `to`, `subjectContains`; `offset`/`limit` + totals headers);
+      and a single captured email by id. State is retained between calls
+      until reset.
+    - **Control API** (base path `/_sim/email`). Admin-protected
+      (handler-side Cognito JWT + the delivered `admin` role — no new role,
+      no new Cedar policy, ADR-0008). It selects the **scripted scenario**
+      (`happy`, `reject-all`, `slow`), configures injected latency, resets
+      the run state (clears the inbox, restores defaults), and reports the
+      current configuration — all **without redeployment**. Control-API
+      errors are TMF-shaped.
+
+    - **Scripted, deterministic scenarios.** `happy` accepts every capture
+      with `201`; `reject-all` rejects every capture with a vendor-style
+      `503` carrying a non-empty reason and records nothing (the
+      bounded-retries-exhausted demo: the notifications component's 3
+      in-invocation attempts all fail, the delivery record goes `failed`, and
+      the operations resend recovers once the scenario flips back to `happy`
+      — switchable **mid-run** with no redeployment); `slow` accepts but
+      injects the configured response latency. The same scenario and seed
+      produce the same outcome pattern on replay.
+    - **Configurable without redeployment.** Scenario and injected latency
+      are changed through the control API and take effect for subsequent
+      calls. Invalid configuration (a negative `latencyMs`, an unknown
+      scenario) is rejected with a TMF-shaped `400` and the **previous
+      configuration remains in effect**.
+    - **Admin-protected control.** Every control operation requires an
+      authenticated caller holding the `admin` role. A missing or invalid
+      token is rejected with a TMF-shaped `401`; an authenticated caller
+      without the `admin` role with a TMF-shaped `403`; both with no state
+      change.
+servers:
+  - url: /
+    description: >
+      The deployed email-capture simulator endpoint (stack output). The
+      notifications component's `GALAXY_EMAIL_CAPTURE_URL` stack configuration
+      points at this base URL; the transport POSTs `{base}/v1/emails`.
+security: []
+tags:
+  - name: capture
+    description: The transport's send endpoint and the captured-inbox reads (unauthenticated, non-production).
+  - name: control
+    description: Admin-protected scenario, latency, reset and config (TMF-shaped errors).
+paths:
+  /v1/emails:
+    post:
+      operationId: captureEmail
+      summary: Capture one sent email
+      description: >
+        The `capture` transport's send endpoint. Every POST records exactly
+        one message — the inbox is an exact record of what the transport
+        sent, including each bounded-retry attempt (a retry that reaches the
+        simulator is a separate recorded message). The payload is **closed**:
+        an unknown attribute is rejected with a vendor-style `400`. Under
+        `reject-all` every capture is rejected with a vendor-style `503` and
+        records nothing; under `slow` the response carries the configured
+        latency.
+      tags: [capture]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailSendRequest"
+            examples:
+              jeopardyEmail:
+                summary: The notifications component's jeopardy email
+                value:
+                  to: "pm-1@example.internal"
+                  from: "galaxy-notifications@example.internal"
+                  subject: "Jeopardy on order po-1"
+                  body: "Order po-1: a plan item is in jeopardy. Correlation corr-abc-123."
+                  correlationId: "corr-abc-123"
+      responses:
+        "201":
+          description: The email was captured.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapturedEmailReceipt"
+              examples:
+                captured:
+                  summary: Captured
+                  value:
+                    id: "a1b2c3d4-0000-4000-8000-000000000001"
+                    receivedAt: "2026-12-14T10:00:04Z"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+        "503":
+          $ref: "#/components/responses/VendorUnavailable"
+    get:
+      operationId: listCapturedEmails
+      summary: List captured emails
+      description: >
+        Returns a page of captured emails, newest first. Supports
+        `offset`/`limit` paging, `to` and `subjectContains` filters and the
+        totals headers. This is the tests'/demos' assertion surface ("an
+        email whose subject and body match the rule's template was sent to
+        the right recipient").
+      tags: [capture]
+      parameters:
+        - name: to
+          in: query
+          required: false
+          description: Filter by the exact recipient address.
+          schema:
+            type: string
+            format: email
+        - name: subjectContains
+          in: query
+          required: false
+          description: Case-insensitive substring filter on the subject.
+          schema:
+            type: string
+            minLength: 1
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 50
+      responses:
+        "200":
+          description: A page of captured emails.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapturedEmailCollection"
+        "400":
+          $ref: "#/components/responses/VendorBadRequest"
+  /v1/emails/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CapturedEmailId"
+    get:
+      operationId: retrieveCapturedEmail
+      summary: Read one captured email
+      description: Returns the captured email with the given id.
+      tags: [capture]
+      responses:
+        "200":
+          description: The captured email.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapturedEmail"
+        "404":
+          $ref: "#/components/responses/VendorNotFound"
+  /_sim/email/config:
+    get:
+      operationId: getSimConfig
+      summary: Read the simulator configuration
+      description: >
+        Returns the current configuration (scenario, latency). Admin-protected.
+      tags: [control]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The current configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimConfig"
+              examples:
+                current:
+                  summary: The dev/demo default
+                  value:
+                    scenario: "happy"
+                    latencyMs: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      operationId: setSimConfig
+      summary: Set the simulator scenario / latency
+      description: >
+        Changes the scenario or injected latency; takes effect for subsequent
+        captures with no redeployment — switchable **mid-run** (the
+        bounded-retries demo: `reject-all` while the consumer exhausts its
+        attempts, then `happy` before the operations resend). Invalid
+        configuration is a TMF-shaped `400` and the **previous configuration
+        remains in effect**. Admin-protected.
+      tags: [control]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimConfigUpdate"
+            examples:
+              exhaustRetries:
+                summary: The retry-exhaustion demo leg
+                value:
+                  scenario: "reject-all"
+      responses:
+        "200":
+          description: The updated configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /_sim/email/reset:
+    post:
+      operationId: resetSimulator
+      summary: Reset the simulator
+      description: >
+        Clears the captured inbox and restores the default configuration
+        (`happy`, no latency). Deterministic seed for tests. Admin-protected.
+      tags: [control]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The reset completed; the inbox is empty and defaults restored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimResetResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) — the
+        standard Galaxy scheme (see `contracts/openapi/identity-access.yaml`).
+        Required **only** on the `/_sim/email` control API (handler-side
+        check + the delivered `admin` role); the capture API is
+        unauthenticated by design (non-production, fixed internal URL).
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation id for the request; echoed on the response.
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >
+        Caller-supplied idempotency key for the command (control API
+        convention, AGENTS.md §8.2); a duplicate submission returns the
+        original result.
+      schema:
+        type: string
+        minLength: 1
+    CapturedEmailId:
+      name: id
+      in: path
+      required: true
+      description: The captured email id.
+      schema:
+        type: string
+        format: uuid
+  headers:
+    XTotalCount:
+      description: Total number of items in the collection.
+      schema:
+        type: integer
+    XResultCount:
+      description: Number of items in this page.
+      schema:
+        type: integer
+  responses:
+    VendorBadRequest:
+      description: >
+        Vendor-style `400` with a non-empty `reason` (malformed or unknown-
+        attribute capture payload, a bad filter or paging value).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            bad:
+              summary: Unknown attribute
+              value:
+                code: "400"
+                reason: "unknown attribute 'cc' in email payload"
+    VendorNotFound:
+      description: Vendor-style `404` — no captured email with that id.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+    VendorUnavailable:
+      description: >
+        Vendor-style `503` with a non-empty `reason` — the `reject-all`
+        scenario's rejection (records nothing) or an internal fault. The
+        notifications component treats it as a retryable transport failure
+        (bounded in-invocation retries, then `failed`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            rejected:
+              summary: reject-all scenario
+              value:
+                code: "503"
+                reason: "simulator scenario reject-all is active"
+    BadRequest:
+      description: >
+        Control API: invalid configuration (a negative `latencyMs`, an
+        unknown scenario) or a command without its `Idempotency-Key` —
+        TMF-shaped `400`; the previous configuration remains in effect.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Control API: missing, expired or malformed token — TMF-shaped `401`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: >
+        Control API: authenticated caller without the `admin` role —
+        TMF-shaped `403`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalServerError:
+      description: >
+        Control API: unexpected fault — TMF-shaped `500`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    EmailSendRequest:
+      type: object
+      description: One email as the capture transport sends it (closed payload).
+      additionalProperties: false
+      required:
+        - to
+        - subject
+        - body
+      properties:
+        to:
+          type: string
+          format: email
+          description: The recipient address (internal user email at resolution time).
+        from:
+          type: string
+          format: email
+          description: The sender identity (the verified SES sender in `ses` mode; the fixed capture sender in `capture` mode).
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The rendered subject.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: The rendered body.
+        correlationId:
+          type: string
+          description: The notification's correlation id (traceability into Galaxy).
+    CapturedEmailReceipt:
+      type: object
+      required:
+        - id
+        - receivedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The captured email id.
+        receivedAt:
+          type: string
+          format: date-time
+          description: When the capture was recorded.
+    CapturedEmail:
+      type: object
+      required:
+        - id
+        - to
+        - subject
+        - body
+        - receivedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        to:
+          type: string
+          format: email
+        from:
+          type:
+            - string
+            - "null"
+          format: email
+        subject:
+          type: string
+        body:
+          type: string
+        correlationId:
+          type:
+            - string
+            - "null"
+        receivedAt:
+          type: string
+          format: date-time
+    CapturedEmailCollection:
+      type: array
+      description: A page of captured emails (newest first).
+      items:
+        $ref: "#/components/schemas/CapturedEmail"
+    SimConfig:
+      type: object
+      required:
+        - scenario
+        - latencyMs
+      properties:
+        scenario:
+          type: string
+          enum: [happy, reject-all, slow]
+          description: >
+            `happy` — every capture accepted; `reject-all` — every capture
+            rejected with a vendor-style `503`, recording nothing; `slow` —
+            accepted with the configured latency.
+        latencyMs:
+          type: integer
+          minimum: 0
+          maximum: 30000
+          description: Injected response latency in milliseconds.
+    SimConfigUpdate:
+      type: object
+      description: Partial configuration update (at least one field).
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        scenario:
+          type: string
+          enum: [happy, reject-all, slow]
+        latencyMs:
+          type: integer
+          minimum: 0
+          maximum: 30000
+    SimResetResult:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          const: reset
+          description: The inbox was cleared and defaults restored.
+        defaultScenario:
+          type: string
+          const: happy
+    VendorError:
+      type: object
+      description: The simulator's vendor-style error (deliberately not TMF).
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+        reason:
+          type: string
+    Error:
+      type: object
+      description: >
+        The TMF `Error` schema (control API only). Structurally identical to
+        `contracts/openapi/identity-access.yaml` › `Error`.
+      required:
+        - code
+        - reason
+      properties:
+        code:
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+        status:
+          type: string
+        referenceError:
+          type: string
+        "@type":
+          type: string
+        "@schemaLocation":
+          type: string

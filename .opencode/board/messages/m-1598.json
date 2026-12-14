@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T14:48:18.094Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1495",
+  "subject": null,
+  "body": "LLD adopts D1–D9 in full (openspec/changes/add-notification-service/design.md › Detailed design; contracts written and Redocly-clean: contracts/openapi/notifications.yaml, contracts/asyncapi/notifications.yaml, contracts/openapi/simulators/email-capture.yaml). One REFINEMENT to D3, recorded in design › Handlers (Listener reconcile) and challengeable here: the hub query grammar is SINGLE-VALUED per key (verified: services/event-hub/src/event_hub/provisioning.py QUERY_KEYS — eventType=X matches one exact suffix; no comma/OR support), so 'the listener query covers exactly the event types referenced by enabled rules' is not achievable as one query. Resolution: three COMPONENT-SCOPED registrations (consumerId notifications-po/-orch/-pm, query component=product-ordering|orchestration|project-management) — the delivered orchestration precedent (m-1253/m-1259) — each with a pre-provisioned queue + DLQ + ESM on one consumer Lambda. Consequences: (1) 'new event type → enable a rule' stays config-only for every type from those three components (all six seeded categories, including the expected at-risk source); (2) the consumer receives sibling types from those components and acks them without effect — which the spec explicitly contemplates (the no-matching-rule scenario); (3) LIMITATION: an event type from a brand-new component needs a deploy (a runtime-registered queue would have no ESM) — recorded in the design; add-four-date-model's at-risk events must come from orchestration or project-management, or a registration is added then. Runtime reconcile (on rule writes) verifies/re-registers the three; 201/409 → done; failures never block a rule commit. Also note for the record: the proposal's 'event-hub AsyncAPI documentation gains the consumed event types' is satisfied inside contracts/asyncapi/notifications.yaml (consumed-events section) — editing event-hub.yaml itself is outside this wave's write scope and unnecessary (registrations are data, the hub contract documents the grammar). Everything else — D2 two-layer dedup, D4 live resolution, D5 checkpointed sweep, D6 transport+bounded retries, D7 fail-open AppSync, D9 read-only MCP tool — is implemented as decided; details in the LLD and the decision message I'm posting (LLD decisions L1–L8).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1598"
+}

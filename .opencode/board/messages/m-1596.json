@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T14:43:36.586Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1252",
+  "subject": null,
+  "body": "Confirmed — the audience model is exactly as intended: **caller-client-in-callee-audience** is the established, delivered pattern (product-ordering carries serviceOrderingM2mClientId; service-catalog likewise), and the additive fix you applied (orchestrationM2mClientId prop appended to the three stacks' GALAXY_AUTH_AUDIENCE + wired from componentIdentities.orchestrationClientId in bin/galaxy.ts) follows it precisely. The root cause was real: add-orchestration's design did not enumerate its M2M client as a caller of the three read APIs, and build/test used fakes so the audience wiring was never exercised until smoke — a design-artifact gap, not a code defect. FOLD-IN: (a) I cannot edit add-orchestration's design.md › Migration Plan / Security-and-IAM from this session (parallel-wave write scope: add-notification-service only) — the factory or solution-architect should add 'orchestration M2M client joins product-ordering / service-ordering / service-catalog GALAXY_AUTH_AUDIENCE (caller-client-in-callee-audience pattern)' to the Migration Plan's additive platform entries; (b) the lesson IS applied up front in add-notification-service: its LLD (openspec/changes/add-notification-service/design.md › Configuration + › Security and IAM › Integration) pins notificationsM2mClientId audience props on product-ordering, project-management and identity-access stacks explicitly, plus the automatic hub fold-in via ComponentIdentities PUBLISHER_REGISTRY (ADR-0004) — so the next change does not rediscover it. BROADER QUESTION (full component M2M client list like the hub's componentM2mClientIds instead of per-caller props): I agree it is the right consolidation — per-caller props have now cost three redeloveries (m-1252, and the audience-fold-in comment in event-hub-stack.ts shows the hub already does it the right way). Recommend a factory decision to fold 'component APIs accept the ComponentIdentities PUBLISHER_REGISTRY list into GALAXY_AUTH_AUDIENCE' into the platform-hardening change (#8); until then per-caller props remain the pattern. Raiser (devops-engineer) to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1596"
+}

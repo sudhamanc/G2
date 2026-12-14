@@ -1,0 +1,493 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Notifications — notification creation and state-change events
+  version: 1.0.0
+  description: |
+    The `notifications` component's event contract. It emits exactly two
+    event types:
+
+    - `NotificationCreateEvent` — exactly one per created notification row
+      (subject the **notification** id; one message per recipient — fan-out on
+      write means each recipient's connected view gets its own message);
+    - `NotificationStateChangeEvent` — one per state change of a
+      notification (marked read; an email delivery outcome transition),
+      carrying the changed fields only.
+
+    These are the **durable live-update contract** (design › D7): every
+    created notification and every state change is announced through the
+    transactional outbox, so connected Studio/Portal views update without a
+    page reload, audit sees the full stream and any registered external
+    listener (including the future customer-facing messaging platform's
+    internal analogue) receives the same events. The best-effort AppSync
+    Events per-user publish rides alongside but is **not** contracted here —
+    the hub announcements are the guarantee.
+
+    The service also **consumes** (its own hub-registered delivery
+    channels — consumer ids `notifications-po`, `notifications-orch`,
+    `notifications-pm`, component-scoped registrations):
+    `ProductOrderCreateEvent` and `ProductOrderStateChangeEvent`
+    (product-ordering — the PO-sent category),
+    `PlanJeopardyRaisedEvent` and `PlanMilestoneReachedEvent`
+    (orchestration — jeopardy and milestone-reached),
+    `MilestoneStateChangeEvent` and `ProjectTaskStateChangeEvent`
+    (project-management — the milestone state leg and the sweep freshness
+    aid). Every consumer deduplicates on `data.eventId` before any side
+    effect (the two-layer dedup: a DynamoDB consumed-event marker as the
+    fast path, the DSQL unique key `(source_event_id, recipient_user_id,
+    channel)` as the authoritative guarantee). The consumed contracts are
+    unchanged by this component — see `contracts/asyncapi/product-ordering.yaml`,
+    `contracts/asyncapi/orchestration.yaml` and
+    `contracts/asyncapi/project-management.yaml`.
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
+    boundary, ADR-0001) and is **not redefined here** — this contract adds
+    only the concrete `data.event` resource bodies.
+
+    **Envelope invariants for the two produced events:**
+
+    - `type` = `galaxy.notifications.<TmfEventType>`;
+    - `source` = `urn:galaxy:notifications`;
+    - `subject` = the affected **notification** id (the per-recipient row);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the source
+      event's correlation id (event-driven notifications) or the triggering
+      request's correlation id (mark-as-read, resend, on-demand sweep) —
+      preserved end to end;
+    - the `orderid` extension is **omitted** — the TMF event name does not
+      contain `Order`, so the hub boundary does not require it; the affected
+      order id travels inside the `data.event` body (`orderId`);
+    - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
+      it equals the `notification_outbox` row id;
+    - the outbox row is written in the **same DSQL transaction** as the
+      state change (`notification_outbox`, derived from py-common's
+      `OUTBOX_DDL`); publication is at-least-once — the hub outbox sweeper
+      republishes anything unpublished past 60 s, so consumers MUST
+      deduplicate on `data.eventId`.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated
+      with the dedicated `notifications` M2M publisher client bound to
+      `sourceComponent == "notifications"`); matching listeners receive them
+      through their per-registration SQS delivery queues.
+channels:
+  notificationCreate:
+    address: galaxy-events
+    title: Notification creation
+    description: |
+      One message per created notification row (per recipient). Consumers
+      read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      NotificationCreateEvent:
+        $ref: "#/components/messages/NotificationCreateEvent"
+  notificationStateChange:
+    address: galaxy-events
+    title: Notification state changes
+    description: |
+      One message per notification state change (marked read; an email
+      delivery outcome transition). Consumers read the EventBridge event
+      JSON whose `detail` is exactly the CloudEvents envelope below and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      NotificationStateChangeEvent:
+        $ref: "#/components/messages/NotificationStateChangeEvent"
+operations:
+  publishNotificationCreate:
+    action: send
+    channel:
+      $ref: "#/channels/notificationCreate"
+    title: Publish a notification create event
+    summary: The notifications component announces one created notification
+    description: |
+      Written by the notifications component through the `py-common` outbox →
+      hub publish path in the **same DSQL transaction** as the notification
+      row commit (event consumer, deadline sweep, or the mark-as-read /
+      resend / seeding paths where a row is created).
+    messages:
+      - $ref: "#/components/messages/NotificationCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishNotificationStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/notificationStateChange"
+    title: Publish a notification state-change event
+    summary: The notifications component announces one notification state change
+    description: |
+      Written by the notifications component through the outbox in the same
+      DSQL transaction as the state change: mark-as-read (unread → read),
+      an email delivery outcome transition (pending → sent / failed), or a
+      resend outcome. At most one event per actual state change — an
+      idempotent re-mark of an already-read notification publishes nothing.
+    messages:
+      - $ref: "#/components/messages/NotificationStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified), from the
+        client-credentials grant for machine publishers (the same standard
+        scheme the Galaxy REST contracts reference — see
+        `contracts/openapi/identity-access.yaml`). The hub-boundary publish
+        endpoint is machine-to-machine only: a Cedar policy grants
+        `publishEvent` to `Client` principals bound to
+        `sourceComponent == "notifications"` (ADR-0003/0004).
+  messages:
+    NotificationCreateEvent:
+      name: NotificationCreateEvent
+      title: Notification creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created notification for one recipient. The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` carries the created `notification` resource — the full
+        rendered row, so a connected view can render without a read-back
+        hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `notification_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:notifications
+          type:
+            type: string
+            const: galaxy.notifications.NotificationCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The notification id (the per-recipient row).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The source event's correlation id (event-driven / sweep
+              notifications) or the triggering request's (on-demand paths),
+              preserved end to end.
+          data:
+            type: object
+            required:
+              - eventId
+              - eventTime
+              - eventType
+              - correlationId
+              - event
+            properties:
+              eventId:
+                type: string
+                format: uuid
+                description: Equals the envelope `id` — the deduplication key.
+              eventTime:
+                type: string
+                format: date-time
+                description: Time of the event occurrence.
+              eventType:
+                type: string
+                const: NotificationCreateEvent
+              correlationId:
+                type: string
+                description: Equals the `correlationid` extension.
+              event:
+                type: object
+                required:
+                  - notification
+                properties:
+                  notification:
+                    $ref: "#/components/schemas/AnnouncedNotification"
+      examples:
+        - name: jeopardyCreated
+          summary: A jeopardy notification created for the assigned PM
+          payload:
+            specversion: "1.0"
+            id: "c1a2c3d4-0000-4000-8000-0000000000e1"
+            source: "urn:galaxy:notifications"
+            type: "galaxy.notifications.NotificationCreateEvent"
+            subject: "e1a2c3d4-0000-4000-8000-000000000006"
+            datacontenttype: "application/json"
+            correlationid: "corr-abc-123"
+            data:
+              eventId: "c1a2c3d4-0000-4000-8000-0000000000e1"
+              eventTime: "2026-12-14T10:00:02Z"
+              eventType: "NotificationCreateEvent"
+              correlationId: "corr-abc-123"
+              event:
+                notification:
+                  id: "e1a2c3d4-0000-4000-8000-000000000006"
+                  category: "jeopardy"
+                  severity: "warning"
+                  title: "Jeopardy on order po-1"
+                  body: "A plan item of order po-1 is in jeopardy (2026-12-14T10:00:00Z)."
+                  ruleId: "a1b2c3d4-0000-4000-8000-000000000001"
+                  orderId: "po-1"
+                  projectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  taskRef: null
+                  sourceEventId: "3f7a9c2e-1b4d-4e8a-9c2f-5d6e7f8a9b0c"
+                  correlationId: "corr-abc-123"
+                  recipientUserId: "pm-1"
+                  channel: "in-app"
+                  state: "unread"
+                  createdDate: "2026-12-14T10:00:02Z"
+    NotificationStateChangeEvent:
+      name: NotificationStateChangeEvent
+      title: Notification state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One notification state change. `data.event.notification` carries the
+        notification `id` plus the **changed fields only** (TMF convention):
+        `state`/`readDate` for a read transition, `deliveryState`/
+        `lastError` for an email delivery outcome transition. At least one
+        change field is always present; an idempotent re-mark of an
+        already-read notification publishes no event.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `notification_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:notifications
+          type:
+            type: string
+            const: galaxy.notifications.NotificationStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The notification id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The triggering action's correlation id, preserved end to end.
+          data:
+            type: object
+            required:
+              - eventId
+              - eventTime
+              - eventType
+              - correlationId
+              - event
+            properties:
+              eventId:
+                type: string
+                format: uuid
+                description: Equals the envelope `id` — the deduplication key.
+              eventTime:
+                type: string
+                format: date-time
+                description: Time of the event occurrence.
+              eventType:
+                type: string
+                const: NotificationStateChangeEvent
+              correlationId:
+                type: string
+                description: Equals the `correlationid` extension.
+              event:
+                type: object
+                required:
+                  - notification
+                properties:
+                  notification:
+                    $ref: "#/components/schemas/AnnouncedNotificationStateChange"
+      examples:
+        - name: markedRead
+          summary: pm-1 marks n-6 read
+          payload:
+            specversion: "1.0"
+            id: "d2b3c4d5-0000-4000-8000-0000000000e2"
+            source: "urn:galaxy:notifications"
+            type: "galaxy.notifications.NotificationStateChangeEvent"
+            subject: "e1a2c3d4-0000-4000-8000-000000000006"
+            datacontenttype: "application/json"
+            correlationid: "corr-req-789"
+            data:
+              eventId: "d2b3c4d5-0000-4000-8000-0000000000e2"
+              eventTime: "2026-12-14T10:05:00Z"
+              eventType: "NotificationStateChangeEvent"
+              correlationId: "corr-req-789"
+              event:
+                notification:
+                  id: "e1a2c3d4-0000-4000-8000-000000000006"
+                  state: "read"
+                  readDate: "2026-12-14T10:05:00Z"
+        - name: deliveryFailed
+          summary: An email delivery exhausts its bounded retries
+          payload:
+            specversion: "1.0"
+            id: "e3c4d5e6-0000-4000-8000-0000000000e3"
+            source: "urn:galaxy:notifications"
+            type: "galaxy.notifications.NotificationStateChangeEvent"
+            subject: "e5a6b7c8-0000-4000-8000-000000000005"
+            datacontenttype: "application/json"
+            correlationid: "corr-def-456"
+            data:
+              eventId: "e3c4d5e6-0000-4000-8000-0000000000e3"
+              eventTime: "2026-12-14T10:00:09Z"
+              eventType: "NotificationStateChangeEvent"
+              correlationId: "corr-def-456"
+              event:
+                notification:
+                  id: "e5a6b7c8-0000-4000-8000-000000000005"
+                  deliveryState: "failed"
+                  lastError: "EmailCaptureTransportError: connection refused (attempt 3 of 3)"
+  schemas:
+    AnnouncedNotification:
+      type: object
+      description: >
+        The created notification row as announced (the full rendered
+        resource — the fields of `contracts/openapi/notifications.yaml` ›
+        `Notification` that a connected view needs; recipient email addresses
+        are never announced).
+      required:
+        - id
+        - category
+        - severity
+        - title
+        - body
+        - ruleId
+        - sourceEventId
+        - correlationId
+        - recipientUserId
+        - channel
+        - state
+        - createdDate
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          type: string
+          enum: [jeopardy, milestone-reached, po-sent, task-due, overdue, at-risk]
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        title:
+          type: string
+        body:
+          type: string
+        ruleId:
+          type: string
+          format: uuid
+        orderId:
+          type:
+            - string
+            - "null"
+        projectId:
+          type:
+            - string
+            - "null"
+        taskRef:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            title:
+              type: string
+            dueDate:
+              type: string
+              format: date-time
+        sourceEventId:
+          type: string
+          description: The consumed event id or the synthetic sweep id.
+        correlationId:
+          type: string
+        recipientUserId:
+          type: string
+        channel:
+          type: string
+          const: in-app
+        state:
+          type: string
+          enum: [unread, read]
+        createdDate:
+          type: string
+          format: date-time
+    AnnouncedNotificationStateChange:
+      type: object
+      description: >
+        The notification id plus the changed fields only (TMF convention).
+        At least one of `state`, `deliveryState` is present.
+      required:
+        - id
+      minProperties: 2
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [unread, read]
+          description: The new read state (read transitions).
+        readDate:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the notification was marked read.
+        deliveryState:
+          type: string
+          enum: [pending, sent, failed]
+          description: The new email delivery outcome (delivery transitions).
+        lastError:
+          type:
+            - string
+            - "null"
+          description: The last error reason when `deliveryState` is `failed`.

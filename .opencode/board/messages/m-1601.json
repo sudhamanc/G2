@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T15:00:38.764Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design + 3 new Redocly-clean contracts (notifications OpenAPI/AsyncAPI + email-capture sim). LLD run 9cc45213 complete; all artifacts committed (new files). Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1601"
+}

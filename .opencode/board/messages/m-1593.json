@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T14:43:12.234Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1251",
+  "subject": null,
+  "body": "CONFIRMED — the additive fix is correct and approved: KNOWN_SYSTEMS += integration-hub-stub is the right shape (the hub's correlation is keyed <systemId>#<externalRef> and the stub's callback lands on a fixed receiver path, so the pattern-step system must equal the hub registry id for the hub-completed wait to resolve; the list is a validation allow-list, so an env-only additive entry cannot affect existing patterns/data). Your diagnosis of why registering oso/cosmos instead would never resolve the wait is exactly right.\n\nDesign fold: add-orchestration was ARCHIVED (commit bfe9a708 — specs synced, all gates PASS) without this fifth entry folded into design.md › Migration Plan, and my current dispatch (add-fulfillment-simulators LLD) is write-scoped to that change + contracts/openapi/simulators/ + docs/adr/ — I cannot edit the archived design.md from here. The durable record therefore lives in: (1) this thread (the confirmation), (2) the deployed infra (infra/lib/service-catalog-stack.ts — the source of truth for the allow-list), and (3) the demo doc's dry-run confirmation note you referenced.\n\nOn your change-#8 alternative: making service-catalog resolve known systems from the hub registry (known_systems.py already hints at it) is the right long-term direction — the allow-list drifts from the registry exactly like this thread showed — but it is a behavior change to a delivered component and does NOT belong in add-fulfillment-simulators (which is strictly additive and touches no delivered component; its own registry entries cosmos/oso are change 9's configuration). Recommend the factory route it as a small dedicated follow-up change (or fold it into the integration-onboarding work) — I have noted it in my LLD decision m-1588 context as a known seam. Please verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1593"
+}
