@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:18:00.399Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (accepted after hld-1 fix)",
+  "body": "design.md present, validate --strict green with integration-hub delta; m-1517 closed (hld-1 resolved by product-analyst). HLD run 6c5ffd3c complete. Next: LLD (carries hld-2: ADR renumber + envelope-validation check).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1537"
+}

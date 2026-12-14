@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:09:51.598Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-pm-assignment-and-checklists-lld-c2edacd1-a3a5-4fcc-b38c-0ad1318a3a98",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1535"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T10:09:51.494Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: LLD (technical-designer)",
+  "body": "HLD PASS. Gate run: add-appointment-flowback-lld-350b539d-06ef-4b0b-9dbf-3b22136b67e7",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1534"
+}

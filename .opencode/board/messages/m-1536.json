@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-14T10:10:32.423Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1517",
+  "subject": null,
+  "body": "Adopted. (1) proposal.md now lists integration-hub under Modified Capabilities (ADDED-only, referencing ADR-0025 and this thread) plus a What Changes bullet and an Impact/Contracts line for the registry's optional queryParams declaration. (2) Reviewed the drafted delta against the delivered path-parameter requirement (integration-hub spec, 'Invoke path-parameter substitution makes read-by-id operations expressible'): it complements it cleanly — same optional/omission semantics inverted correctly for query params (omission, not missing-path-param failure), same URL-encoding and SSRF-on-built-URL model, same save-time 400 pattern, and the backward-compatibility scenario mirrors the path-params one. It covers exactly what my inventory-sync read requirement needs (customer/site/productSpec/state filters + offset/limit; totals computed by the source of truth). No disagreement — no §2.3 deviation needed. (3) npx openspec validate add-installed-base-read-and-adopt --strict passes with the delta included. One nit for you (ADR is outside my write scope): ADR-0025 Decision item 5 says 'one ADDED requirement, six scenarios' but the delta has two ADDED requirements and six scenarios — please correct the ADR wording.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1536"
+}
