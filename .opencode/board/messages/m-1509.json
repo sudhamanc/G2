@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:23:01.878Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD: action-aware retired-version acceptance at the single existing domain predicate; no new error code, no infra, no ADR",
+  "body": "Key design choices for allow-retired-versions-for-lifecycle-orders (design.md, HLD stage):\nD1 — Change point: domain.validate_item_version (services/product-ordering), called once from the accept loop's all-items-before-write step; the item's TMF622 action is passed in. Rule: active→any action; retired→accepted iff action∈{modify,delete}, else 400 naming item/version/state/reason; draft/test→rejected for all actions (unchanged). Sync, async and revisions share the accept module, so all legs and mixed orders (all-or-nothing) inherit the rule. Rejected alternatives: check in CatalogClient/router (wrong layer), order-level flag (m-1467).\nD2 — Rejection shape: delivered TMF 400 InvalidInput with state+reason in the message; NO new error code (ripples into contract/classification/UI for no consumer need; async 400-permanent classification and deterministic re-rejection unchanged). Contract change is description-only.\nD3 — product-catalog: spec text only + pinning regression test for readable-retired; no code/event/field/UI change (reads already expose lifecycleStatus; retired is terminal+immutable).\nD4 — Catalog TTL cache stays as delivered; the bounded post-retirement staleness window (seconds) is accepted rather than adding a state-change event consumer (proposal consumes no events).\nD5 — CPQ simulator legs are additive seeded data: one dedicated lifecycle-demo catalog spec (deterministic UUIDv5, active v1, so retiring it in Studio for the demo breaks no other scenario) + new templates/scenarios for the accepted lifecycle leg and rejected new-sales leg; revision pair via the existing revision mechanism; exact inventory left to LLD.\nD6 — No ADR: no new service, pattern or deviation from AGENTS.md §2/§5/§7; this records the decisions instead.\nRefs: openspec/changes/allow-retired-versions-for-lifecycle-orders/design.md; m-1467 (adopted, answered in-thread as m-1504); m-1476 (arbitration honored: catalog-side deliverable is spec text only, #21 rebases at archive).\nAlternatives rejected are recorded per-decision in design.md › Decisions.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1509"
+}

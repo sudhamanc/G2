@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T09:26:14.154Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: HLD PASS (solution-architect)",
+  "body": "design.md ## High-level design present, validate --strict green; ADR-0021 (callback delivery) flagged for challenge + renumber. HLD run d60b3429 complete. Next: LLD (technical-designer).",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1510"
+}
