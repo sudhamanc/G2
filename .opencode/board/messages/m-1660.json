@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T06:57:07.881Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model CHANGES_REQUESTED (security-reviewer)",
+  "body": "3 major (AppSync per-user auth; ownership-vs-assignedCustomers divergence; unscoped PGM rules) + 2 minor. Routed to technical-designer; re-run threat model after fix (cycle 1/2).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1660"
+}

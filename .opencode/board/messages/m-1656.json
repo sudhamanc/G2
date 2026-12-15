@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-15T06:04:40.556Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-4 (minor) — 404-before-403 existence oracle on the new command endpoints",
+  "body": "The common command envelope (design.md L1247-1251) loads the target row (404 NotFound) BEFORE the Cedar decision (403), so an unauthorized caller can distinguish 'id exists' from 'id does not exist'. Impact is low (UUIDs are unguessable; queue/task ids are already disclosed to scoped holders) but the design's own claim ('authorization precedes every domain guard, so an unauthorized caller never learns project state') is not quite true — a 404 IS project state. Cheapest fixes: keep the order but document the accepted oracle, or load-without-deciding such that existence failures and policy denials both surface identically where trivially possible. Minor; record the decision either way in design.md › Workflows or Error model.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md:1247"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1656"
+}

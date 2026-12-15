@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-15T06:04:40.629Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-5 (minor) — 'audited' is claimed for rule CRUD and template CRUD but no mechanism is pinned",
+  "body": "D3 (L119) says rules are 'audited' and the Security › Audit section (L1625-1629) pins audit only for supervision changes (write_audit_entry) and ownership/task/checklist changes (history tables). Who changed which assignment rule or checklist template, and when, has no pinned record — yet rule/template edits silently redirect all future assignments and gate contents, which is exactly what an auditor asks about. The full entity audit trail is #18, fine, but the design should pin the cheap delivered mechanism now: write_audit_entry in the same transaction for rule and template CRUD (the delivered assignments.py pattern), or an explicit 'covered by #18' note so the gap is a decision, not an oversight. Minor.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md:119",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md:1625"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1657"
+}

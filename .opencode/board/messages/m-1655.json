@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-15T06:04:24.770Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-3 — program-manager rule maintenance is unscoped: a PGM can steer assignment of ALL future projects of ANY customer (including to PMs outside its own oversight, or itself)",
+  "body": "D3 (design.md L117-120) and the contract (L2873, L3099: 'Admin- and program-manager-only') let any programManager create/update/delete projectAssignmentRule for any customer and target any active PM. Consequences: (1) a PGM (a supervision role, not an admin) can divert every new project of ANY customer — including customers no PM it oversees covers — to a chosen PM, mis-assigning work platform-wide and polluting other PMs' queues/follow-ups; (2) if the PGM also holds the project-manager role (multi-role users are possible), it can target itself and absorb incoming projects; (3) it can reorder/disable rules to black-hole assignments. The spec ('Rules SHALL be maintainable by admins and program managers') does not require UNSCOPED maintenance, so this is fixable at design/contract level without a spec delta: scope PGM rule maintenance the same way oversight is scoped — PGM may only create/update/delete rules whose customer_external_id is covered by its supervised PMs' customer assignments (decision-time resolution, same helper as ADR-0024), and whose target is one of its supervised PMs; admins remain unscoped. Record the scoping in design.md D3 + the contract rule-path security descriptions, and cover it in the Cedar/test hooks (PGM out-of-scope rule CRUD → 403). If product insists on unscoped PGM maintenance, that is a product-analyst decision to route explicitly.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md:117",
+    "contracts/openapi/project-management.yaml:2873"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1655"
+}

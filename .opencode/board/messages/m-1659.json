@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-15T06:52:23.853Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: add-entity-audit-trail threat model — TM-1 (minor): v1 redaction list misses email-bearing contact fields and match semantics are unpinned",
+  "body": "Threat-model finding TM-1 (minor, design-only fix — land before galaxy_common.audit is written so the pattern does not propagate into code). Full analysis: openspec/changes/add-entity-audit-trail/factory/threat-model.md §4.3/§6.\n\nThe LLD's REDACTION_FIELD_PATTERNS (design.md › Shared library, redaction bullet; Q3 resolution) cover telephone/phone/mobile/fax, contactName/contact_name and identity-document fields (idNumber, passport, ssn, taxId, identityDocument, nameOnDocument) — but omit EMAIL-bearing contact fields (email, contactEmail, billingEmail, ...). A contact email is squarely a 'contact field' by the proposal's own classification wording ('a conservative built-in list covers contact and identity fields'), and the design delegates the list check to this review. No live leak exists at merge time (delivered write paths carry no email fields: item newValues = action/quantity/spec ref, order patch fields are dates/states, PM task owner is a user id), hence minor — but the list is pinned in the LLD and unit-test hook and will be implemented verbatim.\n\nSecond half of the finding: the LLD does not pin MATCH SEMANTICS — case-insensitive substring SEARCH of every key name at any depth vs exact/full match. Substring is required for the list to work as claimed ('contactEmail' must match an email pattern; 'phoneExtension' matches 'phone' only under search).\n\nFix (one design edit + one test-hook edit): (1) add an email pattern to REDACTION_FIELD_PATTERNS; (2) pin 'case-insensitive substring search of every key name, any depth' in the Shared-library section and the unit-test hook; (3) add the unit test: key contactEmail (any depth, both old and new sides) -> [redacted]. Addresses stay unredacted per the demo decision — unchanged. Ack/fix when folded into design.md; I will verify in-thread and close.",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/design.md",
+    "openspec/changes/add-entity-audit-trail/factory/threat-model.md",
+    "openspec/changes/add-entity-audit-trail/proposal.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1659"
+}

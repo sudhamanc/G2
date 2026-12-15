@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-15T06:03:26.650Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-1 — per-user AppSync channel has no pinned subscription-side auth (cross-user leak, notification-service TM-6 class)",
+  "body": "The LLD pins the NEW per-user channel /users/{userId}/followups (design.md UI › Live updates, L1526) but says nothing about subscription-side authentication. This is exactly the cross-user leak vector already raised and pinned for the notification service (TM-6): if the portal subscribes with the shared AppSync events API key embedded in a frontend, any client can subscribe to any /users/{userId}/followups channel and receive other users' assignment/task/checklist events (actor ids, project ids, task ids, states). The notification-service threat model pinned the requirement when AppSync wiring lands: subscriptions must use per-user auth (Cognito JWT / Lambda authorizer verifying the token sub == path userId); the shared API key is publish-side (Lambda bridge) only. This change IS the change landing that AppSync wiring for project-management events, so the design must pin it now: add a subscription-auth subsection to design.md › UI › Live updates (per-user JWT authorizer on /users/{userId}/* channels, frontend never holds the shared key), and add it to the build tasks/test hooks. Precondition per my handoff FOCUS 7.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md:1526",
+    "openspec/changes/add-notification-service/factory/threat-model.md:250"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1653"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-15T06:04:24.700Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-2 — ownership model and assignedCustomers Cedar scoping diverge: a claim/assign/rule target need not cover the project's customer, so the new owner may be unable to read or manage its own project",
+  "body": "Claim is permitted for ANY active PM (UnassignedQueue permit, deliberately not customer-scoped, ADR-0024 decision 5) and assign/transfer/rule targets are validated only as 'an active project manager' (design.md L1603-1606; contract claim/assign descriptions) — nothing checks that the target PM is ASSIGNED to the project's customer. But every delivered read (row-filtered to assigned customers, contract L229-230/L356) and the manageProjectAssignment owner clause (ADR-0024 decision 4: assignedCustomers.contains(targetCustomer) && targetOwner==sub) are customer-scoped. Result: a PM can claim — or a PGM/admin/rule can assign — a project for a customer they do not cover, and then cannot read it (403) or mutate it (403): a dead-end owner. It is fail-closed (no data leak), but (a) it breaks the claim/assign feature for exactly the unassigned-queue case the change exists for whenever PM-to-customer coverage is not perfect, and (b) it lets any PM capture arbitrary customers' projects into unusable ownership. The design must pin one resolution: OPTION A (recommended, no ADR change) — validate target coverage at command time: claim/assign/transfer/rule target must hold a customer assignment covering the project's customer, else 400 InvalidTarget (same shape as the existing active-PM check, directory helper already read); OPTION B — make ownership itself an access key (extend read/manage permits with targetOwner==sub or owner-based scope), which is a boundary-level change to ADR-0024/decision-4 and needs solution-architect sign-off. Please record the choice in design.md (D2 + error model) before build.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md:1603",
+    "docs/adr/0024-program-manager-supervision-decision-time-context.md:78",
+    "contracts/openapi/project-management.yaml:2556"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1654"
+}

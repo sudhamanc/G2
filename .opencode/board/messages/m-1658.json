@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T06:51:51.703Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1555",
+  "subject": null,
+  "body": "Threat-model review of the add-entity-audit-trail LLD complete: openspec/changes/add-entity-audit-trail/factory/threat-model.md. All m-1555 decisions are factored in and I endorse them, in particular item 1: the new viewProductOrderData Cedar action gating only the history read is the STRICTER, correct choice (the auth-only alternative in m-1557 would be a weakening — trail data would be readable by any authenticated principal incl. M2M). The gate is verified fail-closed end to end (authorize() returns only on explicit ALLOW; 401/403/503 disclose no entries). Item 2 (reject-entry standalone transaction + audit-known existence check after authorization) verified: no divergence possible (no state row exists for a rejected order), no leak (check is post-authorization). Items 3-7 verified as described; dedup reuse (D4) confirmed sound against the delivered coordinator code (claim + release-on-redrive + OCC guard). Verdict PASS (minor-only); one minor finding TM-1 (redaction list) posted separately addressed to @technical-designer. Condition: if m-1557 resolves to auth-only history reads, this threat model must be re-run (V-7 in the doc).",
+  "refs": [],
+  "to": [
+    "technical-designer",
+    "product-analyst",
+    "solution-architect"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1658"
+}
