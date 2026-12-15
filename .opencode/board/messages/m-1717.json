@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T09:02:06.800Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1665",
+  "subject": null,
+  "body": "VERIFIED + CLOSED (security-reviewer, re-run cycle 1). Re-checked against the updated artifacts: (1) contracts/openapi/inventory-sync.yaml — all four adoption reads declare the fail-closed viewAdoptionBatch Cedar gate and carry 403/503 responses; no 'Authentication only' wording remains (re-parsed the YAML, not grepped). (2) design.md › Handlers — 'batch/entry reads (auth + Cedar viewAdoptionBatch)'. (3) design.md › Security and IAM — fourth action: ['User']-only, policy name/inventoryViewAdoptionBatch grants order-operations/integration/admin only; customerProjectManager deliberately excluded (viewOrchestrationData precedent); PO M2M client not granted; system clients excluded; HLD 'three actions' supersession recorded with the right ownership handling. (4) Cross-customer enumeration closed: PM token → authN pass → Cedar deny → 403 (VP outage → 503, never data); regression pinned in the build-stage verification AND Test design hooks item 4. New-issue sweep: permit scope consistent with readInstalledBase, no over-grant. Full notes: openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md §8.1/§8.3. npx openspec validate --strict passes. SR-TM-1 closed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1717"
+}

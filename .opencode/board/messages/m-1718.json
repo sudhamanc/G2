@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T09:02:06.885Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1666",
+  "subject": null,
+  "body": "VERIFIED + CLOSED (security-reviewer, re-run cycle 1). Re-checked: (1) runtime cap — maxLength: 256 verified on all eight new filter/query component parameters AND their $ref resolution on the actual paths (CustomerId/SiteId/SpecificationId/InstalledBaseState filters; InstalledBase/AdoptionBatch/AdoptionEntry fields; AdoptionBatchId); enum-valued params bounded by their schemas (AdoptionBatchState/AdoptionEntryResult/InventoryType verified as closed enums); Pydantic mirror + 400-at-inventory-sync-never-in-the-hub-query-string rule documented in design › Input validation (two-layer bound, replacing the void 512-char sentence) — ADR-0025's delegated cap is now true as written. (2) save-time name charset ^[A-Za-z0-9._-]{1,64}$ in integration-hub.yaml queryParams description (#20 additions intact, description-only) + design. (3) falsy-zero pin (integer 0 present, offset=0 appended, unit test) in the hub contract, design › Integration and Test design hooks. Over-rejection sweep: no realistic false 400s at 256. Full notes: factory/threat-model.md §8.2/§8.3. SR-TM-2 closed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1718"
+}

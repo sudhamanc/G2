@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:56:16.885Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner)",
+  "body": "Threat-model PASS. Gate run: add-pm-assignment-and-checklists-plan-7e6d69d2-e83f-4692-b512-5c4c2e944fdc",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1716"
+}

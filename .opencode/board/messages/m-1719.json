@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T09:06:47.374Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer, cycle 1)",
+  "body": "SR-TM-1/SR-TM-2 fixed+verified; sweep clean; §8.4 carry-forwards noted. Threat-model run complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1719"
+}

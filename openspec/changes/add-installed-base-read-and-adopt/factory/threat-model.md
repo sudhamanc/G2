@@ -437,6 +437,10 @@ One board message per finding, addressed to the owner (reviewer protocol).
 
 ## 7. Verdict
 
+> **Superseded for cycle 1 by §8 (re-verification, 2026-12-15): the fixes for
+> SR-TM-1/SR-TM-2 landed and check out — re-issued verdict PASS (§8.4).** The
+> original cycle-1 verdict is kept below as the record of what was asked.
+
 **CHANGES_REQUESTED** — one major design-level gap (SR-TM-1: ungated
 cross-customer adoption reads, owner technical-designer) plus three minors
 (SR-TM-2 technical-designer; SR-TM-3 and SR-TM-4 factory/tracking).
@@ -461,3 +465,116 @@ apiKeyAuth on every new simulator read route and admin gate on
 `/_sim/inventory/seed` (TM-17); Cedar build-stage suite includes the pinned
 PO client on `readInstalledBase` and (if SR-TM-1 fix (a) lands) the new
 adoption-read action's grants/denials.
+
+## 8. Re-verification — cycle 1 (2026-12-15, after the technical-designer's fix pass)
+
+Fix pass recorded on the board: decisions m-1697, answers m-1695 (SR-TM-1)
+and m-1696 (SR-TM-2); threads m-1665/m-1666 marked `fixed`. SR-TM-3/SR-TM-4
+(factory-owned, closed) were not re-litigated. Re-verified against the
+**updated** artifacts (contracts re-parsed, design.md re-read,
+`npx openspec validate add-installed-base-read-and-adopt --strict` →
+**valid**).
+
+### 8.1 SR-TM-1 (major) — VERIFIED FIXED
+
+Option (a) taken (the consistent choice); auth-only acceptance (b) not taken.
+
+- **Contract (`contracts/openapi/inventory-sync.yaml`, re-parsed):** all four
+  adoption reads (`GET /adoptionBatch`, `/adoptionBatch/{id}`,
+  `/adoptionEntry`, `/adoptionEntry/{id}`) now declare the fail-closed
+  `viewAdoptionBatch` Cedar decision in their descriptions and carry `403`
+  (Forbidden) + `503` (ServiceUnavailable) responses; the info auth paragraph
+  gates the family with the cross-customer-payload rationale. No "Authentication
+  only" wording remains on these operations.
+- **Design › Handlers (router row):** "batch/entry reads (auth + Cedar
+  `viewAdoptionBatch` — 403 without it, VP error → 503; threat-model SR-TM-1)".
+- **Design › Security and IAM (Cedar table):** the fourth action
+  `viewAdoptionBatch` — principal types `['User']` only; policy
+  `name/inventoryViewAdoptionBatch` permits **order-operations + integration +
+  admin roles only**; `customerProjectManager` deliberately excluded (the
+  `viewOrchestrationData` precedent, m-1129/TM-ORCH-01); the product-ordering
+  M2M client **not** granted (intake reads ride `readInstalledBase`); system
+  clients excluded. Fail-closed semantics unchanged (deny → 403 + audit; VP
+  outage → 503, never access). The section records that the LLD supersedes the
+  HLD's "three actions" count (HLD is architect-owned; its wording is
+  satisfied by the first three) — the right ownership handling.
+- **Cross-customer enumeration is closed:** a Project Portal PM's token passes
+  authN (shared pool/web client — unchanged) but hits the Cedar deny → **403**
+  on every adoption read; a VP outage → 503, never data. The regression is
+  pinned twice: Security › build-stage verification ("denies
+  `customerProjectManager` on `viewAdoptionBatch`"; PO client denied on it) and
+  Test design hooks item 4 ("`customerProjectManager` denied 403 on
+  `viewAdoptionBatch` while order-operations/integration are accepted (the
+  SR-TM-1 regression pin — the PM enumeration path)").
+- **Threat row TM-3: mitigated.** No new surface introduced by the gate
+  (same routes, same handlers, one more `authorize()` call — the delivered
+  fail-closed pattern).
+
+### 8.2 SR-TM-2 (minor) — VERIFIED FIXED
+
+Both legs plus the two semantic pins, all checked in the updated artifacts:
+
+- **Runtime cap (the leg that was void):** `maxLength: 256` verified on the
+  eight new filter/query component parameters and their `$ref` resolution on
+  the actual paths — `CustomerIdFilter`, `SiteIdFilter`,
+  `SpecificationIdFilter`, `InstalledBaseStateFilter` (installed-base
+  collections), `InstalledBaseFields`, `AdoptionBatchFields`,
+  `AdoptionEntryFields`, `AdoptionBatchIdFilter`. Enum-valued params are
+  bounded by their schemas (verified: `BatchStateFilter` → `AdoptionBatchState`
+  closed enum, `EntryResultFilter` → `AdoptionEntryResult`, `InventoryTypeFilter`
+  → `InventoryType`). Design › Security and IAM › Input validation now states
+  the two-layer bound explicitly (including that the delivered `pathParams`
+  substitution bounds nothing) and pins the mirror: Pydantic `maxLength` in the
+  read handlers → over-length is a TMF `400 InvalidInput` **at the
+  inventory-sync boundary**, never in the hub query string. ADR-0025's
+  delegated cap is now true as written.
+- **Save-time name charset:** `^[A-Za-z0-9._-]{1,64}$` on `queryParams`
+  **names**, 400 naming the operation otherwise — in the integration-hub
+  contract's `queryParams` description (re-read; #20's additions intact;
+  description-only, additive) and in the design (Contracts table + Input
+  validation point 1). TMF attribute-filter names like `productSpecification.id`
+  remain expressible (dots allowed).
+- **Falsy-zero pin:** "present and non-empty treats the integer `0` as
+  present — `offset=0` is appended; only missing/`null`/`""` omitted" — in the
+  hub contract description, the design › Integration section, and the Test
+  design hooks (unit test on the hub substitution; handler tests; the invoke
+  payload always carries `offset`/`limit`).
+- The hub deliberately keeps **no** invoke-side value cap (bound lives at the
+  caller boundary where the contract can enforce it) — an acceptable
+  division; the registry declarations remain trusted config.
+
+### 8.3 New-issue sweep (fixes only) — no new defect
+
+- **`viewAdoptionBatch` permit scope:** role set (order-operations/integration/
+  admin) is consistent with `readInstalledBase`; `['User']`-only excludes
+  every system client by construction; the seeded policy's bare `resource`
+  slot matches the delivered pattern (handlers pass the resource string —
+  build verification). No over-grant found.
+- **`maxLength: 256` over-rejection risk:** none realistic — customer/site/
+  specification ids are short slugs/UUIDs; a `fields=` list of dozens of
+  attribute names fits well under 256; the enum-valued params need no cap.
+  `X-Correlation-Id` remains uncapped (delivered posture, unchanged).
+- **Stale-text sweep:** the only remaining "auth-only" mention in design.md is
+  the delivered projection-reads statement (D3 rationale — true, and the
+  pre-existing exposure is factory-owned/closed as SR-TM-4, not re-litigated).
+  No contract, asyncapi or spec-delta text contradicts the new gate (the spec
+  scenarios never asserted batch reads were ungated; gating is additive
+  enforcement of "authorized caller").
+- **Validator:** `npx openspec validate add-installed-base-read-and-adopt
+  --strict` passes on the updated change.
+
+### 8.4 Re-issued verdict — PASS
+
+The major is correctly fixed (SR-TM-1 → §8.1) and the minor is correctly fixed
+(SR-TM-2 → §8.2); no new defect was introduced by the fixes (§8.3). SR-TM-3
+(residual R-1 binding → change 12, m-1668/closed) and SR-TM-4 (pre-existing
+projection-read exposure, m-1667/closed) stand as recorded by the factory.
+
+**Carried forward to build/code review** (unchanged from §7, with the SR-TM-1
+item now concrete): the Cedar build-stage suite must include the four pinned
+cases — PM denied 403 on `viewAdoptionBatch`, order-operations/integration
+accepted, PO M2M client denied on `viewAdoptionBatch` + accepted on
+`readInstalledBase`, audience wiring verified live; the read handlers mirror
+`maxLength: 256` in Pydantic; the hub substitution treats integer `0` as
+present (unit test); plus the pre-existing items (queue IAM policy, closed
+schemas, `_resolve_path_params` reuse, simulator route gates).

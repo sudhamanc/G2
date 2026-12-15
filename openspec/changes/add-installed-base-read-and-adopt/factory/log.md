@@ -30,3 +30,8 @@ DESIGN FIX (threat-model cycle 1): both technical-designer-owned findings fixed 
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/design.md,contracts/openapi/inventory-sync.yaml
 - Issues: none
 - Decision: Design fix accepted. design.md + inventory-sync.yaml committed; integration-hub.yaml deferred to integration (shared with #20 in flight). Re-run threat model (cycle 1/2).
+## 7. threat-model · security-reviewer · PASS · 2026-12-15T09:06:47Z
+Threat-model re-run (cycle 1/2) PASS. SR-TM-1 (major) verified fixed: all four adoption reads gated by the fail-closed viewAdoptionBatch Cedar action (User-only; order-operations/integration/admin; customerProjectManager + system clients excluded; product-ordering M2M rides readInstalledBase) with 403/503 + PM-denied regression pinned in build verification — cross-customer enumeration closed (PM token → Cedar deny → 403; VP outage → 503 never data). SR-TM-2 (minor) verified fixed: maxLength 256 on all 8 filter params (ref-resolved, enums verified) + save-time queryParams name charset + Pydantic mirror (400 at inventory-sync boundary) + falsy-zero offset=0 pin. New-issue sweep clean; validate --strict green. Build/code-review carry-forwards listed in threat-model §8.4 (4 pinned Cedar cases, Pydantic maxLength mirror, hub falsy-zero unit test, queue-IAM/closed-schema/path-encoding/simulator-gate). m-1665/m-1666 verified+closed in-thread.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md
+- Issues: none
+- Decision: Gate PASS. Dispatch plan (delivery-planner) — carry §8.4 build/code-review verification items.
