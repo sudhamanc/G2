@@ -26,10 +26,20 @@ info:
     - **Capture API** (base path `/v1`). The transport's send endpoint and
       the inbox. **Deliberately vendor-style, not TMF** — its resource shapes
       are the simulator's own and its errors are vendor-style. It is
-      **unauthenticated by design** (non-production capture; the endpoint is
-      only ever called from within AWS by the notifications component over
-      the fixed stack-configured URL — never user-editable, so there is no
-      SSRF surface; ADR-0028). It exposes: email capture
+      **API-key authenticated** (threat-model TM-1 fix, following the
+      inventory simulator's `apiKeyAuth` precedent): every capture and inbox
+      operation requires the shared `X-Api-Key` header whose value lives only
+      in Secrets Manager (`galaxy/dev/email-capture-simulator/api-key`) —
+      presented by the notifications capture transport (its role holds a
+      scoped `GetSecretValue`) and by tests/demos reading the inbox. The
+      endpoint is a **public** API Gateway HTTP API (no VPC is possible per
+      AGENTS.md §7), so "only called from within AWS" is **not** the
+      security model — the key is (a non-production capture store still
+      holds internal user email addresses and notification content, and
+      unauthenticated POSTs would poison test/demo assertions). A missing or
+      wrong key is rejected with a vendor-style `401`. The URL itself stays
+      fixed stack configuration — never rule- or user-editable, so there is
+      no SSRF surface (ADR-0028). It exposes: email capture
       (`POST /v1/emails` — every POST is one recorded message; bounded
       platform retries re-POST and each attempt is recorded, so the inbox is
       an exact record of what the transport sent); the captured-inbox listing
@@ -69,10 +79,11 @@ servers:
       The deployed email-capture simulator endpoint (stack output). The
       notifications component's `GALAXY_EMAIL_CAPTURE_URL` stack configuration
       points at this base URL; the transport POSTs `{base}/v1/emails`.
-security: []
+security:
+  - apiKeyAuth: []
 tags:
   - name: capture
-    description: The transport's send endpoint and the captured-inbox reads (unauthenticated, non-production).
+    description: The transport's send endpoint and the captured-inbox reads (API-key authenticated — TM-1; non-production).
   - name: control
     description: Admin-protected scenario, latency, reset and config (TMF-shaped errors).
 paths:
@@ -81,14 +92,15 @@ paths:
       operationId: captureEmail
       summary: Capture one sent email
       description: >
-        The `capture` transport's send endpoint. Every POST records exactly
-        one message — the inbox is an exact record of what the transport
-        sent, including each bounded-retry attempt (a retry that reaches the
-        simulator is a separate recorded message). The payload is **closed**:
-        an unknown attribute is rejected with a vendor-style `400`. Under
-        `reject-all` every capture is rejected with a vendor-style `503` and
-        records nothing; under `slow` the response carries the configured
-        latency.
+        The `capture` transport's send endpoint, authenticated with the
+        shared `X-Api-Key` (TM-1; a missing or wrong key is a vendor-style
+        `401`). Every POST records exactly one message — the inbox is an
+        exact record of what the transport sent, including each
+        bounded-retry attempt (a retry that reaches the simulator is a
+        separate recorded message). The payload is **closed**: an unknown
+        attribute is rejected with a vendor-style `400`. Under `reject-all`
+        every capture is rejected with a vendor-style `503` and records
+        nothing; under `slow` the response carries the configured latency.
       tags: [capture]
       requestBody:
         required: true
@@ -118,6 +130,8 @@ paths:
                   value:
                     id: "a1b2c3d4-0000-4000-8000-000000000001"
                     receivedAt: "2026-12-14T10:00:04Z"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
         "400":
           $ref: "#/components/responses/VendorBadRequest"
         "503":
@@ -174,6 +188,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CapturedEmailCollection"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
         "400":
           $ref: "#/components/responses/VendorBadRequest"
   /v1/emails/{id}:
@@ -191,6 +207,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CapturedEmail"
+        "401":
+          $ref: "#/components/responses/VendorUnauthorized"
         "404":
           $ref: "#/components/responses/VendorNotFound"
   /_sim/email/config:
@@ -293,6 +311,21 @@ paths:
           $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: |
+        The shared capture API key (threat-model TM-1 fix — the inventory
+        simulator's `apiKeyAuth` precedent). The value lives only in Secrets
+        Manager (`galaxy/dev/email-capture-simulator/api-key`); the
+        notifications capture transport's role reads it (scoped
+        `GetSecretValue`, config key
+        `GALAXY_EMAIL_CAPTURE_API_KEY_SECRET`) and tests/demos present the
+        same key to read the inbox. A missing or wrong key is rejected with
+        a vendor-style `401`. Required on every `/v1` operation — the
+        endpoint is public (no VPC per AGENTS.md §7) and the inbox holds
+        internal user email addresses and notification content.
     cognitoBearer:
       type: http
       scheme: bearer
@@ -301,8 +334,8 @@ components:
         A Cognito-issued JWT access token (RS256, JWKS-verified) — the
         standard Galaxy scheme (see `contracts/openapi/identity-access.yaml`).
         Required **only** on the `/_sim/email` control API (handler-side
-        check + the delivered `admin` role); the capture API is
-        unauthenticated by design (non-production, fixed internal URL).
+        check + the delivered `admin` role); the capture API uses
+        `apiKeyAuth` instead (TM-1).
   parameters:
     CorrelationId:
       name: X-Correlation-Id
@@ -354,6 +387,21 @@ components:
               value:
                 code: "400"
                 reason: "unknown attribute 'cc' in email payload"
+    VendorUnauthorized:
+      description: >
+        Vendor-style `401` with a non-empty `reason` — the `X-Api-Key` header
+        is missing or wrong (TM-1: every `/v1` operation is API-key
+        authenticated; the key lives only in Secrets Manager).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VendorError"
+          examples:
+            missing:
+              summary: No or wrong API key
+              value:
+                code: "401"
+                reason: "missing or invalid X-Api-Key"
     VendorNotFound:
       description: Vendor-style `404` — no captured email with that id.
       content:
@@ -429,7 +477,11 @@ components:
           type: string
           minLength: 1
           maxLength: 512
-          description: The rendered subject.
+          description: >
+            The rendered subject. The sending transport **strips CR/LF** from
+            it before send (header-injection defense, threat-model TM-5); the
+            simulator records exactly what arrives, so assertions see the
+            stripped value.
         body:
           type: string
           minLength: 1

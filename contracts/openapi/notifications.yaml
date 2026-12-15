@@ -344,6 +344,9 @@ paths:
         fields and `enabled`. **Not patchable:** `name` (the natural key),
         `category` and `triggerKind` (a rule that must change trigger or
         category is disabled and replaced — the audit trail stays clean).
+        Every rule write (create and patch, REST and the async command path)
+        emits a structured audit log entry — operator user id, rule id,
+        changed field **names**, correlation id (TM-4).
         A patch producing an invalid rule (e.g. `triggerKind: event` emptied
         of `eventTypes`, an unknown channel) is a TMF-shaped `400` and leaves
         the stored rule unchanged.

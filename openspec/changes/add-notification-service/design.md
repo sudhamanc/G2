@@ -665,7 +665,7 @@ warnings); **no existing contract changes**:
 |---|---|---|
 | `contracts/openapi/notifications.yaml` | Galaxy Notifications API (OpenAPI 3.1, TMF630-styled, v1.0.0, base path `/tmf-api/notificationManagement/v1`) | `notificationRule` (list/create; read/patch — enable/disable is a `PATCH` of `enabled`, no separate action endpoint), `notification` (owner-scoped list with `unread`/`category`/`orderId` filters, `GET /notification/unreadCount`, read, `POST /notification/{id}/read`), operations: `notificationDelivery` (failed list + attempt history), `POST /notificationDelivery/{id}/resend` (audited), `notificationUnresolvedResolution` (read-only diagnosis), `POST /deadlineSweep` (202 on-demand trigger) |
 | `contracts/asyncapi/notifications.yaml` | Galaxy Notifications — event contract (AsyncAPI 3.0) | Produces `NotificationCreateEvent` (subject = notification id, one per recipient) and `NotificationStateChangeEvent` (changed fields only: read transition, delivery-outcome transition) in the platform envelope (`event-hub.yaml` › CloudEventsEnvelope, not redefined); documents the six consumed types and the three component-scoped consumer registrations |
-| `contracts/openapi/simulators/email-capture.yaml` | Galaxy Email Capture Simulator (OpenAPI 3.1, vendor-style — ADR-0008 shape) | Capture API `/v1/emails` (POST = one recorded message per transport send; GET list by `to`/`subjectContains`; GET by id — unauthenticated by design, fixed internal URL, non-production); control API `/_sim/email/config` (scenario `happy`/`reject-all`/`slow` + `latencyMs`, mid-run switchable), `/_sim/email/reset` — admin-protected (delivered `admin` role, no new policy), TMF-shaped control errors |
+| `contracts/openapi/simulators/email-capture.yaml` | Galaxy Email Capture Simulator (OpenAPI 3.1, vendor-style — ADR-0008 shape) | Capture API `/v1/emails` (POST = one recorded message per transport send; GET list by `to`/`subjectContains`; GET by id — **API-key authenticated** `X-Api-Key` per the inventory simulator's precedent, TM-1 fix: the endpoint is public, no VPC possible; control API `/_sim/email/config` (scenario `happy`/`reject-all`/`slow` + `latencyMs`, mid-run switchable), `/_sim/email/reset` — admin-protected (delivered `admin` role, no new policy), TMF-shaped control errors |
 
 **Conventions carried in full** (AGENTS.md §8.1, `galaxy-tmf-apis` skill):
 `id`/`href`/`@type` identity fields; `offset`/`limit` paging with
@@ -885,7 +885,7 @@ Notes:
 
 | Table | Key | TTL | Contents |
 |---|---|---|---|
-| `galaxy-notifications-consumed-events` | `event_id` (STRING, PK) | `expires_at` (epoch seconds, **7 days**) | One item per consumed event id, written with `ConditionExpression: attribute_not_exists(event_id)` — the fast-path skip before any rule evaluation. On conditional-write failure the consumer acks without effect (D2 layer 1). TTL reclaims; the DSQL unique index remains the authoritative guarantee if the marker is ever missing (layer 2) — the two layers are deliberately independent. |
+| `galaxy-notifications-consumed-events` | `event_id` (STRING, PK) | `expires_at` (epoch seconds, **7 days**) | One item per consumed event id — a **post-commit skip cache** (TM-2 ordering): the consumer **reads** the marker first (present → ack, no effect); **after the DSQL commit succeeds** it writes the marker with `ConditionExpression: attribute_not_exists(event_id)`, best-effort (a write failure is logged + metric'd, never fails the message). A missing marker after a crash is harmless — the redelivery reprocesses and the DSQL unique index dedups (authoritative layer 2); the marker only saves the reprocessing (layer 1). TTL reclaims; the two layers are deliberately independent. |
 
 PAY_PER_REQUEST, no indexes, no streams. The shared `galaxy-idempotency`
 table (foundation stack) serves the API commands through the platform
@@ -907,18 +907,28 @@ multi-row transaction is the sweep's per-task commit (notification rows +
 checkpoint + outbox rows) — small and short by design; fan-out batches stay
 per-recipient.
 
-**Retention (resolves the HLD open question).** 180 days for
-`notification`, `notification_delivery_attempt`, `deadline_sweep_checkpoint`
-(hard rows) and `notification_unresolved_resolution`; 7 days for the
-DynamoDB dedup marker (TTL). Mechanism: the **deadline-sweep function
-grows a `retention` mode** — a second EventBridge Scheduler rule
+**Retention (resolves the HLD open question; checkpoint-aware per
+threat-model TM-3).** 180 days for `notification`,
+`notification_delivery_attempt` and `notification_unresolved_resolution`;
+7 days for the DynamoDB dedup marker (TTL). **Checkpoints are excluded
+from time-based retention entirely:** `deadline_sweep_checkpoint` rows are
+retired **only** by the closed-task freshness leg (`ProjectTaskStateChangeEvent`
+for a terminal task state deletes that task's checkpoints) — never by age.
+Rationale: (a) Galaxy orders legitimately stay open **more than 12 months**
+(AGENTS.md §1.1), so a task can stay open-and-overdue past 180 days — an
+age-based delete would re-notify it on the next sweep, violating the spec's
+"once per category per due date" (one duplicate per retention cycle); (b)
+`sweepWindowDays` reaches 365, so a future due-date checkpoint can be
+younger than any safe age window yet must survive until its date passes.
+One row per (task, category, due date) is cheap — retention buys nothing
+here; closed tasks retire their rows eagerly and that is the whole cleanup
+mechanism. The 180-day tables are still cleaned by the **deadline-sweep
+function's `retention` mode** — a second EventBridge Scheduler rule
 (`rate(1 day)`) invokes the same function with `{"mode": "retention"}`,
-which runs bounded `DELETE ... WHERE created_at < now() - interval '180 days'
-AND id IN (SELECT id ... LIMIT 1000)` loops (parameterized; `DELETE`, never
-`TRUNCATE`) until a pass returns 0 rows. No new Lambda, no new queue;
-idle cost stays ~$0. Checkpoints of closed tasks are additionally retired
-eagerly by the `ProjectTaskStateChangeEvent` freshness leg (› Integration);
-retention is the backstop, not the mechanism.
+which runs bounded `DELETE ... WHERE created_at < now() - interval '180
+days' AND id IN (SELECT id ... LIMIT 1000)` loops (parameterized;
+`DELETE`, never `TRUNCATE`) until a pass returns 0 rows. No new Lambda, no
+new queue; idle cost stays ~$0.
 
 ### Workflows
 
@@ -939,12 +949,29 @@ runs, their failure semantics, and the state machines.
 1. `parse-envelope` — validate the EventBridge JSON (`detail` envelope:
    `type`, `source`, `data.eventId`, `correlationid`); an invalid envelope
    is a **permanent reject** (log + ack, never retried — the hub boundary
-   already validated it, so this is corruption defense only). Events whose
-   `type` is `galaxy.eventhub.canary.*` are acked silently (hub probe
+   already validated it, so this is corruption defense only). **Component-
+   prefix check (TM-7, defense-in-depth):** the event's component (the
+   middle segment of `type` / the `source` suffix) must match the
+   component-scoped queue the message arrived on — `notifications-po`
+   accepts only `galaxy.product-ordering.*`, `notifications-orch` only
+   `galaxy.orchestration.*`, `notifications-pm` only
+   `galaxy.project-management.*`; a mismatch is a **permanent reject**
+   (logged + acked, never processed — a misrouted or forged delivery can
+   never trigger notifications through the wrong consumer leg). Events
+   whose `type` is `galaxy.eventhub.canary.*` are acked silently (hub probe
    traffic can reach a broad listener).
-2. `dedup-fast-path` — conditional write `attribute_not_exists(event_id)`
-   on `galaxy-notifications-consumed-events` (TTL 7 d). Conflict → ack, no
-   effect (spec scenario: redelivered event produces no duplicate).
+2. `dedup-check` — **read** the marker `event_id` from
+   `galaxy-notifications-consumed-events` (TTL 7 d). Present → ack, no
+   effect (fast-path skip; spec scenario: redelivered event produces no
+   duplicate). Absent → **process the event** — the marker is a skip
+   cache, not a gate: it is written only **after** the DSQL commit
+   succeeds (step 7, `dedup-marker`). This ordering is load-bearing (threat-model TM-2):
+   a marker written before processing would leave a crash window between
+   marker-write and commit with marker-present + notification-absent, and
+   the redelivery would then ack on the marker — **silent notification
+   loss**. With the post-commit write, a crash in any earlier step leaves
+   the marker absent and the redelivery reprocesses; the DSQL unique key
+   (the authoritative layer) still prevents duplicates.
 3. `load-rules` — `SELECT ... FROM notification_rule WHERE enabled` (D8:
    per batch, no cache; a rule edit affects the next event with no deploy).
    `ProjectTaskStateChangeEvent` takes a **freshness branch** instead: it
@@ -974,11 +1001,17 @@ runs, their failure semantics, and the state machines.
    rows, plus `notification_outbox` rows (`NotificationCreateEvent`,
    `aggregate_id` = notification id, correlation id from the event). The
    recipient set is deterministic (sorted by user id) so retries are stable.
-7. `announce-live` — **after commit**, best-effort AppSync Events publish
+7. `dedup-marker` — **after the commit succeeds**, write the consumed-event
+   marker (conditional `attribute_not_exists(event_id)`, TTL 7 d) —
+   **best-effort**: a write failure is logged + metric'd and never fails
+   the message (the notifications are already committed; a redelivery
+   reprocesses and the DSQL unique key dedups). This is the TM-2 fix: the
+   marker is a post-commit skip cache, never a pre-commit gate.
+8. `announce-live` — **after commit**, best-effort AppSync Events publish
    per recipient channel (`/users/{userId}/notifications`); fail-open — an
    error here is logged + metric'd, never fails the message (D7). The hub
    announcement already left via the outbox; this is the low-latency leg.
-8. `send-email` — **after commit**, per email-channel recipient: bounded
+9. `send-email` — **after commit**, per email-channel recipient: bounded
    in-invocation retries (3 attempts, short backoff ~1 s/2 s) through the
    configured `EmailTransport`; each attempt appends a
    `notification_delivery_attempt` row; outcome updates the delivery row +
@@ -1038,8 +1071,12 @@ Permanent failures (400/403/404/409-class) ack; transient failures raise →
 redelivery → DLQ. **No response queue** — the result is observable through
 the authorized API (the rule resource).
 
-**4. Retention mode** (› Data model): bounded DELETE loops, no user-visible
-state.
+**4. Retention mode** (› Data model; TM-3): bounded DELETE loops over
+`notification`, `notification_delivery_attempt` and
+`notification_unresolved_resolution` only — **checkpoints are excluded from
+age-based deletion** (retired solely by the closed-task freshness leg), so a
+12-month order never re-notifies and a future-window due-date checkpoint
+survives. No user-visible state.
 
 **State machines (the component's transitions):**
 
@@ -1055,8 +1092,9 @@ state.
   are never deleted through the API (disable, don't delete — the audit and
   any historical notification keep a resolvable `rule_id`).
 - **Checkpoint:** `absent → present` (committed with its task's
-  notification); `present → retired` (closed-task freshness leg) or
-  `→ deleted` (180-day retention backstop). No other transitions.
+  notification); `present → retired` (closed-task freshness leg **only** —
+  never by age; TM-3 keeps long-open overdue and future-window checkpoints
+  alive so a 12-month order never re-notifies). No other transitions.
 
 **Eligibility rule (the consumer's "plan-item eligibility" analogue):** an
 event is actionable for a rule only when the rule is `enabled`, the event
@@ -1081,6 +1119,21 @@ domain service → map result, §8.5). Pydantic v2 at every boundary.
 | `notifications-command-consumer` | SQS ESM (`notifications-rule-commands` + DLQ, batch 10, `ReportBatchItemFailures`) | Command envelope `{command, payload, idempotencyKey, correlationId, principal}` → ack / redelivery | `commands.py` → the **same** handlers as the REST router through the shared IdempotencyGateway + the same Cedar decisions (project-management pattern verbatim, › Workflows 3) | Envelope `idempotencyKey` through the shared gateway (all five verbs) | None of its own (rule changes are not announced; the rule resource is the observable result) |
 | `notifications-seed` (deploy-time) | CDK custom resource (post-migration), ensure-by-natural-key | Seed rule definitions → per-rule ensure result | `rules.py` ensure path: `INSERT ... ON CONFLICT (name) DO NOTHING` semantics per rule | The rule `name` unique index **is** the idempotency key — re-running the CR is a no-op | None (seeding publishes no events) |
 | `notifications-listener-registration` (deploy-time) | CDK custom resource (the orchestration pattern, m-1253/m-1259) | The three component-scoped registrations → hub `POST /tmf-api/event/v4/hub` results | Hub registration client (M2M token, `Idempotency-Key` = deterministic per consumerId) | Registration idempotency (201/409 → done) + retire-superseded pattern if a legacy registration exists | None |
+
+**Rule-write audit (TM-4).** Every rule write — REST create/patch **and**
+the async command path (same handlers) — emits a structured CloudWatch log
+entry *before* the transaction commits:
+`{event: "rule_write", outcome, operator_user_id (the authenticated
+principal's sub; for the async path, the envelope's rebuilt principal),
+rule_id, action: create|patch, changed_fields: [names only — never
+template or filter values], correlation_id, idempotency_key_present}`.
+Field **names** are logged, not values (rule bodies can carry recipient
+rosters; the DSQL row + the announced stream remain the content record).
+A rule-write audit failure never blocks the commit (fail-open log, like the
+platform's other audit legs) but is alarmed on (missing audit stream =
+deployment defect). The patch description's "audit trail stays clean" now
+means both: referential integrity (disable-don't-delete) **and** change
+attribution (this log).
 
 **Async rule-command entry (§8.2, resolves HLD Q9).** Rule management gets
 the full sync + async treatment: the REST commands above **and** the
@@ -1129,6 +1182,20 @@ unknown token renders as the empty string; a malformed token (unbalanced
 the consumer **inside the commit transaction's input preparation** (the
 rendered strings are what the row stores — the announcement and the list
 never re-render).
+
+**Rendered-content safety (TM-5, pinned).** (1) **Emails are plain text
+only** — `Content-Type: text/plain` for both SES and the capture transport;
+no HTML email path exists, so event-derived values can never inject markup
+(server-side). (2) **CR/LF stripping at the transport boundary:** the
+rendered subject and the `to`/`from` addresses have `\r` and `\n` removed
+before the send call (header-injection defense — a task title containing a
+newline must not split SMTP/SES headers); the strip happens in the
+`EmailTransport` implementation for **both** transports, so a mis-rendered
+template cannot smuggle headers. (3) **In-app body renders as text in the
+UI** — flagged to the owning Studio/Portal change: the notification body is
+plain text, never rendered as HTML (no `dangerouslySetInnerHTML`); the
+asyncapi `AnnouncedNotification` body is the same plain-text string. Agent
+handling is already covered (MCP eval case 4: bodies are untrusted content).
 
 ### Integration
 
@@ -1188,12 +1255,19 @@ audience+Cedar, matching how orchestration's reads pass today).
 implementations selected by `GALAXY_EMAIL_TRANSPORT` (fixed stack config —
 never rule- or user-editable, no SSRF surface): `ses` → SES v2 `SendEmail`
 through the consumer's execution role (no keys, no secret; verified sender
-identity `GALAXY_EMAIL_FROM_ADDRESS`); `capture` → HTTPS POST
-`{GALAXY_EMAIL_CAPTURE_URL}/v1/emails` with the captured-email payload
-(`to`, `from`, `subject`, `body`, `correlationId`). Bounded in-invocation
-retries: 3 attempts, ~1 s/2 s backoff (each attempt recorded); exhaustion →
-`failed` + last error; recovery is the audited resend. No email queue
-(§2.4).
+identity `GALAXY_EMAIL_FROM_ADDRESS`; **plain-text content**, TM-5);
+`capture` → HTTPS POST `{GALAXY_EMAIL_CAPTURE_URL}/v1/emails` with the
+captured-email payload (`to`, `from`, `subject`, `body`, `correlationId`)
+and the shared **`X-Api-Key`** header (TM-1: the capture simulator's
+endpoint is public — no VPC per §7 — so it is API-key authenticated per the
+inventory simulator's precedent; the key lives only in Secrets Manager
+`galaxy/dev/email-capture-simulator/api-key`, the consumer's role holds a
+scoped `GetSecretValue`, config key
+`GALAXY_EMAIL_CAPTURE_API_KEY_SECRET`). Both transports **strip CR/LF from
+the rendered subject and the `to`/`from` addresses** before send
+(header-injection defense, TM-5). Bounded in-invocation retries: 3 attempts,
+~1 s/2 s backoff (each attempt recorded); exhaustion → `failed` + last
+error; recovery is the audited resend. No email queue (§2.4).
 
 **AppSync Events publish (resolves HLD Q8).** Channel naming follows the
 galaxy-ui convention: **`/users/{userId}/notifications`** (one channel per
@@ -1280,6 +1354,9 @@ belongs to the owning Studio/Portal changes). What this LLD pins is the
   alone: icon + label), `EmptyState` ("Nothing needs your attention"),
   `ErrorState` (retry + correlation id), `DataTable`/AG Grid for the
   operations worklists, `ConfirmAction` for resend and rule-disable.
+  **Notification titles and bodies render as plain text** (TM-5) — never as
+  HTML (no `dangerouslySetInnerHTML`); the API and the announced events
+  carry text-only strings.
 - **States:** every view ships loading skeleton, empty, error (with the
   `X-Correlation-Id` surfaced) and permission-denied states; the 403 on the
   admin/ops surfaces renders the denied state (the API never leaks
@@ -1312,11 +1389,11 @@ users, tagged `project=galaxy`, `env=<env>`, `component=notifications`):**
 
 | Role | Grants |
 |---|---|
-| `notifications-api` execution | DSQL `DbConnect`/`DbConnectAdmin` (component cluster only); `dynamodb:GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem` on `galaxy-idempotency` (the shared gateway's exact five-verb grant — m-0928); `dynamodb:GetItem/PutItem` (conditional) on `galaxy-notifications-run-lock` (the sweep overlap guard the on-demand trigger checks); `lambda:InvokeFunction` on `notifications-sweep` only (the on-demand trigger); `secretsmanager:GetSecretValue` on the AppSync events key secret (read-only, if configured); `x-ray:WriteTrace`/`TraceSegment` + CloudWatch Logs (platform defaults) |
-| `notifications-event-consumer` execution | DSQL connect (component cluster); `dynamodb:PutItem` (conditional) + `GetItem` on `galaxy-notifications-consumed-events`; `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on the **three** delivery queues + their DLQs only (no `SendMessage` anywhere); the consumer publishes through `HubPublisher` (HTTPS to the hub publish endpoint with its M2M token), so it holds **no direct `events:PutEvents` grant** — the outbox sweeper owns bus publishes for recovery; `ses:SendEmail` (only when `GALAXY_EMAIL_TRANSPORT=ses` — scoped to the single verified source identity); `secretsmanager:GetSecretValue` on the AppSync key secret; logs/tracing |
+| `notifications-api` execution | DSQL **`DbConnect` only** (TM-7: runtime handlers never hold `DbConnectAdmin` — that grant is reserved for the migrations custom-resource role); `dynamodb:GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem` on `galaxy-idempotency` (the shared gateway's exact five-verb grant — m-0928); `dynamodb:GetItem/PutItem` (conditional) on `galaxy-notifications-run-lock` (the sweep overlap guard the on-demand trigger checks); `lambda:InvokeFunction` on `notifications-sweep` only (the on-demand trigger); `secretsmanager:GetSecretValue` on the AppSync events key secret (read-only, if configured); `x-ray:WriteTrace`/`TraceSegment` + CloudWatch Logs (platform defaults) |
+| `notifications-event-consumer` execution | DSQL `DbConnect` (component cluster); `dynamodb:PutItem` (conditional) + `GetItem` on `galaxy-notifications-consumed-events` (post-commit marker write — TM-2); `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on the **three** delivery queues + their DLQs only (no `SendMessage` anywhere); the consumer publishes through `HubPublisher` (HTTPS to the hub publish endpoint with its M2M token), so it holds **no direct `events:PutEvents` grant** — the outbox sweeper owns bus publishes for recovery; `ses:SendEmail` (only when `GALAXY_EMAIL_TRANSPORT=ses` — scoped to the single verified source identity); `secretsmanager:GetSecretValue` on the AppSync key secret **and the capture API key secret** (`galaxy/dev/email-capture-simulator/api-key`, TM-1 — read-only, only when transport=capture); logs/tracing |
 | `notifications-sweep` execution | DSQL connect; `dynamodb:GetItem/PutItem` (conditional) on the run-lock table; `logs/tracing` |
 | `notifications-command-consumer` execution | DSQL connect; `dynamodb:*` five-verb grant on `galaxy-idempotency`; `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on `notifications-rule-commands` + DLQ only; `verifiedpermissions:IsAuthorized` (platform default policy endpoint); logs/tracing |
-| Deploy-time CR functions (`notifications-seed`, `notifications-listener-registration`) | Same minimal set as the API role minus `lambda:InvokeFunction`/SES/AppSync; the registration function additionally holds **no** hub secret beyond the M2M client secret reference |
+| Deploy-time CR functions (`notifications-seed`, `notifications-listener-registration`, **and the migrations custom resource**) | Same minimal set as the API role minus `lambda:InvokeFunction`/SES/AppSync; the registration function additionally holds **no** hub secret beyond the M2M client secret reference. **The migrations CR role is the sole holder of DSQL `DbConnectAdmin`** (it runs DDL); every runtime role holds plain `DbConnect` (TM-7) |
 
 **Cedar / authorization (fail closed — 503 on policy outage, never access):**
 
@@ -1337,17 +1414,26 @@ users, tagged `project=galaxy`, `env=<env>`, `component=notifications`):**
 **Secrets:** the M2M client secret — Secrets Manager
 `galaxy/dev/notifications/m2m-client-secret` (written by the
 ComponentIdentities provisioner, never displayed back); the AppSync events
-API key — `galaxy/dev/appsync/events-api-key` (read-only, optional). SES
-needs **no** secret (execution role). No secrets in step results, logs,
-DSQL or email bodies; logs carry ids, correlation ids and outcomes only
-(§8.5 redaction; email bodies and recipient addresses never logged).
+API key — `galaxy/dev/appsync/events-api-key` (read-only, optional); the
+email-capture API key — `galaxy/dev/email-capture-simulator/api-key` (TM-1;
+read-only by the consumer's role when `GALAXY_EMAIL_TRANSPORT=capture`, and
+by tests/demos reading the capture inbox). SES needs **no** secret
+(execution role). No secrets in step results, logs, DSQL or email bodies;
+logs carry ids, correlation ids and outcomes only (§8.5 redaction; email
+bodies and recipient addresses never logged).
 
 **Callback authentication:** N/A — the component receives no callbacks
-(no durable waits, no hub webhook receivers). Its two inbound machine
-surfaces are M2M-token-gated: the hub publish boundary (publisher identity)
-and the email-capture transport (fixed internal URL, unauthenticated by
-design — non-production capture; the URL is stack configuration, never
-user-editable → **no SSRF surface**, ADR-0028). The `capture` transport URL
+(no durable waits, no hub webhook receivers). Its inbound machine surfaces
+are authenticated: the hub publish boundary (M2M publisher identity) and —
+**after the TM-1 fix** — the email-capture simulator, whose capture API is
+**API-key authenticated** (`X-Api-Key` from Secrets Manager, the inventory
+simulator's `apiKeyAuth` precedent): the endpoint is a **public** API
+Gateway HTTP API (no VPC is possible per §7), so the earlier "only called
+from within AWS / unauthenticated by design" posture did not hold — an
+unauthenticated inbox would expose internal user email addresses and
+notification content (PII) and allow fake-capture poisoning of test/demo
+assertions. The capture URL itself remains fixed stack configuration, never
+user-editable → **no SSRF surface**, ADR-0028. The `capture` transport URL
 is validated at startup to be an absolute https URL from configuration;
 rule data can never influence any outbound destination.
 
@@ -1378,6 +1464,7 @@ function's env):**
 | `GALAXY_IDENTITY_ACCESS_API_URL` | — | ● | — | — | role holders, user emails, customerAssignment |
 | `GALAXY_EMAIL_TRANSPORT` (`ses`\|`capture`) | — | ● | — | — | fixed stack config — **never** rule/user-editable (ADR-0028) |
 | `GALAXY_EMAIL_CAPTURE_URL` | — | ● | — | — | required when transport=capture; validated absolute https at startup |
+| `GALAXY_EMAIL_CAPTURE_API_KEY_SECRET` | — | ● | — | — | Secrets Manager reference `galaxy/dev/email-capture-simulator/api-key`; required when transport=capture (TM-1 — the `X-Api-Key` the transport presents; value never an env value) |
 | `GALAXY_EMAIL_FROM_ADDRESS` | — | ● | — | — | verified SES sender / capture sender identity |
 | `GALAXY_APPSYNC_EVENTS_ENDPOINT` + `GALAXY_APPSYNC_EVENTS_API_KEY_SECRET` | — | ● | — | — | **both optional** — absent ⇒ live publish is a no-op (D7 fail-open) |
 | `GALAXY_CONSUMED_EVENTS_TABLE` | — | ● | — | — | `galaxy-notifications-consumed-events` |
@@ -1545,8 +1632,11 @@ row, the `NotificationCreateEvent` announcement, the captured email's
 `NotificationsUnresolved`, `EmailDeliveryAttempts` (outcome dimension),
 `EmailDeliveryFailed`, `SweepDuration`/`SweepTasksNotified`,
 `RuleCommandsProcessed` (outcome dimension), `AppSyncPublishFailed`
-(fail-open counter); structured logs carry `correlation_id`, event id,
-notification id, rule id — never content. Alarms: DLQ depth > 0 on any of
+(fail-open counter), `RuleWriteAuditMissing` (alarm on a missing
+`rule_write` audit stream — TM-4); structured logs carry `correlation_id`,
+event id, notification id, rule id — never content, and every rule write
+emits the TM-4 audit entry (operator, rule id, changed field names,
+correlation id); email bodies and recipient addresses never logged. Alarms: DLQ depth > 0 on any of
 the four DLQs; `EmailDeliveryFailed` rate over 15 min; sweep run failure
 (consecutive-errors alarm on the scheduler target); propagation-bound
 p95 measured as `NotificationsCreated` timestamp minus the event's
@@ -1568,9 +1658,12 @@ refs are within this `## Detailed design`):
    `CREATE INDEX ASYNC` everywhere; the two unique constraints pinned
    (0005 dedup, 0012 checkpoint); OCC via `galaxy_common.db.transaction()`
    with the hot-spot analysis (no contention beyond the intentional unique
-   conflicts, handled skip-not-retry); **retention resolved: 180 days**,
-   enforced by the sweep function's daily `retention` mode (bounded DELETE
-   loops) + the 7-day DynamoDB TTL — no new Lambda.
+   conflicts, handled skip-not-retry); **retention resolved: 180 days** for
+   notifications/delivery-attempts/unresolved records, enforced by the sweep
+   function's daily `retention` mode (bounded DELETE loops) + the 7-day
+   DynamoDB TTL — no new Lambda. **Checkpoints are excluded from age-based
+   deletion (TM-3)** — retired solely by the closed-task freshness leg, so
+   12-month orders never re-notify and future-window due-dates survive.
 2. **Contracts** → › Contracts. All three files written and lint-clean
    (Redocly, zero warnings): rule CRUD + enable/disable (PATCH `enabled`),
    notifications list/get/mark-read + unread count, ops (failed list,

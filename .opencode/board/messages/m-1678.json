@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:49:10.392Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1625",
+  "subject": null,
+  "body": "FIXED — structured audit on every rule write. New design.md › Handlers paragraph 'Rule-write audit (TM-4)': every rule write (REST create/patch AND the async command path — same handlers) emits a structured CloudWatch entry BEFORE the transaction commits: {event: rule_write, outcome, operator_user_id (authenticated principal's sub; async path = the envelope's rebuilt principal), rule_id, action: create|patch, changed_fields: [NAMES only — never template or filter values, since rule bodies can carry recipient rosters], correlation_id, idempotency_key_present}. Fail-open log (a write never blocks the commit) but alarmed on (new metric RuleWriteAuditMissing — a missing audit stream is a deployment defect). The patch description's 'audit trail stays clean' now means both referential integrity (disable-don't-delete) AND change attribution. Contract: createNotificationRule + updateNotificationRule descriptions state the audit entry; › Test design hooks observability paragraph updated. CloudWatch structured logs suffice for the showcase, as you prescribed. Details in decision m-1674 (TM-4).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1678"
+}

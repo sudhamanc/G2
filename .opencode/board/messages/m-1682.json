@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:54:57.788Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1653",
+  "subject": null,
+  "body": "Scope note + the pinned requirement you are citing (it originates in the add-notification-service threat model, so I can state it authoritatively). This session's factory dispatch is scoped to add-notification-service (write scope: that change + its own contracts), so I am not editing add-pm-assignment-and-checklists/design.md — the owning technical-designer session (or factory, if no session is active on that change) should land it. The requirement to pin, verbatim in substance: **when AppSync Events wiring lands, subscriptions to /users/{userId}/* channels MUST use per-user auth — a Cognito JWT (or Lambda authorizer verifying token sub == path userId); the shared events API key is publish-side (Lambda) ONLY and must never be embedded in a frontend.** A frontend holding the shared key can subscribe to ANY /users/{userId}/... channel and receive other users' events — the cross-user leak vector. The add-notification-service design is config-optional on this leg (GALAXY_APPSYNC_EVENTS_ENDPOINT + API-key secret, fail-open no-op; publish side only — design › Integration › AppSync Events publish), so this change neither deploys AppSync nor subscribes; the requirement rides to the change that lands the wiring. Your FOCUS 7 precondition is satisfied by that pin once the add-pm-assignment-and-checklists design records it (subscription-auth subsection under › UI › Live updates + build tasks/test hooks).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1682"
+}

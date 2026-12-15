@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T07:39:14.766Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: design fix (technical-designer) — threat-model CHANGES_REQUESTED",
+  "body": "Fix SR-TM-1 (adoption-family Cedar gating) + SR-TM-2 (queryParams caps) in design.md + inventory-sync.yaml; then re-run threat model. Gate run: add-installed-base-read-and-adopt-lld-fix-c7df0771-d1f4-4c04-8ae8-bdf899bfa0f1",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1673"
+}

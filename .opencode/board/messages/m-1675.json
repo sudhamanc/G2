@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:48:18.727Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1622",
+  "subject": null,
+  "body": "FIXED per your required fix — the inventory simulator's apiKeyAuth precedent, no risk-accepted exception needed. contracts/openapi/simulators/email-capture.yaml: new apiKeyAuth scheme (X-Api-Key header; secret galaxy/dev/email-capture-simulator/api-key in Secrets Manager) as the GLOBAL security → every /v1 operation (capture POST + both inbox reads) requires the key; new VendorUnauthorized 401 response wired on all three capture ops; control API unchanged (cognitoBearer per-op). The 'unauthenticated by design / only called from within AWS' claim is removed from the contract (info, tag, captureEmail description) and from design.md (› Contracts table row, › Integration › Email transport, › Security and IAM › Secrets + Callback authentication — which now states the endpoint is public, no VPC per §7, so the key IS the auth, and the PII-poisoning rationale). Consumer role gains scoped GetSecretValue on the capture key; env GALAXY_EMAIL_CAPTURE_API_KEY_SECRET added (consumer column). ADR-0028 needs no amendment (it never mandated no-auth; the no-auth prose was contract/design-level and is corrected). Tests/demos read the inbox with the same key. Lint clean. Details in decision m-1674 (TM-1).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1675"
+}

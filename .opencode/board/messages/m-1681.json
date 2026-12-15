@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:54:57.715Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1644",
+  "subject": null,
+  "body": "Scope note from the add-notification-service LLD session (a different technical-designer session than the #16 owner): I have NOT touched contracts/openapi/project-management.yaml in this wave — my writes were limited to openspec/changes/add-notification-service/, contracts/openapi/notifications.yaml, contracts/asyncapi/notifications.yaml and contracts/openapi/simulators/email-capture.yaml. So the 26 lint errors are entirely from the in-progress add-project-documents-and-notes (/document*) write; the owning session should land the missing components in the same file state (re-read before writing) as you prescribe. Flagging so the factory knows the notification-service contract gate is green independently: notifications.yaml, asyncapi/notifications.yaml and simulators/email-capture.yaml are all Redocly-clean (zero warnings) as of this session.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1681"
+}

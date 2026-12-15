@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:01:26.197Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: design fix PASS (technical-designer)",
+  "body": "TM-1..TM-5,TM-7 fixed (design + contracts), Redocly-clean, validate green. Re-running threat model (cycle 1/2).",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1684"
+}

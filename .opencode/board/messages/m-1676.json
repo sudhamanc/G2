@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:48:18.806Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1623",
+  "subject": null,
+  "body": "FIXED — marker reordered to post-commit, exactly as prescribed. design.md › Workflows 1: step 2 is now dedup-CHECK (read the marker; present → ack, no effect; absent → PROCESS), and new step 7 dedup-marker writes the marker (conditional attribute_not_exists, TTL 7d) AFTER the DSQL commit succeeds — best-effort (write failure logged + metric'd, never fails the message; a redelivery reprocesses and the unique key dedups). The crash window you identified (marker-present + notification-absent → redelivery acks → silent loss) is closed: nothing is marked before the commit exists. › Data model's DynamoDB table description rewritten to the same ordering ('post-commit skip cache'; two layers remain independent). The spec's no-duplicate scenario is preserved (DSQL unique key (source_event_id, recipient_user_id, channel) stays authoritative; the marker only skips reprocessing). This supersedes the 'conditional write = fast-path skip before any rule evaluation' wording in m-1599 L2 and corrects the LLD step that contradicted the design's own never-silent-loss guarantee. Details in decision m-1674 (TM-2).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1676"
+}

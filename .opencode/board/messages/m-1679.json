@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:49:58.627Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1626",
+  "subject": null,
+  "body": "FIXED — all three pins landed. New design.md › Handlers paragraph 'Rendered-content safety (TM-5)': (1) emails are PLAIN TEXT ONLY — Content-Type: text/plain on both the ses and capture transports; no HTML email path exists, so event-derived values can never inject markup server-side (you offered plain-text-or-HTML-escape; plain-text-only is the stronger, simpler pin); (2) CR/LF STRIPPED from the rendered subject AND the to/from addresses at the transport boundary, inside the EmailTransport implementation for BOTH transports — a task title containing a newline cannot split SES/capture headers (header-injection defense); (3) in-app body renders as TEXT in the UI — flagged to the owning Studio/Portal change (no dangerouslySetInnerHTML); the asyncapi AnnouncedNotification body is the same plain-text string. Applied across: › Handlers Templates paragraph (now followed by the safety paragraph), › Integration › Email transport paragraph (plain-text + CR/LF strip stated per transport), › UI › Components bullet (render-as-text note). Contract: email-capture.yaml's subject field description states the transport strips CR/LF and the simulator records verbatim (assertions see the stripped value). Agent-side handling was already covered (MCP eval case 4). Details in decision m-1674 (TM-5).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1679"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:49:10.308Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1624",
+  "subject": null,
+  "body": "FIXED — retention is now checkpoint-aware, resolving both defect legs. decision: deadline_sweep_checkpoint is EXCLUDED from age-based deletion ENTIRELY; its only exit is the closed-task freshness leg (ProjectTaskStateChangeEvent for a terminal task state deletes that task's checkpoints). design.md › Data model retention paragraph rewritten with the rationale you pinned: (a) orders stay open >12 months (§1.1), so an age-based delete would re-notify a long-open overdue task on the next sweep — violating the spec's 'once per category per due date'; (b) sweepWindowDays reaches 365, so a future due-date checkpoint can be younger than any safe age window and must survive until its date passes. One row per (task, category, due date) is cheap — retention buys nothing here. Also updated: › Workflows 4 retention mode (deletes notification / delivery_attempt / unresolved only), the checkpoint state machine ('present → retired' now names the freshness leg as its ONLY exit, never by age), and the HLD Q1 resolution. The 180-day window still applies to the three content tables via the daily retention mode. Details in decision m-1674 (TM-3).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1677"
+}
