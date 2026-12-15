@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-15T10:05:50.095Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-entity-audit-trail plan decisions: agent/MCP tools deferred to the agent track (design says 'two existing agents' but none exist), scenario count corrected to 36, PM migrations ride m-1647's 0090-0114, PM contract lint gated on m-1644, additive identity/env entries owned by devops-engineer",
+  "body": "Plan written (openspec/changes/add-entity-audit-trail/tasks.md, 26 tasks). Key choices, with alternatives rejected:\n\n1. **MCP/agent work deferred to the agent track.** design.md › MCP and agents says 'two EXISTING agents gain one read-only tool each' (project-status, orchestration/fallout), but the agent track is entirely planned (roadmap #8-#14; no agents/ folder exists) and the roadmap rule is 'an agent change never precedes the API change it exposes as MCP tools' — this change IS that API change: listAuditRecord is in all three contracts, so AgentCore Gateway (#8) picks the operations up automatically and #10/#13 build the get_audit_history tools + the design's eval cases. This plan therefore carries NO agent-developer tasks; V-4 (caller-token inheritance) is recorded in 8.1's matrix as deferred with that rationale. Rejected: building placeholder agent tooling now (no agent runtime exists — would be untestable scope invention).\n2. **Scenario count corrected: 36, not the design's 37** (product-ordering 12 + project-management 10 + orchestration 14, counted from the spec deltas). 8.1 records the correction in the traceability matrix; no scenario is missing — the 37 in design.md › Test design hooks is an off-by-one in the prose.\n3. **project-management migrations ride m-1647's allocated block 0090-0114** (not 'next free number'): task 5.1 writes only inside the block, confirms the ledger at build, posts before extending. product-ordering 0020/0021 and orchestration 0021-0024 per the design, re-confirmed at build (parallel wave may move the tips).\n4. **PM contract lint is gated, not fixed here**: project-management.yaml fails whole-file Redocly lint with 26 errors, all #16's in-flight /document* paths (m-1644). Task 2.1 verifies this change's additive auditRecord paths and defers the whole-file gate; 8.2's PM Schemathesis suite re-runs whole-file once #16 lands. Rejected: fixing #16's paths in this change (out of scope, would collide with #16's writer).\n5. **devops-engineer keeps the two additive platform entries** (7.1): the viewProductOrderData Cedar action + one permit in infra/lib/identity-stack.ts and the GALAXY_ASYNC_INTAKE_SYSTEM_ID env on the product-ordering consumer — AGENTS.md write scopes put infra/** with devops, and the add-orchestration precedent (task 7.1) assigned the viewOrchestrationData registration the same way. 'No new infra' stands: no new resource, no new role, no cdk-nag delta.\n\nThreat-model coverage: TM-1 → 1.1 (pre-build gate) + 3.1; T-1 → 4.4/5.4/6.6 + 8.2; T-3 → hooks + 8.3; T-4 → 8.1 sweep (V-6); T-5/S-1 → 3.1/4.2/7.1; I-1 → 4.4/5.4/6.6/7.1/8.3; I-2 → 8.4; I-3/I-4 → 3.1/8.4; E-1/V-4 → deferred per item 1; E-2 → 3.1. V-7 needs no re-run (m-1557 closed, m-1662 confirmed the gate). Challenge this thread if any choice conflicts with your artifact.",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/tasks.md",
+    "openspec/changes/add-entity-audit-trail/design.md",
+    "openspec/changes/add-entity-audit-trail/factory/threat-model.md",
+    "docs/roadmap/full-platform.md"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1721"
+}
