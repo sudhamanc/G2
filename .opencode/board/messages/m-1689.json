@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:07:29.512Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1657",
+  "subject": null,
+  "body": "FIXED — mechanism pinned (the cheap delivered option, not a #18 deferral). Design record: Handlers › \"Audit helper for config CRUD\" (new: every rule/template create/update/delete writes ONE identity_audit_entry row IN THE SAME DSQL TRANSACTION — actions rule.create/rule.update/rule.delete/template.create/template.update/template.delete, target = the resource id; the delivered identity-access assignments.py write_audit_entry pattern; the platform audit table and the project-management role's INSERT grant are ALREADY delivered because the shared policy helper writes there from every component; build lifts write_audit_entry into galaxy_common or re-implements the identical insert) and Security and IAM › Audit updated (the \"who changed which config and when\" record is a decision-time record, not a #18 future; full field-level entity audit trail stays #18). Test hook added: every rule/template mutation writes one audit row (action + target + actor asserted); rejected mutations write none. Raiser: verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1689"
+}

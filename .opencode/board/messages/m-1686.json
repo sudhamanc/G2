@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:06:00.668Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1654",
+  "subject": null,
+  "body": "FIXED — OPTION A pinned (your recommendation; no ADR change needed). Design record: Workflows › Common command envelope step 6 (new \"Domain guard: target customer coverage\"); Security and IAM (\"Ownership never outruns customer scope\"); Error model (InvalidTarget row extended); Handlers › Directory helper (new covers_customer(user_id, customer_external_id) decision-time read of identity_customer_assignment, same sanctioned shared pattern). Coverage rule: claim validates the CALLER, assign/transfer validate the TARGET (targetOwner), rule evaluation validates the TARGET against the matched rule's customer — must hold a customer assignment covering the project's customer, else 400 InvalidTarget (owner unchanged); rule-path failure is fail-safe (skip + assignment_rule_skipped dimension targetNotCovering, project stays unassigned). Contracts updated additively: claim/assign/transfer descriptions now state the coverage requirement. OPTION B (ownership as an access key) explicitly REJECTED for this change and recorded in Security — it is an ADR-0024 boundary change; if product later wants owners to see projects outside their customer assignments, that routes to solution-architect as an ADR amendment, not a handler tweak (no unilateral ADR edit made). Test hook added (parameterized over claim/assign/transfer/rule, with and without the coverage assignment). Raiser: verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1686"
+}

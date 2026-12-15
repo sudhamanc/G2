@@ -118,7 +118,12 @@ shapes the approach:
   and program managers through a TMF630 resource (`projectAssignmentRule`
   list/create/update/delete, `Idempotency-Key`, audited) and read **at
   project-creation time**, so rule changes apply to subsequent projects with
-  no redeploy. The creation handler (both the order-feed consumer and manual
+  no redeploy. *(LLD amendment, TM-3/m-1655: program-manager maintenance is
+  **scoped** — a PGM may only create/update/delete rules whose customer is
+  covered by its supervised PMs' assignments and whose target is a supervised
+  PM; admins stay unscoped. Audit mechanism pinned per TM-5/m-1657. See
+  Detailed design › Workflows › Rule maintenance scoping.)* The creation
+  handler (both the order-feed consumer and manual
   creation share one service function) runs: (1) commit project + checklist
   instances + `CustomerProjectCreateEvent`; (2) evaluate rules, first match;
   (3) validate the target; (4) commit the conditional assignment (owner IS
@@ -1246,16 +1251,40 @@ outbox (D10).
    row, no second event).
 3. Load the target row (404 `NotFound` if absent) — needed for the Cedar
    context (`targetCustomer`, `targetOwner`) and the closed-project guard.
+   *TM-4 / m-1656 — accepted existence oracle:* the load necessarily
+   precedes the Cedar decision (the decision context **is** the row's
+   customer/owner), so a 404 before a 403 distinguishes existence. This is
+   the delivered per-item pattern, UUIDs are unguessable, and the unassigned
+   queue already discloses unassigned project ids to every scoped queue
+   holder — the residual is accepted and recorded here (the alternative,
+   deciding without row context, would force collection-level decisions that
+   the owner-scoped permits cannot make).
 4. **Authorize** (Cedar, fail closed: deny → 403, no decision → 503
-   `PolicyServiceUnavailable`). Authorization precedes every domain guard, so
-   an unauthorized caller never learns project state.
+   `PolicyServiceUnavailable`). Authorization precedes every domain guard
+   below, so an unauthorized caller never reaches a guard's named state
+   (the step-3 404 is the one accepted existence disclosure — TM-4).
 5. **Domain guard: closed-project precondition** — `state = 'closed'` → 409
    `ProjectClosed` (D6: uniform across assignment, task actions, checklist
    completion, readiness; applies to every mutation endpoint of a closed
    project).
-6. One DSQL transaction (`galaxy_common.db.transaction`, OCC retry inside):
+6. **Domain guard: target customer coverage (TM-2 / m-1654 — OPTION A,
+   pinned).** Ownership must never outrun the customer scope: every
+   assignment target — the **caller** on claim, the **`targetOwner`** on
+   assign/transfer — MUST hold a customer assignment covering the project's
+   `customer_external_id` (decision-time read of `identity_customer_assignment`
+   via the shared directory helper, same sanctioned pattern as the policy
+   helper), else **400 `InvalidTarget`** (owner unchanged). Rationale: reads
+   and `manageProjectData`/`manageProjectAssignment` are
+   `assignedCustomers`-scoped (ADR-0024 decision 4), so an uncovered owner
+   would be a dead-end owner (cannot read or manage its own project) and
+   arbitrary-customer capture would be possible. OPTION B (ownership as an
+   access key) is rejected here — it is a boundary change to ADR-0024
+   requiring solution-architect sign-off; the coverage check needs no ADR
+   change. Rule-evaluation targets get the same check at evaluation time
+   (fail-safe: skip, below).
+7. One DSQL transaction (`galaxy_common.db.transaction`, OCC retry inside):
    the conditional mutation + its history/action row + the outbox row.
-7. Reply with the refreshed resource; publish-after-commit (delivered
+8. Reply with the refreshed resource; publish-after-commit (delivered
    `HubPublisher`; sweeper republishes; publish failure never fails the
    command — the change already committed).
 
@@ -1304,18 +1333,38 @@ creation service (order-feed consumer **and** manual create) runs:
    now safe.*
 2. Evaluate rules **outside** txn 1: `SELECT … FROM project_assignment_rule
    WHERE active ORDER BY priority` → first match on `customer_external_id`.
-3. Validate the target via the shared directory helper (active **and** holds
-   the project-manager role).
+3. Validate the target via the shared directory helper: active **and** holds
+   the project-manager role **and** holds a customer assignment covering the
+   matched rule's `customer_external_id` (TM-2 — the rule target must be able
+   to read and manage the project it receives; same decision-time read as the
+   command envelope's coverage guard).
 4. **Txn 2**: the conditional assign (mode `rule`, `owner IS NULL`) + history
    row + `CustomerProjectAssignmentChangeEvent` outbox row. Commit, publish.
 
-Any failure in steps 2–4 — no match, target deactivated/non-PM, directory
-lookup error, OCC exhaustion — logs + emits the CloudWatch metric
-**`assignment_rule_skipped`** (dimensions: `reason ∈ {noRuleMatch,
-targetNotActivePm, targetLookupFailed, assignmentConflict}`) and leaves the
-project **unassigned** (queue is the recovery path). Creation is never
-blocked or rolled back; the order-feed consumer still acks the trigger event
-(dedupe on event id makes redelivery safe).
+Any failure in steps 2–4 — no match, target deactivated/non-PM, **target not
+covering the rule's customer**, directory lookup error, OCC exhaustion — logs
++ emits the CloudWatch metric **`assignment_rule_skipped`** (dimensions:
+`reason ∈ {noRuleMatch, targetNotActivePm, targetNotCovering,
+targetLookupFailed, assignmentConflict}`) and leaves the project
+**unassigned** (queue is the recovery path). Creation is never blocked or
+rolled back; the order-feed consumer still acks the trigger event (dedupe on
+event id makes redelivery safe).
+
+**Rule maintenance scoping (TM-3 / m-1655 — pinned):** `projectAssignmentRule`
+CRUD is **admin-only unscoped, or program-manager scoped** — a PGM may
+create/update/delete only rules whose `customer_external_id` is covered by
+**its supervised PMs' customer assignments** (the same decision-time union
+the policy helper computes) **and** whose `targetUserId` is one of **its
+supervised PMs** (a dual-roled PGM cannot target itself unless an admin
+explicitly supervises it). Enforcement is a Cedar permit on the new
+`ProjectAssignmentRule` resource type (Security and IAM › Cedar) with
+`context.targetCustomer` / `context.targetUserId` from the rule row — an
+out-of-scope PGM rule CRUD is a **403** before any write; admins ride the
+delivered `adminFullAccess` blanket. The spec ("maintainable by admins and
+program managers") does not require unscoped maintenance, so this needs no
+spec delta; if product wants unscoped PGM maintenance, that is an explicit
+product-analyst decision. Every rule mutation is audited (TM-5 — see
+Security and IAM › Audit).
 
 **No coordinator logic:** the plan coordinator (orchestration) is untouched —
 the readiness gate is project-level only (m-1466 decision 2; D6). Eligibility,
@@ -1361,18 +1410,35 @@ Per-handler contract (delivered `tmf_handler` shape):
 - **Events emitted:** per the Workflows table — outbox rows written in the
   same transaction, published after commit; rejected commands publish nothing.
 
-**Directory helper (shared, `galaxy_common`):** `is_active_project_manager(user_id)`
-and `is_active_user(user_id)` — decision-time reads of `identity_user` +
-`identity_user_role` (+ `identity_role`), the same sanctioned shared-DSQL
-pattern as the policy helper (ADR-0024; HLD question 6 — **mirror table
-chosen over component read-forward**: a forward read would add a network hop,
-an audience wiring and a 503 dependency to every validation check, and fail
-the rule path closed on an identity outage the mirror already absorbs at
-decision time). Used by: rule target validation (fail-safe → skip), manual
-assign/transfer target validation (400 `InvalidTarget` / 503 when the
-directory itself is unreachable), task-transfer target validation (400
-`InvalidTarget`), and identity-access's own `programAssignment` validation
-(both sides must exist; the PM side must hold the project-manager role).
+**Directory helper (shared, `galaxy_common`):** `is_active_project_manager(user_id)`,
+`is_active_user(user_id)` and **`covers_customer(user_id, customer_external_id)`**
+(TO-2) — decision-time reads of `identity_user` + `identity_user_role` +
+`identity_customer_assignment`, the same sanctioned shared-DSQL pattern as
+the policy helper (ADR-0024; HLD question 6 — **mirror table chosen over
+component read-forward**: a forward read would add a network hop, an audience
+wiring and a 503 dependency to every validation check, and fail the rule path
+closed on an identity outage the mirror already absorbs at decision time).
+Used by: rule target validation (fail-safe → skip, incl. coverage — TM-2),
+manual claim/assign/transfer target validation (caller on claim, `targetOwner`
+on assign/transfer; 400 `InvalidTarget` when the target is not an active PM
+**or does not cover the project's customer** — TM-2 / 503 when the directory
+itself is unreachable), task-transfer target validation (400 `InvalidTarget`),
+the PGM rule-maintenance scoping check (TM-3), and identity-access's own
+`programAssignment` validation (both sides must exist; the PM side must hold
+the project-manager role).
+
+**Audit helper for config CRUD (TM-5 / m-1657 — pinned):** rule and template
+CRUD write one audit entry **in the same DSQL transaction** as the mutation
+— `write_audit_entry(conn, action, target, outcome, caller)`-style (the
+delivered identity-access `assignments.py` pattern; the platform audit table
+`identity_audit_entry` that the shared policy helper already writes from
+every component, so the project-management DSQL role's INSERT grant exists
+delivered). Actions: `rule.create` / `rule.update` / `rule.delete` /
+`template.create` / `template.update` / `template.delete`, target = the
+resource id; build lifts `write_audit_entry` into `galaxy_common` (or
+re-implements the identical insert — the table and grant are delivered). The
+full entity audit trail (field-level, every entity) remains #18's scope; this
+pins the cheap "who changed which rule/template and when" record now.
 
 **Py-common policy change (HLD question 7):** `galaxy_common.policy.authorize`
 gains, **only when the caller's verified roles contain `programManager`**:
@@ -1535,6 +1601,34 @@ or keep the gate banner); no new channel for readiness (the gate clears from
 the checklist event + refetch — HLD Risk). Live indicator + stale banner on
 disconnect (delivered requirement); fallback poll never faster than 30 s.
 
+**Subscription-side authentication (TM-1 / m-1653 — pinned; this change
+lands the AppSync wiring for project-management events):** the shared AppSync
+Events **API key is publish-side only** (the Lambda bridge publishing from
+the consumer queue) and is **never embedded in the frontend or accepted from
+a browser**. Every browser subscription goes through the AppSync Events
+**Lambda authorizer**, which:
+
+1. requires a valid **Cognito JWT** on the subscription connection (missing/
+   expired/tampered token → connection refused — no anonymous subscribe);
+2. on `/users/{userId}/*` channels, enforces **token `sub` == path
+   `{userId}`** (any other subscriber — including the very user subscribing
+   to someone else's channel — is refused; this closes the cross-user leak
+   class pinned by notification-service TM-6: actor ids, project ids, task
+   ids and states in the payloads);
+3. on `/projects/{projectId}` channels (delivered channel, new event types),
+   enforces the subscriber's **assigned-customer coverage of the project's
+   customer** via the same decision-time DSQL read the policy helper uses
+   (a PGM's coverage is its supervised union; admins pass; an unassigned or
+   unassigned-customer project's channel is refused for everyone outside the
+   project's scoped holders).
+
+**Build-task note (tasks.md must carry):** wire the authorizer (per-user
+`sub` == path check + project-customer coverage) as part of the portal's
+AppSync subscription setup — a precondition for the live-update screens, not
+a follow-up. **Test hooks:** cross-user subscription attempt → refused;
+browser presenting the shared API key → refused; valid own-channel
+subscription → receives events (see Test design hooks).
+
 **`data-testid` conventions (question 9):** `queue-row-{projectId}`,
 `queue-claim-{projectId}`, `followups-panel-{projects|tasks|checklistItems}`,
 `followup-overdue-{taskId}`, `oversight-row-{projectId}`, `overdue-row-{taskId}`,
@@ -1578,6 +1672,30 @@ the security reviewer's STRIDE model).** Policy-store additions, all
   (owner-or-supervisor-or-admin); commands on an **unassigned** project
   (claim, first assign from the queue) authorize against `UnassignedQueue` —
   the handler picks the resource from the loaded row's owner.
+- **New resource type `ProjectAssignmentRule`** (+ its collection) with the
+  rule-CRUD permit shape (**TM-3 / m-1655**): admins ride the delivered
+  `adminFullAccess` blanket; a program manager gets an **additive permit** on
+  `manageProjectAssignment` for this resource type, permitted only when
+  `principal.roles.contains("programManager") &&
+  context.assignedCustomers.contains(context.targetCustomer) &&
+  context.supervisedPMs.contains(context.targetUserId)` — the handler passes
+  the rule row's `customer_external_id` and `targetUserId` as context, and
+  the PGM's `assignedCustomers` is exactly its supervised PMs' customer union
+  (the py-common resolution above), so a PGM can only create/update/delete
+  rules for customers its supervised PMs cover and only toward supervised PMs
+  (a dual-roled PGM cannot target itself unless an admin supervises it).
+  Out-of-scope PGM rule CRUD → **403** before any write. This is an
+  additive policy-store permit within the ADR-0024 mechanism (the ADR already
+  introduces resource types and the single `manageProjectAssignment`
+  action); no ADR edit is required.
+- **Ownership never outruns customer scope (TM-2 / m-1654 — OPTION A):** the
+  claim/assign/transfer/rule target-coverage guard (Workflows › envelope step
+  6; 400 `InvalidTarget`) keeps every new owner inside the delivered
+  `assignedCustomers` read/manage scoping — no dead-end owners, no
+  arbitrary-customer capture. OPTION B (ownership as an access key — an
+  ADR-0024 boundary change) was considered and rejected for this change; if
+  product later wants owners to see projects their customer assignments do
+  not cover, that is a solution-architect ADR amendment, not a handler tweak.
 - **`internalReadOnly` — deny by absence (ADR-0024 decision 6):** one permit
   grants the role the delivered read actions (`readProjectData` and the read
   family) for **any** customer (no `assignedCustomers` condition — the role
@@ -1625,8 +1743,17 @@ callback authentication is introduced.
 **Audit:** supervision changes are audited through the delivered
 identity-access audit (`write_audit_entry`, same transaction); ownership /
 task-action / checklist changes ride this change's append-only history tables
-(+ the delivered per-item Cedar deny audit); the full entity audit trail
-remains #18's scope.
+(+ the delivered per-item Cedar deny audit). **Rule and checklist-template
+CRUD are audited too (TM-5 / m-1657 — pinned, not deferred):** each mutation
+writes one `identity_audit_entry` row **in the same transaction**
+(`rule.create/update/delete`, `template.create/update/delete`, target = the
+resource id — the delivered `assignments.py` pattern; the platform audit
+table and the component's INSERT grant are delivered, since the shared policy
+helper already writes there from every component; build lifts the helper into
+`galaxy_common` per Handlers › Audit helper). Rule/template edits silently
+redirect all future assignments and gate contents, so "who changed which
+config and when" is a decision-time record, not a #18 future. The full
+entity audit trail (field-level, every entity) remains #18's scope.
 
 ### Configuration
 
@@ -1667,9 +1794,9 @@ TMF `Error` (`code` + `reason` non-empty; delivered `TmfApiError` kinds map
 | Status | `reason` | Raised by | Notes |
 |---|---|---|---|
 | 400 | `InvalidInput` | malformed/unknown fields; bypass **without** reason (message names `reason`); missing `Idempotency-Key` (`MissingIdempotencyKey`, delivered) | nothing stored |
-| 400 | `InvalidTarget` | assign/transfer target is deactivated or not an active project manager; task-transfer target not an active user | owner unchanged |
+| 400 | `InvalidTarget` | assign/transfer target is deactivated, not an active project manager, **or does not hold a customer assignment covering the project's customer (TM-2)**; claim refused when the **caller** does not cover the project's customer; task-transfer target not an active user | owner unchanged |
 | 401 | `Unauthorized` | missing/expired/tampered token (delivered reasons) | no data disclosed |
-| 403 | `Forbidden` | policy denial: queue without PM/PGM/admin role; out-of-scope assign/transfer/task action/checklist completion; `internalReadOnly` on **any** mutation; rule/programAssignment maintenance without admin/PGM | no item data; audited |
+| 403 | `Forbidden` | policy denial: queue without PM/PGM/admin role; out-of-scope assign/transfer/task action/checklist completion; `internalReadOnly` on **any** mutation; rule/programAssignment maintenance without admin/PGM; **PGM rule CRUD outside its supervised-coverage customers / supervised-PM targets (TM-3)** | no item data; audited |
 | 404 | `NotFound` | unknown project/task/checklist/item/rule/acceptance id | delivered |
 | 409 | `AlreadyClaimed` | claim lost the OCC race (re-evaluated after retry: owner is set) | the exactly-one-winner loser path |
 | 409 | `StateConflict` | assign/transfer re-evaluation after retries finds a conflicting state; task recall/bypass on a final state (`TaskFinalState` carried as this reason's message detail — contract names `TaskFinalState` for the task endpoints) | resource unchanged |
@@ -1689,6 +1816,16 @@ project stays unassigned (fail safe — creation must not break, D3). #16's
 **gate refusal** (fail closed — an unsatisfied/unknown document requirement
 must never pass the gate). No downstream error ever surfaces with vendor
 detail — TMF shapes only.
+
+**Existence-oracle note (TM-4 / m-1656 — accepted, recorded):** the command
+envelope loads the target row (404) before the Cedar decision (403), because
+the decision context **is** the row's customer/owner; a 404-vs-403 therefore
+distinguishes existence for an unauthorized probe. Accepted: the delivered
+per-item pattern does the same, UUIDs are unguessable, and the unassigned
+queue already discloses unassigned project ids to every scoped queue holder
+(S3 of the threat model). Aligning would require context-free collection
+decisions the owner-scoped permits cannot make — recorded in Workflows ›
+envelope step 3 so the residual is a decision, not an oversight.
 
 ### Test design hooks
 
@@ -1710,9 +1847,32 @@ the tests require:
   clears; optional item open → gate passes; closed-project mutation → 409 on
   **every** mutation endpoint (parameterized test); acceptance alter/delete →
   409 `ImmutableRecord`; acceptance retrievable **after** closure.
-- **Rule fail-safe:** no-match / deactivated-target / (fault-injected) DSQL
-  error each leave the project unassigned with the `assignment_rule_skipped`
-  metric emitted and creation committed (the consumer acks).
+- **Rule fail-safe:** no-match / deactivated-target / **target-not-covering
+  the rule's customer (TM-2)** / (fault-injected) DSQL error each leave the
+  project unassigned with the `assignment_rule_skipped` metric emitted
+  (dimensions incl. `targetNotCovering`) and creation committed (the
+  consumer acks).
+- **Target coverage (TM-2):** a PM claiming / being assigned / being
+  transferred a project for a customer they are **not** assigned to → 400
+  `InvalidTarget`, owner unchanged; the same PM **with** the customer
+  assignment → 200. Parameterized over claim (caller coverage), assign /
+  transfer (target coverage) and the rule path (evaluation-time skip).
+- **PGM rule-maintenance scoping (TM-3):** a PGM creating/updating/deleting a
+  rule for a customer outside its supervised PMs' coverage → **403** (no
+  write); a PGM targeting a PM it does not supervise (incl. **itself** when
+  not supervised) → **403**; in-scope customer + supervised-PM target → 201 /
+  200 / 204; admin unscoped → always allowed. Tested against **real Cedar**
+  (the new `ProjectAssignmentRule` permit).
+- **AppSync subscription auth (TM-1):** a browser subscription presenting the
+  shared events API key → refused; a subscription to `/users/{otherUserId}/followups`
+  with a valid token whose `sub` ≠ path userId → refused; the owner's own
+  channel subscription → receives events; a `/projects/{projectId}`
+  subscription for a customer the subscriber does not cover (PGM union
+  applied) → refused. (Authorizer unit tests + a portal e2e against the dev
+  environment.)
+- **Config-CRUD audit (TM-5):** every rule/template create/update/delete
+  writes one `identity_audit_entry` row in the same transaction (action +
+  target + actor asserted); a rejected rule mutation writes none.
 - **Scoping:** overdue + follow-ups per role (PM own-projects, PGM supervised,
   admin all, read-only read-all) — one parameterized matrix; the read-only
   refusal matrix (every mutating endpoint → 403) mirrors the spec scenarios.
@@ -1731,6 +1891,19 @@ the tests require:
   action, checklist completion), recall's single-event payload (owner null +
   status open), and "rejected command publishes nothing" (outbox empty after
   every 400/403/409 path).
+
+### Threat-model remediation (TM-1…TM-5, factory/threat-model.md)
+
+The security review returned CHANGES_REQUESTED (3 major + 2 minor). All five
+are fixed in this design; the factory re-runs the threat model (cycle 1 of 2):
+
+| Finding | Board | Fix (design record) |
+|---|---|---|
+| **TM-1** per-user AppSync channel had no pinned subscription-side auth (cross-user leak, notification-service TM-6 class) | m-1653 | UI › Live updates › **Subscription-side authentication**: shared events API key is **publish-side (Lambda) only**, never in the frontend; every browser subscription passes the AppSync Events **Lambda authorizer** — valid Cognito JWT, `/users/{userId}/*` enforces **token `sub` == path userId**, `/projects/{projectId}` enforces the subscriber's assigned-customer coverage (PGM union; admins pass). Build-task note + test hooks added. |
+| **TM-2** ownership could outrun `assignedCustomers` scoping — a claim/assign/rule target need not cover the project's customer → dead-end owner + capture vector | m-1654 | **OPTION A pinned** (Workflows › envelope step 6; Security; Error model; Handlers › directory helper `covers_customer`): claim validates the **caller**, assign/transfer the **target**, rule evaluation the **target** — must hold a customer assignment covering the project's customer, else **400 `InvalidTarget`** (rule path: fail-safe skip, metric dimension `targetNotCovering`). OPTION B (ownership as an access key) rejected — an ADR-0024 boundary change needing solution-architect sign-off; recorded so a future product ask routes there. |
+| **TM-3** PGM rule maintenance unscoped (could steer ANY customer's future assignments, incl. to itself) | m-1655 | **Scoping pinned** (Workflows › Rule maintenance scoping; Security › Cedar; HLD D3 amendment; contract rule-CRUD descriptions): PGM may create/update/delete only rules for customers covered by its **supervised PMs' assignments** toward **supervised-PM** targets (new additive `ProjectAssignmentRule` Cedar permit with `assignedCustomers.contains(targetCustomer) && supervisedPMs.contains(targetUserId)`; admin unscoped via the blanket). Out-of-scope → **403** before any write. Test hook: real-Cedar scoping matrix. |
+| **TM-4** 404-before-403 existence oracle on command endpoints | m-1656 | **Accepted + recorded** (Workflows › envelope step 3; Error model › Existence-oracle note): the load necessarily precedes the decision (the context **is** the row); delivered per-item pattern; UUIDs unguessable; queue ids already disclosed to scoped holders. Aligning would force context-free collection decisions the owner-scoped permits cannot make. |
+| **TM-5** rule/template CRUD "audited" claim had no pinned mechanism | m-1657 | **Pinned** (Handlers › Audit helper; Security › Audit): every rule/template create/update/delete writes one `identity_audit_entry` row **in the same transaction** (`rule.*` / `template.*` actions, target = resource id; delivered assignments.py pattern; the platform table + the component's INSERT grant are delivered — policy helper writes there from every component; build lifts the helper into `galaxy_common`). Full entity audit trail stays #18. Test hook added. |
 
 ### HLD questions resolved (1–11)
 

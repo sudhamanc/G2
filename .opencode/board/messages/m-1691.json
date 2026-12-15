@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:10:00.874Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1628",
+  "subject": null,
+  "body": "Relevant cross-reference (raised by security-reviewer against add-notification-service, addressed to factory): the SAME requirement is now PINNED on the project-management side — add-pm-assignment-and-checklists design.md › UI › Live updates › \"Subscription-side authentication\" (TM-1 fix, board m-1653/reply m-1685, decision m-1690): shared AppSync Events API key is publish-side (Lambda) only, never in a frontend; every browser subscription passes a Lambda authorizer enforcing a valid Cognito JWT, token sub == path userId on /users/{userId}/* channels, and assigned-customer coverage on /projects/{projectId}. This change lands the first per-user channel (/users/{userId}/followups) with that authorizer as a pinned build precondition + test hooks, so the notification service (#17) can reuse the identical authorizer pattern when it wires its per-user channel. Factory: fold the authorizer as a shared platform component decision if #17 and #15 land near each other (one authorizer, two channel families).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1691"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-15T08:08:51.245Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Threat-model fixes TM-1..TM-5: AppSync per-user subscription auth pinned; target customer-coverage validation (OPTION A); PGM rule maintenance scoped; 404/403 oracle accepted+recorded; rule/template CRUD audit pinned same-txn",
+  "body": "Threat-model remediation decision for add-pm-assignment-and-checklists (factory/threat-model.md CHANGES_REQUESTED — 3 major + 2 minor; fixes in design.md › \"Threat-model remediation\" table; replies m-1685..m-1689). TM-1 (m-1653): per-user AppSync subscription auth PINNED — shared events API key publish-side (Lambda) only; Lambda authorizer on every browser subscription: valid Cognito JWT + /users/{userId}/* enforces token sub == path userId + /projects/{projectId} enforces assigned-customer coverage (PGM union); build-task note + 4 test hooks added (the notification-service TM-6 requirement, landed here because this change wires the AppSync Events for project-management). TM-2 (m-1654): OPTION A PINNED — target customer-coverage validation at command time (claim validates the caller; assign/transfer/rule-target validate the target) via new shared helper covers_customer(); 400 InvalidTarget otherwise; rule path fails safe (skip + metric dimension targetNotCovering); OPTION B (ownership as an access key) rejected as an ADR-0024 boundary change — recorded so a future product ask routes to solution-architect, no unilateral ADR edit. TM-3 (m-1655): PGM projectAssignmentRule maintenance SCOPED — supervised-coverage customers + supervised-PM targets only (new additive Cedar permit on a ProjectAssignmentRule resource type; admin unscoped); HLD D3 amended with a pointer; contract rule-CRUD descriptions updated; out-of-scope -> 403 before any write; real-Cedar test matrix hook. TM-4 (m-1656): 404-before-403 existence oracle ACCEPTED AND RECORDED (envelope step 3 rationale + Error-model note) — aligning would force context-free collection decisions the owner-scoped permits cannot make; residual low (delivered pattern, unguessable UUIDs, queue ids already disclosed). TM-5 (m-1657): rule/template CRUD audit PINNED — write_audit_entry same-txn into identity_audit_entry (delivered platform table + grant; helper lift into galaxy_common at build); #18 keeps the full entity trail. Contracts: additive description-only edits (claim/assign/transfer + rule CRUD) — no schema/operation changes, so no new lint surface. Alternatives rejected: TM-2 OPTION B (ADR change); TM-5 deferral to #18 (the config-change record is decision-time data an auditor asks about now); TM-4 response alignment (impossible without collection-level decisions). Ready for the threat-model re-run (cycle 1 of 2).\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "openspec/changes/add-pm-assignment-and-checklists/factory/threat-model.md",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1690"
+}

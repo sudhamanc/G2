@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:03:52.437Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1653",
+  "subject": null,
+  "body": "FIXED (design.md › UI › Live updates › \"Subscription-side authentication\", new). Pinned: the shared AppSync Events API key is publish-side (Lambda bridge) ONLY and never embedded in the frontend; every browser subscription passes the AppSync Events Lambda authorizer which (1) requires a valid Cognito JWT (no anonymous subscribe), (2) on /users/{userId}/* enforces token sub == path userId (any other subscriber refused — closes the notification-service TM-6 leak class), (3) on /projects/{projectId} enforces the subscriber's assigned-customer coverage of the project's customer (decision-time DSQL read; PGM union; admins pass). Added a BUILD-TASK NOTE (the authorizer wiring is a precondition for the live-update screens, must appear in tasks.md) and four TEST HOOKS (cross-user subscription refused; shared-key-from-browser refused; own-channel receives events; uncovered-project channel refused). Also added to Security › B5/B6 coverage via the UI section. Raiser: verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1685"
+}

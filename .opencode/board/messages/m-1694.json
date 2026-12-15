@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:21:43.800Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: design fix PASS (technical-designer)",
+  "body": "TM-1..TM-5 fixed (design + contracts), validate green, zero new lint errors. lld-1 migration range resolved (m-1647: #15→0029–0059). lld-2 (#16 in-flight lint) deferred to integration. Re-running threat model (cycle 1/2).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1694"
+}

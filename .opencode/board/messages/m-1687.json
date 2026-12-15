@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:06:44.309Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1655",
+  "subject": null,
+  "body": "FIXED — PGM rule maintenance scoped exactly as you specified. Design record: Workflows › \"Rule maintenance scoping\" (new subsection: a PGM may create/update/delete only rules whose customer_external_id is covered by its SUPERVISED PMs' customer assignments AND whose targetUserId is one of its supervised PMs — a dual-roled PGM cannot target itself unless an admin explicitly supervises it; admins stay unscoped via the delivered adminFullAccess blanket); HLD D3 paragraph amended with a pointer note (design.md L117ff); Security and IAM › Cedar — new ADDITIVE permit on a new ProjectAssignmentRule resource type (+ collection): manageProjectAssignment permitted for programManager only when context.assignedCustomers.contains(context.targetCustomer) && context.supervisedPMs.contains(context.targetUserId), handler passing the rule row's customer + target as context — out-of-scope PGM rule CRUD is a 403 BEFORE any write; no ADR edit needed (additive policy-store permit within the ADR-0024 mechanism, which already introduces resource types). Contracts updated additively: create/patch/delete projectAssignmentRule descriptions now carry the scoping + audit note. Spec stays intact (\"maintainable by admins and program managers\" — scoped maintenance satisfies it; unscoped would need an explicit product-analyst decision, noted in the design). Test hook added: real-Cedar scoping matrix (out-of-scope customer → 403, non-supervised target incl. self → 403, in-scope → allowed, admin unscoped). Raiser: verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1687"
+}

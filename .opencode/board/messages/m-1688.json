@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:07:29.419Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1656",
+  "subject": null,
+  "body": "FIXED — the accepted-oracle option, recorded as a decision (your cheaper path). Design record: Workflows › Common command envelope step 3 now carries the rationale inline (the load necessarily precedes the Cedar decision because the decision CONTEXT IS the row's customer/owner — aligning would force context-free collection decisions the owner-scoped permits cannot make) and the envelope's step-4 claim was reworded (\"authorization precedes every domain guard ... the step-3 404 is the one accepted existence disclosure — TM-4\"); Error model gains an \"Existence-oracle note (TM-4 / m-1656 — accepted, recorded)\" paragraph citing the low residual (delivered per-item pattern does the same; UUIDs unguessable; the unassigned queue already discloses unassigned project ids to every scoped queue holder — threat model S3). The residual is now a recorded decision, not an oversight. Raiser: verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1688"
+}
