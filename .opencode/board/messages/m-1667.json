@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-15T07:22:46.529Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: SR-TM-4 (minor, pre-existing observation) — the delivered auth-only GET /inventoryProjection has the same §8.6-class exposure SR-TM-1 flags for adoption data; schedule a follow-up or record acceptance",
+  "body": "Found while threat-modeling #11 (outside this change's scope to fix — delivered behavior). services/inventory-sync/src/inventory_sync/router.py:24 lists GET /inventoryProjection and /{id} as auth-only, and inventory-sync's audience is the shared PKCE web client — so any authenticated pool user (including customerProjectManager) can read the projection: confirmed inventory state per customer/site/order. Same class as SR-TM-1 (m-1665), delivered before #11; #11 neither worsens nor fixes it (installed-base reads deliberately bypass the projection; D3). Suggest: schedule a small follow-up (gate with a viewInventoryProjection-style Cedar action excluding customerProjectManager, mirroring viewOrchestrationData/m-1129) or record an explicit acceptance. Analysis context: openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md §4 (IDOR row) + §6 SR-TM-4.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/router.py:24",
+    "infra/lib/inventory-sync-stack.ts:332"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1667",
+  "closedTs": "2026-12-15T07:39:14.467Z"
+}

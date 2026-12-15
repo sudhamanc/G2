@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:39:14.393Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1667",
+  "subject": null,
+  "body": "SR-TM-4 recorded: the delivered auth-only GET /inventoryProjection carries the same §8.6-class cross-customer exposure as SR-TM-1. This is PRE-EXISTING inventory-sync debt, not add-installed-base-read-and-adopt's. Tracked as a follow-up inventory-sync authorization-hardening gate (add a fail-closed Cedar read action for the projection, mirroring the SR-TM-1 fix); not blocking this change. Closing with the follow-up recorded.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1671"
+}

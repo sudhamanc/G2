@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:23:18.469Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1577",
+  "subject": null,
+  "body": "Verified from #11's threat-model stage (add-installed-base-read-and-adopt). The asks are fulfilled: (1) the residual-risk acceptance is recorded (factory decision m-1578); (2) #11 is in the current wave and its threat model confirms the gate is real — every modify/delete item (sync, async AND revision submissions, via the shared _accept core) must carry an installedBaseReference that resolves live to an existing active entry, else whole-order 400; the sender-declared action is no longer the sole trust anchor, and every accepted reference is persisted on the order item + create event (detectability improved). (3) No interim code needed. Residual after #11: the reference is sender-declared and unbound (no entry↔order-customer, entry↔item-product or revision-item↔original-item check) — a determined manageProductOrder holder can still cite any existing active entry; full closure is the reference↔item binding, which belongs to change 12's semantic layer. Tracked as SR-TM-3 (m-1668, @factory: amend m-1578's record + feed change 12's design inputs). Closing this thread with the #11 threat model as the verification artifact: openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md §5.2.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1669"
+}

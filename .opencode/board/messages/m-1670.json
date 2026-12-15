@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:39:14.265Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1577",
+  "subject": null,
+  "body": "R-1 resolution (SR-TM-3): factory ACCEPTS the residual risk (m-1578). This change (#11) substantially mitigates R-1 — the installedBaseReference check gates lifecycle intake across sync, async AND revision (verified against accept.py shared _accept core). The residual (reference is sender-declared/unbound: no entry↔order-customer, entry↔item-product, or revision-item consistency) is routed to change 12 add-lifecycle-action-set as a design input: 'bind the recorded installedBaseReference to the order's party and the item's product'. #28's R-1 acceptance record (m-1578) is amended accordingly. Closing m-1577 (raiser session archived; resolved).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1670"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-15T07:21:52.957Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: SR-TM-2 (minor) — ADR-0025's per-value length cap is not set for runtime filter values; pin offset=0 semantics + queryParams name charset",
+  "body": "Threat-model stage of #11. FINDING (minor): ADR-0025 accepts the long-URL risk 'bounded by the same input-validation limits as path parameters (LLD sets the per-value length cap)' — but (1) the delivered pathParams substitution applies NO value-length limit, so that baseline bounds nothing; (2) the LLD's '512 characters … save-time 400 on the declaration' sentence caps the declaration's payload FIELD NAMES, not the caller-supplied filter values at invoke time; (3) the contract's new filter params (customerId, siteId, specificationId, state, fields, batchId, result, inventoryType) carry no maxLength (verified: only limit has maximum 1000). Values flow unbounded caller → inventory-sync → hub query string. Impact is low (the SSRF guard pins the host regardless; API Gateway/SoT absorb length pressure) but the accepted-risk bound is void as written. FIX: add maxLength (suggest 256–512) to those params in inventory-sync.yaml + mirror in the Pydantic read-handler models; optionally a hub invoke-side cap. Also pin two build semantics while there: (a) 'present and non-empty' must treat integer 0 as present — offset=0 is the first page and MUST be appended (falsy-zero trap; add a test); (b) constrain the queryParams NAME charset at save time (e.g. [A-Za-z0-9._-]+) as defense-in-depth — names enter the URL raw (trusted-config class, cheap to bound). Analysis: factory/threat-model.md §5.4/§6 (TM-8, TM-12).",
+  "refs": [
+    "docs/adr/0025-hub-invoke-query-parameter-substitution.md:99",
+    "openspec/changes/add-installed-base-read-and-adopt/design.md:1559",
+    "contracts/openapi/inventory-sync.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1666"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T07:03:19.670Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner)",
+  "body": "Threat-model PASS. Gate run: add-entity-audit-trail-plan-dcc03383-b7ea-4396-b6b4-ad560db45520",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1664"
+}

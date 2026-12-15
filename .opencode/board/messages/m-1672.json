@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T07:39:14.561Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model CHANGES_REQUESTED (security-reviewer)",
+  "body": "1 major (SR-TM-1 adoption-family auth-only cross-customer leak) + SR-TM-2 minor → technical-designer; SR-TM-3/SR-TM-4 factory items closed (m-1577 R-1→#12, m-1667 inventoryProjection follow-up). Re-run threat model after fix (cycle 1/2).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1672"
+}

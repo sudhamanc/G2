@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-15T07:21:00.736Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: SR-TM-1 (major) — adoption batch/entry reads are auth-only: any pool user, incl. customer PMs, can enumerate cross-customer adoption data",
+  "body": "Threat-model stage of add-installed-base-read-and-adopt (#11). FINDING (major, design-level): the design/contract pin GET /adoptionBatch(+/{id}), GET /adoptionEntry(+/{id}) as 'Authentication only' (design.md Handlers row: 'batch/entry reads (auth only)'). inventory-sync's audience is the SHARED PKCE web client (infra/lib/inventory-sync-stack.ts:332) and the single WebClient in identity-stack serves both Studio and Project Portal users, with customerProjectManager in the same pool — so any authenticated pool user, including a customer PM, can enumerate every adoption batch and entry: customer ids, site ids and the full inventory payloads of other customers' estates. This violates AGENTS.md §8.6 (PM sees only assigned customers), contradicts the change's own D3 rationale (installed-base reads are Cedar-gated via readInstalledBase precisely because auth-only reads are too weak — same data class), and runs against the explicit platform precedent viewOrchestrationData (m-1129/TM-ORCH-01, identity-stack.ts:1012-1015: reads gated and deliberately NOT granted to customerProjectManager — 'token-only reads would expose every customer's plans to any authenticated caller'). FIX (either): (a) add a fourth fail-closed Cedar action for the adoption family reads (e.g. viewAdoptionBatch on AdoptionBatch/AdoptionEntry, granted to order-operations/integration/admin Users, never customerProjectManager; the pinned product-ordering client is not needed for batch reads), update the contract descriptions and the build-stage Cedar verification list; or (b) record an explicit board acceptance of auth-only with the precedent rebutted — do not leave the asymmetry implicit. (a) is the consistent choice. Full analysis: openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md §5.1/§6 (TM-3).",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/design.md",
+    "contracts/openapi/inventory-sync.yaml",
+    "infra/lib/inventory-sync-stack.ts:332",
+    "infra/lib/identity-stack.ts:1012"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1665"
+}
