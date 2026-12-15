@@ -18,8 +18,9 @@
   "stage": "lld",
   "severity": "minor",
   "owner": "product-analyst",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1557"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1557",
+  "closedTs": "2026-12-15T07:03:19.268Z"
 }

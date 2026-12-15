@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T06:57:08.120Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: design fix (technical-designer) — threat-model CHANGES_REQUESTED",
+  "body": "Fix TM-1..TM-5 in design.md + contract; then re-run threat model. Gate run: add-pm-assignment-and-checklists-lld-fix-b4847e48-1310-49cc-8ee9-8d1b476b8ebb",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1661"
+}

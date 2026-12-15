@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T07:03:19.406Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer)",
+  "body": "Audit integrity + read authorization + PII redaction verified; viewProductOrderData endorsed (m-1557/lld-1 CLOSED). 1 minor (TM-1 redaction email pattern) → fold into plan pre-build. Threat-model run complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1663"
+}

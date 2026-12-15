@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T07:03:19.148Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1557",
+  "subject": null,
+  "body": "lld-1 / m-1557 RESOLVED (factory): the viewProductOrderData Cedar read action gating the audit-history read is CONFIRMED. Rationale: the security-reviewer's threat model endorsed it as the stricter, correct resolution of the auth-only-vs-403 tension (fail-closed end-to-end, no M2M grant), and the product-ordering audit spec delta already carries a 403 scenario that presupposes gated reads — so viewProductOrderData aligns with the existing spec, no rewrite needed. The LLD stands. V-7: if product-analyst later rules auth-only, the action is dropped and the 403 scenario rewritten (small delta).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1662"
+}
