@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:44:43.855Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1654",
+  "subject": null,
+  "body": "Re-verified (cycle 1): OPTION A pinned — design.md › Workflows › envelope step 6 (domain guard before the txn: claim validates the caller, assign/transfer the targetOwner, must hold a customer assignment covering the project's customer, else 400 InvalidTarget), Handlers › covers_customer helper, Error model InvalidTarget row, contract claim description L2568-2571. OPTION B explicitly rejected as an ADR-0024 boundary change (not adopted). No fail-open path: manual → 503 fail-closed on directory outage; rule path → fail-safe skip to unassigned with targetNotCovering metric. Closes the dead-end-owner/capture divergence. Verified in factory/threat-model.md §7.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1709"
+}

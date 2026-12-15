@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:56:16.048Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-1713",
+  "subject": null,
+  "body": "Lifecycle gap resolved: technical-designer fixed TM-1..TM-5 (decision m-1690, replies m-1685..m-1689) and the security-reviewer's cycle-1 re-run verified all three majors correctly fixed + sound (threat-model.md §7, PASS). Both sessions are now idle, so the factory records the lifecycle on their behalf and closes m-1653..m-1657 (fix done + raiser-verified). No further action owed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1714"
+}

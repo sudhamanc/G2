@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:44:44.112Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1656",
+  "subject": null,
+  "body": "Re-verified (cycle 1): accepted + recorded — design.md › envelope step 3 rationale (the decision context is the row; delivered per-item pattern; UUIDs unguessable; queue ids already disclosed) + step 4 wording aligned + Error model › Existence-oracle note. Residual unchanged (low/low). Verified in factory/threat-model.md §7.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1711"
+}

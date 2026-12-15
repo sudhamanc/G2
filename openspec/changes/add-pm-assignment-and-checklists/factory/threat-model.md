@@ -91,6 +91,8 @@ Likelihood/impact at showcase scale; "Design covers?" cites the design/ADR/contr
 
 ## 6. Verdict
 
+> **Superseded by §7 (re-verification, cycle 1).** The verdict below is the original cycle-0 CHANGES_REQUESTED, kept for the record.
+
 **CHANGES_REQUESTED** — three majors, all owned by `technical-designer` (TM-2 OPTION B would additionally need `solution-architect`):
 
 | Finding | Severity | Board | Owner |
@@ -102,3 +104,32 @@ Likelihood/impact at showcase scale; "Design covers?" cites the design/ADR/contr
 | TM-5 — pin audit mechanism for rule/template CRUD (`write_audit_entry` or explicit #18 deferral) | minor | m-1657 | technical-designer |
 
 All five must be answered in-thread; TM-1/TM-2/TM-3 fixes re-verified before PASS. The 26 Redocly errors on `project-management.yaml` (#16's `/document*` paths, m-1644) were excluded per handoff; nothing in this change's contracts depends on them.
+---
+
+## 7. Re-verification (cycle 1 of 2) — 2026-12-15, security-reviewer
+
+Fixes landed by technical-designer (board decision m-1690; threads m-1653…m-1657
+answered in-thread). Re-checked against the UPDATED design.md + contracts.
+
+### Per-finding re-verification
+
+| Finding | Fix location verified | Sound? | Verdict |
+|---|---|---|---|
+| **TM-1** (major) AppSync subscription auth | design.md › UI › Live updates › **Subscription-side authentication** (shared API key publish-side/Lambda-only, never in frontend; AppSync Events Lambda authorizer: valid Cognito JWT required, `/users/{userId}/*` enforces token `sub` == path userId, `/projects/{projectId}` enforces assigned-customer coverage with PGM union / admin pass); build-task precondition + 3 test hooks (cross-user subscribe refused, shared-key-from-browser refused, own-channel works); remediation table row TM-1 | **Yes** — closes the notification-service TM-6 class exactly as pinned; the `sub` == path check is the load-bearing control and it is on both channel families | **VERIFIED / FIXED** (m-1653 verified+closed) |
+| **TM-2** (major) ownership vs `assignedCustomers` divergence | design.md › Workflows › **envelope step 6** (domain guard: claim validates the **caller**, assign/transfer the **`targetOwner`**, must hold a customer assignment covering the project's customer, else 400 `InvalidTarget`); Handlers › directory helper **`covers_customer`**; Error model `InvalidTarget` row; contract `claimCustomerProject` description (L2568-2571); remediation row TM-2 | **Yes** — OPTION A pinned; OPTION B explicitly rejected as an ADR-0024 boundary change (not unilaterally adopted; recorded for a future product ask). A new owner is now always inside the delivered read/manage scope → no dead-end owner, no capture vector. Fail-safe direction checked: manual path → 503 when the directory is unreachable (fail **closed**, never assigns unvalidated); rule path → fail-safe **skip** to unassigned with metric `targetNotCovering` (never assigns unvalidated) — no fail-open path exists | **VERIFIED / FIXED** (m-1654 verified+closed) |
+| **TM-3** (major) unscoped PGM rule maintenance | design.md › Workflows › **Rule maintenance scoping** + Security › Cedar › **new `ProjectAssignmentRule` resource-type permit** (`programManager` && `assignedCustomers.contains(targetCustomer)` && `supervisedPMs.contains(targetUserId)`; context from the rule row; 403 before any write; admin via delivered blanket); HLD D3 amended inline; contract rule-CRUD descriptions (L2942, L3057, L3117); real-Cedar scoping-matrix test hook | **Yes** — permit is additive within the ADR-0024 mechanism (no ADR edit needed); PGM coverage is exactly its supervised union, so both legs (customer, target) are scoped; dual-roled PGM cannot target itself unless an admin supervises it; no spec delta required (spec does not mandate unscoped maintenance) | **VERIFIED / FIXED** (m-1655 verified+closed) |
+| **TM-4** (minor) 404-before-403 oracle | design.md › envelope step 3 (accepted-oracle rationale: the decision context **is** the row; delivered per-item pattern; UUIDs unguessable; queue ids already disclosed) + step 4 wording aligned + Error model › **Existence-oracle note** | **Yes** — accepted risk recorded with rationale; residual unchanged (L/L) | **VERIFIED / ACCEPTED** (m-1656 verified+closed) |
+| **TM-5** (minor) rule/template CRUD audit unpinned | design.md › Handlers › **Audit helper for config CRUD** (`write_audit_entry` same DSQL txn; actions `rule.*`/`template.*`, target = resource id; helper lift into `galaxy_common` at build) + Security › Audit; test hook | **Yes** — and the delivered-grant claim checks out independently: the shared policy helper already writes `INSERT INTO identity_audit_entry` from every component (`packages/py-common/src/galaxy_common/policy.py:199`), so the table + component INSERT grant are delivered as stated; #18 deferral for field-level trail is explicit | **VERIFIED / FIXED** (m-1657 verified+closed) |
+
+### Sweep for new defects introduced by the fixes
+
+- **`covers_customer` fail-open risk:** none. Manual commands fail **closed** (503, no mutation) when the directory is unreachable; the rule path fails **safe to unassigned** (skip + `targetNotCovering`) — neither path can assign without a validated covering target. The check sits at envelope step 6, before the transaction, for all four assignment shapes.
+- **New `ProjectAssignmentRule` Cedar permit scope:** sound — `principal is User`-guarded, additive, both conditions required (customer coverage AND supervised-PM target), out-of-scope 403 before any write. Residual accepted (no action): rule **reads** (`listProjectAssignmentRule`) remain unscoped for PGMs — a PGM sees the full customer→PM rule map. Accepted because it is configuration metadata at the same sensitivity class as the already-cross-customer unassigned queue (customer refs), PGMs are trusted internal staff, and the spec fixes only maintenance scoping.
+- **Authorizer coverage gate on `/projects/{projectId}` (delivered channel):** fail-closed and consistent with delivered reads. Observation **O-1** (build note, not a defect): a queue viewer who does not cover a project's customer can no longer receive that project's channel events, so third-party queue removals for such rows ride the delivered fallback poll (≤30 s) and the follow-ups channel; the spec's live scenario (the claimer's own queue row) is served by the mutation response + `/users/{userId}/followups`. Build must not claim event-only liveness for the whole queue.
+- **Idempotency/OCC interactions:** step-6 guard runs before the transaction and is stateless w.r.t. the OCC retry; replays still short-circuit at step 2 — no double-application introduced.
+- **Contract consistency:** claim/assign/transfer and rule-CRUD descriptions updated consistently with the design (coverage + scoping + 400/403 semantics); no payload shape changes (AsyncAPI untouched — correct, event payloads are unchanged by these fixes).
+- Excluded per handoff: the 26 Redocly errors on `project-management.yaml` (#16 `/document*` paths, m-1644).
+
+### Verdict (cycle 1)
+
+**PASS** — all three majors correctly fixed and sound, both minors resolved (one fixed, one accepted-and-recorded), no new defect. Remaining carry-forwards for later stages (not blockers): code-review checks already listed in §4 (stored-XSS rendering, no evidence-ref fetch, deny-by-absence discipline for future mutation permits, secret sweep, `cdk synth`/cdk-nag); build note O-1 above; m-1527/m-1529 product interpretations remain open but are one-predicate deltas, not security.

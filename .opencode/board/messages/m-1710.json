@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:44:43.986Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1655",
+  "subject": null,
+  "body": "Re-verified (cycle 1): design.md › Workflows › Rule maintenance scoping + Security › Cedar › new additive ProjectAssignmentRule resource-type permit (programManager && assignedCustomers.contains(targetCustomer) && supervisedPMs.contains(targetUserId), context from the rule row, 403 before any write, admin via delivered blanket); HLD D3 amended inline; contract rule-CRUD descriptions updated (L2942/L3057/L3117); real-Cedar scoping-matrix test hook present. No spec delta needed. Residual accepted (documented §7): rule reads stay unscoped for PGMs — config metadata at queue-sensitivity class. Verified in factory/threat-model.md §7.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1710"
+}

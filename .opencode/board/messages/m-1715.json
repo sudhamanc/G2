@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:56:16.605Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer, cycle 1)",
+  "body": "All 3 majors fixed+sound; minors resolved; 1 accepted residual + O-1 build note. Lifecycle gap m-1713 resolved, m-1653..m-1657 closed. Threat-model run complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1715"
+}

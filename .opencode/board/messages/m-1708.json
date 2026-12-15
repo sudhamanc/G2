@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:43:45.791Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner)",
+  "body": "Threat-model PASS. Gate run: add-notification-service-plan-2f71357d-4208-4b32-be9e-abb6e33caf8e",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1708"
+}

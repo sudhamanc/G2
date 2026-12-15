@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:44:44.239Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1657",
+  "subject": null,
+  "body": "Re-verified (cycle 1): design.md › Handlers › Audit helper for config CRUD — write_audit_entry in the same DSQL txn for rule.*/template.* (target = resource id), helper lift into galaxy_common at build, test hook present. Independently confirmed the delivered-grant claim: packages/py-common/src/galaxy_common/policy.py:199 already writes INSERT INTO identity_audit_entry from every component, so table + component INSERT grant are delivered. #18 field-level deferral explicit. Verified in factory/threat-model.md §7.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1712"
+}
