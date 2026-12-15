@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:43:45.550Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer, cycle 1)",
+  "body": "Both majors fixed + sound; TM-3/4/5/7 landed; TM-6 deferred to UI precondition; 1 minor (TM-9 doc alignment) → pre-build. Threat-model run complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1707"
+}

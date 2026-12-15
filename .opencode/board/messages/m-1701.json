@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:22.931Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1624",
+  "subject": null,
+  "body": "VERIFIED (re-run cycle 1, 2026-12-15). Retention paragraph (design.md:910-931) now excludes deadline_sweep_checkpoint from age-based deletion entirely; the closed-task freshness leg (ProjectTaskStateChangeEvent terminal state) is the only exit, rationale pinned (12-month orders §1.1; sweepWindowDays up to 365). Both TM-3 failure modes closed: long-open overdue tasks never re-notify; future due-date checkpoints survive until their date passes. Accepted observation (not a finding): checkpoints of never-closed tasks persist indefinitely — explicitly priced in the design (\"one row per (task, category, due date) is cheap\") and bounded by task count at showcase scale. Evidence: factory/threat-model.md §6.1. Closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1701"
+}

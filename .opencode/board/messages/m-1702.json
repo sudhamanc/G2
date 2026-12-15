@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:23.471Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1625",
+  "subject": null,
+  "body": "VERIFIED (re-run cycle 1, 2026-12-15). Design › Handlers \"Rule-write audit (TM-4)\" (design.md:1123-1136): structured CloudWatch entry before commit on BOTH the REST and async command paths (same handlers) with operator_user_id, rule_id, action, changed_fields NAMES ONLY (keeps recipient rosters/template values out of logs), correlation_id, idempotency_key_present; fail-open log but alarmed via the new RuleWriteAuditMissing metric (observability paragraph updated, design.md:1635). Contract side landed: updateNotificationRule description (contracts/openapi/notifications.yaml:347-350) states every rule write (create and patch, REST and async) emits the audit entry. R-3 (rule-change attribution) closed. Evidence: factory/threat-model.md §6.1. Closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1702"
+}

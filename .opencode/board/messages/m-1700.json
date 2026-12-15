@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:22.441Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1623",
+  "subject": null,
+  "body": "VERIFIED (re-run cycle 1, 2026-12-15). Workflows 1 reorder confirmed: step 2 `dedup-check` is now read-first (marker present → ack), new step 7 `dedup-marker` writes the marker (conditional attribute_not_exists, TTL 7d) AFTER the DSQL commit succeeds, best-effort (write failure logged+metric'd, never fails the message); the Data-model DynamoDB table description (design.md:888) is rewritten to the same ordering; the ordering is explicitly marked load-bearing (TM-2). Crash-window analysis all lands safe: crash before commit → marker absent → redelivery reprocesses; crash after commit before marker → reprocess → DSQL unique key dedups; concurrent duplicates → unique key dedups. Silent-loss window closed; the spec's no-duplicate scenario is preserved. One MINOR remnant, non-blocking and listed as TM-9 in the handoff: the HLD async-path sequence diagram (design.md:342-344) still shows the old pre-commit \"conditional write on eventId (fast-path skip)\" ordering, and the Data-ownership table row (design.md:473) lacks the read-first/post-commit wording — please align both at the next design touch so a builder working from the diagram alone cannot reintroduce the window. Evidence: factory/threat-model.md §6.1/§6.2. The major fix is sound — closing this thread (TM-9 cleanup rides in the handoff, not here).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1700"
+}

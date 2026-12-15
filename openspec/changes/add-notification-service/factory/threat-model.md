@@ -284,7 +284,7 @@ injection vector; the client-side rendering requirement is flagged in TM-5.
   leaves a notification without a delivery record — accepted in ADR-0028, covered by
   the ops view + resend.
 
-### 5.4 Verdict
+### 5.4 Verdict (cycle 0 — superseded by §6 re-verification)
 
 **CHANGES_REQUESTED** — two major findings (TM-1 unauthenticated capture surface
 violating §8.6; TM-2 dedup-marker-before-commit silent-loss window), both design/contract
@@ -300,3 +300,149 @@ validation — yes except TM-2; sweep checkpoint integrity — yes except TM-3 r
 interaction; MCP tool read-only + scoped — yes (F6, V-4); SSRF — no surface by
 construction; mass assignment — closed payloads; DLQ replay safety — dedup layers
 correct once TM-2 reorders the marker.
+
+## 6. Re-verification (cycle 1, 2026-12-15) against the updated design
+
+Technical-designer reports all findings fixed (board m-1674; replies on m-1622…m-1627).
+Per-finding re-verification verdicts below; updated as each check completes.
+
+| ID | Fix claimed | Re-verified? | Verdict |
+|---|---|---|---|
+| TM-1 | capture surface apiKeyAuth; "within AWS" claim removed | yes — 2026-12-15 | **FIXED, sound** |
+| TM-2 | marker reordered read-check → process → post-commit best-effort write | yes — 2026-12-15 | **FIXED, sound** (one minor stale-prose remnant → TM-9) |
+| TM-3 | checkpoints excluded from age-based retention | yes — 2026-12-15 | **FIXED, sound** |
+| TM-4 | rule-write audit entry + RuleWriteAuditMissing alarm | yes — 2026-12-15 | **FIXED, sound** |
+| TM-5 | plain-text email, CR/LF stripped, UI body renders as text | yes — 2026-12-15 | **FIXED, sound** |
+| TM-6 | deliberately not changed (factory tracking as UI-change precondition) | yes — 2026-12-15 | **CONSISTENT — not blocking** (m-1628 stays open, factory-owned) |
+| TM-7 | component-prefix check + DbConnect vs DbConnectAdmin split | yes — 2026-12-15 | **FIXED, sound** |
+| NEW | sweep for issues introduced by the fixes | yes — 2026-12-15 | **No new blocking defect**; one minor remnant (TM-9) + one build-verification addition (V-7) |
+
+### 6.1 Per-finding evidence
+
+**TM-1 (major) — FIXED.** `contracts/openapi/simulators/email-capture.yaml` now carries
+`security: - apiKeyAuth: []` as the **global** scheme (lines 82–83); `apiKeyAuth` is an
+`X-Api-Key` header scheme whose value lives only in Secrets Manager
+(`galaxy/dev/email-capture-simulator/api-key`) — the inventory simulator's precedent.
+A vendor-style `401` (`VendorUnauthorized`, non-empty reason) is wired on **all three**
+`/v1` capture ops (lines 133, 191, 210); the three control ops override to
+`cognitoBearer` per-op. design.md no longer claims the endpoint is called "only from
+within AWS": › Security and IAM › Callback authentication now states plainly that the
+endpoint is a **public** API Gateway endpoint (no VPC per §7), that the earlier
+posture "did not hold", and that the key IS the auth; the transport paragraph (›
+Integration) and the consumer role grant (scoped `secretsmanager:GetSecretValue` on the
+capture key, "only when transport=capture") plus the env table
+(`GALAXY_EMAIL_CAPTURE_API_KEY_SECRET` — consumer column only, "value never an env
+value") carry the wiring. No ADR-0028 amendment needed (the ADR never mandated
+no-auth; the deviation lived in prose, now corrected). The inbox-PII and
+fake-capture-poisoning vectors (I-5, S-4, D-6) are closed at the design/contract level.
+Build note: see V-7 below (constant-time key comparison; key provisioning; never logged).
+
+**TM-2 (major) — FIXED.** Workflows 1 is reordered and the ordering is explicitly
+marked load-bearing: step 2 `dedup-check` **reads** the marker (present → ack); the
+pipeline processes (steps 3–6); new step 7 `dedup-marker` writes the marker
+(conditional `attribute_not_exists`, TTL 7 d) **after the DSQL commit succeeds**,
+best-effort (write failure logged + metric'd, never fails the message). The silent-loss
+window is closed: a crash before commit leaves the marker absent → redelivery
+reprocesses; the DSQL unique key `(source_event_id, recipient_user_id, channel)`
+remains the authoritative layer, so the spec's no-duplicate scenario holds. The Data
+model DynamoDB table description (line 888) was rewritten to the same ordering
+("post-commit skip cache … only saves the reprocessing"). Failure classification and
+the propagation-bound prose remain consistent (steps 1–6 + commit are the bound path;
+step 7 never fails the message). Soundness of the new ordering checked: crash between
+commit and marker-write → redelivery reprocesses → unique key dedups (no duplicate, no
+loss); concurrent duplicate deliveries → both process → unique key dedups; marker write
+failure → harmless reprocessing later. **One minor remnant → TM-9.**
+
+**TM-3 (minor) — FIXED.** The retention paragraph (design.md:910–931) now excludes
+`deadline_sweep_checkpoint` from age-based deletion **entirely**; the closed-task
+freshness leg (`ProjectTaskStateChangeEvent` terminal state) is the only exit, with the
+rationale pinned (12-month orders §1.1; `sweepWindowDays` up to 365). 180-day retention
+still covers `notification`, `notification_delivery_attempt` and
+`notification_unresolved_resolution`. Both failure modes from TM-3 are closed:
+long-open overdue tasks never re-notify, and future due-date checkpoints survive until
+their date passes. Accepted observation (not a finding): checkpoints of tasks that are
+never closed persist indefinitely — explicitly priced in the design ("one row per
+(task, category, due date) is cheap") and bounded by task count at showcase scale.
+
+**TM-4 (minor) — FIXED.** New design › Handlers paragraph "Rule-write audit (TM-4)"
+(design.md:1123–1136): every rule write — REST **and** the async command path (same
+handlers) — emits a structured CloudWatch entry before commit with
+`operator_user_id` (authenticated sub / rebuilt envelope principal), `rule_id`,
+`action`, `changed_fields` **names only** (never template/filter values — good, keeps
+recipient rosters out of logs), `correlation_id`, `idempotency_key_present`; fail-open
+log but alarmed via the new `RuleWriteAuditMissing` metric (observability paragraph
+updated, design.md:1635). The contract carries it: `updateNotificationRule` description
+(contracts/openapi/notifications.yaml:347–350) states every rule write (create and
+patch, REST and async) emits the audit entry. Attribution (R-3) is closed.
+
+**TM-5 (minor) — FIXED.** New design › Handlers paragraph "Rendered-content safety
+(TM-5, pinned)" (design.md:1186–1198): (1) emails are **plain text only**
+(`Content-Type: text/plain` on both transports — no HTML path exists, so event-derived
+values cannot inject markup server-side); (2) **CR/LF stripped at the transport
+boundary** from the rendered subject and `to`/`from` for **both** `ses` and `capture`
+(header-injection defense — the strip lives in the `EmailTransport` implementation, so
+a mis-rendered template cannot smuggle headers); (3) in-app body renders as **text** in
+the UI (flagged to the owning Studio/Portal change: no `dangerouslySetInnerHTML` — also
+repeated in the UI › Components bullet, design.md:1357–1358). The transport paragraph
+(design.md:1266–1268) and the capture contract's subject field description carry the
+same rule. T-5 is closed.
+
+**TM-6 (red-flag, factory-tracked) — CONSISTENT, not blocking.** The design's
+AppSync treatment is unchanged and still config-optional fail-open (design.md:1272–1283:
+both endpoint and secret keys optional; absent ⇒ publish is a no-op; hub announcements
+remain the durable contract). That is consistent with the factory tracking per-user
+subscription auth as a precondition for the later UI change: this component never
+deploys or requires AppSync, so nothing here can mis-wire it. m-1628 stays open
+(factory-owned routing); this change does not wait on it. The requirement is recorded
+in §5.1 TM-6 and must be honoured by the UI change (subscriptions per-user auth;
+shared API key publish-side only).
+
+**TM-7 (minor) — FIXED.** (a) Workflows 1 step 1 (design.md:952–960) adds the
+component-prefix check: the event's component must match the component-scoped queue it
+arrived on (`notifications-po` ↔ `galaxy.product-ordering.*`, `-orch` ↔
+`galaxy.orchestration.*`, `-pm` ↔ `galaxy.project-management.*`); mismatch = permanent
+reject (logged + acked, never processed). S-3's defense-in-depth gap is closed. The
+canary branch (`galaxy.eventhub.canary.*` → silent ack) is retained after it; ordering
+between the two is behaviourally equivalent (both ack — only log noise differs), not a
+defect. (b) The role table (design.md:1392, 1396) gives `notifications-api` **`DbConnect`
+only**, with `DbConnectAdmin` reserved to the migrations custom-resource role as **sole
+holder**; every runtime role holds plain `DbConnect`.
+
+### 6.2 New-issue sweep (fix-introduced risks)
+
+- **Post-commit marker write (TM-2 fix):** sound — analysed above (crash windows all
+  land on the safe side; the unique key is authoritative). The sweep path's reference
+  to "steps 4–8" now spans match/resolve/commit/marker/announce; the marker step is
+  harmless for sweep notifications (checkpoint table is the sweep's dedup; the synthetic
+  source id would simply be a marker key). No action.
+- **apiKeyAuth secret handling (TM-1 fix):** the key is a Secrets Manager reference in
+  env (never a value), the consumer's grant is scoped and conditional on
+  transport=capture, and the control API keeps admin Cognito. **New build-verification
+  item V-7:** CDK provisions the secret (inventory-simulator precedent); the simulator
+  compares `X-Api-Key` in constant time; the key is never logged, echoed in responses
+  or committed to the repo; tests/demos obtain it from Secrets Manager (never
+  hard-coded). Carry to code review with V-1…V-6.
+- **TM-9 (minor, new):** stale dedup-ordering prose remnants from before the TM-2 fix —
+  the HLD async-path sequence diagram still shows `C->>K: "conditional write on eventId
+  (fast-path skip)"` **before** processing with the `alt "already consumed"` branch
+  (design.md:342–344), and the Data-ownership table's dedup row still describes the
+  marker's access pattern as "conditional write by event id" without the read-first /
+  post-commit ordering (design.md:473). The normative sections (Workflows 1, Data model
+  table line 888) are correct and explicitly marked load-bearing, so this is
+  documentation drift — but a builder implementing from the diagram alone would
+  reintroduce the TM-2 silent-loss window. Fold into the next design touch: redraw the
+  diagram step (read-check first; post-commit marker write) and align the table row.
+  Non-blocking (minor).
+- **TM-8** remains an accepted residual (concurrent resend double-send, both attempts
+  audited) — unchanged, no action.
+
+### 6.3 Re-verdict
+
+**PASS.** Both majors (TM-1, TM-2) are correctly fixed and sound in the updated
+design + contracts; TM-3, TM-4, TM-5, TM-7 are fixed as requested; TM-6 is consistently
+deferred to the factory-tracked UI-change precondition; the fix sweep found no new
+blocking defect — one minor documentation remnant (TM-9) and one build-verification
+addition (V-7) are listed with the verdict. `npx openspec validate
+add-notification-service --strict` passes on the updated artifacts. Build-stage
+verification items V-1…V-7 carry to code review; the board threads m-1622…m-1627 are
+verified and closed in-thread.

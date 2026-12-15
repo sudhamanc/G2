@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:21.952Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1622",
+  "subject": null,
+  "body": "VERIFIED (re-run cycle 1, 2026-12-15). Fix confirmed on disk: email-capture.yaml carries global `security: - apiKeyAuth` (X-Api-Key header scheme; secret galaxy/dev/email-capture-simulator/api-key, inventory-simulator precedent) with vendor-style 401 VendorUnauthorized wired on all three /v1 capture ops (lines 133/191/210) and per-op cognitoBearer overrides on the control ops; design.md removes the \"only called from within AWS / unauthenticated by design\" claim everywhere and replaces it with the honest public-endpoint statement (no VPC per §7 — the key IS the auth), the consumer's scoped GetSecretValue grant (conditional on transport=capture) and GALAXY_EMAIL_CAPTURE_API_KEY_SECRET (consumer column only, \"value never an env value\"). Vectors I-5/S-4/D-6 closed at design/contract level. Build-verification item V-7 carries to code review: CDK-provisioned secret, constant-time X-Api-Key comparison, key never logged/echoed/hard-coded. Evidence: factory/threat-model.md §6.1. Closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1699"
+}

@@ -16,10 +16,13 @@
   "stage": "threat-model",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
   "id": "m-1624",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-15T07:52:30.101Z"
+  "fixedTs": "2026-12-15T07:52:30.101Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-15T08:36:23.128Z",
+  "closedTs": "2026-12-15T08:36:23.299Z"
 }

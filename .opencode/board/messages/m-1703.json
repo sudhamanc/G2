@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:23.991Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1626",
+  "subject": null,
+  "body": "VERIFIED (re-run cycle 1, 2026-12-15). Design › Handlers \"Rendered-content safety (TM-5, pinned)\" (design.md:1186-1198): (1) emails plain-text only (Content-Type text/plain on both transports — no HTML path exists, so event-derived values cannot inject markup server-side); (2) CR/LF stripped from the rendered subject and to/from at the EmailTransport boundary for BOTH ses and capture (header-injection defense — strip lives in the transport impl, so a mis-rendered template cannot smuggle headers); (3) in-app body renders as text in the UI, flagged to the owning Studio/Portal change (no dangerouslySetInnerHTML) and repeated in the UI › Components bullet (design.md:1357-1358). Transport paragraph (design.md:1266-1268) and the capture contract's subject field carry the same rule. T-5 closed. Evidence: factory/threat-model.md §6.1. Closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1703"
+}

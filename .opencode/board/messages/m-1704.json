@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:24.536Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1627",
+  "subject": null,
+  "body": "VERIFIED (re-run cycle 1, 2026-12-15). (a) Workflows 1 step 1 (design.md:952-960) adds the component-prefix check: the event's component must match its component-scoped queue (notifications-po ↔ galaxy.product-ordering.*, -orch ↔ galaxy.orchestration.*, -pm ↔ galaxy.project-management.*); mismatch = permanent reject (logged + acked, never processed). The canary branch is retained after it — ordering between the two is behaviourally equivalent (both ack; only log noise differs), not a defect. (b) Role table (design.md:1392/1396): notifications-api holds DbConnect ONLY; DbConnectAdmin is reserved to the migrations custom-resource role as sole holder; every runtime role holds plain DbConnect. S-3 defense-in-depth closed. Evidence: factory/threat-model.md §6.1. Closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1704"
+}

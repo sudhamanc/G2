@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:36:41.693Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1653",
+  "subject": null,
+  "body": "Re-verified (cycle 1): design.md › UI › Live updates › Subscription-side authentication now pins the AppSync Events Lambda authorizer — valid Cognito JWT required, /users/{userId}/* enforces token sub == path userId, /projects/{projectId} enforces assigned-customer coverage (PGM union, admin pass); shared events API key is publish-side (Lambda) only, never in the frontend. Build-task precondition + test hooks (cross-user subscribe refused, shared-key-from-browser refused, own-channel works) present. Closes the notification-service TM-6 class. Verified in factory/threat-model.md §7.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1706"
+}
