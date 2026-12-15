@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-15T08:28:10.039Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Threat-model fixes for add-installed-base-read-and-adopt: SR-TM-1 viewAdoptionBatch gating; SR-TM-2 two-layer per-value cap + falsy-zero + name charset",
+  "body": "Threat-model fix pass for add-installed-base-read-and-adopt (technical-designer, CHANGES_REQUESTED cycle 1 → fixes landed), one decision per finding:\n\n**SR-TM-1 (m-1665, major) — DECISION: option (a), a fourth fail-closed Cedar action `viewAdoptionBatch`.** The adoption batch/entry reads (`GET /adoptionBatch(+/{id})`, `GET /adoptionEntry(+/{id})`) are permission-gated like the installed-base reads: `['User']` principal types, resource types `AdoptionBatch`+`AdoptionEntry`, policy `name/inventoryViewAdoptionBatch` granted to order-operations + integration (+ admin via the blanket permit), **deliberately NOT customerProjectManager** (the `viewOrchestrationData` precedent, m-1129), NOT the product-ordering M2M client (intake reads ride `readInstalledBase`), NOT system clients. The LLD's Security section records that it supersedes the HLD's \"three actions\" count (HLD section is architect-owned). Artifacts: contracts/openapi/inventory-sync.yaml (four read descriptions + 403/503 responses + info auth paragraph), design.md › Handlers / Security and IAM / Test design hooks (PM-denied regression pin in the build-stage verification). Alternatives rejected: option (b) explicit auth-only acceptance — rejected; the asymmetry with `readInstalledBase` (same data class) is indefensible under §8.6.\n\n**SR-TM-2 (m-1666, minor) — DECISION: the ADR-0025 per-value cap is set at two layers, not one.** (1) Save time: `queryParams` NAMES must match `^[A-Za-z0-9._-]{1,64}$` (400 naming the operation otherwise — names enter the URL raw; defense-in-depth); payload field names stay non-empty (delivered). (2) Runtime: `maxLength: 256` on all new inventory-sync filter/query params (`customerId`, `siteId`, `specificationId`, installed-base `state`, the three `fields` params, `batchId`) with a Pydantic mirror — over-length values are 400 InvalidInput at inventory-sync and never reach the hub query string; enum-valued params are bounded by their enums. Plus the **falsy-zero pin**: integer `0` counts as present — `offset=0` IS appended (only missing/null/\"\" omitted), unit-tested. Artifacts: contracts/openapi/inventory-sync.yaml (8 params), contracts/openapi/integration-hub.yaml (queryParams description — re-read first; #20's additions verified intact; description-only, additive), design.md › Security and IAM / Integration / Test design hooks / Contracts table. The hub keeps no invoke-side value cap — the bound lives at the caller boundary where the contract can enforce it (noted in the hub contract text).\n\nBoth contracts lint clean; `npx openspec validate add-installed-base-read-and-adopt --strict` passes. SR-TM-3/SR-TM-4 untouched (factory-owned, closed). Ready for threat-model re-run (cycle 1 of 2).\n",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/design.md",
+    "contracts/openapi/inventory-sync.yaml",
+    "contracts/openapi/integration-hub.yaml",
+    "openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1697"
+}

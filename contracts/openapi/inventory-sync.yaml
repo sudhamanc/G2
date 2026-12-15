@@ -2,12 +2,13 @@ openapi: 3.1.0
 info:
   title: Galaxy Inventory Sync Management API
   summary: >
-    Galaxy-extension inventory-update lifecycle in TMF630 style — update
+    Galaxy-extension inventory lifecycle in TMF630 style — update
     instructions (sync + async, one idempotent handler), per-type
-    source-of-truth assignment, the confirmed-state projection, fallout and
-    the internal signed callback receiver. Outbound updates use the
-    TMF637/638/639 v4 resource shapes.
-  version: 1.0.0
+    source-of-truth assignment, the confirmed-state projection, fallout,
+    installed-base reads over the assigned source of truth, the adopt-existing
+    bulk load (adoptionBatch), and the internal signed callback receiver.
+    Outbound updates use the TMF637/638/639 v4 resource shapes.
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -83,6 +84,35 @@ info:
       `ResourceStateChangeEvent`) — all on the platform event hub in the
       platform envelope convention, contracted in
       `contracts/asyncapi/inventory-sync.yaml`.
+    - **Installed-base reads (Galaxy extension).** The
+      `installedBase/{product|service|resource}Inventory` resources serve
+      **live** reads of the assigned source of truth — filtered, paginated
+      collections and read-by-id in the TMF637/638/639 shape, each returned
+      entry stamped with its source system and read timestamp. The local
+      projection is **never** substituted for a live read: an unassigned type
+      is a TMF `400` naming the type; an unavailable source is a TMF `503`
+      naming the source system; a retry after recovery returns the current
+      entries. Unlike the other reads on this API, installed-base reads
+      require a fail-closed Cedar decision (`readInstalledBase`) in addition
+      to a valid token.
+    - **Adopt-existing bulk load (Galaxy extension).** The `adoptionBatch`
+      resource family bulk-loads existing services into the installed base as
+      a lifecycle action that creates **inventory only** — no product order,
+      service order, orchestration plan or fulfillment instruction is ever
+      created. Each entry receives a result (`adopted`, `rejected` with a
+      reason, or `failed` with a fallout item); the batch state is a guarded
+      rollup of the entry results (`accepted → inProgress → completed |
+      partial | failed`, or `cancelled` before dispatch — PONR is the first
+      entry dispatched, and cancelling after dispatch is a TMF `409` reporting
+      past the point of no return). Submission is dual-entry (sync REST +
+      the dedicated `inventory-adoption-intake` SQS channel) over **one**
+      idempotent handler with the same cross-entry `UNIQUE(idempotency_key)`
+      guard as the instruction lifecycle; a duplicate on either entry returns
+      the original batch. Every committed batch transition publishes exactly
+      one `InventoryAdoptionStateChangeEvent` (batch-scoped: no `orderid`);
+      every confirmed adopted entry publishes its per-type state-change event
+      carrying the batch reference — all through the same transactional
+      outbox.
     - **The security scheme** declared below (`cognitoBearer`) is the
       standard security scheme every Galaxy component contract references: a
       Cognito-issued JWT access token (RS256), from the authorization-code +
@@ -96,8 +126,18 @@ info:
     and to pinned system clients) or `manageInventoryAssignment` (granted to
     admin and order-operations only; system clients are excluded — a machine
     never repoints a source of truth) — an unavailable policy service yields
-    a TMF-shaped `503`, never access. **Reads** require authentication only
-    (customer-scoped visibility arrives with the UIs, changes 19–23).
+    a TMF-shaped `503`, never access. **Reads** require authentication only,
+    **except the installed-base reads**, which additionally require the
+    `readInstalledBase` Cedar decision (the other reads stay auth-only —
+    customer-scoped visibility arrives with the UIs, changes 19–23).
+    **Adoption batch/entry reads** additionally require the `viewAdoptionBatch`
+    Cedar decision — batches and entries carry cross-customer inventory
+    payloads (customer ids, site ids, the full inventory bodies), so they are
+    gated exactly like the installed-base reads (the `viewOrchestrationData`
+    precedent, board m-1129): granted to the order-operations and integration
+    roles, **deliberately NOT to customerProjectManager**. **Adoption
+    commands** require `submitAdoptionBatch` (create) or
+    `manageAdoptionBatch` (cancel, retry).
 
     **The callback endpoint** (`POST /callbacks/inventory-sync`) is an
     **internal** Galaxy-extension operation, not a TMF operation: it is the
@@ -136,6 +176,20 @@ tags:
     description: >
       Galaxy-extension fallout items — the ops queue of exhausted updates,
       naming the order item, the target system and the reason.
+  - name: installedBase
+    description: >
+      Galaxy-extension installed-base reads — live, filterable, paginated
+      collections and read-by-id over the per-type assigned source of truth
+      (TMF637/638/639 shape), each entry stamped with its source system and
+      read timestamp. Never served from the local projection; Cedar-gated
+      (`readInstalledBase`) in addition to authentication.
+  - name: adoptionBatch
+    description: >
+      Galaxy-extension adopt-existing bulk load — `adoptionBatch` TMF630-style
+      resources (per-entry results, pre-dispatch cancellation vs past-PONR
+      reporting, operator retry of failed entries) and their `adoptionEntry`
+      child records. Adoption creates inventory only — no orders, plans or
+      fulfillment instructions.
   - name: callbacks
     description: >
       Internal signed callback receiver (integration-hub delivery target) —
@@ -903,6 +957,934 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /installedBase/productInventory:
+    get:
+      operationId: listInstalledBaseProductInventory
+      summary: Read the live product installed base (assigned source of truth)
+      description: >
+        Returns the **live** product-inventory entries held by the source of
+        truth assigned for the `product` inventory type — read through the
+        integration hub's invoke seam (a filtered collection read via the
+        entry's declared `queryParams`, ADR-0025), never from the local
+        projection and never cached. Filters are optional and combinable
+        (`customerId`, `siteId`, `specificationId`, `state` — exact matches);
+        `offset`/`limit` page the result and `X-Total-Count` /
+        `X-Result-Count` are consistent with the query. Every returned entry
+        is stamped with its `sourceSystem` (the registry entry id) and
+        `readAt` (the read timestamp, Galaxy extensions).
+
+        **Failure behavior (no projection fallback):** no source of truth is
+        assigned for the type → TMF `400` (reason `NoSourceOfTruthAssigned`)
+        naming the type; the source times out or cannot be read → TMF `503`
+        (reason `SourceSystemUnavailable`) naming the source system — a stale
+        projection or an empty result is never substituted; a retry after the
+        source becomes readable returns the current entries. Requires a valid
+        token (401) **and** the fail-closed `readInstalledBase` Cedar decision
+        (403).
+      tags: [installedBase]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/InstalledBaseFields"
+        - $ref: "#/components/parameters/CustomerIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/SpecificationIdFilter"
+        - $ref: "#/components/parameters/InstalledBaseStateFilter"
+      responses:
+        "200":
+          description: >
+            The page of live product-inventory entries matching the filters,
+            each stamped with `sourceSystem` and `readAt`.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InstalledBaseProductEntry"
+              examples:
+                list:
+                  summary: Two active entries for one customer and site
+                  value:
+                    - id: "inv-a1b2c3d4e5f6"
+                      href: "https://inventory-simulator.example.com/tmf-api/productInventory/v4/product/inv-a1b2c3d4e5f6"
+                      "@type": "Product"
+                      status: "active"
+                      productSpecification:
+                        id: "6b1c2d3e-0000-4000-8000-000000000001"
+                        version: "1"
+                      place:
+                        - id: "site-1"
+                          role: "install"
+                      productCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-1"
+                      sourceSystem: "inventory-simulator"
+                      readAt: "2026-12-14T10:00:00Z"
+                    - id: "inv-f6e5d4c3b2a1"
+                      href: "https://inventory-simulator.example.com/tmf-api/productInventory/v4/product/inv-f6e5d4c3b2a1"
+                      "@type": "Product"
+                      status: "terminated"
+                      productSpecification:
+                        id: "6b1c2d3e-0000-4000-8000-000000000002"
+                        version: "1"
+                      place:
+                        - id: "site-1"
+                          role: "install"
+                      sourceSystem: "inventory-simulator"
+                      readAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SourceSystemUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /installedBase/productInventory/{id}:
+    get:
+      operationId: getInstalledBaseProductInventoryById
+      summary: Read one live product-inventory entry by id
+      description: >
+        Reads one product-inventory entry **by id** from the assigned source of
+        truth (the entry's declared read-by-id operation, `pathParams`
+        substitution — ADR-0018), stamped with `sourceSystem` and `readAt`.
+        The entry does not exist in the source of truth → TMF `404`; the same
+        400/503 failure behavior as the collection read (no projection
+        fallback). Authentication + `readInstalledBase` Cedar decision.
+      tags: [installedBase]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/InstalledBaseId"
+        - $ref: "#/components/parameters/InstalledBaseFields"
+      responses:
+        "200":
+          description: The live entry, stamped with `sourceSystem` and `readAt`.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstalledBaseProductEntry"
+              examples:
+                entry:
+                  summary: One active entry
+                  value:
+                    id: "inv-a1b2c3d4e5f6"
+                    href: "https://inventory-simulator.example.com/tmf-api/productInventory/v4/product/inv-a1b2c3d4e5f6"
+                    "@type": "Product"
+                    status: "active"
+                    productSpecification:
+                      id: "6b1c2d3e-0000-4000-8000-000000000001"
+                      version: "1"
+                    place:
+                      - id: "site-1"
+                        role: "install"
+                    sourceSystem: "inventory-simulator"
+                    readAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/SourceSystemUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /installedBase/serviceInventory:
+    get:
+      operationId: listInstalledBaseServiceInventory
+      summary: Read the live service installed base (assigned source of truth)
+      description: >
+        Returns the **live** service-inventory entries held by the source of
+        truth assigned for the `service` inventory type — read through the
+        integration hub's invoke seam, never from the local projection and
+        never cached. Filters are optional and combinable (`customerId`,
+        `siteId`, `specificationId`, `state`); `offset`/`limit` page the
+        result and the totals headers are consistent with the query. Every
+        returned entry is stamped with `sourceSystem` and `readAt`. Failure
+        behavior (no projection fallback): unassigned type → TMF `400`
+        `NoSourceOfTruthAssigned`; unavailable source → TMF `503`
+        `SourceSystemUnavailable` naming the source system; retry after
+        recovery returns the current entries. Authentication +
+        `readInstalledBase` Cedar decision.
+      tags: [installedBase]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/InstalledBaseFields"
+        - $ref: "#/components/parameters/CustomerIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/SpecificationIdFilter"
+        - $ref: "#/components/parameters/InstalledBaseStateFilter"
+      responses:
+        "200":
+          description: >
+            The page of live service-inventory entries matching the filters,
+            each stamped with `sourceSystem` and `readAt`.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InstalledBaseServiceEntry"
+              examples:
+                list:
+                  summary: The seeded and adopted entries for one customer
+                  value:
+                    - id: "svc-seed-0001"
+                      href: "https://inventory-simulator.example.com/tmf-api/serviceInventory/v4/service/svc-seed-0001"
+                      "@type": "Service"
+                      state: "active"
+                      serviceSpecification:
+                        id: "7d2e3f4a-0000-4000-8000-000000000001"
+                        version: "1"
+                      place:
+                        - id: "site-1"
+                          role: "install"
+                      serviceCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-1"
+                      sourceSystem: "inventory-simulator"
+                      readAt: "2026-12-14T10:05:00Z"
+                    - id: "svc-adopt-0002"
+                      href: "https://inventory-simulator.example.com/tmf-api/serviceInventory/v4/service/svc-adopt-0002"
+                      "@type": "Service"
+                      state: "active"
+                      serviceSpecification:
+                        id: "7d2e3f4a-0000-4000-8000-000000000002"
+                        version: "1"
+                      place:
+                        - id: "site-7"
+                          role: "install"
+                      serviceCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-2"
+                        - name: "galaxyAdoptionBatchId"
+                          valueType: "string"
+                          value: "e5f6a7b8-0000-4000-8000-000000000001"
+                      sourceSystem: "inventory-simulator"
+                      readAt: "2026-12-14T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SourceSystemUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /installedBase/serviceInventory/{id}:
+    get:
+      operationId: getInstalledBaseServiceInventoryById
+      summary: Read one live service-inventory entry by id
+      description: >
+        Reads one service-inventory entry **by id** from the assigned source
+        of truth (read-by-id via `pathParams`, ADR-0018), stamped with
+        `sourceSystem` and `readAt`. This is the read product-ordering's
+        lifecycle-intake validation performs (via inventory-sync's M2M
+        identity). Entry unknown to the source → TMF `404`; the same 400/503
+        failure behavior as the collection read (no projection fallback).
+        Authentication + `readInstalledBase` Cedar decision.
+      tags: [installedBase]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/InstalledBaseId"
+        - $ref: "#/components/parameters/InstalledBaseFields"
+      responses:
+        "200":
+          description: The live entry, stamped with `sourceSystem` and `readAt`.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstalledBaseServiceEntry"
+              examples:
+                entry:
+                  summary: One active entry (a lifecycle order's target)
+                  value:
+                    id: "svc-seed-0001"
+                    href: "https://inventory-simulator.example.com/tmf-api/serviceInventory/v4/service/svc-seed-0001"
+                    "@type": "Service"
+                    state: "active"
+                    serviceSpecification:
+                      id: "7d2e3f4a-0000-4000-8000-000000000001"
+                      version: "1"
+                    place:
+                      - id: "site-1"
+                        role: "install"
+                    sourceSystem: "inventory-simulator"
+                    readAt: "2026-12-14T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/SourceSystemUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /installedBase/resourceInventory:
+    get:
+      operationId: listInstalledBaseResourceInventory
+      summary: Read the live resource installed base (assigned source of truth)
+      description: >
+        Returns the **live** resource-inventory entries held by the source of
+        truth assigned for the `resource` inventory type — read through the
+        integration hub's invoke seam, never from the local projection and
+        never cached. Filters are optional and combinable (`customerId`,
+        `siteId`, `specificationId`, `state`); `offset`/`limit` page the
+        result and the totals headers are consistent with the query. Every
+        returned entry is stamped with `sourceSystem` and `readAt`. Failure
+        behavior (no projection fallback): unassigned type → TMF `400`
+        `NoSourceOfTruthAssigned`; unavailable source → TMF `503`
+        `SourceSystemUnavailable` naming the source system; retry after
+        recovery returns the current entries. Authentication +
+        `readInstalledBase` Cedar decision.
+      tags: [installedBase]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/InstalledBaseFields"
+        - $ref: "#/components/parameters/CustomerIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/SpecificationIdFilter"
+        - $ref: "#/components/parameters/InstalledBaseStateFilter"
+      responses:
+        "200":
+          description: >
+            The page of live resource-inventory entries matching the filters,
+            each stamped with `sourceSystem` and `readAt`.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InstalledBaseResourceEntry"
+              examples:
+                list:
+                  summary: One active resource at one site
+                  value:
+                    - id: "res-seed-0001"
+                      href: "https://inventory-simulator.example.com/tmf-api/resourceInventoryManagement/v4/resource/res-seed-0001"
+                      "@type": "Resource"
+                      administrativeState: "unlocked"
+                      operationalState: "enable"
+                      usageState: "active"
+                      resourceSpecification:
+                        id: "8e3f4a5b-0000-4000-8000-000000000001"
+                        version: "1"
+                      place:
+                        id: "site-1"
+                        role: "install"
+                      sourceSystem: "inventory-simulator"
+                      readAt: "2026-12-14T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/SourceSystemUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /installedBase/resourceInventory/{id}:
+    get:
+      operationId: getInstalledBaseResourceInventoryById
+      summary: Read one live resource-inventory entry by id
+      description: >
+        Reads one resource-inventory entry **by id** from the assigned source
+        of truth (read-by-id via `pathParams`, ADR-0018), stamped with
+        `sourceSystem` and `readAt`. Entry unknown to the source → TMF `404`;
+        the same 400/503 failure behavior as the collection read (no
+        projection fallback). Authentication + `readInstalledBase` Cedar
+        decision.
+      tags: [installedBase]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/InstalledBaseId"
+        - $ref: "#/components/parameters/InstalledBaseFields"
+      responses:
+        "200":
+          description: The live entry, stamped with `sourceSystem` and `readAt`.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstalledBaseResourceEntry"
+              examples:
+                entry:
+                  summary: One active resource
+                  value:
+                    id: "res-seed-0001"
+                    href: "https://inventory-simulator.example.com/tmf-api/resourceInventoryManagement/v4/resource/res-seed-0001"
+                    "@type": "Resource"
+                    administrativeState: "unlocked"
+                    operationalState: "enable"
+                    usageState: "active"
+                    resourceSpecification:
+                      id: "8e3f4a5b-0000-4000-8000-000000000001"
+                      version: "1"
+                    place:
+                      id: "site-1"
+                      role: "install"
+                    sourceSystem: "inventory-simulator"
+                    readAt: "2026-12-14T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/SourceSystemUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /adoptionBatch:
+    get:
+      operationId: listAdoptionBatch
+      summary: List adoption batches
+      description: >
+        Returns a paginated list of adoption batches, newest first, filterable
+        by `state` (exact match), with `offset`/`limit` paging and totals
+        headers consistent with the query. Requires a valid token **and** the
+        fail-closed `viewAdoptionBatch` Cedar decision — batches carry
+        cross-customer inventory payloads, so the read is gated exactly like
+        the installed-base reads (the `viewOrchestrationData` precedent):
+        granted to the order-operations and integration roles, deliberately
+        NOT to customerProjectManager (403 without the decision; VP outage →
+        503, never access).
+      tags: [adoptionBatch]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdoptionBatchFields"
+        - $ref: "#/components/parameters/BatchStateFilter"
+      responses:
+        "200":
+          description: A page of adoption batches.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdoptionBatch"
+              examples:
+                list:
+                  summary: One completed and one partial batch
+                  value:
+                    - id: "e5f6a7b8-0000-4000-8000-000000000001"
+                      href: "/tmf-api/inventorySyncManagement/v5/adoptionBatch/e5f6a7b8-0000-4000-8000-000000000001"
+                      "@type": "AdoptionBatch"
+                      state: "completed"
+                      entryCount: 3
+                      adoptedCount: 3
+                      rejectedCount: 0
+                      failedCount: 0
+                      createdAt: "2026-12-14T09:00:00Z"
+                      updatedAt: "2026-12-14T09:00:40Z"
+                      dispatchedAt: "2026-12-14T09:00:05Z"
+                    - id: "f6a7b8c9-0000-4000-8000-000000000002"
+                      href: "/tmf-api/inventorySyncManagement/v5/adoptionBatch/f6a7b8c9-0000-4000-8000-000000000002"
+                      "@type": "AdoptionBatch"
+                      state: "partial"
+                      entryCount: 2
+                      adoptedCount: 1
+                      rejectedCount: 1
+                      failedCount: 0
+                      createdAt: "2026-12-14T09:10:00Z"
+                      updatedAt: "2026-12-14T09:10:30Z"
+                      dispatchedAt: "2026-12-14T09:10:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createAdoptionBatch
+      summary: Submit a bulk-adoption batch (create inventory only)
+      description: >
+        Accepts a bulk-adoption request: a closed payload of 1–200 existing
+        inventory entries (each with `inventoryType`, `customerId` and the
+        type's `inventory` reference) that loads them into the assigned
+        installed base as a lifecycle action that creates **inventory only** —
+        **no product order, service order, orchestration plan or fulfillment
+        instruction is ever created**.
+
+        The payload is **closed** (`additionalProperties: false`): a missing
+        batch-level field, an entry missing `inventoryType` / `customerId` /
+        `inventory`, an entry count above the ceiling, or any key outside the
+        allowlist is rejected with a TMF `400` naming the field and **no batch
+        is created**. Per-entry *content* faults (e.g. a missing
+        `productSpecification` inside an entry's `inventory`, or an `@type`
+        mismatching the entry's `inventoryType`) do **not** fail the request:
+        the batch is created and that entry's result becomes `rejected` with a
+        reason naming the fault, while the valid entries proceed (the batch
+        rolls up to `partial`). An entry whose inventory type has **no source
+        of truth assigned** is likewise `rejected` (reason names the type) —
+        the batch continues.
+
+        **One idempotent handler, both entries.** The `Idempotency-Key` header
+        is required; the same payload + key over the async channel
+        (`inventory-adoption-intake` SQS + DLQ) returns the original batch —
+        the principal-scoped `IdempotencyGateway` fast path plus the global
+        `UNIQUE(idempotency_key)` constraint on `adoption_batch` is the
+        cross-entry, cross-principal guard. A failed command does not consume
+        its key. The response is always `201` with the batch in state
+        `accepted`; dispatch, confirmation and the rollup are asynchronous
+        (read the batch and its `adoptionEntry` children for progress).
+        Requires a valid token and the fail-closed `submitAdoptionBatch` Cedar
+        decision.
+      tags: [adoptionBatch]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdoptionBatchCreate"
+            examples:
+              threeValidEntries:
+                summary: Three existing service entries for two customers
+                value:
+                  "@type": "AdoptionBatch"
+                  entries:
+                    - "@type": "AdoptionEntry"
+                      inventoryType: "service"
+                      customerId: "cust-2"
+                      siteId: "site-7"
+                      inventory:
+                        "@type": "ServiceInventoryInput"
+                        serviceSpecification:
+                          id: "7d2e3f4a-0000-4000-8000-000000000002"
+                          version: "1"
+                    - "@type": "AdoptionEntry"
+                      inventoryType: "service"
+                      customerId: "cust-2"
+                      siteId: "site-8"
+                      inventory:
+                        "@type": "ServiceInventoryInput"
+                        serviceSpecification:
+                          id: "7d2e3f4a-0000-4000-8000-000000000003"
+                          version: "1"
+                    - "@type": "AdoptionEntry"
+                      inventoryType: "product"
+                      customerId: "cust-3"
+                      siteId: "site-3"
+                      inventory:
+                        "@type": "ProductInventoryInput"
+                        productSpecification:
+                          id: "6b1c2d3e-0000-4000-8000-000000000003"
+                          version: "1"
+      responses:
+        "201":
+          description: >
+            The batch was created in state `accepted` (dispatch is
+            asynchronous). A duplicate submission — same key on either entry —
+            returns the **original** batch result (same status and body).
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdoptionBatch"
+              examples:
+                accepted:
+                  summary: The created (or original) batch
+                  value:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/adoptionBatch/e5f6a7b8-0000-4000-8000-000000000001"
+                    "@type": "AdoptionBatch"
+                    state: "accepted"
+                    entryCount: 3
+                    adoptedCount: 0
+                    rejectedCount: 0
+                    failedCount: 0
+                    createdAt: "2026-12-14T09:00:00Z"
+                    updatedAt: "2026-12-14T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /adoptionBatch/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AdoptionBatchId"
+    get:
+      operationId: getAdoptionBatch
+      summary: Read one adoption batch
+      description: >
+        Returns the batch with its rollup counts. The per-entry results live
+        in the `adoptionEntry` child collection (`GET
+        /adoptionEntry?batchId=<id>`). Requires a valid token **and** the
+        fail-closed `viewAdoptionBatch` Cedar decision (the batch carries
+        cross-customer inventory payloads; deliberately NOT granted to
+        customerProjectManager — 403 without the decision; VP outage → 503).
+      tags: [adoptionBatch]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/AdoptionBatchFields"
+      responses:
+        "200":
+          description: The batch.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdoptionBatch"
+              examples:
+                batch:
+                  summary: A completed batch
+                  value:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/adoptionBatch/e5f6a7b8-0000-4000-8000-000000000001"
+                    "@type": "AdoptionBatch"
+                    state: "completed"
+                    entryCount: 3
+                    adoptedCount: 3
+                    rejectedCount: 0
+                    failedCount: 0
+                    createdAt: "2026-12-14T09:00:00Z"
+                    updatedAt: "2026-12-14T09:00:40Z"
+                    dispatchedAt: "2026-12-14T09:00:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /adoptionBatch/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/AdoptionBatchId"
+    post:
+      operationId: cancelAdoptionBatch
+      summary: Cancel an adoption batch (before dispatch only)
+      description: >
+        Cancels the batch: **PONR is the first entry dispatched**. A batch in
+        state `accepted` (no entry dispatched yet) moves to `cancelled` —
+        **no call is made to any source of truth** and the entries are
+        untouched. Once any entry has been dispatched, the cancellation is a
+        TMF `409` (reason `PastPointOfNoReturn`) reporting past the point of
+        no return: dispatched entries are **not** recalled and the batch runs
+        to its rollup state (`completed` / `partial` / `failed`). Cancelling
+        an already-`cancelled` batch is a no-op `200` (the original resource);
+        cancelling a batch in a rollup state is a `409` (reason
+        `StateConflict`). The cancel-vs-inline-dispatch race is handled by the
+        guarded transition plus the divergence record: a confirmation landing
+        on a cancelled batch is recorded (log + metric + fallout item), never
+        silently dropped. Requires a valid token and the fail-closed
+        `manageAdoptionBatch` Cedar decision.
+      tags: [adoptionBatch]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: >
+            The batch is `cancelled` (pre-dispatch) or was already
+            `cancelled` (no-op).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdoptionBatch"
+              examples:
+                cancelled:
+                  summary: The cancelled batch
+                  value:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                    href: "/tmf-api/inventorySyncManagement/v5/adoptionBatch/e5f6a7b8-0000-4000-8000-000000000001"
+                    "@type": "AdoptionBatch"
+                    state: "cancelled"
+                    entryCount: 3
+                    adoptedCount: 0
+                    rejectedCount: 0
+                    failedCount: 0
+                    createdAt: "2026-12-14T09:00:00Z"
+                    updatedAt: "2026-12-14T09:00:10Z"
+                    cancelledAt: "2026-12-14T09:00:10Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AdoptionConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /adoptionBatch/{id}/retry:
+    parameters:
+      - $ref: "#/components/parameters/AdoptionBatchId"
+    post:
+      operationId: retryAdoptionBatch
+      summary: Operator retry of the failed entries of a batch
+      description: >
+        An authorized operator retries the `failed` entries of the batch
+        (downstream rejections or exhausted retries, each carrying a fallout
+        item): every `failed` entry re-enters dispatch with the **same
+        per-entry idempotency key** (`<batchId>#e<index>`) — the source of
+        truth applies each entry exactly once. The batch re-enters
+        `inProgress` until the guarded rollup re-evaluates it. `rejected`
+        entries (invalid input) are **not** retryable — they are terminal and
+        keep their reason. A batch with no `failed` entry is a `409` (reason
+        `StateConflict`, the batch is unchanged); a `cancelled` or pre-dispatch
+        batch is likewise `409`. Requires a valid token and the fail-closed
+        `manageAdoptionBatch` Cedar decision.
+      tags: [adoptionBatch]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: >
+            The batch after re-queueing its `failed` entries (state
+            `inProgress` while the retried entries are in flight, or the
+            re-evaluated rollup state when the retry completed synchronously).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdoptionBatch"
+              examples:
+                retrying:
+                  summary: The batch back in progress
+                  value:
+                    id: "f6a7b8c9-0000-4000-8000-000000000002"
+                    href: "/tmf-api/inventorySyncManagement/v5/adoptionBatch/f6a7b8c9-0000-4000-8000-000000000002"
+                    "@type": "AdoptionBatch"
+                    state: "inProgress"
+                    entryCount: 2
+                    adoptedCount: 1
+                    rejectedCount: 0
+                    failedCount: 1
+                    createdAt: "2026-12-14T09:10:00Z"
+                    updatedAt: "2026-12-14T09:15:00Z"
+                    dispatchedAt: "2026-12-14T09:10:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/AdoptionConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /adoptionEntry:
+    get:
+      operationId: listAdoptionEntry
+      summary: List adoption entries (child records of batches)
+      description: >
+        Returns a paginated list of adoption entries, newest first,
+        filterable by `batchId`, `result` and `inventoryType` (exact
+        matches), with `offset`/`limit` paging and totals headers consistent
+        with the query. Requires a valid token **and** the fail-closed
+        `viewAdoptionBatch` Cedar decision (entries carry the customers'
+        inventory payloads; deliberately NOT granted to
+        customerProjectManager — 403 without the decision; VP outage → 503).
+      tags: [adoptionBatch]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AdoptionEntryFields"
+        - $ref: "#/components/parameters/AdoptionBatchIdFilter"
+        - $ref: "#/components/parameters/EntryResultFilter"
+        - $ref: "#/components/parameters/InventoryTypeFilter"
+      responses:
+        "200":
+          description: A page of adoption entries.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdoptionEntry"
+              examples:
+                list:
+                  summary: Adopted, rejected and failed entries of one batch
+                  value:
+                    - id: "a7b8c9d0-0000-4000-8000-000000000001"
+                      href: "/tmf-api/inventorySyncManagement/v5/adoptionEntry/a7b8c9d0-0000-4000-8000-000000000001"
+                      "@type": "AdoptionEntry"
+                      batchId: "f6a7b8c9-0000-4000-8000-000000000002"
+                      entryIndex: 0
+                      inventoryType: "service"
+                      customerId: "cust-2"
+                      siteId: "site-7"
+                      result: "adopted"
+                      externalRef: "inv-9f8e7d6c5b4a"
+                      attempts: 1
+                      createdAt: "2026-12-14T09:10:00Z"
+                      updatedAt: "2026-12-14T09:10:20Z"
+                      dispatchedAt: "2026-12-14T09:10:05Z"
+                      confirmedAt: "2026-12-14T09:10:20Z"
+                    - id: "b8c9d0e1-0000-4000-8000-000000000002"
+                      href: "/tmf-api/inventorySyncManagement/v5/adoptionEntry/b8c9d0e1-0000-4000-8000-000000000002"
+                      "@type": "AdoptionEntry"
+                      batchId: "f6a7b8c9-0000-4000-8000-000000000002"
+                      entryIndex: 1
+                      inventoryType: "service"
+                      customerId: "cust-2"
+                      siteId: "site-8"
+                      result: "rejected"
+                      lastError: "Invalid value for 'inventory.serviceSpecification': Field required"
+                      attempts: 0
+                      createdAt: "2026-12-14T09:10:00Z"
+                      updatedAt: "2026-12-14T09:10:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /adoptionEntry/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AdoptionEntryId"
+    get:
+      operationId: getAdoptionEntry
+      summary: Read one adoption entry
+      description: >
+        Requires a valid token **and** the fail-closed `viewAdoptionBatch`
+        Cedar decision (the entry carries the customer's inventory payload;
+        deliberately NOT granted to customerProjectManager — 403 without the
+        decision; VP outage → 503).
+      tags: [adoptionBatch]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/AdoptionEntryFields"
+      responses:
+        "200":
+          description: The entry.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdoptionEntry"
+              examples:
+                entry:
+                  summary: A failed entry carrying its fallout reason
+                  value:
+                    id: "c9d0e1f2-0000-4000-8000-000000000003"
+                    href: "/tmf-api/inventorySyncManagement/v5/adoptionEntry/c9d0e1f2-0000-4000-8000-000000000003"
+                    "@type": "AdoptionEntry"
+                    batchId: "f6a7b8c9-0000-4000-8000-000000000002"
+                    entryIndex: 2
+                    inventoryType: "product"
+                    customerId: "cust-3"
+                    siteId: "site-3"
+                    result: "failed"
+                    lastError: "Source of truth rejected the adoption: product 'ott-security' is blocked for activation"
+                    attempts: 3
+                    createdAt: "2026-12-14T09:10:00Z"
+                    updatedAt: "2026-12-14T09:12:00Z"
+                    dispatchedAt: "2026-12-14T09:10:05Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /callbacks/inventory-sync:
     post:
       operationId: inventorySyncCallback
@@ -913,8 +1895,9 @@ paths:
         dispatches here (HLD D5.2). Authentication is the hub's HMAC
         signature, **not** a Cognito JWT: the request must carry
         `X-Galaxy-Signature` (HMAC-SHA256 over `"<timestamp>.<raw body>"`
-        with the shared callback secret) and `X-Galaxy-Timestamp` (ISO
-        8601); the signature is verified with a 5-minute replay window and a
+        with the shared callback secret) and `X-Galaxy-Timestamp` (Unix epoch
+        seconds — the platform convention; ISO 8601 is also accepted); the
+        signature is verified with a 5-minute replay window and a
         constant-time comparison before any state change. A missing,
         malformed or mismatched signature is rejected with a TMF-shaped
         `401` and logged with its correlation id; no state changes.
@@ -929,6 +1912,17 @@ paths:
         projection change, no second event). A `failed` result is classified
         like an invoke failure: retryable → the instruction stays `sent` for
         the sweeper's retry; non-retryable → `failed` + fallout.
+
+        **Adoption entries resolve through this receiver too.** An external
+        reference is looked up first in the instruction table, then in the
+        adoption-entry table (an entry `dispatched` with that external ref):
+        an adoption confirmation applies the shared guarded entry transition
+        (`dispatched → adopted`, projection + the per-type state event with
+        the batch reference, in one transaction) and the guarded batch rollup;
+        a redelivered adoption confirmation is a no-op (confirmation-id
+        idempotency). A confirmation landing on a **cancelled** batch (the
+        cancel-vs-dispatch race) is recorded as a divergence (log + metric +
+        fallout item) — never silently dropped, never applied.
       tags: [callbacks]
       security:
         - hmacSignature: []
@@ -976,6 +1970,12 @@ paths:
                   instructionId:
                     type: string
                     description: The instruction the confirmation resolved to.
+                  adoptionEntryId:
+                    type: string
+                    description: >
+                      The adoption entry the confirmation resolved to (present
+                      instead of `instructionId` when the external reference
+                      belongs to an adoption entry).
               examples:
                 applied:
                   summary: Confirmation applied
@@ -1030,10 +2030,14 @@ components:
         this secret — they sign their callback to the hub's receiver with the
         registry entry's callback secret in the hub-managed namespace
         `galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`).
-        `X-Galaxy-Timestamp` is an ISO 8601 timestamp; signatures older than 5
-        minutes are rejected (replay window). Comparison is constant-time.
-        This scheme is used by the callback operation **only** — every other
-        operation on this API uses `cognitoBearer`.
+        `X-Galaxy-Timestamp` carries the signing time in **Unix epoch
+        seconds** — the platform convention the hub's delivery uses (the
+        receiver verifies the signature over the exact header value and
+        accepts an ISO 8601 timestamp too, so two parse formats do not
+        weaken the check; the replay-window rule applies to both); signatures
+        older than 5 minutes are rejected (replay window). Comparison is
+        constant-time. This scheme is used by the callback operation
+        **only** — every other operation on this API uses `cognitoBearer`.
   parameters:
     InventoryUpdateId:
       name: id
@@ -1089,12 +2093,12 @@ components:
       in: header
       required: true
       description: >
-        ISO 8601 timestamp of the signed callback (part of the HMAC
-        signature input; 5-minute replay window). Required on the callback
-        operation only.
+        Signing time of the signed callback, in **Unix epoch seconds** — the
+        platform convention the hub's delivery uses (part of the HMAC
+        signature input; 5-minute replay window). The receiver also accepts an
+        ISO 8601 timestamp. Required on the callback operation only.
       schema:
         type: string
-        format: date-time
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1224,10 +2228,12 @@ components:
       required: false
       description: >
         Filter by site id (exact match). Entries with no site (the empty
-        sentinel) are returned only when this filter is omitted.
+        sentinel) are returned only when this filter is omitted. Values
+        longer than 256 characters are rejected with a TMF `400` (SR-TM-2).
       schema:
         type: string
         minLength: 1
+        maxLength: 256
     InventoryTypeFilter:
       name: inventoryType
       in: query
@@ -1243,6 +2249,145 @@ components:
       schema:
         type: string
         minLength: 1
+    InstalledBaseId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The source of truth's inventory item id of the installed-base entry
+        (the external reference the source of truth holds).
+      schema:
+        type: string
+        minLength: 1
+    AdoptionBatchId:
+      name: id
+      in: path
+      required: true
+      description: The adoption batch id.
+      schema:
+        type: string
+        minLength: 1
+    AdoptionEntryId:
+      name: id
+      in: path
+      required: true
+      description: The adoption entry id.
+      schema:
+        type: string
+        minLength: 1
+    CustomerIdFilter:
+      name: customerId
+      in: query
+      required: false
+      description: >
+        Filter the installed-base collection by customer id (exact match).
+        The source of truth matches the entry's customer reference (the
+        `galaxyCustomerId` characteristic stamped at create, or the target
+        system's own customer attribute). Values longer than 256 characters
+        are rejected with a TMF `400` at this boundary (they never reach the
+        hub query string — threat-model SR-TM-2 / ADR-0025 accepted-risk
+        bound).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    SpecificationIdFilter:
+      name: specificationId
+      in: query
+      required: false
+      description: >
+        Filter the installed-base collection by the entry's specification
+        reference id (exact match) — `productSpecification.id` for product
+        inventory, `serviceSpecification.id` for service inventory,
+        `resourceSpecification.id` for resource inventory. Values longer than
+        256 characters are rejected with a TMF `400` at this boundary (SR-TM-2).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    InstalledBaseStateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the installed-base collection by the entry's state (exact
+        match). The state vocabulary is the source of truth's (the inventory
+        simulator serves `active` / `terminated`). Values longer than 256
+        characters are rejected with a TMF `400` at this boundary (SR-TM-2).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    InstalledBaseFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each entry (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the returned entry schema plus the Galaxy stamps
+        `sourceSystem` and `readAt`; an unknown attribute is rejected with a
+        TMF `400`. Values longer than 256 characters are rejected with a TMF
+        `400` (SR-TM-2).
+      schema:
+        type: string
+        maxLength: 256
+    AdoptionBatchFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each batch (TMF630
+        attribute selection), for example `id,state`. The allow-list is every
+        attribute of the `AdoptionBatch` schema; an unknown attribute is
+        rejected with a TMF `400`. Values longer than 256 characters are
+        rejected with a TMF `400` (SR-TM-2).
+      schema:
+        type: string
+        maxLength: 256
+    BatchStateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the batch collection by batch state (exact match). Every
+        returned item reports this state; no item in another state is
+        returned.
+      schema:
+        $ref: "#/components/schemas/AdoptionBatchState"
+    AdoptionBatchIdFilter:
+      name: batchId
+      in: query
+      required: false
+      description: >
+        Filter by the parent adoption batch id (exact match). Values longer
+        than 256 characters are rejected with a TMF `400` (SR-TM-2).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    EntryResultFilter:
+      name: result
+      in: query
+      required: false
+      description: >
+        Filter the adoption-entry collection by entry result (exact match):
+        `pending`, `dispatched`, `adopted`, `rejected` or `failed`.
+      schema:
+        $ref: "#/components/schemas/AdoptionEntryResult"
+    AdoptionEntryFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each entry (TMF630
+        attribute selection), for example `id,result`. The allow-list is every
+        attribute of the `AdoptionEntry` schema; an unknown attribute is
+        rejected with a TMF `400`. Values longer than 256 characters are
+        rejected with a TMF `400` (SR-TM-2).
+      schema:
+        type: string
+        maxLength: 256
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -1452,6 +2597,70 @@ components:
                 reason: CommandInProgress
                 message: "A command with the same idempotency key is in progress; retry"
                 status: "503"
+    SourceSystemUnavailable:
+      description: >
+        The assigned source of truth could not be read: it timed out, answered
+        5xx or was unreachable through the integration hub (or the read is
+        misconfigured — an unknown system/operation on the registry entry).
+        TMF-shaped `503` with reason `SourceSystemUnavailable`, the message
+        naming the **source system** and the reason. **No projection-derived
+        or empty result is ever substituted**; a retry after the source becomes
+        readable again returns the current entries (the source is re-read —
+        nothing is cached).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            sourceTimeout:
+              summary: The source of truth timed out
+              value:
+                code: "503"
+                reason: SourceSystemUnavailable
+                message: "Installed-base read failed: source system 'inventory-simulator' did not respond within the read timeout; no entries were returned"
+                status: "503"
+            misconfiguredRead:
+              summary: The read operation is misconfigured on the registry entry
+              value:
+                code: "503"
+                reason: SourceSystemUnavailable
+                message: "Installed-base read failed: the registry entry 'inventory-simulator' exposes no readable operation for the resource inventory type"
+                status: "503"
+    AdoptionConflict:
+      description: >
+        An adoption command conflicts with the batch's current state.
+        TMF-shaped `409` with non-empty `code` and `reason`. The conflicts
+        this API produces:
+
+        - **Cancellation past the point of no return** — reason
+          `PastPointOfNoReturn`: at least one entry has been dispatched (the
+          first dispatch is the PONR); dispatched entries are **not** recalled
+          and the batch is unchanged — it runs to its rollup state.
+        - **Cancellation of a rolled-up batch** — reason `StateConflict`: the
+          batch is `completed`, `partial` or `failed`; it is unchanged.
+        - **Retry of a batch with no `failed` entry** — reason `StateConflict`:
+          only a `failed` entry is retryable (with the same per-entry
+          idempotency key); `rejected` entries are terminal and the batch is
+          unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            pastPonr:
+              summary: Cancellation past the point of no return
+              value:
+                code: "409"
+                reason: PastPointOfNoReturn
+                message: "Adoption batch 'f6a7b8c9-0000-4000-8000-000000000002' is past the point of no return (2 entries dispatched); the dispatched entries are not recalled and the batch runs to its rollup state"
+                status: "409"
+            retryNoFailed:
+              summary: Retry of a batch with no failed entry
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Adoption batch 'e5f6a7b8-0000-4000-8000-000000000001' has no 'failed' entry to retry"
+                status: "409"
   schemas:
     Error:
       type: object
@@ -1941,15 +3150,16 @@ components:
       type: object
       description: >
         A Galaxy-extension fallout item — the ops queue entry for an update
-        whose retry policy is exhausted. Names the instruction, the order
-        item, the target system and the failure reason. Resolved when an
-        operator retry confirms (same transaction as the projection update).
+        whose retry policy is exhausted, or for an adoption entry that failed
+        downstream or with exhausted retries. An item names **either** the
+        failed instruction (with its order item) **or** the failed adoption
+        entry (with its batch), plus the target system and the failure reason.
+        Resolved when an operator retry confirms (same transaction as the
+        projection update).
       required:
         - id
         - href
         - "@type"
-        - updateId
-        - orderItemId
         - systemId
         - reason
         - state
@@ -1965,16 +3175,34 @@ components:
           type: string
           description: The resource type, `InventoryFallout`.
         updateId:
-          type: string
-          description: The instruction that failed.
+          type:
+            - string
+            - "null"
+          description: The instruction that failed (null for an adoption-entry fallout item).
         orderId:
-          type: string
+          type:
+            - string
+            - "null"
           minLength: 1
           description: The originating product order id.
         orderItemId:
-          type: string
+          type:
+            - string
+            - "null"
           minLength: 1
-          description: The originating order item id.
+          description: The originating order item id (null for an adoption-entry fallout item).
+        adoptionEntryId:
+          type:
+            - string
+            - "null"
+          description: >
+            The adoption entry that failed (null for an instruction fallout
+            item) — names the entry for the ops queue.
+        batchId:
+          type:
+            - string
+            - "null"
+          description: The adoption batch the failed entry belongs to (null for an instruction fallout item).
         systemId:
           type: string
           minLength: 1
@@ -2057,3 +3285,438 @@ components:
                 message:
                   type: string
                   description: The failure reason (recorded as `lastError` and in the fallout item).
+    AdoptionBatchState:
+      type: string
+      description: >
+        The adoption-batch lifecycle state. Forward lifecycle:
+        `accepted → inProgress → completed | partial | failed`; `cancelled` is
+        reachable from `accepted` only (**PONR = the first entry dispatched** —
+        cancelling after dispatch is a 409 `PastPointOfNoReturn`). The state
+        is a **guarded rollup** of the entry results, recomputed in one
+        OCC-safe transaction whenever an entry resolves: all `adopted` →
+        `completed`; at least one `adopted` and any `rejected`/`failed` (the
+        rest resolved) → `partial`; none `adopted` and at least one
+        `rejected`/`failed` (the rest resolved) → `failed`.
+      enum:
+        - accepted
+        - inProgress
+        - completed
+        - partial
+        - failed
+        - cancelled
+    AdoptionEntryResult:
+      type: string
+      description: >
+        The adoption-entry lifecycle/result. Resolved results (the spec's
+        vocabulary): `adopted` (the source of truth confirmed — the entry is
+        installed base), `rejected` (invalid input, with a reason naming the
+        fault; never dispatched; **terminal** — not retryable) or `failed`
+        (downstream rejection or exhausted retries, with a fallout item;
+        retryable by an authorized operator with the same per-entry
+        idempotency key). In-flight observations: `pending` (accepted, not
+        yet dispatched) and `dispatched` (sent to the source of truth,
+        awaiting confirmation — `externalRef` set, confirmation deadline
+        running).
+      enum:
+        - pending
+        - dispatched
+        - adopted
+        - rejected
+        - failed
+    AdoptionBatchCreate:
+      type: object
+      description: >
+        The closed create payload for a bulk-adoption batch. Closed against
+        `{@type, entries}` plus each entry's allowlist: any other key is
+        rejected with a TMF `400` naming the offending key. `entries` holds
+        1–200 entries (the ceiling is a deployment configuration; the contract
+        pins the platform maximum). Structural faults (a missing batch-level
+        field, an entry missing `inventoryType`/`customerId`/`inventory`, too
+        many entries, an unknown key) reject the **whole request** (400, no
+        batch); per-entry **content** faults (a missing field inside an
+        entry's `inventory`, an `@type` mismatching the entry's
+        `inventoryType`, an unassigned inventory type) resolve at processing
+        time as that entry's `rejected` result with a reason — the batch is
+        created and the valid entries proceed.
+      required:
+        - entries
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The resource type, `AdoptionBatch` (optional identity field).
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: The existing inventory entries to adopt.
+          items:
+            $ref: "#/components/schemas/AdoptionEntryCreate"
+    AdoptionEntryCreate:
+      type: object
+      description: >
+        One existing inventory entry to adopt. Closed against
+        `{@type, inventoryType, customerId, siteId, inventoryItemId,
+        inventory}`: an unknown key is rejected with a TMF `400`. `inventory`
+        is the same type-specific reference shape the instruction lifecycle
+        uses (the `@type` member must match `inventoryType` — a mismatch makes
+        the entry `rejected`, not the request). The outbound create stamps the
+        customer (`galaxyCustomerId`) and the batch reference
+        (`galaxyAdoptionBatchId`) as characteristics so the source of truth
+        serves the entry to installed-base reads; `inventoryItemId`, when
+        present, adopts/updates that existing source-of-truth item (the same
+        idempotent upsert the instruction lifecycle uses).
+      required:
+        - inventoryType
+        - customerId
+        - inventory
+      additionalProperties: false
+      properties:
+        "@type":
+          type: string
+          description: The child record type, `AdoptionEntry` (optional identity field).
+        inventoryType:
+          $ref: "#/components/schemas/InventoryType"
+        customerId:
+          type: string
+          minLength: 1
+          description: >
+            The customer the entry belongs to — installed-base reads filter
+            on it and later lifecycle orders reference the adopted entry by
+            it.
+        siteId:
+          type: string
+          minLength: 1
+          description: The site the entry serves, when site-scoped.
+        inventoryItemId:
+          type: string
+          minLength: 1
+          description: >
+            The source of truth's existing item id to adopt/update; absent,
+            the source of truth creates a new item.
+        inventory:
+          $ref: "#/components/schemas/InventoryInput"
+    AdoptionBatch:
+      type: object
+      description: >
+        An adoption batch — a TMF630-style resource whose state is the guarded
+        rollup of its entry results. Adoption creates inventory only: no
+        product order, service order, orchestration plan or fulfillment
+        instruction is ever created for a batch or its entries.
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+        - entryCount
+        - adoptedCount
+        - rejectedCount
+        - failedCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The batch id (the envelope `subject` of its state events).
+        href:
+          type: string
+          description: The batch's URI.
+        "@type":
+          type: string
+          const: AdoptionBatch
+        state:
+          $ref: "#/components/schemas/AdoptionBatchState"
+        entryCount:
+          type: integer
+          minimum: 0
+          description: The total number of entries.
+        adoptedCount:
+          type: integer
+          minimum: 0
+          description: Entries confirmed by the source of truth.
+        rejectedCount:
+          type: integer
+          minimum: 0
+          description: Entries rejected for invalid input (terminal, with reasons).
+        failedCount:
+          type: integer
+          minimum: 0
+          description: Entries failed downstream or with exhausted retries (each carries a fallout item).
+        dispatchedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: >
+            When the first entry was dispatched — the PONR moment; `null`
+            before any dispatch (the batch is still cancellable).
+        cancelledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the batch was cancelled (pre-dispatch only).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AdoptionEntry:
+      type: object
+      description: >
+        One adoption entry — the batch's child record with its per-entry
+        result. The per-entry idempotency key (`<batchId>#e<index>`, internal)
+        is stable across resubmission and operator retry, so the source of
+        truth applies each entry exactly once.
+      required:
+        - id
+        - href
+        - "@type"
+        - batchId
+        - entryIndex
+        - inventoryType
+        - customerId
+        - result
+        - attempts
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: The entry id.
+        href:
+          type: string
+          description: The entry's URI.
+        "@type":
+          type: string
+          const: AdoptionEntry
+        batchId:
+          type: string
+          description: The parent batch id.
+        entryIndex:
+          type: integer
+          minimum: 0
+          description: >
+            The entry's zero-based position in the submission (the payload
+            order); together with the batch id it forms the per-entry
+            idempotency key.
+        inventoryType:
+          $ref: "#/components/schemas/InventoryType"
+        customerId:
+          type: string
+          description: The customer the entry belongs to.
+        siteId:
+          type:
+            - string
+            - "null"
+          description: The site, when site-scoped.
+        inventoryItemId:
+          type:
+            - string
+            - "null"
+          description: The source of truth item id being adopted/updated, when given.
+        result:
+          $ref: "#/components/schemas/AdoptionEntryResult"
+        externalRef:
+          type:
+            - string
+            - "null"
+          description: The source of truth's reference for the adopted entry (set once dispatched).
+        lastError:
+          type:
+            - string
+            - "null"
+          description: >
+            The rejection/failure reason (names the missing field for a
+            `rejected` entry; the downstream rejection for a `failed` one).
+        attempts:
+          type: integer
+          minimum: 0
+          description: Dispatch attempts made with the entry's idempotency key.
+        dispatchedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the entry was dispatched (the confirmation deadline runs from here).
+        confirmedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the source of truth confirmed (present on `adopted`).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    InstalledBaseProductEntry:
+      type: object
+      description: >
+        One live product-inventory entry as held by the assigned source of
+        truth (TMF637 v4 `Product` shape — Galaxy is the reader, never the
+        owner), stamped by Galaxy with `sourceSystem` and `readAt`. The state
+        filter matches the entry's `status`.
+      required:
+        - id
+        - "@type"
+        - status
+        - sourceSystem
+        - readAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's product-inventory item id.
+        href:
+          type: string
+          description: The source of truth's URI for the item, when it exposes one.
+        "@type":
+          type: string
+          const: Product
+        status:
+          type: string
+          description: The TMF637 v4 `ProductStatusType` (the simulator serves `active`/`terminated`).
+        productSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        place:
+          description: The site(s) the entry serves (TMF637 v4 shape).
+          type: array
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+        productCharacteristic:
+          type: array
+          description: >
+            The entry's characteristics (opaque name/value pairs) — including
+            the `galaxyCustomerId` and `galaxyAdoptionBatchId` stamps when the
+            entry was created through Galaxy.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        sourceSystem:
+          type: string
+          description: >
+            **Galaxy stamp:** the registry entry id of the source of truth
+            that served this read.
+        readAt:
+          type: string
+          format: date-time
+          description: "**Galaxy stamp:** when the read was performed (ISO 8601)."
+    InstalledBaseServiceEntry:
+      type: object
+      description: >
+        One live service-inventory entry as held by the assigned source of
+        truth (TMF638 v4 `Service` shape), stamped with `sourceSystem` and
+        `readAt`. The state filter matches the entry's `state`.
+      required:
+        - id
+        - "@type"
+        - state
+        - sourceSystem
+        - readAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's service-inventory item id.
+        href:
+          type: string
+          description: The source of truth's URI for the item, when it exposes one.
+        "@type":
+          type: string
+          const: Service
+        state:
+          type: string
+          description: The TMF638 v4 `ServiceStateType` (the simulator serves `active`/`terminated`).
+        serviceSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        place:
+          description: The site(s) the entry serves (TMF638 v4 shape).
+          type: array
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+        serviceCharacteristic:
+          type: array
+          description: >
+            The entry's characteristics (opaque name/value pairs) — including
+            the `galaxyCustomerId` and `galaxyAdoptionBatchId` stamps when the
+            entry was created through Galaxy.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        sourceSystem:
+          type: string
+          description: "**Galaxy stamp:** the registry entry id of the source of truth."
+        readAt:
+          type: string
+          format: date-time
+          description: "**Galaxy stamp:** when the read was performed (ISO 8601)."
+    InstalledBaseResourceEntry:
+      type: object
+      description: >
+        One live resource-inventory entry as held by the assigned source of
+        truth (TMF639 v4 `Resource` shape), stamped with `sourceSystem` and
+        `readAt`. The state filter matches the entry's `usageState`.
+      required:
+        - id
+        - "@type"
+        - sourceSystem
+        - readAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's resource-inventory item id.
+        href:
+          type: string
+          description: The source of truth's URI for the item, when it exposes one.
+        "@type":
+          type: string
+          const: Resource
+        administrativeState:
+          type: string
+          description: The TMF639 v4 administrative state.
+        operationalState:
+          type: string
+          description: The TMF639 v4 operational state.
+        usageState:
+          type: string
+          description: The TMF639 v4 usage state (the state filter matches it; the simulator serves `active`/`idle`).
+        resourceSpecification:
+          $ref: "#/components/schemas/SpecificationRef"
+        place:
+          description: The site the entry serves (TMF639 v4 — singular).
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+            role:
+              type: string
+        resourceCharacteristic:
+          type: array
+          description: >
+            The entry's characteristics (opaque name/value pairs) — including
+            the `galaxyCustomerId` and `galaxyAdoptionBatchId` stamps when the
+            entry was created through Galaxy.
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        sourceSystem:
+          type: string
+          description: "**Galaxy stamp:** the registry entry id of the source of truth."
+        readAt:
+          type: string
+          format: date-time
+          description: "**Galaxy stamp:** when the read was performed (ISO 8601)."

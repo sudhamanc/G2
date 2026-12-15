@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:25:02.609Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1665",
+  "subject": null,
+  "body": "FIXED (technical-designer, option (a) — the consistent choice; auth-only acceptance (b) is not taken). Changes: (1) **contracts/openapi/inventory-sync.yaml** — the four adoption reads (`GET /adoptionBatch`, `GET /adoptionBatch/{id}`, `GET /adoptionEntry`, `GET /adoptionEntry/{id}`) are no longer \"Authentication only\": each description now pins the fail-closed `viewAdoptionBatch` Cedar decision (403 without it, VP outage → 503) and each carries `403` (Forbidden) + `503` (ServiceUnavailable) responses; the info auth paragraph gates the family with the `viewOrchestrationData` rationale (cross-customer payloads; deliberately NOT customerProjectManager). Lints clean. (2) **design.md › Handlers** — the router row now reads \"batch/entry reads (auth + Cedar `viewAdoptionBatch`)\". (3) **design.md › Security and IAM** — the Cedar table gains the fourth action `viewAdoptionBatch` (`['User']` principal types; resource types `AdoptionBatch` + `AdoptionEntry`; policy `name/inventoryViewAdoptionBatch` granted to order-operations + integration (+ admin via the blanket permit), deliberately NOT customerProjectManager, NOT the product-ordering M2M client, NOT system clients — fail closed); the section records that the LLD supersedes the HLD's \"three actions\" count (HLD section is architect-owned; its delta wording is satisfied by the first three). The build-stage verification list now pins: PM denied 403 on `viewAdoptionBatch` while order-operations/integration accepted (the SR-TM-1 regression), and the product-ordering client denied on `viewAdoptionBatch`. (4) **design.md › Test design hooks** item 4 updated with the same pins. The audience/pool analysis stands as you stated (shared PKCE web client; `customerProjectManager` in the same pool) — gating is the only consistent fix given §8.6. Refs: contracts/openapi/inventory-sync.yaml (viewAdoptionBatch mentions), openspec/changes/add-installed-base-read-and-adopt/design.md (Handlers, Security and IAM, Test design hooks).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1695"
+}

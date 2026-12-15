@@ -874,9 +874,9 @@ carries no Redocly config — the built-in recommended ruleset is the standard).
 
 | File | Version | Additions |
 |---|---|---|
-| `contracts/openapi/inventory-sync.yaml` | 1.0.0 → **1.1.0** | **Installed-base reads:** `GET /installedBase/{product\|service\|resource}Inventory` (collections; filters `customerId`, `siteId`, `specificationId`, `state` — all optional/combinable; `offset`/`limit` + `X-Total-Count`/`X-Result-Count`; `fields=`) and `.../{id}` (read-by-id). Each returned entry is stamped with the Galaxy extensions `sourceSystem` (registry entry id) + `readAt`. Responses: 200, 400 `NoSourceOfTruthAssigned`, 401, 403 (`readInstalledBase` Cedar — the only permission-gated reads on this API), 503 `SourceSystemUnavailable` (new response component; names the source system; never a projection/empty substitute), 500; by-id adds 404. **Adoption family:** `POST /adoptionBatch` (closed payload, `Idempotency-Key` required, Cedar `submitAdoptionBatch`; 201 always `accepted`), `GET /adoptionBatch` (filter `state`), `GET /adoptionBatch/{id}`, `POST /adoptionBatch/{id}/cancel` + `POST /adoptionBatch/{id}/retry` (Cedar `manageAdoptionBatch`, optional key; 409 via the new `AdoptionConflict` response: `PastPointOfNoReturn` / `StateConflict`), `GET /adoptionEntry` (filters `batchId`, `result`, `inventoryType`) + `GET /adoptionEntry/{id}`. **Schemas:** `AdoptionBatch` (TMF630 resource; state enum `accepted\|inProgress\|completed\|partial\|failed\|cancelled`; rollup counts; `dispatchedAt` = PONR stamp), `AdoptionBatchCreate`/`AdoptionEntryCreate` (closed; entry `inventory` reuses the delivered `InventoryInput` oneOf), `AdoptionEntry` (result enum `pending\|dispatched\|adopted\|rejected\|failed`), `InstalledBase{Product,Service,Resource}Entry` (TMF637/638/639 shape subsets + the two stamps). **Additive touch:** `InventoryFallout` gains nullable `adoptionEntryId` + `batchId`; `updateId`/`orderItemId` become nullable (a fallout item names either an instruction or an adoption entry — the required list shrinks, a permissive-only change); the callback receiver's 200 body gains nullable `adoptionEntryId` and its description covers the adoption-entry lookup + cancelled-batch divergence record; `X-Galaxy-Timestamp` wording pinned to **Unix epoch seconds** (the platform convention the hub delivers; ISO accepted — resolves the contract half of board m-1074/m-1075). |
+| `contracts/openapi/inventory-sync.yaml` | 1.0.0 → **1.1.0** | **Installed-base reads:** `GET /installedBase/{product\|service\|resource}Inventory` (collections; filters `customerId`, `siteId`, `specificationId`, `state` — all optional/combinable; `offset`/`limit` + `X-Total-Count`/`X-Result-Count`; `fields=`) and `.../{id}` (read-by-id). Each returned entry is stamped with the Galaxy extensions `sourceSystem` (registry entry id) + `readAt`. Responses: 200, 400 `NoSourceOfTruthAssigned`, 401, 403 (`readInstalledBase` Cedar — the only permission-gated reads on this API), 503 `SourceSystemUnavailable` (new response component; names the source system; never a projection/empty substitute), 500; by-id adds 404. **Adoption family:** `POST /adoptionBatch` (closed payload, `Idempotency-Key` required, Cedar `submitAdoptionBatch`; 201 always `accepted`), `GET /adoptionBatch` (filter `state`), `GET /adoptionBatch/{id}`, `POST /adoptionBatch/{id}/cancel` + `POST /adoptionBatch/{id}/retry` (Cedar `manageAdoptionBatch`, optional key; 409 via the new `AdoptionConflict` response: `PastPointOfNoReturn` / `StateConflict`), `GET /adoptionEntry` (filters `batchId`, `result`, `inventoryType`) + `GET /adoptionEntry/{id}`. **Schemas:** `AdoptionBatch` (TMF630 resource; state enum `accepted\|inProgress\|completed\|partial\|failed\|cancelled`; rollup counts; `dispatchedAt` = PONR stamp), `AdoptionBatchCreate`/`AdoptionEntryCreate` (closed; entry `inventory` reuses the delivered `InventoryInput` oneOf), `AdoptionEntry` (result enum `pending\|dispatched\|adopted\|rejected\|failed`), `InstalledBase{Product,Service,Resource}Entry` (TMF637/638/639 shape subsets + the two stamps). **Additive touch:** `InventoryFallout` gains nullable `adoptionEntryId` + `batchId`; `updateId`/`orderItemId` become nullable (a fallout item names either an instruction or an adoption entry — the required list shrinks, a permissive-only change); the callback receiver's 200 body gains nullable `adoptionEntryId` and its description covers the adoption-entry lookup + cancelled-batch divergence record; `X-Galaxy-Timestamp` wording pinned to **Unix epoch seconds** (the platform convention the hub delivers; ISO accepted — resolves the contract half of board m-1074/m-1075). **Threat-model fix pass (SR-TM-1/SR-TM-2, m-1665/m-1666):** the four adoption batch/entry reads are no longer "Authentication only" — each declares the fail-closed `viewAdoptionBatch` Cedar gate in its description and carries `403`/`503` responses (the `viewOrchestrationData` precedent; never granted to customerProjectManager); the new filter/query parameters (`customerId`, `siteId`, `specificationId`, `state`, the three `fields` params, `batchId`) carry `maxLength: 256` with the boundary-rejection rule documented (over-length → 400 at inventory-sync, never in the hub query string). |
 | `contracts/openapi/product-ordering.yaml` | 1.2.0 → **1.3.0** (shared file — the retired-versions #28 and entity-audit-trail #18 additions coexist; verified post-edit) | `ProductOrderItemCreate.installedBaseReference` (Galaxy extension `InstalledBaseReferenceCreate {id, inventoryType}` — **required on `modify`/`delete` items**, enforced at intake, declared as an optional property with the conditional rule documented, mirroring the `agreementReference` precedent); `ProductOrderItem.installedBaseReference` on reads (`InstalledBaseReference {id, inventoryType, sourceSystem, readAt}` — the validated, recorded reference; inherited by `ProductOrderCreateEvent` because the async create-event body refs the OpenAPI `ProductOrder` schema — no asyncapi/product-ordering edit needed). Intake pipeline description gains **step 3 "Lifecycle installed-base validation"** (routing → catalog → lifecycle → agreement → transaction); `BadRequest` gains the `InstalledBaseValidationFailed` case + three examples (missing reference / unknown entry / terminated entry); `ServiceUnavailable` gains `InstalledBaseUnavailable` + example. |
-| `contracts/openapi/integration-hub.yaml` | **1.2.0** (shared file — the appointment-flowback #20 additions coexist; verified post-edit; the version at commit is factory integration's call — both changes are additive on top of 1.2.0) | `IntegrationSystemOperation.queryParams`: `additionalProperties: {type: string, minLength: 1}` — query-param name → payload field name; description pins ADR-0025 semantics (present-and-non-empty → append `name=urlEncode(value)`; absent/empty → omitted; no `missing-query-param` mode; SSRF guard on the fully-built URL; save-time 400 mirroring `pathParams`; queue-transport operations may not declare it; backward compatible). The `/invoke` description gains the query-substitution paragraph; the save-time conditional-requirements note on `IntegrationSystemOperation` covers `queryParams`; a `filteredRead` request example was added. |
+| `contracts/openapi/integration-hub.yaml` | **1.2.0** (shared file — the appointment-flowback #20 additions coexist; verified post-edit; the version at commit is factory integration's call — both changes are additive on top of 1.2.0) | `IntegrationSystemOperation.queryParams`: `additionalProperties: {type: string, minLength: 1}` — query-param name → payload field name; description pins ADR-0025 semantics (present-and-non-empty → append `name=urlEncode(value)`; absent/empty → omitted; no `missing-query-param` mode; SSRF guard on the fully-built URL; save-time 400 mirroring `pathParams`; queue-transport operations may not declare it; backward compatible) **plus the SR-TM-2 pins: the integer `0` counts as present (`offset=0` is appended — falsy-zero trap) and `queryParams` names must match `^[A-Za-z0-9._-]{1,64}$` at save time (400 otherwise; names enter the URL raw)**. The per-value invoke-time bound stays the caller component's responsibility (inventory-sync pins `maxLength: 256`). The `/invoke` description gains the query-substitution paragraph; the save-time conditional-requirements note on `IntegrationSystemOperation` covers `queryParams`; a `filteredRead` request example was added. |
 | `contracts/openapi/simulators/inventory.yaml` | 1.0.0 → **1.1.0** | `GET` on the three inventory collections (`list{Product,Service,Resource}Inventory`; apiKeyAuth like every inventory endpoint; filters `customerId` (the `galaxyCustomerId` characteristic or the seeded `customerId`), `siteId`, `specificationId`, `state` (matches `status`/`state`/`usageState` per type); paging + totals; side-effect-free/idempotent; scenario governs read behavior). `GET /{id}` (delivered) is the by-id read. New admin control `POST /_sim/inventory/seed` (`SimulatorSeedRequest`: 1–500 entries `{inventoryType, customerId, siteId?, id?, item}` — merge-by-id, deterministic ids from `(seed, inventoryType, customerId, siteId, position)`, cleared by reset). The info description gains the installed-base read-surface + read-scenario paragraphs (`happy-path`/`reject`/`timeout` govern reads; `late-confirm` serves reads normally). |
 | `contracts/asyncapi/inventory-sync.yaml` | 1.0.0 (additive channels/messages) | New channel `inventoryAdoptionStateChange` + message `InventoryAdoptionStateChangeEvent` (**batch-scoped**: `orderid` absent from the required list, `subject` = batch id, `correlationid` required; body = the batch rollup subset). The three per-type channels each gain an **adoption-variant message** (`Adopted{Product,Service,Resource}StateChangeEvent` — same wire type name, batch-scoped envelope, body carries `adoptionBatch.id` + `confirmedAt`; product uses `status`, service/resource `state`). Four new publish operations. The info's envelope-invariants section now documents both scopes and records the **verified** boundary rule (no event name below contains `Order`, so the hub boundary requires `orderid` on none of them — board ruling m-0025; no boundary configuration change is needed). |
 
@@ -1357,7 +1357,7 @@ No new durable functions and no alias changes — every handler below is a
 
 | Lambda | Trigger | New surface | Input → output | Domain service | Idempotency | Events emitted |
 |---|---|---|---|---|---|---|
-| `Galaxy-dev-InventorySync` (API router, delivered) | API Gateway HTTP API routes (the path-dispatching router gains the families `installedBase`, `adoptionBatch`, `adoptionEntry`) | **Read handlers** (`installed_base.py`): per type — collection + by-id. Auth (401) + Cedar `readInstalledBase` (403; VP error → 503, fail closed). Resolve the type's assignment (unassigned → 400 `NoSourceOfTruthAssigned`) → `HubSeam.invoke` (read operation; payload `{id}` or `{customerId?, siteId?, specificationId?, state?, offset, limit}`) → map: 200 (+ `sourceSystem`/`readAt` stamps + totals headers), 404 (by-id), 503 `SourceSystemUnavailable`. **No projection access.** | **Adoption handlers** (`adoption.py`): `createAdoptionBatch` (sync entry — `IdempotencyGateway` + Cedar `submitAdoptionBatch`), `cancelAdoptionBatch` / `retryAdoptionBatch` (Cedar `manageAdoptionBatch`, optional key), batch/entry reads (auth only). | The accept/ops modules of the Adoption lifecycle section. | `Idempotency-Key` required on create; optional on cancel/retry; `UNIQUE(idempotency_key)` cross-entry guard. | `InventoryAdoptionStateChangeEvent` per committed transition (outbox → publish after commit). |
+| `Galaxy-dev-InventorySync` (API router, delivered) | API Gateway HTTP API routes (the path-dispatching router gains the families `installedBase`, `adoptionBatch`, `adoptionEntry`) | **Read handlers** (`installed_base.py`): per type — collection + by-id. Auth (401) + Cedar `readInstalledBase` (403; VP error → 503, fail closed). Resolve the type's assignment (unassigned → 400 `NoSourceOfTruthAssigned`) → `HubSeam.invoke` (read operation; payload `{id}` or `{customerId?, siteId?, specificationId?, state?, offset, limit}`) → map: 200 (+ `sourceSystem`/`readAt` stamps + totals headers), 404 (by-id), 503 `SourceSystemUnavailable`. **No projection access.** | **Adoption handlers** (`adoption.py`): `createAdoptionBatch` (sync entry — `IdempotencyGateway` + Cedar `submitAdoptionBatch`), `cancelAdoptionBatch` / `retryAdoptionBatch` (Cedar `manageAdoptionBatch`, optional key), batch/entry reads (auth + Cedar `viewAdoptionBatch` — 403 without it, VP error → 503; threat-model SR-TM-1). | The accept/ops modules of the Adoption lifecycle section. | `Idempotency-Key` required on create; optional on cancel/retry; `UNIQUE(idempotency_key)` cross-entry guard. | `InventoryAdoptionStateChangeEvent` per committed transition (outbox → publish after commit). |
 | `Galaxy-dev-InventorySyncAdoptionConsumer` **[new]** | SQS ESM on `galaxy-dev-inventory-adoption-intake` (+ DLQ, `maxReceiveCount` 5), batch size 10, `ReportBatchItemFailures` | The async adoption entry: `MessageBody` = the `AdoptionBatchCreate` JSON; `MessageAttributes` = `Idempotency-Key` (**required**; absent → permanent 400-class rejection) + `X-Correlation-Id`. | Runs the **same** accept module (`accept_async` equivalent — no gateway, no Cedar: the queue policy is the authorization boundary, AR-1); env drops only the JWT/Cedar/idempotency/callback-secret vars (the delivered TM-IS-04 consumer pattern). | The shared accept core. | As above. | As above (via the accept module). |
 | `Galaxy-dev-InventorySync` callback receiver (delivered `POST /callbacks/inventory-sync`) | hub signed delivery | The adoption-entry lookup branch + the cancelled-batch divergence record (Adoption lifecycle section). HMAC verification unchanged. | `CallbackConfirmation` → `{applied, instructionId? \| adoptionEntryId?}`. | The shared guarded confirmation transition. | Confirmation-id idempotency (redelivery no-op). | Per-type state event with the batch reference (confirmation transaction). |
 | `Galaxy-dev-InventorySync` sweeper (delivered, `rate(1 minute)`, plain function ARN) | EventBridge Scheduler | The adoption scans + rollup scan (Adoption lifecycle section). Same handler, second scan; per-item independent guarded transactions. | due page → reconcile outcomes. | The shared dispatch/confirmation/failure paths. | Same per-entry key on every re-dispatch. | As the transitions dictate. |
@@ -1396,7 +1396,11 @@ assumption; the seam sends the payload fields as query parameters and returns
 the target's body verbatim as `data`), `externalRefPath` unset (sync reads
 have no external ref). `offset`/`limit` are always present in the invoke
 payload (defaults 0/50) so paging is always expressed; filters are omitted
-when the caller did not filter (the ADR-0025 omission rule). The same
+when the caller did not filter (the ADR-0025 omission rule). **"Present and
+non-empty" treats the integer `0` as present** — `offset=0` is appended (the
+first page; the falsy-zero trap, SR-TM-2 — pinned by unit test); only
+missing/`null`/empty-string fields are omitted. Declared `queryParams` names
+match `^[A-Za-z0-9._-]{1,64}$` (save-time 400 otherwise). The same
 operations are declared on any **future live inventory registry entry** — the
 `queryParams` names are per registry entry: onboarding a live TMF-conformant
 system re-declares them (e.g. an attribute-filter name like
@@ -1506,8 +1510,12 @@ caller token, so the queue is the authorization boundary for the async entry
 callback receiver (HMAC + replay window), the hub publish boundary (dedicated
 publisher identity bound to `sourceComponent == "inventory-sync"`).
 
-**Cedar (question 6 — three new fail-closed actions, delivered seeding
-pattern).** Registered in the identity stack's schema
+**Cedar (question 6 — the HLD's three actions **plus a fourth added at LLD
+per threat-model SR-TM-1 (m-1665)**: `viewAdoptionBatch`; this section
+supersedes the HLD's "three" count — the HLD section is architect-owned and
+its delta-requirement wording ("three") is satisfied by the first three, the
+fourth is an LLD-stage addition closing the adoption-reads IDOR-class gap).
+Delivered seeding pattern.** Registered in the identity stack's schema
 (`GalaxyIdentity::Action`, reference-only — validation stays off, the
 delivered posture) and seeded as policies in this change's inventory-sync
 stack (CDK-interpolated client ids, never literals):
@@ -1517,13 +1525,17 @@ stack (CDK-interpolated client ids, never literals):
 | `readInstalledBase` | `['User', 'Client']` / resource type `InstalledBase` | `name/inventoryReadInstalledBase`: `permit(principal, action == GalaxyIdentity::Action::"readInstalledBase", resource) when { (principal is User && (principal.roles.contains("order-operations") || principal.roles.contains("integration") || principal.roles.contains("admin")) || principal == Client::"<productOrderingClientId>" }` — the **product-ordering M2M client is pinned** (the lifecycle-intake read must pass the 403 gate; D12). Admin is additionally covered by the delivered `adminFullAccess` blanket permit; naming the roles documents intent. |
 | `submitAdoptionBatch` | `['User', 'Client']` / `AdoptionBatch` | `name/inventorySubmitAdoptionBatch`: order-operations role + **pinned system clients only if explicitly listed** (the publish-binding precedent — an unlisted system client is denied; the demo submitter is a user role). |
 | `manageAdoptionBatch` | `['User']` / `AdoptionBatch` | `name/inventoryManageAdoptionBatch`: order-operations (and admin via the blanket permit) — cancel/retry; **system clients deliberately excluded** (the `manageInventoryAssignment` precedent: a machine never drives fallout recovery). |
+| `viewAdoptionBatch` **[SR-TM-1]** | `['User']` / resource types `AdoptionBatch`, `AdoptionEntry` | `name/inventoryViewAdoptionBatch`: `permit(principal, action == GalaxyIdentity::Action::"viewAdoptionBatch", resource) when { principal is User && (principal.roles.contains("order-operations") || principal.roles.contains("integration") || principal.roles.contains("admin")) };` — gates `GET /adoptionBatch(+/{id})` and `GET /adoptionEntry(+/{id})`. Batches/entries carry **cross-customer inventory payloads** (customer ids, site ids, full inventory bodies) and inventory-sync's audience is the shared PKCE web client serving both Studio and Project Portal — an auth-only read would let any pool user, **including `customerProjectManager`**, enumerate other customers' estates (§8.6 violation). This mirrors the delivered `viewOrchestrationData` precedent (m-1129/TM-ORCH-01: reads gated, **deliberately NOT granted to customerProjectManager**) and closes the asymmetry with `readInstalledBase` (the same data class, already gated). The pinned product-ordering M2M client is **not** granted (the lifecycle-intake reads go through `readInstalledBase`, not batch reads); system clients are excluded (`['User']` principal types — fail closed). |
 
 Fail-closed semantics unchanged: explicit deny → 403 + audit; VP unavailable
 → 503 `PolicyServiceUnavailable`, never access. **Build-stage verification**
 (the m-0015 lesson — moto cannot prove Cedar): the deploy smoke accepts
 order-operations, denies an unroled user (403), denies a system client on
-`manageAdoptionBatch`, and **accepts the product-ordering M2M client on
-`readInstalledBase`** (the new edge — pinned by test).
+`manageAdoptionBatch`, **denies `customerProjectManager` on `viewAdoptionBatch`
+(403) while accepting order-operations and integration (SR-TM-1 — the PM
+enumeration path is the pinned regression)**, denies the product-ordering M2M
+client on `viewAdoptionBatch`, and **accepts the product-ordering M2M client
+on `readInstalledBase`** (the new edge — pinned by test).
 
 **Audience (D12).** inventory-sync's `GALAXY_AUTH_AUDIENCE` gains the
 product-ordering M2M client id — the delivered per-caller-prop pattern
@@ -1557,13 +1569,33 @@ ever fetched — the T-8/T-4 precedents).
 **Input validation:** closed Pydantic models at every boundary (adoption
 create; installed-base references on order items; callback payloads validated
 before any state change — delivered); `queryParams` values are caller-controlled
-but confined to the registered host's query string (per-value URL encoding +
-the per-value length cap: **512 characters** — a longer value is a save-time
-400 on the declaration and a runtime omission-safe rejection is impossible by
-construction; the cap bounds the URL-length risk the ADR accepted). Logs carry
-redacted summaries + payload hashes (delivered); nothing secret-bearing
-enters step results, event payloads or error bodies (the 400/503 bodies name
-systems, entries and reasons only).
+but confined to the registered host's query string (per-value URL encoding).
+**The per-value length cap ADR-0025's accepted risk delegates to this LLD is
+set here, at two layers (threat-model SR-TM-2 / m-1666 — the delivered
+`pathParams` substitution applies no value limit, so "the same limits as path
+parameters" bounds nothing; the cap must live at these boundaries):**
+
+1. **Save time (the registry declaration):** a `queryParams` **name** must
+   match `^[A-Za-z0-9._-]{1,64}$` (names enter the URL raw — trusted-config
+   class, cheap to bound; a violation is a save-time 400 naming the operation)
+   and the mapped payload **field name** must be non-empty (the delivered
+   `pathParams` check).
+2. **Runtime (the caller-supplied filter values):** every new filter/query
+   parameter of the inventory-sync read/collection APIs carries
+   `maxLength: 256` in the contract and a mirrored Pydantic constraint in the
+   read handlers — an over-length value is a TMF `400 InvalidInput` **at the
+   inventory-sync boundary** and never reaches the hub query string. (The
+   enum-valued params — `state` on batches, `result`, `inventoryType` — are
+   bounded by their enums.)
+
+**Semantics pin (SR-TM-2):** the hub's "present and non-empty" rule treats
+the **integer `0` as present** — `offset=0` is the first page and MUST be
+appended (the falsy-zero trap); only missing, `null` or empty-string fields
+are omitted. Pinned by unit test on the hub substitution and by the
+inventory-sync handler tests (the invoke payload always carries
+`offset`/`limit`). Logs carry redacted summaries + payload hashes (delivered);
+nothing secret-bearing enters step results, event payloads or error bodies
+(the 400/503 bodies name systems, entries and reasons only).
 
 **Secrets:** no new Secrets Manager secret (adoption reuses the delivered M2M
 client secret + callback-HMAC secret; the inventory-simulator api-key secret
@@ -1683,7 +1715,11 @@ execution):**
    (accepted → cancel; dispatched → 409; rolled-up → 409; cancelled → no-op);
    the operator-retry guard (failed entries only; same key); the validation
    mapping table (every row of the downstream→TMF table); `classify_error`
-   reuse (unchanged).
+   reuse (unchanged); **SR-TM-2 pins:** the hub substitution appends
+   `offset=0` (integer zero is present — falsy-zero trap) and omits
+   missing/null/`""` fields; a 257-character filter value is rejected 400 at
+   the inventory-sync boundary (contract `maxLength: 256` mirrored in the
+   Pydantic handler model).
 2. **Contract:** Schemathesis against the new paths of all three component
    contracts + the simulator (the `@type`-strictness posture of m-1366 holds
    in the new schemas — no deviation paths needed); the asyncapi adoption
@@ -1709,10 +1745,13 @@ execution):**
    unchanged.
 4. **Cedar (build-stage, the m-0015 lesson):** order-operations accepted on
    the adoption commands; an unroled user denied 403; a system client denied
-   on `manageAdoptionBatch`; **the product-ordering M2M client accepted on
-   `readInstalledBase`** (the new edge) and denied on the adoption commands;
-   the audience wiring verified live (the m-1252 lesson — fakes never prove
-   it).
+   on `manageAdoptionBatch`; **`customerProjectManager` denied 403 on
+   `viewAdoptionBatch` while order-operations/integration are accepted (the
+   SR-TM-1 regression pin — the PM enumeration path)**; the product-ordering
+   M2M client denied on `viewAdoptionBatch` and on the adoption commands;
+   **the product-ordering M2M client accepted on `readInstalledBase`** (the
+   new edge); the audience wiring verified live (the m-1252 lesson — fakes
+   never prove it).
 5. **Deploy smoke (the HLD's list, unchanged)** + the per-function env
    wiring check (the m-1254 lesson — every function's upstream env asserted
    at smoke).

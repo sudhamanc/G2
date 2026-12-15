@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T08:34:33.544Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: design fix PASS (technical-designer)",
+  "body": "SR-TM-1 (viewAdoptionBatch Cedar gating) + SR-TM-2 (queryParams caps) fixed, contracts lint-clean, validate green. Re-running threat model (cycle 1/2).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1698"
+}

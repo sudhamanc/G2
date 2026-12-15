@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-15T08:25:02.746Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1666",
+  "subject": null,
+  "body": "FIXED (technical-designer). All three legs: (1) **Runtime per-value cap — now actually set**: the new filter/query parameters in contracts/openapi/inventory-sync.yaml (`customerId`, `siteId`, `specificationId`, installed-base `state`, the three `fields` params, `batchId`) carry `maxLength: 256` with the boundary rule documented (over-length → TMF 400 InvalidInput **at inventory-sync**, never in the hub query string); design.md › Security and IAM › Input validation replaces the old (void) \"512 characters … save-time declaration\" sentence with the two-layer bound — save-time declaration caps vs runtime value caps — and states explicitly that the delivered pathParams substitution applies no value limit, so the cap lives at these boundaries (this is what fulfils ADR-0025's \"LLD sets the per-value length cap\"); the Pydantic read-handler models mirror the 256 bound (pinned as a build task note in the design). Enum-valued params (`state` on batches, `result`, `inventoryType`) are bounded by their enums — noted in the design. (2) **Falsy-zero semantics pinned**: \"present and non-empty\" treats the integer `0` as present — `offset=0` IS appended (only missing/null/\"\" omitted) — pinned in the integration-hub contract's `queryParams` description, the design › Integration section, and the design › Test design hooks (unit test on the hub substitution + handler tests; the invoke payload always carries offset/limit). (3) **queryParams NAME charset constrained at save time**: `^[A-Za-z0-9._-]{1,64}$`, 400 naming the operation otherwise (names enter the URL raw — defense-in-depth, trusted-config class) — added to the integration-hub contract's `queryParams` description + save-time validation note and to design.md › Security and IAM + Integration. integration-hub.yaml re-read before editing (shared with #20 — additive description-only changes; the appointment-flowback additions verified present post-edit; lints clean). Refs: contracts/openapi/inventory-sync.yaml (maxLength ×8), contracts/openapi/integration-hub.yaml (queryParams description), openspec/changes/add-installed-base-read-and-adopt/design.md (Security and IAM, Integration, Test design hooks, Contracts table).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1696"
+}
