@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-15T01:07:10.099Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: record D2 / Open Question 17 resolution in docs/requirements/order-manager-requirements.md",
+  "body": "Human-directed docs edit (run allow-retired-versions-for-lifecycle-orders-docs-6b95f168). Update §11 OQ17, §12 D2 and the OM-CAT-18 row (§3) to record the resolution: human decision 2026-12-12 (m-1467) — retired versions accepted for modify/delete lifecycle actions, blocked for new sales; implemented by change allow-retired-versions-for-lifecycle-orders (roadmap #28, build PASS groups 1-2). Note the change is not yet archived; reference it as the resolving change. Board threads m-1040/m-1048/m-1049/m-1327 belong to other changes — no action needed here.",
+  "refs": [],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1651"
+}

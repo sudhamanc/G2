@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T20:14:40.946Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test (test-engineer)",
+  "body": "BUILD PASS (groups 1–2 committed). Gate run: allow-retired-versions-for-lifecycle-orders-test-019a5b4c-6e7e-4174-88c8-0f8134810160",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1650"
+}

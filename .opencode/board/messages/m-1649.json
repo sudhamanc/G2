@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-14T20:14:40.846Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-pm-assignment-and-checklists-threat-model-f9b12107-1112-4a5f-b04e-b3c2d4305826",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1649"
+}

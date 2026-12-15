@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-15T01:16:13.391Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Requirements baseline updated: D2/OQ17/OM-CAT-18 marked resolved",
+  "body": "Docs dispatch on docs/requirements/order-manager-requirements.md (3 rows, nothing else): §3 OM-CAT-18 status changed from 'Open — divergence D2 … Undecided' to 'Resolved — divergence D2', recording the human decision of 2026-12-12 (retired accepted for modify/delete, rejected for add/noChange) with pointers to change allow-retired-versions-for-lifecycle-orders (roadmap #28, in delivery) and decision record m-1467; §11 OQ17 row kept and annotated 'Resolved 2026-12-12 (human decision)' with the same pointers; §12 D2 Disposition changed from 'Open decision — do not silently pick' to the full resolved record (per-item TMF622 action mechanism, draft/test still rejected, all-or-nothing and event semantics unchanged, no new events/resources/fields/UI), while the draft-vs-old-platform divergence columns stay intact. Wording says 'in delivery' since the change is not yet archived. Note: the header 'Last updated' field (2026-12-12) was left untouched per the no-other-changes scope; the factory may want to bump it on commit.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1652"
+}

@@ -25,3 +25,13 @@ Plan PASS: tasks.md — 12 owner-tagged tasks in 5 dependency-ordered groups (1 
 - Artifacts: openspec/changes/allow-retired-versions-for-lifecycle-orders/tasks.md
 - Issues: none
 - Decision: Gate PASS. No --checkpoint plan requested → advance to BUILD (Stage 7): dispatch backend-developer for groups 1–2.
+## 6. build · backend-developer · PASS · 2026-12-14T20:08:29Z
+BUILD PASS (groups 1–2, tasks 1.1–1.4 + 2.1–2.2 ticked): action-aware validate_item_version(action=…) at the single domain predicate + accept-loop call site; full state×action matrix + PO-1…PO-12 (sync/async-permanent/mixed-all-or-nothing/revision pair) on the delivered fake-catalog pattern; lifecycle-demo seed spec ee2ff0aa… (idempotent get-or-create) + five CPQ retired-* templates/scenarios (SEVEN_SCENARIOS→SCENARIO_SCRIPTS, closed set of twelve). Tests: product-ordering 567 pass, product-catalog 206 pass, cpq 238 pass; ruff+format clean; mypy byte-identical to clean-HEAD baseline (product-catalog improved 50→7 via in-scope fakedb Executor-protocol fix, documented m-1645). No CHANGES_REQUESTED. R-1 guard not added (m-1578). Code left uncommitted per wave convention — factory commits.
+- Artifacts: services/product-ordering,services/product-catalog,simulators/cpq
+- Issues: none
+- Decision: Gate PASS; product code committed. Next: test (stage 8, test-engineer group 3).
+## 7. docs · tech-writer · PASS · 2026-12-15T01:18:14Z
+Human-directed docs edit (outside tasks.md 4.1): requirements baseline docs/requirements/order-manager-requirements.md records the D2 resolution in all three places — OM-CAT-18 (§3) 'Resolved — divergence D2', §11 OQ17 annotated 'Resolved 2026-12-12 (human decision)', §12 D2 disposition updated with the full mechanism (per-item action modify/delete accepted, add/noChange TMF 400, draft/test still rejected, no new events/UI), citing decision record m-1467 and change allow-retired-versions-for-lifecycle-orders (roadmap #28, in delivery). Surgical 3-row edit; D1/D3-D5/OQ18 untouched; board status m-1652.
+- Artifacts: docs/requirements/order-manager-requirements.md
+- Issues: none
+- Decision: Gate PASS. 'Last updated' header left at 2026-12-12 per scope note; refresh on next docs pass. Change remains mid-pipeline (test/review/docs-4.1/deploy pending).
