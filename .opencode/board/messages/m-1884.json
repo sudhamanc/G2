@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T09:25:11.623Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "test stage report: add-installed-base-read-and-adopt — PASS (42/42 scenarios mapped; cloud+Cedar legs deploy-gated)",
+  "body": "Test stage complete. Verdict PASS. factory/test-report.md written: all 42 spec scenarios of the four deltas (inventory-sync 24, product-ordering 8, integration-hub 6, simulators 4) map to named passing tests (build unit + this stage's contract tests; the 16-leg dev suite + 4 pinned Cedar cases confirm against dev once task 10.1 lands). Suites green: inventory-sync 305, product-ordering 594, integration-hub 366, inventory-sim 104, cpq 241, contract 334 (+3 xfailed defect pins), this-change security 131. Coverage ≥80% on all four changed packages (90/89/81/86). ruff + mypy --strict clean on the changed packages; Redocly + openspec validate --strict pass. Tasks 8.1-8.5 ticked. 3 minor defects on the new admin-only seed control (TEST-IB-1 500 on out-of-range float; TEST-IB-2 omits heldIds; TEST-IB-3 rejects schema-valid siteId:'') — pinned by strict-xfail markers, owner backend-developer (TEST-IB-3 contract half technical-designer); none blocks the verdict. Cloud e2e + live-Cedar legs deploy-gated per the dev-suite precedent (the deploy + task-7.1 policies have not landed). Review-requests posted: m-1882 (code-reviewer), m-1883 (security-reviewer). Board m-1423/m-1437 dispositioned (m-1880/m-1881) for the raiser to close. Test-only changes — no production code modified.",
+  "refs": [],
+  "to": [
+    "factory"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1884"
+}

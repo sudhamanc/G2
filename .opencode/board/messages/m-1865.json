@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T08:43:10.742Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-fulfillment-simulators test stage PASS — review-request: build + test hardening (4 minor defects pinned)",
+  "body": "Test stage PASS (add-fulfillment-simulators group 8) — handing the build + test hardening to code review. Report: openspec/changes/add-fulfillment-simulators/factory/test-report.md.\n\nFILES CHANGED (test stage — no production code modified):\n- tests/contract/fulfillment_simulator_wsgi.py (WSGI harness factory: admin-caller injection, fake secrets/SQS/sleeper, url-guard stub, per-module auth isolation — the m-0200 lesson)\n- tests/contract/fulfillment_contract_explicit.py (shared explicit shape tests, both simulators)\n- tests/contract/test_{cosmos,oso}_simulator_contract.py (Schemathesis + explicit shapes)\n- tests/security/test_fulfillment_simulator_security.py (auth matrix x13 ops, secrets, url_guard, M-1, idempotency, no-events)\n- tests/integration/test_fulfillment_simulators_dev.py (deploy-gated, marked cloud)\n- packages/fulfillment-core/tests/test_determinism_replay.py (six scenarios, demo-seed-1)\n- simulators/{cosmos,oso}/tests/test_dispatcher_wiring.py (shell dispatcher entry points — coverage)\n\nRISKY SPOTS / WHAT TO CHECK:\n1. Four MINOR defects pinned (TEST-FS-1..4, owner backend-developer) — see the report's Defects table. Confirm the pins are honest (current behavior) and the ST108 exclusions are justified + documented.\n2. Schemathesis check exclusions (unsupported_method, ignored_auth, positive_data_acceptance, negative_data_rejection for all ops; response_schema_conformance for the WorkOrder/ProvisioningJob + fields= reads) — confirm each is a platform convention / pinned defect, not a hidden gap.\n3. The harness fakes (admin-caller injection, fake secrets/SQS/sleeper, url-guard stub) — confirm they mirror the deployed behavior (missing bearer -> TMF 401 MissingToken) and isolate per module.\n4. The build itself (packages/fulfillment-core 19 modules + the two shells) — the conformance suite (42 tests x2 shells) + 158 core tests are green; review the engine against the design.\n\nCoverage 92% on all three changed packages; lint/mypy/Redocly/openspec-validate green.\n",
+  "refs": [
+    "openspec/changes/add-fulfillment-simulators/factory/test-report.md",
+    "tests/contract/fulfillment_simulator_wsgi.py",
+    "tests/security/test_fulfillment_simulator_security.py",
+    "packages/fulfillment-core/tests/test_determinism_replay.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1865"
+}

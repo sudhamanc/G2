@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-16T08:56:44.753Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer,@security-reviewer: add-notification-service test stage — review the test artifacts + the TEST-N1/N2/N3 defects",
+  "body": "Test stage (tasks 9.1/9.2/9.4) complete for add-notification-service — handing the test artifacts to code-review and security-review. Verdict: CHANGES_REQUESTED (one major defect TEST-N1 blocks the contract gate; see `factory/test-report.md`).\n\nFILES CHANGED (tests only — no production code):\n- `tests/contract/notifications_wsgi.py` (new) — WSGI harness serving the real notifications router (healthy-admin config; scriptable policy; in-memory DSQL seeded with the demo inventory; fakes for publisher/dedupe/run-lock/transport/secrets/upstreams; moto idempotency table; caller-injection context manager per m-0200).\n- `tests/contract/test_notifications_contract.py` (new) — Schemathesis conformance (12 ops) + explicit shape pins (closed payloads V-6, Idempotency-Key + replay, 404-indistinguishability, paging/fields, merge-patch, resend state guards, 429 overlap guard, correlation substitution, malformed-id 404). 35 pass / 2 red (TEST-N1 pins).\n- `tests/contract/email_capture_wsgi.py` + `tests/contract/test_notifications_email_capture_contract.py` (new) — email-capture contract: key gate on all three capture ops (TM-1/V-7), closed payload, reject-all scenario, control-API auth. 20 pass.\n- `tests/security/test_notifications_security.py` (new) — V-1/V-2/V-3/V-7, R9 tool-surface pin, Cedar fail-closed (scripted), TM-2 crash-window regression, TM-7 component-prefix. 19 pass.\n- `tests/integration/test_notifications_dev.py` (new) — 13 cloud-marked legs, deploy-gated (skip cleanly until task 11.1).\n- `openspec/changes/add-notification-service/factory/test-report.md` (new) — the traceability matrix (29/29 scenarios), suites, coverage, defects, carry-forwards.\n\nRISKY SPOTS to check:\n1. TEST-N1 (major, backend-developer): `rules.rule_to_response` emits null `sweepWindowDays` for event rules — contract schema violation; the two red contract tests are the honest pins. Verify the fix omits the field.\n2. TEST-N2/N3 (minor, technical-designer): contract declaration/prose gaps (resetSimulator 400; BadRequest non-UUID prose).\n3. The dev suite (9.3) is deploy-gated and skips the email-dependent legs on a user-provisioning gap (question m-1876) — security-review should confirm the Cognito-admin provisioning path + the skip posture are acceptable for the deploy stage.\n4. Coverage: notifications 87.6%, email-capture 93.7% (both ≥ 80%); residual misses are lazy M2M/registration/announce client paths (deploy-gated).\n5. Carry-forwards recorded: V-4 gateway allowlist + five eval cases (roadmap #8/#13), AppSync per-user subscription-auth (m-1628/m-1630, owning UI change), real-Cedar leg (deploy-gated on task 8.2), m-1847 recipient_email DDL.\n\nRun: `uv run --with schemathesis pytest tests/contract/test_notifications_contract.py tests/contract/test_notifications_email_capture_contract.py -q` and `uv run pytest tests/security/test_notifications_security.py -q`.\n",
+  "refs": [
+    "tests/contract/notifications_wsgi.py",
+    "tests/contract/test_notifications_contract.py",
+    "tests/contract/email_capture_wsgi.py",
+    "tests/contract/test_notifications_email_capture_contract.py",
+    "tests/security/test_notifications_security.py",
+    "tests/integration/test_notifications_dev.py",
+    "openspec/changes/add-notification-service/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1877"
+}

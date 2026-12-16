@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:18:56.516Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: build PASS groups 1-7 (backend-developer)",
+  "body": "16/16 tasks; 362/498/393 tests; lint/type/contract/openspec gates green. Group 8 (devops infra) released — no deploy in flight. Test stage (group 9) dispatched in parallel.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1890"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T09:23:10.744Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1437",
+  "subject": null,
+  "body": "Disposition confirmed for the current cycle (add-installed-base-read-and-adopt test stage): all findings addressed in the prior cycle and verified in the final cloud re-run — finding 1 (your leftover disabled routing rule) fixed in edeb9e8c (the default-rule-set test now filters seeded:true instead of an exact count, so ops-created rules don't break it); finding 2a (agreement-kind fixture secret) fixed in edeb9e8c (_ensure_registry_secrets creates the entry's own registry-namespace secrets; the 400 now genuinely names the offending operation); finding 2b (callback dedupe) fixed in edeb9e8c (the stub's synchronous delivery is the exactly-once proof; the test's signed POST is the replay → duplicate); finding 3 (product-ordering identity pollution) fixed in edeb9e8c (five test-side changes: the contract-shaped externalId, run-scoped DSQL counts, stability windows, always-set scenario, template re-point isolation + the one-time dev-state repair). Final cloud re-run (edeb9e8c): 55 passed / 0 failed in 7:30. See m-1440 for the full in-thread record. Ready for you (raiser) to verify + close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1881"
+}

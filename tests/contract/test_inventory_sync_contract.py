@@ -309,6 +309,15 @@ def _is_tmf_error(body: Any) -> bool:
     )
 
 
+def _assert_tmf_error(result: Any, status: int) -> None:
+    """The status + TMF ``Error``-shape assertion (the explicit shape tests'
+    workhorse — the product-ordering contract suite's helper, same shape)."""
+    assert result.status == status, (
+        f"expected {status}, got {result.status}: {result.body!r}"
+    )
+    assert _is_tmf_error(result.body), f"body is not a TMF Error: {result.body!r}"
+
+
 # -- 401: unauthenticated callers (contract › Unauthorized) -----------------
 
 
@@ -836,3 +845,393 @@ def test_inventory_sync__projection__confirmed_state_is_queryable_with_headers()
     assert entry["lastConfirmedAt"]
     assert entry["inFlightUpdateId"] is None
     assert result.headers["x-total-count"] == "1"
+
+
+# ===========================================================================
+# Installed-base reads + adoptionBatch family (add-installed-base-read-and-
+# adopt, task 8.1) — the explicit shape tests for the new contract surfaces.
+# The generated suite above drives every new path (the harness's read-aware
+# seam default answers a healthy completed result); these pin the
+# deterministic cases the generator cannot guarantee: the stamps, the totals
+# headers, the new TMF reasons (NoSourceOfTruthAssigned,
+# SourceSystemUnavailable, the AdoptionConflict pair), the closed adoption
+# payload and the Idempotency-Key requirement.
+# ===========================================================================
+
+PRODUCT_IB = f"{BASE}/installedBase/productInventory"
+SERVICE_IB = f"{BASE}/installedBase/serviceInventory"
+RESOURCE_IB = f"{BASE}/installedBase/resourceInventory"
+ADOPTION = f"{BASE}/adoptionBatch"
+ENTRIES = f"{BASE}/adoptionEntry"
+
+#: A valid adoption create payload (the contract's ``threeValidEntries``
+#: example shape — two service entries + one product entry).
+ADOPTION_BODY: dict[str, Any] = {
+    "@type": "AdoptionBatch",
+    "entries": [
+        {
+            "@type": "AdoptionEntry",
+            "inventoryType": "service",
+            "customerId": "cust-2",
+            "siteId": "site-7",
+            "inventory": {
+                "@type": "ServiceInventoryInput",
+                "serviceSpecification": {
+                    "id": "7d2e3f4a-0000-4000-8000-000000000002",
+                    "version": "1",
+                },
+            },
+        },
+        {
+            "@type": "AdoptionEntry",
+            "inventoryType": "service",
+            "customerId": "cust-2",
+            "siteId": "site-8",
+            "inventory": {
+                "@type": "ServiceInventoryInput",
+                "serviceSpecification": {
+                    "id": "7d2e3f4a-0000-4000-8000-000000000003",
+                    "version": "1",
+                },
+            },
+        },
+        {
+            "@type": "AdoptionEntry",
+            "inventoryType": "product",
+            "customerId": "cust-3",
+            "siteId": "site-3",
+            "inventory": {
+                "@type": "ProductInventoryInput",
+                "productSpecification": {
+                    "id": "6b1c2d3e-0000-4000-8000-000000000003",
+                    "version": "1",
+                },
+            },
+        },
+    ],
+}
+
+
+def _adoption_create(
+    body: dict[str, Any] | None = None, *, key: str | None = None
+) -> Any:
+    return call(
+        "POST",
+        ADOPTION,
+        headers={"Idempotency-Key": key or f"key-{uuid.uuid4()}"},
+        json_body=body if body is not None else ADOPTION_BODY,
+    )
+
+
+# -- installed-base reads ----------------------------------------------------
+
+
+def test_inventory_sync__installed_base_read__collection_returns_stamped_entries_with_totals() -> (
+    None
+):
+    """Scenario "Read returns the live entries for a customer and site" +
+    "Collection read is paginated with totals": the collection answers 200
+    with the entries stamped ``sourceSystem`` (the registry entry id) +
+    ``readAt`` and totals headers consistent with the query."""
+    harness.set_seam(
+        read_results={
+            "listProductInventory": ConnectorResult(
+                status="completed",
+                external_ref=None,
+                data={
+                    "value": [
+                        {
+                            "id": "prod-seed-0001",
+                            "@type": "Product",
+                            "status": "active",
+                        }
+                    ]
+                },
+                error=None,
+            )
+        }
+    )
+    result = call(
+        "GET", f"{PRODUCT_IB}?customerId=cust-1&siteId=site-1&offset=0&limit=10"
+    )
+    assert result.status == 200
+    assert len(result.body) == 1
+    entry = result.body[0]
+    assert entry["id"] == "prod-seed-0001"
+    assert entry["status"] == "active"
+    # The Galaxy stamps: the registry entry id + the read timestamp.
+    assert entry["sourceSystem"] == harness.ASSIGNED_SYSTEM_ID
+    assert entry["readAt"]
+    assert result.headers["x-result-count"] == "1"
+    assert result.headers["x-total-count"] == "1"
+    # The invoke carried the filters + the always-present paging (the
+    # falsy-zero pin: offset=0 is appended, SR-TM-2).
+    invokes = [
+        inv
+        for inv in harness.hub_invocations()
+        if inv["operation"] == "listProductInventory"
+    ]
+    assert invokes, "the read invoked the registry's list operation"
+    assert invokes[0]["payload"]["offset"] == 0
+    assert invokes[0]["payload"]["limit"] == 10
+    assert invokes[0]["payload"]["customerId"] == "cust-1"
+    assert invokes[0]["payload"]["siteId"] == "site-1"
+
+
+def test_inventory_sync__installed_base_read__by_id_returns_stamped_entry() -> None:
+    """The by-id read answers 200 with the stamped entry."""
+    result = call("GET", f"{SERVICE_IB}/svc-seed-0001")
+    assert result.status == 200
+    entry = result.body
+    assert entry["id"] == "svc-seed-0001"
+    assert entry["sourceSystem"] == harness.ASSIGNED_SYSTEM_ID
+    assert entry["readAt"]
+    invokes = [
+        inv
+        for inv in harness.hub_invocations()
+        if inv["operation"] == "getServiceInventoryById"
+    ]
+    assert invokes and invokes[0]["payload"] == {"id": "svc-seed-0001"}
+
+
+def test_inventory_sync__installed_base_read__unassigned_type_is_400_naming_the_type() -> (
+    None
+):
+    """Scenario "Read of an unassigned inventory type is rejected": the
+    resource type is unassigned in the seeded estate → 400
+    ``NoSourceOfTruthAssigned`` naming the type (the new TMF reason)."""
+    result = call("GET", RESOURCE_IB)
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "NoSourceOfTruthAssigned"
+    assert "resource" in result.body["message"]
+
+
+def test_inventory_sync__installed_base_read__source_failure_is_503_naming_the_source() -> (
+    None
+):
+    """Scenario "Source timeout fails the read with 503": every read fault
+    maps to 503 ``SourceSystemUnavailable`` naming the source system — never
+    a projection-derived or empty substitute."""
+    harness.set_seam(
+        read_results={
+            "listProductInventory": ConnectorResult(
+                status="failed",
+                external_ref=None,
+                data=None,
+                error=ConnectorError(
+                    retryable=True, code="timeout", message="the read timed out"
+                ),
+            )
+        }
+    )
+    result = call("GET", PRODUCT_IB)
+    _assert_tmf_error(result, 503)
+    assert result.body["reason"] == "SourceSystemUnavailable"
+    assert harness.ASSIGNED_SYSTEM_ID in result.body["message"]
+
+
+def test_inventory_sync__installed_base_read__by_id_unknown_is_404() -> None:
+    """The by-id read of an entry the source does not know is a TMF 404."""
+    harness.set_seam(
+        read_results={
+            "getServiceInventoryById": ConnectorResult(
+                status="failed",
+                external_ref=None,
+                data=None,
+                error=ConnectorError(
+                    retryable=False,
+                    code="target-4xx",
+                    message="target responded 404",
+                ),
+            )
+        }
+    )
+    result = call("GET", f"{SERVICE_IB}/no-such-entry")
+    assert result.status == 404
+    assert _is_tmf_error(result.body)
+
+
+def test_inventory_sync__installed_base_read__unauthenticated_is_401() -> None:
+    """Scenario "Unauthenticated read is rejected": no bearer → TMF 401."""
+    result = call("GET", PRODUCT_IB, headers={"Authorization": None})
+    _assert_tmf_error(result, 401)
+
+
+def test_inventory_sync__installed_base_read__denied_caller_is_403() -> None:
+    """Scenario "Caller without the read permission is forbidden": the
+    fail-closed ``readInstalledBase`` Cedar gate denies → TMF 403."""
+    harness.set_caller(harness.PM_CALLER)
+    harness.set_policy(decision="EXPLICIT_DENY")
+    result = call("GET", PRODUCT_IB)
+    _assert_tmf_error(result, 403)
+
+
+def test_inventory_sync__installed_base_read__over_length_filter_is_400() -> None:
+    """SR-TM-2 carry-forward: the contract's ``maxLength: 256`` is mirrored
+    at the inventory-sync boundary — a 257-character filter value is a TMF
+    400 and never reaches the hub query string."""
+    before = len(harness.hub_invocations())
+    result = call("GET", f"{PRODUCT_IB}?customerId={'x' * 257}")
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InvalidInput"
+    assert len(harness.hub_invocations()) == before, (
+        "no hub call for an over-length filter"
+    )
+
+
+# -- adoptionBatch family ----------------------------------------------------
+
+
+def test_inventory_sync__adoption_create__valid_payload_is_201_accepted_tmf630_shape() -> (
+    None
+):
+    """Scenario "Batch carries the TMF630 resource shape": the create answers
+    201 with the batch in state ``accepted`` carrying non-empty ``id``,
+    ``href``, ``@type`` and the rollup counts."""
+    result = _adoption_create()
+    assert result.status == 201, result.body
+    batch = result.body
+    assert batch["id"]
+    assert batch["href"]
+    assert batch["@type"] == "AdoptionBatch"
+    assert batch["state"] == "accepted"
+    assert batch["entryCount"] == 3
+    assert batch["adoptedCount"] == 0
+    assert batch["rejectedCount"] == 0
+    assert batch["failedCount"] == 0
+    assert batch["createdAt"]
+    # The batch is retrievable by id.
+    read_back = call("GET", f"{ADOPTION}/{batch['id']}")
+    assert read_back.status == 200
+    assert read_back.body["id"] == batch["id"]
+
+
+def test_inventory_sync__adoption_create__unknown_key_is_400_no_batch() -> None:
+    """The closed payload (TM-18 carry-forward): a key outside the allowlist
+    is a TMF 400 naming the field and no batch is created."""
+    body = {**ADOPTION_BODY, "surprise": True}
+    before = _order_count_adoption()
+    result = _adoption_create(body)
+    _assert_tmf_error(result, 400)
+    assert _order_count_adoption() == before, "no batch is created"
+
+
+def test_inventory_sync__adoption_create__entry_missing_field_is_400_naming_it() -> (
+    None
+):
+    """Scenario "Invalid batch payload is rejected": an entry missing
+    ``inventoryType`` is a structural 400 naming the field, no batch."""
+    body = {
+        "@type": "AdoptionBatch",
+        "entries": [
+            {
+                "@type": "AdoptionEntry",
+                "customerId": "cust-1",
+                "inventory": {
+                    "@type": "ServiceInventoryInput",
+                    "serviceSpecification": {
+                        "id": "7d2e3f4a-0000-4000-8000-000000000002",
+                        "version": "1",
+                    },
+                },
+            }
+        ],
+    }
+    before = _order_count_adoption()
+    result = _adoption_create(body)
+    _assert_tmf_error(result, 400)
+    assert "inventoryType" in str(result.body.get("message", ""))
+    assert _order_count_adoption() == before, "no batch is created"
+
+
+def test_inventory_sync__adoption_create__missing_idempotency_key_is_400() -> None:
+    """The ``Idempotency-Key`` header is required on the create."""
+    result = call("POST", ADOPTION, json_body=ADOPTION_BODY)
+    _assert_tmf_error(result, 400)
+
+
+def test_inventory_sync__adoption_create__duplicate_key_returns_original() -> None:
+    """Scenario "Resubmission with the same key returns the original result":
+    the same payload + key returns the original batch (no second batch)."""
+    key = f"key-{uuid.uuid4()}"
+    first = _adoption_create(key=key)
+    assert first.status == 201
+    second = _adoption_create(key=key)
+    assert second.status == 201
+    assert second.body["id"] == first.body["id"]
+    assert _order_count_adoption() == 1, "exactly one batch exists"
+
+
+def test_inventory_sync__adoption_collection__filterable_by_state() -> None:
+    """Scenario "Batch collection is filterable by state": the collection
+    answers 200 with totals headers; the ``state`` filter is exact."""
+    created = _adoption_create()
+    assert created.status == 201
+    result = call("GET", f"{ADOPTION}?state=accepted")
+    assert result.status == 200
+    assert isinstance(result.body, list)
+    assert result.headers["x-total-count"]
+    assert result.headers["x-result-count"]
+    for batch in result.body:
+        assert batch["state"] == "accepted"
+
+
+def test_inventory_sync__adoption_cancel__dispatched_batch_is_409_past_ponr() -> None:
+    """Scenario "Cancellation after dispatch is reported past the point of no
+    return": the inline dispatch established the entries (the harness's
+    ``accepted`` default) → cancel answers 409 ``PastPointOfNoReturn``."""
+    created = _adoption_create()
+    assert created.status == 201
+    batch_id = created.body["id"]
+    result = call(
+        "POST",
+        f"{ADOPTION}/{batch_id}/cancel",
+        headers={"Idempotency-Key": f"key-cancel-{uuid.uuid4()}"},
+    )
+    _assert_tmf_error(result, 409)
+    assert result.body["reason"] == "PastPointOfNoReturn"
+
+
+def test_inventory_sync__adoption_retry__no_failed_entry_is_409_state_conflict() -> (
+    None
+):
+    """The retry guard: a batch with no ``failed`` entry is a 409
+    ``StateConflict`` (rejected entries are terminal)."""
+    created = _adoption_create()
+    assert created.status == 201
+    batch_id = created.body["id"]
+    result = call(
+        "POST",
+        f"{ADOPTION}/{batch_id}/retry",
+        headers={"Idempotency-Key": f"key-retry-{uuid.uuid4()}"},
+    )
+    _assert_tmf_error(result, 409)
+    assert result.body["reason"] == "StateConflict"
+
+
+def test_inventory_sync__adoption_reads__unauthenticated_is_401() -> None:
+    """Scenario "Unauthenticated adoption is rejected": no bearer → 401 on
+    every adoption read."""
+    for path in (ADOPTION, ENTRIES):
+        result = call("GET", path, headers={"Authorization": None})
+        _assert_tmf_error(result, 401)
+
+
+def test_inventory_sync__adoption_reads__denied_caller_is_403() -> None:
+    """Scenario "Caller without the adoption permission is forbidden" +
+    SR-TM-1: the fail-closed ``viewAdoptionBatch`` gate denies the
+    customerProjectManager caller → 403, no batch data."""
+    created = _adoption_create()
+    assert created.status == 201
+    harness.set_caller(harness.PM_CALLER)
+    harness.set_policy(decision="EXPLICIT_DENY")
+    for path in (ADOPTION, f"{ADOPTION}/{created.body['id']}", ENTRIES):
+        result = call("GET", path)
+        _assert_tmf_error(result, 403)
+
+
+def _order_count_adoption() -> int:
+    """The batch count (the collection's totals header)."""
+    result = call("GET", ADOPTION)
+    assert result.status == 200
+    return int(result.headers["x-total-count"])

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from galaxy_common import TmfApiError, TmfErrorKind
@@ -622,6 +623,55 @@ def test_substituted_value_is_url_encoded(
     invoke.run_invoke(request=_agreement_request("agr 1"), caller=CALLER)
     assert "/agreement/agr%201" in fake.requests[0]["url"]
     assert " " not in fake.requests[0]["url"].split("/agreement/", 1)[1]
+
+
+@pytest.mark.parametrize(
+    "entry_id",
+    [
+        "../../admin",  # path traversal — must not escape the segment
+        "x?y=1",  # query injection — must not break out of the path
+        "a#b",  # fragment injection
+        "a@b:c",  # authority/host injection
+    ],
+)
+def test_path_param_value_cannot_escape_its_segment(
+    entry_id: str,
+    db: FakeDSQL,
+    hub_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TM-13 carry-forward (add-installed-base-read-and-adopt, task 8.3): the
+    read-by-id path reuses the hub's ``_resolve_path_params`` verbatim, which
+    URL-encodes the substituted value with ``quote(value, safe="")`` — so a
+    traversal (``../../admin``), query-injection (``x?y=1``), fragment or
+    authority value is percent-encoded and can never break out of its path
+    segment or redirect the call. The installed-base ``get{Type}InventoryById``
+    read rides this exact mechanism (design › Integration)."""
+    seed_system(
+        db,
+        base_url="https://agreement-sim.test",
+        operations=[dict(_GET_AGREEMENT_OP)],
+    )
+    fake = FakeHttpClient(body={"id": "agr-1", "status": "active"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(request=_agreement_request(entry_id), caller=CALLER)
+    url = fake.requests[0]["url"]
+    # The value is percent-encoded: the substituted segment is exactly the
+    # encoded value, so no raw separator character survives — ``/`` (the
+    # traversal), ``?`` (query injection), ``#`` (fragment) and ``@``/``:``
+    # (authority) are all percent-encoded and cannot break out of the segment
+    # or redirect the call. (``.`` is an unreserved char and stays — harmless:
+    # with ``/`` encoded, ``..%2F..%2Fadmin`` is one inert segment.)
+    segment = url.split("/agreement/", 1)[1]
+    assert segment == quote(entry_id, safe=""), (
+        f"the segment is not the encoded value: {url}"
+    )
+    for raw in ("/", "?", "#", "@", ":"):
+        assert raw not in segment, f"raw {raw!r} escaped the segment: {url}"
+    # The host is unchanged (no redirect to another authority).
+    assert url.startswith(
+        "https://agreement-sim.test/tmf-api/agreementManagement/v5/agreement/"
+    )
 
 
 def test_operation_without_path_params_is_unchanged(

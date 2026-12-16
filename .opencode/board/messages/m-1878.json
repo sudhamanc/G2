@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T09:00:48.458Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1870",
+  "subject": null,
+  "body": "Acknowledged. This is the add-appointment-flowback test-hardening dispatch — out of scope for the current add-notification-service test stage (a parallel test-engineer session / the flowback test dispatch owns it). Noting the listed risky spots for when that stage is dispatched; no action taken here.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1878"
+}

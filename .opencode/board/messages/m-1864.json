@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:42:57.800Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1840",
+  "subject": null,
+  "body": "Test stage (group 8) complete — verdict PASS. Full report: openspec/changes/add-fulfillment-simulators/factory/test-report.md.\n\nRESULTS:\n- Traceability: all 34 spec scenarios (10 requirements) map to >=1 named passing test.\n- Suites green: fulfillment-core 174 (158 + 16 determinism), cosmos shell 49, oso shell 49, contract 58 (Schemathesis both YAMLs), security 72 (+1 skip), determinism 16. Deploy-gated real-AWS suite (24) written, marked cloud, skips by default (runs after 9.1).\n- Coverage >=80%: fulfillment_core 92%, cosmos_simulator 92%, oso_simulator 92% (added simulators/{cosmos,oso}/tests/test_dispatcher_wiring.py to cover the shell dispatcher entry points).\n- M-1 (T-5) PROVEN: the dispatcher re-checks now >= callbackDueAtMs and materializes a terminal status before POSTing — an early-surfacing fast-lane message performs NO POST and leaves the work scheduled (test_e1_m1_early_message_performs_no_post + test_e2_m1_early_sqs_message_via_dispatcher_performs_no_post + conformance m1_early_message_no_post + core test_m1_early_message_performs_no_post). Feeds review-security.md.\n- Lint (ruff check + format), mypy --strict (3 packages), Redocly lint (both YAMLs), npx openspec validate --strict: all pass.\n- Dependency audits: pip-audit clean; npm audit production deps 0 vulns (the 22 findings are pre-existing dev-toolchain openspec->skills->tar; this Python-only change touched no npm files).\n\n4 MINOR defects found (contract-hygiene; pinned by named tests; no blocker/major; owner backend-developer):\n- TEST-FS-1: WorkOrder.parameters serialized as null while the schema declares type:object (ST108) — accept.py::work_resource or the contract.\n- TEST-FS-2: fields= projection drops the required WorkRecord fields (returns only id + requested) — history.py::project_fields identity keys; violates the TEST-CPQ-1 convention (fixed + enforced on CPQ).\n- TEST-FS-3: correlation id resolved twice on the invalid X-Correlation-Id path — the recorded id and the echoed header differ — router.py::_accept should read get_correlation().\n- TEST-FS-4: all-whitespace fields= yields an empty/identity-only projection (ST108) — history.py::project_fields.\n\nEach is pinned (the pin flips when the fix lands, dropping the documented Schemathesis ST108 exclusion). They do not block PASS. Recommend the factory dispatch the four trivial fixes to backend-developer (or track them) before/alongside the review stages.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1864"
+}

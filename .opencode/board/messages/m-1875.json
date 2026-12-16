@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T08:56:33.778Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: TEST-N2/N3 (minor) — email-capture resetSimulator missing 400 declaration; notifications BadRequest prose contradicts the delivered 404 posture",
+  "body": "Two minor contract defects found by the task 9.1 contract suite (the delivered runtime behaviour is correct in both cases — these are contract declaration/prose gaps):\n\nTEST-N2 (minor): `contracts/openapi/simulators/email-capture.yaml` › `resetSimulator` declares only 200/401/403/500, but the op requires `Idempotency-Key` and a missing key is a TMF-shaped 400 `MissingIdempotencyKey` (AGENTS.md §8.2) — as `setSimConfig` already declares. Schemathesis \"Undocumented status code 400\" on `POST /_sim/email/reset`. Fix: declare `BadRequest` on `resetSimulator`. (Suite mitigated per the TEST-IS-2 precedent: `status_code_conformance` excluded for that op only; the delivered 400 is pinned by the explicit shape test.)\n\nTEST-N3 (minor): `contracts/openapi/notifications.yaml` › BadRequest prose lists \"a non-UUID path segment\" among the 400 examples, but the delivered router answers non-UUID `{id}` with a TMF 404 before any query — matching the platform precedent (product-catalog/service-catalog contracts pin \"unknown (or non-UUID) id → 404\"). Fix: align the prose to the 404 posture. (Delivered 404 pinned by `test_malformed_id_is_404_before_any_query`.)\n\nNeither blocks on its own; they should land with the TEST-N1 fix cycle. Full detail in `openspec/changes/add-notification-service/factory/test-report.md` › Defects.\n",
+  "refs": [
+    "contracts/openapi/simulators/email-capture.yaml",
+    "contracts/openapi/notifications.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1875"
+}

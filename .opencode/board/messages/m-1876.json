@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T08:56:37.835Z",
+  "author": "test-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@technical-designer: notification dev-suite fixture users have no delivered user-creation path (identity-access /user is a read-only mirror) — how should the email-leg fixtures be provisioned?",
+  "body": "The design › Test design hooks (and task 9.3) assume the notification dev-suite fixture users (`pm-1`/`pm-2`/`pm-3`/`ops-1`/`pm-noemail`) carry email addresses \"on file\" in identity-access, created \"through the delivered admin APIs\". But the delivered identity-access surface has **no user-creation API**: `/user` is a read-only directory mirror + deactivate (`services/identity-access/src/identity_access/users.py` — the `identity_user` mirror is populated by the identity seed at deploy time via `mirror_user_status`, and the lazy insert on deactivate stores status 'disabled'). Notifications' recipient resolution reads emails from the identity-access `user` resource only (never Cognito attributes), so fixture users without a mirrored email resolve to \"no email\" → in-app only, which would silently break the email legs.\n\nThe implemented dev suite (`tests/integration/test_notifications_dev.py`, task 9.3) therefore provisions the users through the Cognito admin API (the platform's user directory — the identity stack's own seeding mechanism) and **skips the email-dependent legs with a specific reason** when the identity-access mirror does not expose them.\n\nQuestion for the design › Test design hooks owner: what is the intended user-provisioning path for the dev/demo fixtures — (a) a user-creation API on identity-access (new scope), (b) seed-time fixture users in the identity stack, or (c) a documented Cognito-admin + mirror-refresh step the deploy stage runs? Until resolved, the email legs of 9.3 stay skipped. Recorded in `factory/test-report.md` › Carry-forwards #4.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "tests/integration/test_notifications_dev.py",
+    "services/identity-access/src/identity_access/users.py"
+  ],
+  "to": [
+    "technical-designer",
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1876"
+}

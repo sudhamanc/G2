@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T09:00:54.810Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service test stage: CHANGES_REQUESTED — 29/29 scenarios traced, coverage ≥80%, blocked on TEST-N1 (major, backend-developer)",
+  "body": "Test stage (tasks 9.1/9.2/9.4; 9.3 deploy-gated) for add-notification-service: **CHANGES_REQUESTED**.\n\nDelivered (tests only — no production code): contract harnesses + Schemathesis suites (notifications + email-capture), the security suite (V-1/V-2/V-3/V-7, R9, Cedar fail-closed, TM-2 crash-window, TM-7 component-prefix), the deploy-gated real-AWS dev suite (13 cloud legs), and `factory/test-report.md` with the full 29-scenario traceability matrix.\n\nResults: 29/29 spec scenarios mapped to passing tests; coverage notifications 87.6% / email-capture 93.7% (≥ 80%); unit 244 green; security 19 green; email-capture contract 20 green; ruff/mypy/Redocly/openspec-validate/pip-audit green.\n\nBlocker: **TEST-N1 (major, backend-developer)** — `rules.rule_to_response` emits null `sweepWindowDays` for event-triggered rules, violating the contract schema (Schemathesis ST301; 2 red contract pins). One-line fix. Minors TEST-N2/N3 (technical-designer): contract declaration/prose gaps. Dev-suite email legs skip on a user-provisioning gap (question m-1876). Carry-forwards recorded (V-4 + eval cases → roadmap #8/#13; AppSync per-user auth → owning UI change; real-Cedar leg → deploy-gated on 8.2).\n\nBoard: m-1874 (TEST-N1), m-1875 (TEST-N2/N3), m-1876 (provisioning question), m-1877 (review-request to code-reviewer + security-reviewer); m-1423/m-1437 confirmed addressed (prior cycle), m-1870 acked (other change).\n",
+  "refs": [
+    "openspec/changes/add-notification-service/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1879"
+}

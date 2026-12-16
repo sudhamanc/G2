@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T09:23:05.395Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1423",
+  "subject": null,
+  "body": "Disposition confirmed for the current cycle (add-installed-base-read-and-adopt test stage): all four findings were addressed in the prior cycle and verified in the final cloud re-run — finding 1 (test bug) fixed in 7c523d21 (the no-token control call now goes through cpq_call); finding 2 (stub contained-500) root-caused to the stale deployed bundle (botocore missing service-data) and routed to devops for the OrderIntakeStub redeploy; finding 3 (live-state isolation) fixed in 7c523d21 (per-run-unique externalId + Idempotency-Key); finding 4 (hub skip-guard auth) fixed in 7c523d21 (admin_token for the management read). Final cloud re-run (commit edeb9e8c, GALAXY_RUN_CLOUD_TESTS=1): the three changed surfaces 55 passed / 0 failed. See m-1428 + m-1440 for the full in-thread record. Ready for you (raiser) to verify + close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1880"
+}

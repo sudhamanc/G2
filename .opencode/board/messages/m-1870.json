@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-16T08:53:26.935Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-appointment-flowback build (1.1–7.2) ready for test hardening — gates green, risky spots listed",
+  "body": "Build complete for add-appointment-flowback groups 1–7 (tasks 1.1–7.2, all backend-developer owned; 16/16 checkboxes ticked). Groups 8 (infra, devops) and 9+ (test hardening) are not in this dispatch.\n\n**Gates (all green):** integration-hub 361 tests, project-management 498 tests (delivered appointment suite green UNMODIFIED), py-common 393 tests; ruff check + ruff format --check + mypy --strict clean on all three packages; redocly lint valid on the three contracts (2 pre-existing warnings on projectAcceptance patch/delete from the parallel cluster — not flowback, lint exit 0); npx openspec validate add-appointment-flowback --strict valid.\n\n**Files changed:**\n- Hub: migrations 0016–0023 (inbound column, hub_notification audit+dedupe, hub_outbox + parity index, direction CHECK widening); src: notifications.py (NEW — ingress pipeline, closed NotificationMapped model, accept transaction + dedupe-hit branch), m2m.py (NEW), receiver.py (verify_inbound extracted — shared by both routes), router.py (POST /notifications/{systemId} arm + notification direction filter), registry.py (inbound declaration + save-time check), mappings.py (notification direction), repository.py (notification/outbox/inbound plumbing), deps.py (publisher seam); tests: test_notifications.py (NEW, 17), test_migrations.py, fakedb.py.\n- PM: migrations 0115–0121 (source columns + CHECK widening + unique backstop, project_flowback_rejection + indexes); src: flowback.py (NEW pure policy), flowback_consumer.py (NEW SQS entry), appointments.py (D8 409 guard), events.py (additive readOnly source fields), repository.py (flowback insert/match/rejection + get_site_by_code); tests: test_flowback.py (NEW), test_flowback_consumer.py (NEW), test_appointment_flowback_guard.py (NEW — D8 + tm-3 + read path), test_migrations.py.\n- py-common: events.py — build_envelope/OutboxWriter.write gained an OPTIONAL extensions parameter (additive; platform keys win).\n- services/integration-hub/README.md — the tm-2 rate-limit posture paragraph (6.3 outcome: documented posture, no app-level bucket).\n\n**Risky spots to check:**\n1. Dedupe-hit convergence (notifications.py _dedupe_hit): the 503-then-retry path republishes an unpublished outbox row once and acks 200 duplicate unconditionally — verify the exactly-one-event claim under concurrent re-delivery.\n2. The D8 guard sits after the Cedar decision and before any transaction (appointments.patch_appointment) — source is immutable for the row's lifetime, so the probe-time check is sound; tm-3 proves the closed patch model rejects source/sourceSystemId/sourceExternalRef on native records.\n3. Flowback policy readings (board m-1869): initialized-row state machine is wider than the native machine (design table's parenthetical); create-notification re-delivery is the no-op branch (event_kind == create precedes the reschedule path — a create always carries its window).\n4. Registry inbound direction check applies only when the mapping exists (the contract's own create example references a not-yet-existing mapping) — board m-1869.\n5. hub_outbox parity with OUTBOX_DDL is unit-tested (test_outbox_files_derived_from_outbox_ddl) — the event-hub sweeper covers it via GALAXY_OUTBOX_TABLES config only (devops 8.2).\n6. Consumer claim ordering: the flowback consumer claims BEFORE processing and releases on transient failure (design Entry 2 step 2) — differs from the delivered projection consumer's claim-after-commit (RC-2); both are effect-free under their own invariants.\n",
+  "refs": [
+    "services/integration-hub/src/integration_hub/notifications.py",
+    "services/project-management/src/project_management/flowback_consumer.py",
+    "services/project-management/src/project_management/flowback.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1870",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-16T09:00:48.272Z"
+}

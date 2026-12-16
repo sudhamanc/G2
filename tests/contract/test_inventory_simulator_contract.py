@@ -85,6 +85,7 @@ SCENARIO = "/_sim/inventory/scenario"
 UPDATES = "/_sim/inventory/updates"
 ITEMS = "/_sim/inventory/items"
 RESET = "/_sim/inventory/reset"
+SEED = "/_sim/inventory/seed"
 
 #: The data endpoints (API-key auth) — generated traffic never carries the
 #: harness's key, so their 2xx paths are excluded from ST202 (see below).
@@ -149,7 +150,20 @@ def _isolate_operation_state() -> None:
 
 # The harness serves the contract at /openapi.json (see inventory_sim_wsgi.py);
 # from_wsgi loads the spec through the app itself.
-schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+#
+# The ``POST /_sim/inventory/seed`` operation (add-installed-base-read-and-
+# adopt, task 8.1) is EXCLUDED from the generated conformance suite: it carries
+# three open contract-conformance defects (TEST-IB-1/TEST-IB-2/TEST-IB-3, all
+# minor, documented below and pinned by the explicit shape tests + strict-xfail
+# markers at the bottom of this file), and its generated pathological cases
+# (out-of-range numbers, empty-string keys, floats nested in lists) crash the
+# store mid-write and leave the shared moto table in a state the delivered
+# ``delete_all`` scan cannot read — poisoning every later test in the module.
+# Until the defects are fixed the operation is pinned by the explicit tests
+# only; remove this exclusion when they land.
+schema = schemathesis.openapi.from_wsgi("/openapi.json", app).exclude(
+    path=SEED, method="POST"
+)
 
 
 @parametrize(identity=schema)
@@ -218,6 +232,16 @@ def test_inventory_simulator_api_conforms_to_contract(case) -> None:
     Recorded as defect TEST-IS-4 (minor, owner backend-developer: clamp/round
     ``failureRate`` or map the serialization failure to a 400). The check
     stays active for every other operation.
+
+    ``POST /_sim/inventory/seed`` is excluded from the schema entirely (see
+    the ``schema`` definition above): it carries three open contract-
+    conformance defects — TEST-IB-2 (the 200 response omits the contract-
+    required ``heldIds``, ST108), TEST-IB-1 (a schema-valid item with an
+    out-of-range number or a float nested in a list crashes the store
+    serialization → contained 500, ST101) and TEST-IB-3 (a schema-valid
+    ``siteId: ""`` — the contract declares ``siteId`` as ``string|null`` with
+    no ``minLength`` — is rejected 400, ST202) — all minor, all pinned by the
+    explicit shape tests + strict-xfail markers at the bottom of this file.
     """
     path = case.operation.path
     excluded = [unsupported_method, ignored_auth, negative_data_rejection]
@@ -542,3 +566,330 @@ def test_inventory_simulator__publishes_no_hub_events() -> None:
         f"{sorted(entities)}"
     )
     assert "EVENT" not in entities and "OUTBOX" not in entities
+
+
+# ===========================================================================
+# Installed-base read surface + seeding (add-installed-base-read-and-adopt,
+# task 8.1 — contracts/openapi/simulators/inventory.yaml 1.1.0). The
+# generated suite above drives the new GET collection paths (the 401 leg —
+# generated traffic never carries the API key); these pin the 2xx read
+# shapes, the totals headers, the idempotent repeated reads and the seed
+# control's behavior. The two seed-endpoint defects (TEST-IB-1/TEST-IB-2)
+# are pinned by the strict-xfail tests at the bottom of this section.
+# ===========================================================================
+
+
+def test_inventory_simulator__read_surface__seeded_entries_returned_by_filter_with_totals() -> (
+    None
+):
+    """Scenario "Seeded entries are returned by filter": an admin seeds an
+    ``active`` entry for cust-1/site-1; the collection read filtered by
+    customer + site returns it with the totals headers consistent with the
+    query (contract › list{Product,Service,Resource}Inventory)."""
+    status, _h, seeded = call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "service",
+                    "customerId": "cust-1",
+                    "siteId": "site-1",
+                    "item": {
+                        "@type": "Service",
+                        "state": "active",
+                        "serviceSpecification": {
+                            "id": "7d2e3f4a-0000-4000-8000-000000000001",
+                            "version": "1",
+                        },
+                        "place": [{"id": "site-1", "role": "install"}],
+                    },
+                }
+            ]
+        },
+    )
+    assert status == 200, seeded
+    status, headers, body = call(
+        "GET", f"{SERVICE_PATH}?customerId=cust-1&siteId=site-1&offset=0&limit=10"
+    )
+    assert status == 200
+    assert isinstance(body, list)
+    assert len(body) >= 1
+    entry = next(e for e in body if e.get("state") == "active")
+    assert entry["id"]
+    assert headers["x-total-count"]
+    assert headers["x-result-count"] == str(len(body))
+
+
+def test_inventory_simulator__read_surface__repeated_reads_change_nothing() -> None:
+    """Scenario "Repeated reads change nothing": the same read issued twice
+    returns identical responses and the inventory state is unchanged."""
+    call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "product",
+                    "customerId": "cust-1",
+                    "siteId": "site-1",
+                    "item": {"@type": "Product", "status": "active"},
+                }
+            ]
+        },
+    )
+    status1, _h1, body1 = call("GET", f"{PRODUCT_PATH}?customerId=cust-1")
+    status2, _h2, body2 = call("GET", f"{PRODUCT_PATH}?customerId=cust-1")
+    assert status1 == status2 == 200
+    assert body1 == body2, "repeated reads are identical"
+
+
+def test_inventory_simulator__read_surface__by_id_read_of_seeded_entry() -> None:
+    """The delivered by-id read serves a seeded entry (the read surface's
+    by-id leg)."""
+    _status, _h, seeded = call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "service",
+                    "customerId": "cust-2",
+                    "siteId": "site-7",
+                    "id": "svc-seed-0001",
+                    "item": {"@type": "Service", "state": "active"},
+                }
+            ]
+        },
+    )
+    assert _status == 200, seeded
+    status, _headers, body = call("GET", f"{SERVICE_PATH}/svc-seed-0001")
+    assert status == 200
+    assert body["id"] == "svc-seed-0001"
+    assert body["state"] == "active"
+
+
+def test_inventory_simulator__seed__missing_token_is_tmf_401() -> None:
+    """The seed control is admin-protected (TM-17 carry-forward): no bearer →
+    TMF 401."""
+    status, _headers, body = call(
+        "POST",
+        SEED,
+        headers={"Authorization": None},
+        json_body={"entries": []},
+    )
+    assert status == 401
+    assert body.get("code") and body.get("reason")
+
+
+def test_inventory_simulator__seed__non_admin_is_tmf_403() -> None:
+    """A non-admin caller is 403 on the seed control (the admin gate —
+    TM-17 carry-forward). The harness injects an admin caller by default;
+    switch to a customerProjectManager principal for this leg (the autouse
+    reset fixture restores the admin caller afterwards)."""
+    from galaxy_common.auth import Caller
+
+    harness.set_caller(
+        Caller(kind="user", subject="pm-seed", roles=("customerProjectManager",))
+    )
+    status, _headers, body = call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "product",
+                    "customerId": "cust-1",
+                    "item": {"@type": "Product", "status": "active"},
+                }
+            ]
+        },
+    )
+    assert status == 403
+    assert body.get("code") and body.get("reason")
+
+
+def test_inventory_simulator__seed__invalid_entries_are_400() -> None:
+    """The seed control validates its payload: a non-list ``entries``, an
+    empty list, an unknown entry key and a bad ``inventoryType`` are all TMF
+    400s; nothing is seeded."""
+    for bad_body in (
+        {"entries": {}},
+        {"entries": []},
+        {
+            "entries": [
+                {
+                    "inventoryType": "product",
+                    "customerId": "c",
+                    "item": {},
+                    "surprise": 1,
+                }
+            ]
+        },
+        {"entries": [{"inventoryType": "telepathy", "customerId": "c", "item": {}}]},
+        {"entries": [{"inventoryType": "product", "item": {}}]},
+    ):
+        status, _headers, body = call("POST", SEED, json_body=bad_body)
+        assert status == 400, f"expected 400 for {bad_body!r}: {status} {body!r}"
+        assert body.get("code") and body.get("reason")
+
+
+def test_inventory_simulator__seed__merge_by_id_and_deterministic_ids() -> None:
+    """Seeding is merge-by-id (an existing id replaces) and an absent id
+    derives a deterministic id from (seed, inventoryType, customerId,
+    siteId, position) — the same seed request replays the same estate."""
+    # Deterministic id: seed the same entry twice (different keys) → the same
+    # id, and the collection holds one entry.
+    entry = {
+        "inventoryType": "service",
+        "customerId": "cust-9",
+        "siteId": "site-9",
+        "item": {"@type": "Service", "state": "active"},
+    }
+    call("POST", SEED, json_body={"entries": [entry]})
+    _status, _h, body = call("GET", f"{SERVICE_PATH}?customerId=cust-9")
+    first_ids = {e["id"] for e in body}
+    call("POST", SEED, json_body={"entries": [entry]})
+    _status2, _h2, body2 = call("GET", f"{SERVICE_PATH}?customerId=cust-9")
+    second_ids = {e["id"] for e in body2}
+    assert first_ids == second_ids, "the deterministic id is stable across requests"
+    assert len(second_ids) == 1, "merge-by-id: one entry, not two"
+    # Explicit id: an existing id replaces.
+    call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "service",
+                    "customerId": "cust-9",
+                    "siteId": "site-9",
+                    "id": "svc-explicit-1",
+                    "item": {"@type": "Service", "state": "terminated"},
+                }
+            ]
+        },
+    )
+    _status3, _h3, body3 = call("GET", f"{SERVICE_PATH}/svc-explicit-1")
+    assert _status3 == 200
+    assert body3["state"] == "terminated"
+
+
+def test_inventory_simulator__seed__reset_clears_seeded_state() -> None:
+    """Reset clears the seeded state (restoring the delivered default seed
+    only) — the seeded entry is gone after a reset."""
+    call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "service",
+                    "customerId": "cust-8",
+                    "siteId": "site-8",
+                    "id": "svc-reset-1",
+                    "item": {"@type": "Service", "state": "active"},
+                }
+            ]
+        },
+    )
+    _status, _h, _body = call("GET", f"{SERVICE_PATH}/svc-reset-1")
+    assert _status == 200
+    call("POST", RESET)
+    _status2, _h2, _body2 = call("GET", f"{SERVICE_PATH}/svc-reset-1")
+    assert _status2 == 404, "the seeded entry is cleared by the reset"
+
+
+# -- seed-endpoint defect pins (strict-xfail: they fail while the defect
+# exists and force marker removal once fixed — the IH-01…IH-05 precedent) ----
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "defect TEST-IB-2 (minor, owner backend-developer): the seed 200 "
+        "response carries only {seeded} but the contract requires "
+        "{seeded, heldIds} — remove this marker when the handler returns "
+        "heldIds (the ids now held)"
+    ),
+)
+def test_inventory_simulator__seed__response_carries_held_ids_per_contract() -> None:
+    """The contract requires the seed 200 response to carry ``heldIds`` (the
+    ids now held) alongside ``seeded`` (contract › SimulatorSeedResult)."""
+    status, _headers, body = call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "product",
+                    "customerId": "cust-1",
+                    "item": {"@type": "Product", "status": "active"},
+                }
+            ]
+        },
+    )
+    assert status == 200
+    assert "heldIds" in body, "the seed response must carry heldIds (contract-required)"
+    assert isinstance(body["heldIds"], list)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "defect TEST-IB-1 (minor, owner backend-developer): a schema-valid "
+        "item carrying a number outside DynamoDB's range (1.0000000000000001e126) "
+        "crashes the store serialization → contained 500 — remove this marker "
+        "when the handler validates/clamps item numbers or maps the store "
+        "failure to a 400"
+    ),
+)
+def test_inventory_simulator__seed__out_of_range_number_is_not_a_500() -> None:
+    """A schema-valid seed payload must never answer a 500 (ST101): the
+    falsifying payload carries a number just outside DynamoDB's range."""
+    status, _headers, _body = call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "customerId": "0",
+                    "inventoryType": "product",
+                    "item": {"n": 1.0000000000000001e126, "@type": "Product"},
+                }
+            ]
+        },
+    )
+    assert status != 500, "a schema-valid payload must not answer a 500"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "defect TEST-IB-3 (minor, owner technical-designer): the contract "
+        "declares the seed entry's siteId as string|null with no minLength, so "
+        'siteId: "" is schema-valid, but the handler rejects it 400 — remove '
+        "this marker when the contract adds minLength: 1 to siteId or the "
+        "handler accepts the empty string"
+    ),
+)
+def test_inventory_simulator__seed__empty_site_id_schema_valid_is_accepted() -> None:
+    """The contract declares ``siteId`` as ``string | null`` with no
+    ``minLength`` — a schema-valid ``siteId: ""`` must be accepted (ST202)."""
+    status, _headers, _body = call(
+        "POST",
+        SEED,
+        json_body={
+            "entries": [
+                {
+                    "inventoryType": "product",
+                    "customerId": "cust-1",
+                    "siteId": "",
+                    "item": {"@type": "Product", "status": "active"},
+                }
+            ]
+        },
+    )
+    assert status in (200, 201, 202, 204), (
+        f'a schema-valid siteId: "" must be accepted, got {status}'
+    )

@@ -1486,3 +1486,188 @@ def test_integration_hub__invoke_path_param_host_redirect__stays_on_registered_h
     assert url.startswith("https://agreement-sim.test/")
     assert "%2F%2Fevil.example.com%2Fx" in url
     assert "://evil.example.com" not in url
+
+
+# ===========================================================================
+# Query-parameter declarations (add-installed-base-read-and-adopt, task 8.1 —
+# ADR-0025 / SR-TM-2): the save-time validation surface of the hub contract.
+# The invoke wire shape (InvokeRequest/InvokeResult) is untouched; the
+# substitution itself is pinned by the service's unit suite
+# (test_invoke.py::test_filtered_collection_read_appends_every_present_field
+# and the falsy-zero/encoding/SSRF pins) and by the inventory-sync contract
+# suite's read legs. These pin the save-time 400s and the round-trip.
+# ===========================================================================
+
+#: The inventory read operation the registry entry declares (design ›
+#: Integration): ``GET /tmf-api/inventoryManagement/v5/serviceInventory`` with
+# the ``queryParams`` mapping — the shape
+# ``scripts/register-inventory-simulator.py`` seeds.
+_LIST_SERVICE_OP: dict[str, object] = {
+    "name": "listServiceInventory",
+    "method": "GET",
+    "path": "/tmf-api/inventoryManagement/v5/serviceInventory",
+    "completion": "sync",
+    "queryParams": {
+        "customerId": "customerId",
+        "siteId": "siteId",
+        "state": "state",
+        "offset": "offset",
+        "limit": "limit",
+    },
+}
+
+
+def test_integration_hub__query_params_declaration__round_trips() -> None:
+    """A valid ``queryParams`` declaration is saved and read back verbatim
+    (the contract's ``IntegrationSystemOperation.queryParams``)."""
+    body = _system_body(
+        "inventory-qp",
+        kind="inventory",
+        operations=[_LIST_SERVICE_OP],
+    )
+    result = call(
+        "POST",
+        SYSTEMS,
+        headers={"Idempotency-Key": "create-inventory-qp"},
+        json_body=body,
+    )
+    assert result.status == 201, result.body
+    operation = result.body["operations"][0]
+    assert operation["queryParams"] == {
+        "customerId": "customerId",
+        "siteId": "siteId",
+        "state": "state",
+        "offset": "offset",
+        "limit": "limit",
+    }
+    # The entry is readable with the declaration intact.
+    read_back = call("GET", f"{SYSTEMS}/inventory-qp")
+    assert read_back.status == 200
+    assert read_back.body["operations"][0]["queryParams"] == operation["queryParams"]
+
+
+def test_integration_hub__query_param_empty_value__400_naming_operation() -> None:
+    """Scenario "An invalid query-parameter declaration is rejected at save
+    time": a ``queryParams`` value that is not a non-empty payload field name
+    is a TMF 400 naming the operation; no entry is created or changed."""
+    for bad_value in ("", 42, {"nested": True}):
+        body = _system_body(
+            f"inventory-qp-bad-{bad_value!r}",
+            kind="inventory",
+            operations=[
+                {
+                    **_LIST_SERVICE_OP,
+                    "queryParams": {"customerId": bad_value},
+                }
+            ],
+        )
+        result = call(
+            "POST",
+            SYSTEMS,
+            headers={"Idempotency-Key": f"create-inventory-qp-bad-{bad_value!r}"},
+            json_body=body,
+        )
+        _assert_tmf_error(result, 400)
+        assert "listServiceInventory" in str(result.body.get("message", ""))
+    assert call("GET", f"{SYSTEMS}/inventory-qp-bad-''").status == 404
+
+
+def test_integration_hub__query_param_bad_charset_name__400() -> None:
+    """SR-TM-2 save-time hardening: a ``queryParams`` **name** outside
+    ``^[A-Za-z0-9._-]{1,64}$`` is a TMF 400 (names enter the URL raw); a
+    dotted name like ``productSpecification.id`` remains expressible."""
+    for bad_name in ("customer id", "cust&x", "a" * 65):
+        body = _system_body(
+            f"inventory-qp-name-{bad_name!r}",
+            kind="inventory",
+            operations=[
+                {
+                    **_LIST_SERVICE_OP,
+                    "queryParams": {bad_name: "customerId"},
+                }
+            ],
+        )
+        result = call(
+            "POST",
+            SYSTEMS,
+            headers={"Idempotency-Key": f"create-inventory-qp-name-{bad_name!r}"},
+            json_body=body,
+        )
+        _assert_tmf_error(result, 400)
+        assert "listServiceInventory" in str(result.body.get("message", ""))
+    # A dotted name is expressible (the contract's example).
+    body = _system_body(
+        "inventory-qp-dotted",
+        kind="inventory",
+        operations=[
+            {
+                **_LIST_SERVICE_OP,
+                "queryParams": {"productSpecification.id": "specId"},
+            }
+        ],
+    )
+    result = call(
+        "POST",
+        SYSTEMS,
+        headers={"Idempotency-Key": "create-inventory-qp-dotted"},
+        json_body=body,
+    )
+    assert result.status == 201, result.body
+
+
+def test_integration_hub__query_params_on_queue_transport__400() -> None:
+    """A queue-transport operation may not declare ``queryParams`` (the
+    substitution is a REST-transport behavior)."""
+    body = _system_body(
+        "inventory-qp-queue",
+        kind="inventory",
+        queue={
+            "type": "sqs",
+            "destination": "arn:aws:sqs:us-east-2:123456789012:galaxy-inventory-qp",
+        },
+        operations=[
+            {
+                "name": "dispatch",
+                "transport": "queue",
+                "completion": "callback",
+                "externalRefPath": "$.messageId",
+                "queryParams": {"customerId": "customerId"},
+            }
+        ],
+    )
+    result = call(
+        "POST",
+        SYSTEMS,
+        headers={"Idempotency-Key": "create-inventory-qp-queue"},
+        json_body=body,
+    )
+    _assert_tmf_error(result, 400)
+    assert call("GET", f"{SYSTEMS}/inventory-qp-queue").status == 404
+
+
+def test_integration_hub__operation_without_query_params__unchanged() -> None:
+    """Scenario "Operations without query parameters are unchanged": an
+    operation declaring no ``queryParams`` saves and reads back exactly as
+    before this capability existed (no ``queryParams`` key forced on it)."""
+    body = _system_body(
+        "inventory-noqp",
+        kind="inventory",
+        operations=[
+            {
+                "name": "getServiceInventory",
+                "method": "GET",
+                "path": "/tmf-api/inventoryManagement/v5/serviceInventory/{id}",
+                "completion": "sync",
+                "pathParams": {"id": "id"},
+            }
+        ],
+    )
+    result = call(
+        "POST",
+        SYSTEMS,
+        headers={"Idempotency-Key": "create-inventory-noqp"},
+        json_body=body,
+    )
+    assert result.status == 201, result.body
+    operation = result.body["operations"][0]
+    assert operation.get("queryParams") is None

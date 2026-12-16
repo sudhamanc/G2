@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:18:56.417Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: test PASS (test-engineer)",
+  "body": "42/42 scenarios, coverage 81-90%, contract 334+3xfail green. Three minor seed-control defects pinned (TEST-IB-1/2/3) — fixes dispatched in parallel with review. Advance to review.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1889"
+}

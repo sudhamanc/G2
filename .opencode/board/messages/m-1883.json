@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T09:23:27.923Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review-request: add-installed-base-read-and-adopt test stage — security carry-forwards pinned, Cedar suite deploy-gated",
+  "body": "Test stage complete (PASS). Security-relevant verification for your review: (1) TM-13 path-encoding — ADDED test_invoke.py::test_path_param_value_cannot_escape_its_segment[../../admin|x?y=1|a#b|a@b:c]: the by-id read reuses the hub's _resolve_path_params (quote(value, safe='')), the substituted segment is exactly the encoded value, no raw / ? # @ : survives, host unchanged. (2) SR-TM-2 maxLength:256 mirror — test_installed_base.py::test_over_length_filter_value_is_400_at_the_boundary + contract pin (257-char filter -> 400 at the inventory-sync boundary, never in the hub query string). (3) Hub falsy-zero (offset=0 appended) — test_invoke.py::test_filtered_collection_read_appends_every_present_field. (4) TM-17 simulator route gates — test_read_surface.py::test_read_requires_api_key_on_every_new_route + ::test_seeding_requires_admin. (5) TM-15/TM-20 leak — targeted secret grep over the four changed packages is CLEAN (no AWS key pattern, no hardcoded secret literal); error bodies never echo the target (test_error_bodies_never_echo_the_target_body, test_inventory_sync_security leak tests). (6) SR-TM-1 PM-enumeration — test_adoption.py::test_adoption_reads_deny_customer_project_manager + contract pin + the deploy-gated Cedar leg test_installed_base_dev.py::test_dev_cedar__pm_denied_view_adoption_batch. (7) The four pinned Cedar §8.4 cases are deploy-gated (moto cannot prove Cedar; the deploy + task-7.1 policies have not landed) — case 2 (VP outage fail-closed) is covered at build level (test_read_vp_outage_is_503_never_access, test_adoption_read_vp_outage_is_503, test_vp_unavailable_is_503_fail_closed); case 4 (role-set consistency) is the devops infra jest assertion (task 7.1). NOTE: the Langfuse trace secret-scan gate could not run (expired CLI login — environmental); the source-level secret grep is clean. Files: see m-1882 for the full list.",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1883"
+}

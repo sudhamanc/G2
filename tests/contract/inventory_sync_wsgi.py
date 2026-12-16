@@ -124,6 +124,12 @@ class ContractDSQL(_fakedb.FakeDSQL):
         "inventory_update": ("created_at", "updated_at"),
         "inventory_projection": ("created_at", "updated_at"),
         "inventory_fallout": ("created_at",),
+        # The adoption tables (add-installed-base-read-and-adopt) carry
+        # ``DEFAULT now()`` on created_at/updated_at like every other table —
+        # without them the serialized AdoptionBatch/AdoptionEntry resources
+        # carry a null createdAt and violate the contract (ST108).
+        "adoption_batch": ("created_at", "updated_at"),
+        "adoption_entry": ("created_at", "updated_at"),
     }
 
     def _insert(self, match: Any, params: tuple[Any, ...]) -> Any:
@@ -226,14 +232,72 @@ class _ScriptedHubSeam:
     """The hub seam fake: records every invoke/poll, answers a scripted
     ``ConnectorResult`` (healthy default: ``accepted`` — the instruction moves
     to ``sent``). The completed / failed-retryable / failed-permanent outcomes
-    are scriptable via :func:`set_seam`."""
+    are scriptable via :func:`set_seam`.
+
+    **Read-aware default (add-installed-base-read-and-adopt):** the installed-
+    base read operations (``get{Type}InventoryById`` / ``list{Type}Inventory``)
+    answer a healthy ``completed`` result by default — an empty collection for
+    the list operations and a schema-valid entry for the by-id operations —
+    because the read handlers map a non-completed result to the declared 503
+    ``SourceSystemUnavailable`` (which Schemathesis's ST101 server-error check
+    flags even though the contract declares it). Per-operation overrides are
+    scriptable via ``set_seam(read_results={operation: result})`` — the
+    explicit shape tests use them for the 404 / 503 / malformed legs. The
+    write operations (``applyInventoryUpdate`` …) keep the ``accepted``
+    default.
+    """
+
+    #: The by-id read operations and the schema-valid entry each answers by
+    #: default (the handler stamps ``sourceSystem``/``readAt`` itself).
+    _READ_BY_ID_DEFAULTS: ClassVar[dict[str, dict[str, Any]]] = {
+        "getProductInventoryById": {
+            "id": "prod-seed-0001",
+            "@type": "Product",
+            "status": "active",
+        },
+        "getServiceInventoryById": {
+            "id": "svc-seed-0001",
+            "@type": "Service",
+            "state": "active",
+        },
+        "getResourceInventoryById": {
+            "id": "res-seed-0001",
+            "@type": "Resource",
+            "usageState": "active",
+        },
+    }
+
+    #: The list read operations answer an empty collection by default.
+    _READ_LIST_OPERATIONS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "listProductInventory",
+            "listServiceInventory",
+            "listResourceInventory",
+        }
+    )
 
     def __init__(self) -> None:
         self.invoke_result: ConnectorResult | None = None
         self.poll_result: PollResult | None = None
         self.invoke_raises: Exception | None = None
+        self.read_results: dict[str, ConnectorResult] = {}
         self.invocations: list[dict[str, Any]] = []
         self.polls: list[dict[str, Any]] = []
+
+    def _read_default(self, operation: str) -> ConnectorResult | None:
+        scripted = self.read_results.get(operation)
+        if scripted is not None:
+            return scripted
+        if operation in self._READ_LIST_OPERATIONS:
+            return ConnectorResult(
+                status="completed", external_ref=None, data={"value": []}, error=None
+            )
+        entry = self._READ_BY_ID_DEFAULTS.get(operation)
+        if entry is not None:
+            return ConnectorResult(
+                status="completed", external_ref=None, data=dict(entry), error=None
+            )
+        return None
 
     def invoke(
         self,
@@ -255,6 +319,9 @@ class _ScriptedHubSeam:
         )
         if self.invoke_raises is not None:
             raise self.invoke_raises
+        read_default = self._read_default(operation)
+        if read_default is not None:
+            return read_default
         if self.invoke_result is not None:
             return self.invoke_result
         return ConnectorResult(
@@ -390,12 +457,17 @@ def set_seam(
     invoke_result: ConnectorResult | None = None,
     poll_result: PollResult | None = None,
     invoke_raises: Exception | None = None,
+    read_results: dict[str, ConnectorResult] | None = None,
 ) -> None:
     """Script the hub seam fake's answers (the explicit shape tests).
 
-    ``invoke_result`` — the ``ConnectorResult`` every invoke answers (the
-    completed / failed-retryable / failed-permanent outcomes); ``None`` keeps
-    the healthy ``accepted`` default. ``reset_harness()`` restores it.
+    ``invoke_result`` — the ``ConnectorResult`` every non-read invoke answers
+    (the completed / failed-retryable / failed-permanent outcomes); ``None``
+    keeps the healthy ``accepted`` default. ``read_results`` — per-operation
+    overrides for the installed-base read operations (the 404 / 503 /
+    malformed legs); an operation absent from the map keeps the read-aware
+    healthy default (empty collection / schema-valid entry). ``reset_harness()``
+    restores both.
     """
     assert _seam is not None
     if invoke_result is not None:
@@ -404,6 +476,8 @@ def set_seam(
         _seam.poll_result = poll_result
     if invoke_raises is not None:
         _seam.invoke_raises = invoke_raises
+    if read_results is not None:
+        _seam.read_results.update(read_results)
 
 
 def set_caller(caller: Caller) -> None:

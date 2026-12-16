@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from typing import Any
 
 import pytest
 
@@ -79,6 +80,7 @@ from product_ordering_wsgi import (
     call,
     dsql,
     idempotency_table_env,
+    installed_base_client,
     published_envelopes,
     reset_harness,
     seed_default_rules,
@@ -374,8 +376,36 @@ def _order_body(
     spec_id: str = ACTIVE_VERSION_ID,
     bandwidth: int = 1000,
     action: str = "add",
+    ib_reference: dict | None = None,
 ) -> dict:
-    """A valid create payload citing the fake catalog's active version."""
+    """A valid create payload citing the fake catalog's active version.
+
+    ``ib_reference`` attaches the ``installedBaseReference`` Galaxy extension
+    (add-installed-base-read-and-adopt) — required on ``modify``/``delete``
+    lifecycle items by the intake validation step 3; the harness's fake
+    installed-base client serves ``ib-1`` (active) and ``ib-2`` (terminated).
+    """
+    item: dict[str, Any] = {
+        "id": "1",
+        "action": action,
+        "product": {
+            "@type": "Product",
+            "productSpecification": {
+                "id": spec_id,
+                "version": "1",
+                "@type": "ProductSpecificationRef",
+            },
+            "productCharacteristic": [
+                {
+                    "name": "bandwidthMbps",
+                    "valueType": "integer",
+                    "value": bandwidth,
+                }
+            ],
+        },
+    }
+    if ib_reference is not None:
+        item["installedBaseReference"] = ib_reference
     return {
         "@type": "ProductOrder",
         "externalId": [
@@ -387,27 +417,7 @@ def _order_body(
             }
         ],
         "category": "enterprise",
-        "productOrderItem": [
-            {
-                "id": "1",
-                "action": action,
-                "product": {
-                    "@type": "Product",
-                    "productSpecification": {
-                        "id": spec_id,
-                        "version": "1",
-                        "@type": "ProductSpecificationRef",
-                    },
-                    "productCharacteristic": [
-                        {
-                            "name": "bandwidthMbps",
-                            "valueType": "integer",
-                            "value": bandwidth,
-                        }
-                    ],
-                },
-            }
-        ],
+        "productOrderItem": [item],
     }
 
 
@@ -700,13 +710,20 @@ def test_product_ordering__retired_disconnect__201_acknowledged_one_create_event
 ):
     """Scenario (PO-4, contract level): a disconnect (``delete``) item citing
     a retired version is accepted — 201 ``acknowledged`` and exactly one
-    ``ProductOrderCreateEvent``."""
+    ``ProductOrderCreateEvent``.
+
+    The item carries the ``installedBaseReference`` the lifecycle-intake
+    validation requires on every ``delete`` item (add-installed-base-read-
+    and-adopt): the harness's fake installed-base client serves ``ib-1`` as
+    ``active``, so the reference validates and the order is accepted.
+    """
     before = _order_count()
     result = _create(
         "ext-retired-disconnect",
         spec_id=RETIRED_VERSION_ID,
         action="delete",
         key="key-retired-disconnect",
+        ib_reference={"id": "ib-1", "inventoryType": "service"},
     )
     assert result.status == 201, (
         f"a delete item citing a retired version must be accepted: {result.body!r}"
@@ -1053,6 +1070,10 @@ def test_product_ordering__revise_in_progress__accepted_linked_both_orders() -> 
                 {
                     "id": "1",
                     "action": "modify",
+                    "installedBaseReference": {
+                        "id": "ib-1",
+                        "inventoryType": "service",
+                    },
                     "product": {
                         "@type": "Product",
                         "productSpecification": {
@@ -2376,3 +2397,241 @@ def test_product_ordering__any_complexity_signal_routes_to_agreement(
     _assert_tmf_error(result, 400)
     assert result.body["reason"] == "IntakeRoutingRejected"
     assert _order_count() == 0
+
+
+# ===========================================================================
+# Lifecycle installed-base validation (add-installed-base-read-and-adopt,
+# task 8.1) — the explicit shape tests for the ``installedBaseReference``
+# surface: the conditional rule on ``modify``/``delete`` items, the new TMF
+# reasons (``InstalledBaseValidationFailed`` / ``InstalledBaseUnavailable``),
+# the recorded reference on the item + the create event, and the OM-INV-04
+# pins. The harness's fake installed-base client serves ``ib-1`` (active) and
+# ``ib-2`` (terminated); ``set_raises`` scripts the unavailable leg.
+# ===========================================================================
+
+
+def test_product_ordering__lifecycle_item_missing_reference__400_naming_the_item() -> (
+    None
+):
+    """A ``modify`` item without ``installedBaseReference`` is rejected with a
+    TMF 400 naming the item — no read is needed and no order is created."""
+    before = _order_count()
+    result = _create(
+        "ext-ib-missing-ref",
+        action="modify",
+        key="key-ib-missing-ref",
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InstalledBaseValidationFailed"
+    assert "productOrderItem[0]" in str(result.body.get("message", ""))
+    assert installed_base_client().calls == [], "no read for a missing reference"
+    assert _order_count() == before, "no order is created"
+
+
+def test_product_ordering__lifecycle_unknown_entry__400_naming_item_and_entry() -> None:
+    """Scenario "Order referencing an unknown installed-base entry is
+    rejected": 400 naming the item and the unknown entry; no order."""
+    before = _order_count()
+    result = _create(
+        "ext-ib-unknown",
+        action="modify",
+        key="key-ib-unknown",
+        ib_reference={"id": "ib-9", "inventoryType": "service"},
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InstalledBaseValidationFailed"
+    message = str(result.body.get("message", ""))
+    assert "productOrderItem[0]" in message
+    assert "ib-9" in message
+    assert _order_count() == before, "no order is created"
+
+
+def test_product_ordering__lifecycle_terminated_entry__400_naming_the_state() -> None:
+    """Scenario "Order targeting a terminated entry is rejected": a ``delete``
+    item referencing the ``terminated`` ``ib-2`` is a 400 naming the item, the
+    entry and its state; no order."""
+    before = _order_count()
+    result = _create(
+        "ext-ib-terminated",
+        action="delete",
+        key="key-ib-terminated",
+        ib_reference={"id": "ib-2", "inventoryType": "service"},
+    )
+    _assert_tmf_error(result, 400)
+    assert result.body["reason"] == "InstalledBaseValidationFailed"
+    message = str(result.body.get("message", ""))
+    assert "ib-2" in message
+    assert "terminated" in message
+    assert _order_count() == before, "no order is created"
+
+
+def test_product_ordering__lifecycle_active_entry__201_reference_recorded_and_on_event() -> (
+    None
+):
+    """Scenario "Change order referencing an active entry is accepted": 201
+    ``acknowledged``; the item's ``installedBaseReference`` is retrievable from
+    the order (id + type + the recorded source system + read timestamp) and
+    rides the ``ProductOrderCreateEvent``."""
+    result = _create(
+        "ext-ib-active",
+        action="modify",
+        key="key-ib-active",
+        ib_reference={"id": "ib-1", "inventoryType": "service"},
+    )
+    assert result.status == 201, result.body
+    order_id = result.body["id"]
+    assert result.body["state"] == "acknowledged"
+    # The recorded reference is retrievable from the order's item.
+    read_back = call("GET", f"{COLLECTION}/{order_id}")
+    assert read_back.status == 200
+    item = read_back.body["productOrderItem"][0]
+    reference = item["installedBaseReference"]
+    assert reference["id"] == "ib-1"
+    assert reference["inventoryType"] == "service"
+    assert reference["sourceSystem"] == "inventory-simulator"
+    assert reference["readAt"]
+    # The reference rides the create event.
+    create_events = [
+        envelope
+        for envelope in published_envelopes()
+        if envelope["type"].endswith("ProductOrderCreateEvent")
+        and envelope["subject"] == order_id
+    ]
+    assert len(create_events) == 1
+    event_item = create_events[0]["data"]["event"]["productOrder"]["productOrderItem"][
+        0
+    ]
+    assert event_item["installedBaseReference"]["id"] == "ib-1"
+
+
+def test_product_ordering__lifecycle_unavailable_installed_base__503_retry_creates_one_order() -> (
+    None
+):
+    """Scenario "Unavailable installed base fails intake cleanly and a retry
+    creates one order": an unreadable installed base fails intake with a TMF
+    503 (``InstalledBaseUnavailable``), nothing stored; the same-key retry
+    after the source becomes readable creates exactly one order."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    installed_base_client().raises = TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="InstalledBaseUnavailable",
+        message="Installed base unavailable: the read timed out; the order was not accepted",
+    )
+    before = _order_count()
+    result = _create(
+        "ext-ib-unavailable",
+        action="modify",
+        key="key-ib-unavailable",
+        ib_reference={"id": "ib-1", "inventoryType": "service"},
+    )
+    _assert_tmf_error(result, 503)
+    assert result.body["reason"] == "InstalledBaseUnavailable"
+    assert _order_count() == before, "no order is stored on the 503"
+    # The installed base becomes readable again; the same-key retry creates
+    # exactly one order (the failed command did not consume the key).
+    installed_base_client().raises = None
+    retry = _create(
+        "ext-ib-unavailable",
+        action="modify",
+        key="key-ib-unavailable",
+        ib_reference={"id": "ib-1", "inventoryType": "service"},
+    )
+    assert retry.status == 201, retry.body
+    assert _order_count() == before + 1, "exactly one order is created"
+
+
+def test_product_ordering__add_only_order__skips_the_installed_base_read() -> None:
+    """An ``add``/``noChange``-only order skips the lifecycle validation
+    entirely — no installed-base read, no reference required."""
+    result = _create("ext-ib-add-only", action="add", key="key-ib-add-only")
+    assert result.status == 201, result.body
+    assert installed_base_client().calls == [], "no read for an add-only order"
+
+
+def test_product_ordering__amend_completed_order__rejected_installed_base_unchanged() -> (
+    None
+):
+    """OM-INV-04 pin (scenario "Amending a completed order to change a live
+    service is rejected"): an amendment attempt on a completed order — a PATCH
+    on the final-state order — is rejected with the delivered final-state
+    guard's TMF 409; the order and the installed base are unchanged."""
+    import uuid as _uuid
+
+    order_id = str(_uuid.uuid4())
+    dsql().seed(
+        "product_order",
+        [
+            {
+                "id": order_id,
+                "external_id": "ext-ib-om04",
+                "state": "completed",
+                "category": None,
+                "description": None,
+                "priority": None,
+                "requested_start_date": None,
+                "requested_completion_date": None,
+                "order_payload": {"@type": "ProductOrder"},
+                "created_at": "2026-12-16T00:00:00+00:00",
+                "updated_at": "2026-12-16T00:00:00+00:00",
+            }
+        ],
+    )
+    reads_before = len(installed_base_client().calls)
+    # The amendment attempt: PATCH on the final-state order → 409 (the
+    # delivered final-state guard — no new mechanism, design D6).
+    result = call(
+        "PATCH", f"{COLLECTION}/{order_id}", json_body={"category": "premium"}
+    )
+    _assert_tmf_error(result, 409)
+    # The order is unchanged.
+    row = next(r for r in dsql().tables["product_order"] if r["id"] == order_id)
+    assert row["state"] == "completed"
+    assert row["category"] is None
+    # The installed base is unchanged (no read, no write).
+    assert len(installed_base_client().calls) == reads_before
+
+
+def test_product_ordering__supported_path_new_lifecycle_order__accepted_original_unchanged() -> (
+    None
+):
+    """OM-INV-04 pin (scenario "The supported path is a new lifecycle order"):
+    a **new** TMF622 order whose item carries ``action: modify`` referencing
+    the recorded ``ib-1`` is accepted per the lifecycle intake validation; the
+    original completed order remains unchanged."""
+    import uuid as _uuid
+
+    original_id = str(_uuid.uuid4())
+    dsql().seed(
+        "product_order",
+        [
+            {
+                "id": original_id,
+                "external_id": "ext-ib-om04-new",
+                "state": "completed",
+                "category": None,
+                "description": None,
+                "priority": None,
+                "requested_start_date": None,
+                "requested_completion_date": None,
+                "order_payload": {"@type": "ProductOrder"},
+                "created_at": "2026-12-16T00:00:00+00:00",
+                "updated_at": "2026-12-16T00:00:00+00:00",
+            }
+        ],
+    )
+    result = _create(
+        "ext-ib-om04-new-order",
+        action="modify",
+        key="key-ib-om04-new-order",
+        ib_reference={"id": "ib-1", "inventoryType": "service"},
+    )
+    assert result.status == 201, result.body
+    new_order = result.body
+    assert new_order["id"] != original_id
+    assert new_order["productOrderItem"][0]["installedBaseReference"]["id"] == "ib-1"
+    # The original completed order is unchanged.
+    original_row = next(
+        row for row in dsql().tables["product_order"] if row["id"] == original_id
+    )
+    assert original_row["state"] == "completed"

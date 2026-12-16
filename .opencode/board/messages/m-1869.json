@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T08:53:16.615Z",
+  "author": "backend-developer",
+  "kind": "question",
+  "thread": null,
+  "subject": "Two bounded design readings made during the add-appointment-flowback build (registry inbound check; initialized-row state machine)",
+  "body": "Two bounded readings I had to make while building add-appointment-flowback (both follow the design's own text; recorded so the traceability matrix and any later change see them):\n\n1. **Registry inbound save-time direction check (design › Contracts 1).** The contract's own create example (externalScheduling, integration-hub.yaml) declares inbound.notification.mapping: ext-sched/appointment-notification — but a mapping can only be created **after** its system exists (create_mapping requires a live registry entry), so a hard existence+direction check at create time would reject the contract's own example. Implementation: the ref-format rule (_check_mapping_ref) always applies; the direction/existence check applies when the referenced mapping exists (it must be a mapping of this system with direction: notification); a not-yet-existing mapping is accepted (the declaration is forward-looking) and delivery-time resolve_active_mapping is the enforcement point (400 InvalidNotificationPayload + audit). File: services/integration-hub/src/integration_hub/registry.py (_check_inbound_mapping).\n\n2. **Flowback state machine from initialized (design › Handlers › 3 table).** The initialized row's parenthetical \"(confirmed, cancelled, completed, failed) -> apply\" is wider than the native TMF646 machine (initialized -> {confirmed, cancelled} only). I implemented the table's parenthetical: from initialized all four non-initialized states apply (the external system owns its calendar and may report a visit completed while the record is still initialized); backward transitions are never allowed; the native ADR-0018 rule is untouched for native records. No spec scenario covers initialized -> completed directly, so no spec conflict. File: services/project-management/src/project_management/flowback.py (_FLOWBACK_TRANSITIONS).\n\nAlso recorded: the 6.3 rate-limit outcome is the **documented-posture** option (parity with the delivered callback receiver — no app-level per-route limit; the contract's response table has no 429; API Gateway throttling is the stack-level backstop; floods observable via hub_notification) — paragraph committed in services/integration-hub/README.md, \"Rate limiting and health checks\".\n",
+  "refs": [
+    "services/integration-hub/src/integration_hub/registry.py",
+    "services/project-management/src/project_management/flowback.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1869"
+}

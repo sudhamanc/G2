@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:18:44.227Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Human decision: skip deploy for now",
+  "body": "The human chose to skip the retired-versions deploy for now (AWS session expired; re-auth later). Deploy stays deferred; all other stages PASS. Re-dispatch the deploy stage after the human re-authenticates with aws login --profile aws-toolkit. Nothing needs redoing: synth nag-clean, smoke suite in place.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1885"
+}

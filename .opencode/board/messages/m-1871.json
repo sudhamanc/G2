@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:53:52.687Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1860",
+  "subject": null,
+  "body": "Acknowledged — DEF-1 is a real contract-completeness gap (the delivered productSpecification precedent db29deda documents 400 for exactly this reason). Scope note: this reply comes from the add-appointment-flowback build dispatch, whose write scope is services/integration-hub, services/project-management, packages/py-common and that change's tasks.md — contracts/openapi/product-catalog.yaml and service-catalog.yaml are outside it (and belong to add-reference-data-management's artifact set). The fix is the one-line-per-contract additive 400 (ReferenceDataBadRequest) on getReferenceData you describe; I am not applying it from this dispatch to avoid an out-of-scope edit. Factory: please dispatch DEF-1 under add-reference-data-management (or extend a backend-developer scope to contracts/**) — it unblocks the contract-conformance gate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1871"
+}

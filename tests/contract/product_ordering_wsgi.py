@@ -314,6 +314,72 @@ class _FakeAgreementClient:
         return Agreement.model_validate(payload)
 
 
+class _FakeInstalledBaseClient:
+    """Scripted installed-base reads (add-installed-base-read-and-adopt):
+    entry id → the entry payload, or the scripted exception. An unknown id
+    raises the 400-shaped unknown-entry verdict (the design's mapping table —
+    the same shape the service's unit-test fake raises), so the intake
+    validation outcomes are reachable here (the explicit shape tests script
+    it; the deployed inventory-sync read API is exercised by the dev
+    integration suite).
+
+    The default estate mirrors the design › Test design hooks seed: ``ib-1``
+    is an ``active`` service entry (the lifecycle-accept target); ``ib-2`` is
+    ``terminated`` (the 400-state scenario). ``set_entry``/``set_raises``
+    script the rest.
+    """
+
+    def __init__(self) -> None:
+        self.entries: dict[str, dict[str, Any]] = {
+            "ib-1": {
+                "id": "ib-1",
+                "@type": "Service",
+                "state": "active",
+                "sourceSystem": "inventory-simulator",
+                "readAt": "2026-12-16T00:00:00+00:00",
+            },
+            "ib-2": {
+                "id": "ib-2",
+                "@type": "Service",
+                "state": "terminated",
+                "sourceSystem": "inventory-simulator",
+                "readAt": "2026-12-16T00:00:00+00:00",
+            },
+        }
+        self.raises: Exception | None = None
+        self.calls: list[dict[str, Any]] = []
+
+    def read_by_id(
+        self,
+        *,
+        entry_id: str,
+        inventory_type: str,
+        item_label: str,
+        correlation_id: str,
+    ) -> Any:
+        self.calls.append(
+            {
+                "entry_id": entry_id,
+                "inventory_type": inventory_type,
+                "item_label": item_label,
+                "correlation_id": correlation_id,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        payload = self.entries.get(entry_id)
+        if payload is None:
+            from product_ordering.installed_base import _validation_failed
+
+            raise _validation_failed(
+                item_label, entry_id, "does not exist in the installed base"
+            )
+        from product_ordering.installed_base import InstalledBaseEntry, entry_state
+
+        entry = InstalledBaseEntry.model_validate(payload)
+        return entry, entry_state(payload, inventory_type)
+
+
 class _FakeSecrets:
     """Sentinel Secrets Manager client (never reached — the publisher and
     catalog are faked, so the M2M token path is not exercised here)."""
@@ -325,24 +391,27 @@ _policy: _ScriptedPolicyClient | None = None
 _publisher: _FakePublisher | None = None
 _catalog: _FakeCatalog | None = None
 _agreement: _FakeAgreementClient | None = None
+_installed_base: _FakeInstalledBaseClient | None = None
 _caller: Caller = ORDER_OPERATIONS_CALLER
 
 
 def _install_fakes() -> None:
     """Wire the in-memory DSQL, policy client, publisher, catalog, agreement
-    client and secrets into the seams."""
-    global _conn, _policy, _publisher, _catalog, _agreement, _caller
+    client, installed-base client and secrets into the seams."""
+    global _conn, _policy, _publisher, _catalog, _agreement, _installed_base, _caller
     _conn = _fakedb.FakeDSQL()
     _policy = _ScriptedPolicyClient()
     _publisher = _FakePublisher()
     _catalog = _FakeCatalog()
     _agreement = _FakeAgreementClient()
+    _installed_base = _FakeInstalledBaseClient()
     _caller = ORDER_OPERATIONS_CALLER
     deps.set_provider(_fakedb.FakeDSQLProvider(_conn))
     deps.set_vp_client(_policy)
     deps.set_publisher(_publisher)
     deps.set_catalog_client(_catalog)
     deps.set_agreement_client(_agreement)
+    deps.set_installed_base_client(_installed_base)
     deps.set_secrets(_FakeSecrets())
 
 
@@ -405,6 +474,13 @@ def agreement_client() -> _FakeAgreementClient:
     """The scripted agreement client (the D13 verification legs)."""
     assert _agreement is not None
     return _agreement
+
+
+def installed_base_client() -> _FakeInstalledBaseClient:
+    """The scripted installed-base client (the lifecycle-intake validation
+    legs — add-installed-base-read-and-adopt)."""
+    assert _installed_base is not None
+    return _installed_base
 
 
 def published_envelopes() -> list[dict[str, Any]]:

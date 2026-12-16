@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T09:23:24.302Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review-request: add-installed-base-read-and-adopt test stage (8.1-8.5) — test-only changes, 3 minor seed-endpoint defects pinned",
+  "body": "Test stage complete (verdict PASS, deploy-gated cloud/Cedar legs per the dev-suite precedent). TEST-ONLY changes — no production code modified. Files: tests/contract/inventory_sync_wsgi.py + product_ordering_wsgi.py (harness: read-aware seam default, adoption-table DEFAULT-now columns, fake installed-base client serving ib-1 active / ib-2 terminated); tests/contract/test_inventory_sync_contract.py (+18 explicit shape tests: installed-base reads, adoption family, new TMF reasons); test_product_ordering_contract.py (+8 lifecycle-intake tests; 2 stale tests fixed — they predate the lifecycle validation and now carry installedBaseReference); test_integration_hub_contract.py (+5 queryParams save-time tests); test_inventory_simulator_contract.py (+8 read-surface/seed tests, 3 strict-xfail defect pins, seed op excluded from the generated suite); tests/integration/test_installed_base_dev.py (NEW, 16-leg cloud-marked deploy-gated suite incl. the 4 pinned Cedar cases); services/integration-hub/tests/test_invoke.py (+4 TM-13 path-escape pins); factory/test-report.md; tasks.md 8.1-8.5 ticked. RISKY SPOTS: (1) the harness read-aware seam default + adoption DEFAULT-now columns must not mask contract violations — the generated suite still validates every response; (2) the seed-endpoint exclusion from the generated suite (its pathological cases poison the shared moto table) — re-enable when TEST-IB-1/2/3 land; (3) integration-hub coverage is 81% (thin margin, router.py 57% drags it; the changed invoke.py/registry.py are 89%/96%). DEFECTS (all minor, owner backend-developer except TEST-IB-3 contract half): TEST-IB-1 seed 500 on out-of-range/list-nested float; TEST-IB-2 seed 200 omits contract-required heldIds; TEST-IB-3 seed rejects schema-valid siteId:'' (contract has no minLength). CHECK: the traceability matrix (42 scenarios -> named passing tests), the defect pins, and that the harness changes don't weaken the contract checks.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1882"
+}

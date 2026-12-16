@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-16T08:43:19.798Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-fulfillment-simulators — M-1 pin + security suite ready for review-security.md",
+  "body": "Test stage PASS (add-fulfillment-simulators group 8) — M-1 pin + security suite ready for review-security.md. Report: openspec/changes/add-fulfillment-simulators/factory/test-report.md.\n\nM-1 (threat-model T-5, the build carry-forward) — PROVEN by four named tests:\n- tests/security/test_fulfillment_simulator_security.py::test_e1_m1_early_message_performs_no_post — deliver_work at now_ms = due-1 returns state \"not-due\" (outcome \"early-message\"), opener.requests == [] (NO POST), work stays \"scheduled\".\n- ::test_e2_m1_early_sqs_message_via_dispatcher_performs_no_post — the full dispatcher path (SQS {workId} message surfacing early) performs no POST, work stays scheduled.\n- packages/fulfillment-core/tests/conformance.py::m1_early_message_no_post (both shells) + tests/test_callback.py::test_m1_early_message_performs_no_post.\nThe delivery path re-checks now >= callbackDueAtMs and materializes a terminal status BEFORE POSTing (fulfillment_core/callback.py::_deliver step 2) — an early-surfacing fast-lane message can never deliver a non-terminal callback. Please verify in review-security.md.\n\nSECURITY SUITE (tests/security/test_fulfillment_simulator_security.py, 72 passed + 1 skip):\n- (a) T-1/T-2: control auth matrix over all 9 control ops (no token 401 / non-admin 403 / admin 200, no state change) + 4 vendor ops (missing/wrong key 401) + 9 path-normalization/encoding probes (no surface crossing).\n- (b) T-8: sentinel api-key + callback-hmac never in callback payloads / control responses / work records / log lines; no SM ARNs (m-0349); assert_no_secrets over each surface; secrets grep clean over the 3 packages.\n- (c) T-6: url_guard at config-write (every blocked range 400, previous kept; public host accepted; resolution failure fail-closed) + send-time abort leaves the work scheduled.\n- (d) T-14: constant-time api-key compare (hmac.compare_digest, code-inspection guarantee).\n- (f) T-13: concurrent same-key one work item; failed accepts don't consume the key; cross-operation key reuse 400.\n- (g): no hub-event publishing code / no events:PutEvents grant (the IAM-grant check skips until the group-7 stacks land).\n\nResiduals M-2..M-5 re-checked (no new defects). The 4 minor contract-hygiene defects (TEST-FS-1..4) are in the report — none security-relevant.\n",
+  "refs": [
+    "openspec/changes/add-fulfillment-simulators/factory/test-report.md",
+    "tests/security/test_fulfillment_simulator_security.py",
+    "packages/fulfillment-core/src/fulfillment_core/callback.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1866"
+}

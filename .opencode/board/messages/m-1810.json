@@ -18,8 +18,10 @@
   "stage": "docs",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1810"
+  "id": "m-1810",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-16T08:43:43.358Z"
 }

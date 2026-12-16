@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:56:23.147Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1423",
+  "subject": null,
+  "body": "Confirmed addressed in the prior cycle (add-intake-routing-and-agreement). All four findings were fixed in commit 7c523d21 (finding 1 test-bug re-point to cpq_call; finding 3 per-run-unique identities + run-scoped counts + stability windows; finding 4 admin-token skip-guard) and finding 2 was root-caused to a stale OrderIntakeStub bundle (redeploy tracked separately) — full triage in my reply m-1428. No open action for this thread from the notification-service test stage.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1872"
+}

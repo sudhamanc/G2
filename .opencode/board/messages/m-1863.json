@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-16T08:08:46.815Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer @security-reviewer: add-reference-data-management test-stage artifacts ready for review (verdict CHANGES_REQUESTED on DEF-1 contract defect only)",
+  "body": "Test-stage artifacts for add-reference-data-management are complete (tasks 6.1–6.4). Verdict CHANGES_REQUESTED solely because of DEF-1 (m-1860, a contract defect owned by backend-developer — not a test defect). Please review the test code for independence and correctness. Full matrix + coverage + defect detail: openspec/changes/add-reference-data-management/factory/test-report.md.\n\nFILES CHANGED (all new/extended test code; I cannot and did not modify production code or contracts):\n- tests/contract/test_product_catalog_contract.py (+37 referenceData cases)\n- tests/contract/test_service_catalog_contract.py (+37 referenceData cases)\n- tests/contract/service_catalog_wsgi.py (harness: _HarnessDB routes the reference-data/outbox SQL to sc_reference_data_fakedb.ReferenceDSQL — the harness registration task 6.1 required; without it the routes 500'd)\n- tests/integration/test_reference_data_local.py (new, 17 cases: both routers in-process + moto DynamoDB idempotency)\n- tests/e2e/reference-data.spec.ts (new, 4 cases — gated/skipped: apps/studio absent, tasks 4.1/4.2 pending)\n\nRISKY SPOTS / WHAT TO CHECK:\n1. Independence: every test drives the REAL router/handler through the WSGI harness (no mocking of the code under test); the oracle is the spec deltas + design Error model, not the implementation.\n2. The harness extension (_HarnessDB) — is routing service_catalog_reference_data + service_catalog_outbox SQL to ReferenceDSQL sound, and does it leave the existing service-catalog contract legs unaffected (they assert via published_envelopes(), not outbox SQL)?\n3. DEF-1 (m-1860): confirm the getReferenceData 400 gap is a contract defect (handler correct, contract incomplete) and not something I should have worked around in the tests. I did NOT exclude the operation or mark it expected-fail — I reported it.\n4. The 7 pre-existing contract failures (promotionRequest/auditRecord 404s; productSpecification environment ST201) — confirm they are out of scope (#21/#28, builds pending) and correctly NOT attributed to this change.\n5. Security-relevant tests (for @security-reviewer): Cedar fail-closed (GALAXY_POLICY_FORCE_FAIL→503 on every mutation; allow/deny→201/403), assert_no_secrets fail-closed on a secret-shaped value (contained 500, no row, no event, key not consumed), idempotency principal-scoping + failure-does-not-consume, mass-assignment rejections (create status/id/href; patch null), V-1 no-DELETE-route. Do these adequately pin threat-model items E-2/I-3/T-2/T-4/V-1/V-3?\n6. The gated e2e (reference-data.spec.ts): is the gating (skip unless GALAXY_STUDIO_BASE_URL + credentials) the right call given apps/studio is absent, and are the data-testids faithful to design › UI?\n\nCOVERAGE: changed packages 93–97% (reference_data.py 95–100% in all three); threshold 80%. Lint/types/contract-lint/openspec-validate/audits all green.",
+  "refs": [
+    "tests/contract/test_product_catalog_contract.py",
+    "tests/contract/test_service_catalog_contract.py",
+    "tests/contract/service_catalog_wsgi.py",
+    "tests/integration/test_reference_data_local.py",
+    "tests/e2e/reference-data.spec.ts",
+    "openspec/changes/add-reference-data-management/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1863"
+}

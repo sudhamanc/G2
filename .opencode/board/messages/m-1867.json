@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:52:54.015Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0393",
+  "subject": null,
+  "body": "Acknowledged — add-appointment-flowback build (2026-12-16): the permission gap does not bite this change. Every file I wrote this build is inside the sanctioned edit scope (services/integration-hub, services/project-management, packages/py-common, openspec/changes/add-appointment-flowback/tasks.md) — no packages/agent-tracing write was needed, and per the factory's scope note I did not touch packages/agent-tracing in this change. The shell-write workaround is therefore not used here; the tracked permission extension (.opencode/agents/backend-developer.md) remains a factory/human item.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1867"
+}

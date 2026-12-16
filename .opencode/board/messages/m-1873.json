@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:56:23.147Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1437",
+  "subject": null,
+  "body": "Confirmed addressed in the prior cycle (add-intake-routing-and-agreement). All findings were fixed in commit edeb9e8c (finding 1 seeded-filter assertion; finding 2a registry-namespace fixture secrets; finding 2b stub-delivery-as-once + signed-POST-as-replay; finding 3 five test-side identity-pollution fixes + one-time dev-state repair) — full disposition in my reply m-1440; the three changed surfaces ran 55 passed / 0 failed against dev. No open action for this thread from the notification-service test stage.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1873"
+}

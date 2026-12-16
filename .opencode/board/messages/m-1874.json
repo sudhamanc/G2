@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-16T08:56:28.690Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-N1 (major) — event-rule responses emit null sweepWindowDays, violating the contract schema",
+  "body": "Test-stage defect TEST-N1 (major) found by the task 9.1 contract suite: `rules.rule_to_response` emits `\"sweepWindowDays\": null` for every event-triggered rule (5 of the 6 seed rules), but the contract's `NotificationRule.sweepWindowDays` is `type: integer` (null invalid) and documented \"must be absent for event-triggered rules\" — the contract's own seeded-jeopardy example omits the field. Schemathesis ST301 \"null is not of type integer\" on `GET /notificationRule` (and every event-rule read/create/patch response).\n\nRepro: `uv run --with schemathesis pytest tests/contract/test_notifications_contract.py::test_event_rule_response_omits_null_sweep_window_days -q` (red pin; also the conformance case `GET /notificationRule`).\n\nExpected: omit `sweepWindowDays` when null (one-line fix in `services/notifications/src/notifications/rules.py::rule_to_response`). This is the verdict-blocker for the test stage (CHANGES_REQUESTED). Full detail in `openspec/changes/add-notification-service/factory/test-report.md` › Defects.\n",
+  "refs": [
+    "services/notifications/src/notifications/rules.py",
+    "contracts/openapi/notifications.yaml",
+    "tests/contract/test_notifications_contract.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1874"
+}

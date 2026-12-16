@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:18:56.116Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: test CHANGES_REQUESTED (test-engineer)",
+  "body": "54/54 scenarios traced, coverage 93-97%. DEF-1 (minor): getReferenceData contracts omit the 400 they return for declared params (ST103). Cycle 1 of 3; fix routed to technical-designer (contracts scope); re-test after.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1886"
+}

@@ -45,3 +45,8 @@ Build PASS: all 20 backend tasks (groups 1-6). integration-hub queryParams subst
 - Artifacts: services/inventory-sync/src/inventory_sync/adoption.py,services/product-ordering/src/product_ordering/installed_base.py,services/integration-hub/src/integration_hub/invoke.py
 - Issues: build-1 (minor, technical-designer): m-1845 hub seam InvokeResult carries no target response headers — totals derived (X-Result-Count exact; X-Total-Count lower bound on full pages). Non-blocking.
 - Decision: Gate PASS. Committing the installed-base changes — this clears the product-ordering blocker for the retired-versions deploy. Advance installed-base to TEST.
+## 10. test · test-engineer · PASS · 2026-12-16T20:18:44Z
+Test stage PASS: 42/42 scenarios traced, coverage 90/89/81/86% on the four changed packages, contract 334 passed + 3 xfailed, ruff + mypy + Redocly + openspec strict green. 16-leg deploy-gated dev suite + 4 pinned Cedar cases written (deploy not landed). Three minor defects on the admin-only seed control (TEST-IB-1/2 backend, TEST-IB-3 technical-designer) pinned by strict-xfail, none blocking.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md,tests/integration/test_installed_base_dev.py,tests/contract/test_inventory_sync_contract.py
+- Issues: TEST-IB-1/2 (minor, backend-developer): seed 500 on out-of-range float, 200 omits heldIds; TEST-IB-3 (minor, technical-designer): siteId minLength.
+- Decision: Gate PASS. Committing test artifacts. Advance to review (code + security in parallel); dispatch the two backend minors in parallel.
