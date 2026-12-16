@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:09:01.266Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer)",
+  "body": "All mitigations verified against delivered code; 4 minor findings (tm-1 product-analyst deferred, tm-2/3 backend + tm-4 devops → plan tasks). Threat-model run complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1760"
+}

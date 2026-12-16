@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T06:08:03.364Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: tm-3 — mass-assignment check: readOnly source fields must not be PATCH-able on native records",
+  "body": "The additive source/sourceSystemId/sourceExternalRef fields are readOnly in project-management.yaml v1.4.0. External records are refused by the D8 guard, but for NATIVE records the build must prove a merge-patch body carrying source:'external' (or sourceSystemId/sourceExternalRef) cannot alter the row - the delivered closed Pydantic patch model should reject/ignore them. Add a unit test; I will re-verify at review-security. Non-blocking minor. refs: contracts/openapi/project-management.yaml (Appointment schema), openspec/changes/add-appointment-flowback/factory/threat-model.md (tm-3)",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1758"
+}

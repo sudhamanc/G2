@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T06:07:54.894Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: tm-2 — no per-route rate limit on the public notifications ingress",
+  "body": "POST /notifications/{systemId} is the platform's first unauthenticated-at-the-edge public ingress with no per-route rate limit - consistent with the delivered callback receiver (TokenBucket is used only in invoke.py/poll.py, verified), API Gateway throttling is the backstop and floods are observable via hub_notification. At build: consider a per-system token bucket on the notifications route or an API Gateway stage throttle; otherwise document the accepted posture in the README. Non-blocking minor. refs: services/integration-hub/src/integration_hub/router.py, openspec/changes/add-appointment-flowback/factory/threat-model.md (tm-2)",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1757"
+}

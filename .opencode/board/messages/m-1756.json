@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T06:07:39.129Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@product-analyst: tm-1 — D8 native-mutation refusal needs an ADDED spec requirement for traceability",
+  "body": "The D8 refusal (native PATCH/cancel of an externally sourced appointment -> 409 StateConflict) is a security-relevant integrity control (closes the two-writers split-brain, threat model T-3) but has only a test hook, no ADDED requirement in specs/project-management/spec.md. AGENTS.md 8.7 rule 1 requires every spec scenario to map to a test - behavior with no requirement cannot enter the traceability matrix. Design D8 / m-1522(c) already flagged this to you; this review concurs and reinforces: add an ADDED requirement (e.g. 'Native mutations of externally sourced appointments are refused') with a scenario before plan/build. Non-blocking for threat-model (PASS). refs: openspec/changes/add-appointment-flowback/design.md (D8, Handlers 4), openspec/changes/add-appointment-flowback/factory/threat-model.md (tm-1)",
+  "refs": [],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1756"
+}

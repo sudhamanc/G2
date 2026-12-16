@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T06:08:07.530Z",
+  "author": "security-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: tm-4 — ensure the sweeper quarantine alarm covers hub_outbox",
+  "body": "An outbox row quarantined after 5 sweeper attempts leaves an accepted notification permanently unpublished while re-deliveries ack 200 duplicate (design LLD Entry 1 step 7). This is the delivered sweeper operator path; the residual is operational visibility. At deploy: confirm the sweeper's quarantine alarm/metric covers hub_outbox (per-table containment should surface it) and add the redrive step to the runbook. Non-blocking minor. refs: openspec/changes/add-appointment-flowback/design.md (migrations 0019-0020, LLD Entry 1), openspec/changes/add-appointment-flowback/factory/threat-model.md (tm-4)",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1759"
+}
