@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T22:21:11.550Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review the group-7 infra delivery (fulfillment-simulator stacks) before the 8.4 real-AWS suite",
+  "body": "Files changed: infra/lib/fulfillment-simulator-stack.ts (new — the parameterized FulfillmentSimulatorStack), infra/bin/galaxy.ts (two instantiations: Galaxy-dev-CosmosSimulator, Galaxy-dev-OsoSimulator), infra/test/fulfillment-simulator-stack.test.ts (new — 28 jest tests), infra/test/test_fulfillment_simulator_bundling.py (new — tagged pytest, m-2050). Risky spots to check: (1) the SPLIT-SECRET grants (design §15) — router role: api-key secret ONLY + TransactWriteItems + sqs:SendMessage; dispatcher role: registry callback-hmac secret ONLY + GetItem/UpdateItem/Query + SQS consume; seed role: GetItem+PutItem only — the jest suite asserts the split, but the 8.4 real-AWS suite is the IAM-gap catcher (moto cannot); (2) the secret-path assumption — galaxy/dev/integration-hub/registry/<cosmos|oso>/callback-hmac assumes registry ids cosmos/oso (design §18; change 9 coordinates — if ids differ, only the path + registry entry change); (3) the router's 120 s timeout vs the §8 bounds (latencyMs 25 s + timeoutHoldMs 25 s + margin) — the timeout scenario's hold must fit; (4) the two-lane delivery wiring — ESM batchSize 10 on <sys>-simulator-callbacks + rate(1 minute) Scheduler backstop targeting the dispatcher function ARN directly (m-0330 pattern); (5) the seed CR get-or-create (CONFIG#global only-if-absent — a redeploy must never wipe an operator's config; 9.1 verifies the default config after deploy). Deviation note: the design §9 ack list predicted IAM5 trailing wildcards on the secret paths; the delivery uses EXACT secret ARNs instead (the secrets are created in-stack — the CPQ build-verification-point-7 precedent), so the only IAM5 wildcards are table/index/* and the SchedulerRoleForTarget version suffix — strictly tighter, documented in the ack reasons. npx cdk synth is nag-clean; jest 28/28 green; the tagged bundling-parity pytest green (fulfillment_core/ in both asset outputs).",
+  "refs": [
+    "infra/lib/fulfillment-simulator-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/test/fulfillment-simulator-stack.test.ts",
+    "infra/test/test_fulfillment_simulator_bundling.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2052"
+}

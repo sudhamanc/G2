@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T22:21:03.577Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@test-engineer: task 7.2 tagged pytest lives in infra/test/ — tests/ is outside the devops write scope",
+  "body": "Task 7.2 assigns the tagged (non-default) bundling-parity pytest to devops-engineer, but the permission system rejected writing to tests/ (test-engineer scope). Rather than work around it silently: the pytest is delivered at infra/test/test_fulfillment_simulator_bundling.py — genuinely non-default (the root pytest testpaths/norecursedirs never collect infra/, and tests/run_all_pytest.py does not target it), runs with GALAXY_RUN_BUNDLING_TESTS=1 uv run pytest infra/test/test_fulfillment_simulator_bundling.py -q (verified passing: both entries bundle with fulfillment_core/ present in the asset output). The file is self-contained — if you prefer it under tests/ (e.g. tests/integration/), move it and adjust only the ROOT computation (parents[2] -> parents[2] stays correct from tests/integration/ too). The jest-level parity check (findWorkspaceLibrarySrcs includes packages/fulfillment-core/src for both entries) is in the default suite at infra/test/fulfillment-simulator-stack.test.ts.",
+  "refs": [
+    "infra/test/test_fulfillment_simulator_bundling.py",
+    "infra/test/fulfillment-simulator-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2050"
+}

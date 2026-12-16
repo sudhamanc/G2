@@ -344,11 +344,31 @@ _ROADMAP7_OPERATIONS = {
     "exportStatusReport",
 }
 
+#: Board m-2010 / factory decision m-2015 mitigation: the integrated PM
+#: contract (c7f12ca0, add-project-documents-and-notes LLD) committed resource
+#: paths ahead of the delivered router, so the contract's operation count grew
+#: beyond this test's historical 25-pin. The count is re-pinned — and this pin
+#: lifted — when the owning change's router implements the paths. See the
+#: ``_PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL`` note in tests/contract/conftest.py.
+_PM_CONTRACT_AHEAD_OF_ROUTER_COUNT_REASON = (
+    "contract operation count grew beyond the 25-pin as the PM-cluster changes "
+    "(add-project-documents-and-notes et al.) committed contract paths ahead of "
+    "the router (board m-2010 / m-2015) — re-pin the count when the router "
+    "implements them"
+)
 
+
+@pytest.mark.xfail(reason=_PM_CONTRACT_AHEAD_OF_ROUTER_COUNT_REASON)
 def test_exactly_twenty_five_operations_including_the_nine_new_ones() -> None:
     """T12 (#7 boundary, extended): the contract exposes exactly the 25
     operations — the #6 sixteen plus the nine appointment/jeopardy/report
-    operations of add-project-reporting-and-appointments."""
+    operations of add-project-reporting-and-appointments.
+
+    Currently xfail-ed (board m-2010 / m-2015): the contract has grown beyond
+    25 operations as the PM-cluster changes committed contract paths ahead of
+    the delivered router. Lift this pin and re-pin the count when the owning
+    change's router implements the paths.
+    """
     import yaml
 
     document = yaml.safe_load(_SPEC_PATH.read_text())

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T22:21:07.184Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-fulfillment-simulators build: tasks 7.1 + 7.2 delivered (CDK-only, no deploy)",
+  "body": "7.1: infra/lib/fulfillment-simulator-stack.ts — the parameterized FulfillmentSimulatorStack (design §9): state table (on-demand, TTL, GSI1 records-by-time + GSI2 callbacks-due, PITR off/DDB3 ack), api-key secret galaxy/dev/<sys>-simulator/api-key + hub-managed registry callback-hmac secret (SMG4 ×2 acks), GalaxyHttpApi galaxy-dev-<sys>-simulator (authorizer seam unset/APIG4 ack, throttle 100/50), router Lambda (512 MB, 120 s bounded-injection budget), callback queue + DLQ (maxReceiveCount 5, SSL-only deny/SQS4 ack), dispatcher Lambda (256 MB, 60 s, ESM batchSize 10) + rate(1 minute) Scheduler backstop (IAM5 ack), seed cr.Provider + SeedFunction (GetItem+PutItem only, m-0227/RC-4). SPLIT-SECRET per design §15: router reads the api-key secret ONLY, dispatcher the callback-hmac secret ONLY (exact ARNs — no secret-path wildcard; the CPQ build-verification-point-7 precedent). NO M2M client, NO events:PutEvents, NO DSQL/VP. 7.2: bin/galaxy.ts instantiates the stack twice — Galaxy-dev-CosmosSimulator + Galaxy-dev-OsoSimulator (component tags cosmos-simulator/oso-simulator, us-east-2). Jest suite (28 tests) green: env/grant split, scoped secret paths, §16 env, table/GSIs/queue/ESM/schedule/API/outputs, bundling parity (findWorkspaceLibrarySrcs includes packages/fulfillment-core/src for both entries). Tagged pytest (GALAXY_RUN_BUNDLING_TESTS=1) green: UvLocalBundling.tryBundle ships fulfillment_core/ for both entries (m-2050 for the placement note). npx cdk synth nag-clean; both stacks synthesize 33 structurally identical resources. NO deploy (deferred by the human until AWS re-authentication — deploy is group 9).",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2051"
+}

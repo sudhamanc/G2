@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T22:18:32.021Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: rework task 6.6 outbox-recovery (backend-developer)",
+  "body": "m-2028 resolution: outbox-recovery mode in sweep.py (design Workflows 5). Backend, no conflict with the catalog build. Tasks 8.3/8.4 (devops infra) queued behind the fulfillment group-7 commit.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2049"
+}
