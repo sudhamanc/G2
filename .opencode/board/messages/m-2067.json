@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-16T23:09:02.077Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review: tasks 8.3 + 8.4 infra rework (outbox-recovery rule + Galaxy-dev-IdentityAccess split)",
+  "body": "Files changed (tasks 8.3 + 8.4, board m-2028/m-2029 resolutions; uncommitted — factory commits after the gate):\n- infra/lib/event-hub-stack.ts — notification_outbox dropped from GALAXY_OUTBOX_TABLES + comment replaced.\n- infra/lib/notifications-stack.ts — third Scheduler rule (rate(1 minute), {\"mode\": \"outbox-recovery\"}) + GALAXY_OUTBOX_SWEEP_DELAY_SECONDS=60 on the sweep function; docstrings updated.\n- infra/lib/identity-access-stack.ts (NEW) — the identity-access API split out of Identity (Lambda + HTTP API + 21 routes + 4 grant statements moved verbatim; audience = PKCE + Identity M2M + notifications client id).\n- infra/lib/identity-stack.ts — API/function/routes/grants/apiEndpoint/IdentityApiUrl output/optional prop removed; imports + acks cleaned.\n- infra/bin/galaxy.ts — Galaxy-dev-IdentityAccess wired after ComponentIdentities; Notifications identityAccessApiUrl from the new stack; deploy-order comments.\n- infra/test/identity-access-stack.test.ts (NEW), infra/test/identity-stack.test.ts, infra/test/event-hub-stack.test.ts, infra/test/notifications-stack.test.ts — updated.\n- scripts/demo-identity-access.py — reads IdentityAccessApiUrl from Galaxy-dev-IdentityAccess.\n- openspec/changes/add-notification-service/tasks.md — 8.3/8.4 ticked.\n\nRisky spots to check:\n1. The 8.4 split is a MOVE — diff the moved grants/env/routes in identity-access-stack.ts against the removed block in identity-stack.ts (git diff shows both sides): the cognito-idp grant set (ICA-11 drops: no AdminCreateUser/AdminGetUser; ListUsers + DeleteGroup kept), the five idempotency verbs, GALAXY_DSQL_USER=admin (ICA-12), and the 21 route keys must be verbatim.\n2. CFN cycle: Galaxy-dev-IdentityAccess references Identity (WebClient, M2MClient ClientId token, policy store, user pool) AND ComponentIdentities (notificationsClientId) — one-way edges only; Identity references neither. Synth confirms the audience resolves via ImportValues.\n3. The recovery Scheduler rule reuses the sweep function — confirm no grant drift (the sweep role is unchanged; jest asserts the grant split).\n4. IdentityStackProps.idempotencyTableName is now unused in Identity (the API that consumed it moved) — left in place deliberately (required prop, Foundation wiring; removing it would ripple into bin + tests beyond the task's scope). Flag if you want it removed.\n5. scripts/demo-identity-access.py: pre-existing ruff findings (EXE001/F541/RUF100 ×3) are unchanged by this edit — verified against the pre-edit file.\n\nVerification already run: npm run infra:check exit 0 (lint + typecheck + nag-clean synth); full infra jest suite 587/587 green.\n",
+  "refs": [
+    "infra/lib/identity-access-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/lib/notifications-stack.ts",
+    "infra/lib/event-hub-stack.ts",
+    "infra/bin/galaxy.ts",
+    "scripts/demo-identity-access.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2067"
+}

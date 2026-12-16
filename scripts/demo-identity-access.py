@@ -24,8 +24,10 @@ environment:
    protected collection endpoint (the demo-scope grant sees all records).
 
 Configuration is resolved from CLI flags, then ``infra/cdk-outputs.dev.json``
-(``Galaxy-dev-Identity``: ``IdentityApiUrl``, ``UserPoolDomain``,
-``UserPoolClientId``, ``M2MClientId``).
+(``Galaxy-dev-Identity``: ``UserPoolDomain``, ``UserPoolClientId``,
+``M2MClientId``; ``Galaxy-dev-IdentityAccess``: ``IdentityAccessApiUrl`` —
+the API moved to its own stack in add-notification-service task 8.4, board
+m-2029).
 
 The API URL is guarded like the smoke test (TM-03): only https endpoints on
 ``*.execute-api.us-east-2.amazonaws.com`` are accepted; ``--allow-url``
@@ -62,6 +64,11 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
 STACK = "Galaxy-dev-Identity"
+#: The identity-access API stack (add-notification-service task 8.4; board
+#: m-2029): the API moved OUT of Galaxy-dev-Identity into its own stack that
+#: deploys after ComponentIdentities (the notificationsM2mClientId audience
+#: entry is cycle-free there). Its endpoint output is IdentityAccessApiUrl.
+IDENTITY_ACCESS_STACK = "Galaxy-dev-IdentityAccess"
 
 #: The PKCE client's demo redirect — must match the stack's callback URL
 #: (infra/lib/identity-stack.ts DEMO_CALLBACK_URL).
@@ -107,7 +114,13 @@ def load_outputs() -> dict[str, Any]:
     stack = data.get(STACK)
     if not stack:
         raise ConfigError(f"outputs file has no '{STACK}' stack — deploy it first.")
-    return stack
+    # The identity-access API moved to Galaxy-dev-IdentityAccess (task 8.4;
+    # board m-2029) — fold its endpoint output into the merged dict.
+    access = data.get(IDENTITY_ACCESS_STACK) or {}
+    merged = dict(stack)
+    if access.get("IdentityAccessApiUrl"):
+        merged["IdentityAccessApiUrl"] = access["IdentityAccessApiUrl"]
+    return merged
 
 
 def resolve_config(args: argparse.Namespace) -> dict[str, str]:
@@ -122,12 +135,13 @@ def resolve_config(args: argparse.Namespace) -> dict[str, str]:
         value = getattr(args, flag, None) or outputs.get(key)
         if not value:
             raise ConfigError(
-                f"missing {label}: pass --{flag} or deploy {STACK} so "
+                f"missing {label}: pass --{flag} or deploy the Galaxy stacks "
+                f"({STACK} / {IDENTITY_ACCESS_STACK}) so "
                 f"{OUTPUTS_FILE.name} contains {key}."
             )
         return str(value)
 
-    api_url = pick("api_url", "IdentityApiUrl", "identity API URL")
+    api_url = pick("api_url", "IdentityAccessApiUrl", "identity-access API URL")
     assert_allowed_url(api_url, args.allow_url)
     # The UserPoolDomain output is the domain *prefix*; the Cognito hosted UI
     # (/login) and the /oauth2/token endpoint live at the full domain
@@ -517,9 +531,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "403 on another customer's record, live admin assignment flip, M2M token.",
         epilog="Tokens: GALAXY_DEMO_PM_TOKEN / GALAXY_DEMO_ADMIN_TOKEN for "
         "non-interactive runs. Config: CLI flags, else "
-        "infra/cdk-outputs.dev.json (Galaxy-dev-Identity).",
+        "infra/cdk-outputs.dev.json (Galaxy-dev-Identity + "
+        "Galaxy-dev-IdentityAccess).",
     )
-    parser.add_argument("--api-url", help="identity HTTP API URL (else IdentityApiUrl output)")
+    parser.add_argument("--api-url", help="identity-access HTTP API URL (else IdentityAccessApiUrl output)")
     parser.add_argument("--domain", help="Cognito domain (else UserPoolDomain output)")
     parser.add_argument("--client-id", help="PKCE client id (else UserPoolClientId output)")
     parser.add_argument("--m2m-client-id", help="M2M client id (else M2MClientId output)")

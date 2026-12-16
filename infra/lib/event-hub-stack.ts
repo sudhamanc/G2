@@ -506,19 +506,12 @@ export class EventHubStack extends cdk.Stack {
         // M2M client ids join GALAXY_AUTH_AUDIENCE automatically (the audience
         // folds in the whole ComponentIdentities PUBLISHER_REGISTRY list —
         // ADR-0004).
-        // notification_outbox (add-notification-service task 8.2): the
-        // Notifications stack's migration CR creates the table (migration
-        // 0017). **Recorded caveat (board challenge):** the Notifications
-        // stack owns a DEDICATED DSQL cluster (design › Stack layout), while
-        // this sweeper connects to the SHARED Foundation cluster — so this
-        // entry finds no `notification_outbox` in the swept cluster and the
-        // per-table containment logs a TableSweepFailures each run until the
-        // cluster question is arbitrated (the design's Migration Plan step 2
-        // assumes the shared cluster). The entry is added per the task; the
-        // factory/technical-designer decide (shared cluster vs a component-
-        // local sweeper vs dropping the entry).
+        // notification_outbox is deliberately NOT here (board m-2028 — the
+        // Notifications stack owns a dedicated DSQL cluster this sweeper
+        // cannot reach; recovery is the component-local outbox-recovery mode
+        // on notifications-sweep, design › Workflows 5).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox,notification_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [

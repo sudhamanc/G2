@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T22:45:29.820Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: rework tasks 8.3+8.4 (devops-engineer)",
+  "body": "m-2028/m-2029 resolutions: 8.3 drop the shared-sweeper registry entry + add the rate(1min) outbox-recovery Scheduler rule/env; 8.4 split the identity-access API into Galaxy-dev-IdentityAccess after ComponentIdentities (a deploy prerequisite for the 11.2 smoke). Infra/ free after the fulfillment group-7 commit.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2062"
+}

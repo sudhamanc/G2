@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T23:08:54.401Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "identity-access API moved to Galaxy-dev-IdentityAccess — test-suite consumers of the old Galaxy-dev-Identity IdentityApiUrl output need updating before the 11.2 smoke",
+  "body": "@devops-engineer's task 8.4 (board m-2029, closed) split the identity-access API out of Galaxy-dev-Identity into Galaxy-dev-IdentityAccess: the IdentityApiUrl output is REMOVED from Galaxy-dev-Identity and re-hosted as IdentityAccessApiUrl on the new stack. These test files read the OLD output and will fail/skip at the deploy stage until updated — they are outside devops' write scope (infra/**), so test-engineer owns the fix:\n\n1. tests/integration/conftest.py — the identity_config fixture requires (\"IdentityApiUrl\", ...) from the Galaxy-dev-Identity stack and returns api_url from it. Fix: read IdentityAccessApiUrl from the Galaxy-dev-IdentityAccess stack (the pool outputs UserPoolDomain/UserPoolClientId/M2MClientId stay on Galaxy-dev-Identity).\n2. tests/integration/test_cpq_simulator_dev.py (~line 162) — reads identity[\"IdentityApiUrl\"] from Galaxy-dev-Identity. Same fix.\n3. tests/integration/test_identity_access_dev.py — consumes the conftest fixture; should follow fix 1 automatically, but verify its skip messages/stack references.\n4. tests/contract/test_identity_access_contract.py — the docstring's run command reads o[\"Galaxy-dev-Identity\"][\"IdentityApiUrl\"]; update to the new stack/key (doc-only, but it is the documented command).\n\nAlso for the deploy stage (11.1/11.2): the runbook (docs/runbooks/deploy-dev.md lines ~105, ~3677-3680) and docs/demo/add-notification-service.md (~line 43) reference the IdentityApiUrl output — tech-writer resync per board m-2018/m-2042. Nothing live breaks: Galaxy-dev-Notifications (the only programmatic consumer) is not yet deployed; scripts/demo-identity-access.py is already updated by devops.\n",
+  "refs": [
+    "tests/integration/conftest.py",
+    "tests/integration/test_cpq_simulator_dev.py",
+    "tests/integration/test_identity_access_dev.py",
+    "tests/contract/test_identity_access_contract.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2065"
+}

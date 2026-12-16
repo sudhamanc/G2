@@ -9,11 +9,14 @@ import { IdentityStack } from '../lib/identity-stack';
  * Identity stack tests (add-identity-access tasks 5.2–5.5). The stack is
  * instantiated with the Foundation outputs it consumes, then asserted via
  * Template.fromStack. Synth stages the Lambda assets (uv local bundling).
+ *
+ * NOTE (add-notification-service task 8.4; board m-2029): the identity-access
+ * HTTP API (routes, handler env, authorizer seam) moved to
+ * `Galaxy-dev-IdentityAccess` — those assertions live in
+ * identity-access-stack.test.ts now.
  */
 
-const BASE = '/tmf-api/identityAccessManagement/v1';
-
-// Synth once and reuse: the stack bundles three Python Lambdas (uv), so
+// Synth once and reuse: the stack bundles four Python Lambdas (uv), so
 // re-synthesizing per test would be needlessly slow. The template is read-only.
 let cachedTemplate: Template | undefined;
 
@@ -173,50 +176,6 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
   });
 });
 
-describe('IdentityStack — HTTP API routes (5.5)', () => {
-  test('every contract route is wired to the identity Lambda', () => {
-    const template = synthIdentity();
-    const routes = template.findResources('AWS::ApiGatewayV2::Route');
-    const routeKeys = new Set(
-      Object.values(routes).map((r) => (r.Properties as { RouteKey: string }).RouteKey),
-    );
-    const expected = [
-      `GET ${BASE}/role`,
-      `POST ${BASE}/role`,
-      `GET ${BASE}/role/{id}`,
-      `PATCH ${BASE}/role/{id}`,
-      `GET ${BASE}/userRole`,
-      `POST ${BASE}/userRole`,
-      `GET ${BASE}/userRole/{id}`,
-      `DELETE ${BASE}/userRole/{id}`,
-      `GET ${BASE}/user`,
-      `GET ${BASE}/user/{id}`,
-      `POST ${BASE}/user/{id}/deactivate`,
-      `GET ${BASE}/customerAssignment`,
-      `POST ${BASE}/customerAssignment`,
-      `GET ${BASE}/customerAssignment/{id}`,
-      `DELETE ${BASE}/customerAssignment/{id}`,
-      `GET ${BASE}/auditEntry`,
-      `GET ${BASE}/auditEntry/{id}`,
-      `GET ${BASE}/demoCustomer`,
-      `GET ${BASE}/demoCustomer/{id}`,
-      `GET ${BASE}/demoCustomerRecord`,
-      `GET ${BASE}/demoCustomerRecord/{id}`,
-    ];
-    for (const key of expected) {
-      expect(routeKeys.has(key)).toBe(true);
-    }
-    expect(routeKeys.size).toBe(expected.length);
-  });
-
-  test('the identity API has no gateway authorizer (handler-side auth)', () => {
-    const template = synthIdentity();
-    // No JWT authorizer is configured on the API (the seam is deliberately unset).
-    const authorizers = template.findResources('AWS::ApiGatewayV2::Authorizer');
-    expect(Object.keys(authorizers)).toHaveLength(0);
-  });
-});
-
 describe('IdentityStack — custom resources (5.3, 5.6)', () => {
   test('M2M-provisioning and seed custom resources are created', () => {
     const template = synthIdentity();
@@ -242,31 +201,6 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
     }
   });
 
-  test('the identity Lambda receives the documented configuration env vars', () => {
-    const template = synthIdentity();
-    const fns = template.findResources('AWS::Lambda::Function');
-    // Find the identity-access handler Lambda (handler module identity_access.router).
-    let found = false;
-    for (const fn of Object.values(fns)) {
-      const handler = (fn.Properties as { Handler?: string }).Handler ?? '';
-      if (!handler.startsWith('identity_access.router')) continue;
-      found = true;
-      const vars =
-        (fn.Properties as { Environment?: { Variables?: Record<string, string> } }).Environment
-          ?.Variables ?? {};
-      expect(vars.GALAXY_DSQL_HOST).toBeDefined();
-      expect(vars.GALAXY_VP_POLICY_STORE_ID).toBeDefined();
-      expect(vars.GALAXY_AUTH_ISSUER).toBeDefined();
-      expect(vars.GALAXY_AUTH_JWKS_URL).toBeDefined();
-      expect(vars.GALAXY_AUTH_AUDIENCE).toBeDefined();
-      expect(vars.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
-      // test-3: Powertools requires a metrics namespace; without it the EMF
-      // set serialization 500s on ~every 100th warm invocation.
-      expect(vars.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
-    }
-    expect(found).toBe(true);
-  });
-
   test('every Galaxy Python Lambda sets POWERTOOLS_METRICS_NAMESPACE (test-3)', () => {
     const template = synthIdentity();
     const fns = template.findResources('AWS::Lambda::Function');
@@ -275,7 +209,7 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
       const props = fn.Properties as { Handler?: string; Runtime?: string };
       // Only the Galaxy Python functions (not the Node Provider-framework
       // internals, which do not use Powertools).
-      if (!/^galaxy_/.test(props.Handler ?? '') && !props.Handler?.startsWith('identity_access.')) {
+      if (!/^galaxy_/.test(props.Handler ?? '')) {
         continue;
       }
       pythonCount += 1;
@@ -284,10 +218,12 @@ describe('IdentityStack — custom resources (5.3, 5.6)', () => {
           ?.Variables ?? {};
       expect(vars.POWERTOOLS_METRICS_NAMESPACE).toBe('Galaxy');
     }
-    // The stack carries five Galaxy Python Lambdas: identity router,
-    // m2m-provisioner, migrations (ICA-02), seed, and the order-operations
-    // role seed (add-party-account 8.1).
-    expect(pythonCount).toBe(5);
+    // The stack carries four Galaxy Python Lambdas: m2m-provisioner,
+    // migrations (ICA-02), seed, and the order-operations role seed
+    // (add-party-account 8.1). The identity-access router Lambda moved to
+    // Galaxy-dev-IdentityAccess (add-notification-service task 8.4; board
+    // m-2029) — asserted in identity-access-stack.test.ts.
+    expect(pythonCount).toBe(4);
   });
 
   test('the seed custom resource depends on the migrations custom resource (ICA-02)', () => {

@@ -29,8 +29,9 @@ import { NotificationsStack } from '../lib/notifications-stack';
  *    + DLQ (NO sqs:SendMessage — R1) + the four ESMs (batch 10,
  *    ReportBatchItemFailures);
  *  - the four client-id-pinned Cedar policies, the dedicated DSQL cluster, the
- *    two DynamoDB tables, the two Scheduler rules, the migrations CR's
- *    RuntimeRoleArns property and the outputs.
+ *    two DynamoDB tables, the three Scheduler rules (hourly sweep, daily
+ *    retention, per-minute outbox-recovery — board m-2028), the migrations
+ *    CR's RuntimeRoleArns property and the outputs.
  */
 
 // Synth once and reuse: the stack bundles seven Python Lambdas (uv), so
@@ -130,7 +131,7 @@ describe('NotificationsStack — env split (design › Configuration)', () => {
     expect(env.GALAXY_DSQL_USER).toBeUndefined();
   });
 
-  test('the sweep is machine-only: run lock + PM task reads + retention window', () => {
+  test('the sweep is machine-only: run lock + PM task reads + retention window + outbox-recovery delay', () => {
     const env = envOfHandler('notifications.sweep.handler');
     expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
@@ -139,6 +140,9 @@ describe('NotificationsStack — env split (design › Configuration)', () => {
     expect(env.GALAXY_PROJECT_MANAGEMENT_API_URL).toContain(PROJECT_MANAGEMENT_API_URL);
     expect(env.GALAXY_SWEEP_DEFAULT_WINDOW_DAYS).toBe('3');
     expect(env.GALAXY_NOTIFICATION_RETENTION_DAYS).toBe('180');
+    // The outbox-recovery mode's bounded delay (design › Workflows 5 — board
+    // m-2028): the eligibility cutoff `created_at < now() - delay`.
+    expect(env.GALAXY_OUTBOX_SWEEP_DELAY_SECONDS).toBe('60');
     expect(env.GALAXY_DSQL_USER).toBeUndefined();
   });
 
@@ -303,14 +307,32 @@ describe('NotificationsStack — Cedar + data + schedules + CRs', () => {
     expect(names).toContain('galaxy-notifications-run-lock');
   });
 
-  test('the two Scheduler rules exist (hourly sweep + daily retention)', () => {
+  test('the three Scheduler rules exist (hourly sweep + daily retention + per-minute outbox-recovery)', () => {
     const schedules = synthNotifications().findResources('AWS::Scheduler::Schedule');
-    expect(Object.keys(schedules)).toHaveLength(2);
+    expect(Object.keys(schedules)).toHaveLength(3);
     const expressions = Object.values(schedules).map(
       (s) => (s.Properties as { ScheduleExpression?: string }).ScheduleExpression,
     );
     expect(expressions).toContain('rate(1 hour)');
     expect(expressions).toContain('rate(1 day)');
+    expect(expressions).toContain('rate(1 minute)');
+    // The outbox-recovery rule (board m-2028 / design › Workflows 5) carries
+    // the mode payload and targets the sweep function — no new Lambda.
+    const recovery = Object.values(schedules).find(
+      (s) => (s.Properties as { ScheduleExpression?: string }).ScheduleExpression === 'rate(1 minute)',
+    );
+    expect(recovery).toBeDefined();
+    const props = recovery!.Properties as {
+      // A single target renders as an object (not an array) in the template.
+      Target?: { Input?: string; Arn?: unknown } | Array<{ Input?: string; Arn?: unknown }>;
+    };
+    const target = Array.isArray(props.Target) ? props.Target[0] : props.Target;
+    expect(target?.Input).toBe('{"mode": "outbox-recovery"}');
+    const sweepIds = Object.entries(synthNotifications().findResources('AWS::Lambda::Function'))
+      .filter(([, f]) => (f.Properties as { Handler?: string }).Handler === 'notifications.sweep.handler')
+      .map(([id]) => id);
+    expect(sweepIds).toHaveLength(1);
+    expect(JSON.stringify(props.Target)).toContain(sweepIds[0]);
   });
 
   test('the migrations CR carries the five runtime role ARNs (RuntimeRoleArns)', () => {

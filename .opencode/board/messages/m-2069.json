@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T23:09:38.542Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: rework 8.3+8.4 PASS (devops-engineer)",
+  "body": "Both arbitration resolutions landed; infra jest 587/587. Notification build gate fully satisfied. m-2065 (broken test consumers of the old IdentityApiUrl output) routed to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2069"
+}

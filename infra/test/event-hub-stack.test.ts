@@ -324,16 +324,15 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // IntegrationHub stack's migration CR creates the table — migration
     // 0019; the sweeper's per-table fault containment tolerates the table
     // pre-deploy, so the deploy order is safe in either direction).
-    // add-notification-service task 8.2: notification_outbox joins it
-    // (additive; the Notifications stack's migration CR creates the table —
-    // migration 0017. Recorded caveat: the Notifications stack owns a
-    // DEDICATED DSQL cluster while this sweeper connects to the SHARED
-    // Foundation cluster, so the entry finds no table here until the cluster
-    // question is arbitrated — board challenge; the per-table containment
-    // logs a TableSweepFailures each run in the meantime).
+    // add-notification-service task 8.3 (board m-2028): notification_outbox
+    // is NOT here — the Notifications stack owns a DEDICATED DSQL cluster
+    // this sweeper (shared Foundation cluster) cannot reach, so announcement
+    // recovery is the component-local outbox-recovery mode on
+    // notifications-sweep (design › Workflows 5).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox,notification_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox',
     );
+    expect(env.GALAXY_OUTBOX_TABLES).not.toContain('notification_outbox');
   });
 
   test('the sweeper is scheduled at rate(1 minute) targeting the sweeper Lambda', () => {

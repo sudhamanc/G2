@@ -12,6 +12,7 @@ import { FoundationStack } from '../lib/foundation-stack';
 import { FulfillmentSimulatorStack } from '../lib/fulfillment-simulator-stack';
 import { HubSeedStack } from '../lib/hub-seed-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
+import { IdentityAccessStack } from '../lib/identity-access-stack';
 import { IntegrationHubStack } from '../lib/integration-hub-stack';
 import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
@@ -97,6 +98,38 @@ const componentIdentities = new ComponentIdentitiesStack(app, 'Galaxy-dev-Compon
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   userPoolId: identity.userPoolId,
   userPoolArn: identity.userPoolArn,
+});
+
+// 4c-tris. The identity-access stack (add-notification-service task 8.4;
+// design › Stack layout › Audience wiring — board m-2029): the identity-access
+// HTTP API, split OUT of Galaxy-dev-Identity into its own stack that deploys
+// AFTER ComponentIdentities. This is what makes the notificationsM2mClientId
+// audience entry cycle-free: Identity deploys BEFORE ComponentIdentities
+// (ComponentIdentities consumes Identity's user pool), so a client-id token
+// reference from Identity would close a CFN cycle (the m-1143 lesson); here
+// the reference is one-way (IdentityAccess → Identity + ComponentIdentities).
+// The user pool, Cedar store, M2M provisioning, migrations and seeds stay in
+// Identity. NOTE the endpoint change: the identity-access API URL changes
+// (new stack → new API `galaxy-dev-identity-access`); the only programmatic
+// consumer is Galaxy-dev-Notifications (not yet deployed — nothing live
+// breaks; the runbook/demo/e2e references update with it — board m-2042).
+// Deploy order: Foundation → Identity → ComponentIdentities →
+// **IdentityAccess** → EventHub → … → Notifications.
+const identityAccess = new IdentityAccessStack(app, 'Galaxy-dev-IdentityAccess', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  m2mClientId: identity.m2mClientId,
+  // The entry the m-2029 cycle blocked from Identity (ADR-0004 registry
+  // convention preserved — the client stays a ComponentIdentities
+  // PUBLISHER_REGISTRY entry, never moved into Identity).
+  notificationsM2mClientId: componentIdentities.notificationsClientId,
 });
 
 // 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
@@ -816,8 +849,8 @@ const emailCaptureSimulator = new EmailCaptureSimulatorStack(app, 'Galaxy-dev-Em
 // policies (board m-1143). The M2M publisher client is CONSUMED from
 // ComponentIdentities (ADR-0004); the capture transport URL is the
 // EmailCaptureSimulator API endpoint (fixed — no SSRF surface). Deploy order:
-// Foundation → Identity → ComponentIdentities → EventHub → EmailCaptureSimulator
-// → **Notifications**.
+// Foundation → Identity → ComponentIdentities → IdentityAccess → EventHub →
+// EmailCaptureSimulator → **Notifications**.
 new NotificationsStack(app, 'Galaxy-dev-Notifications', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   policyStoreId: identity.policyStoreId,
@@ -836,7 +869,11 @@ new NotificationsStack(app, 'Galaxy-dev-Notifications', {
   // reads — never caller-supplied; no SSRF surface).
   productOrderingApiUrl: productOrdering.apiEndpoint,
   projectManagementApiUrl: projectManagement.apiEndpoint,
-  identityAccessApiUrl: identity.apiEndpoint,
+  // add-notification-service task 8.4 (board m-2029): the identity-access API
+  // endpoint comes from the Galaxy-dev-IdentityAccess split (NOT
+  // identity.apiEndpoint — the API moved out of Identity so the
+  // notificationsM2mClientId audience entry is cycle-free).
+  identityAccessApiUrl: identityAccess.apiEndpoint,
   // ADR-0004: the dedicated notifications M2M publisher client id, consumed
   // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the four
   // client-id-pinned Cedar interpolations — board m-1143).

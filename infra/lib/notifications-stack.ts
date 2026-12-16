@@ -28,11 +28,15 @@ import type { Construct } from 'constructs';
  * the two deploy-time CR functions (seed, listener-registration) + the
  * migrations CR, the HTTP API (authorizer seam UNSET — handler-side auth, the
  * delivered project-management pattern), the EventBridge Scheduler rules
- * (rate(1 hour) sweep, rate(1 day) retention) and the client-id-pinned Cedar
+ * (rate(1 hour) sweep, rate(1 day) retention, rate(1 minute) outbox-recovery
+ * — board m-2028: the announcement-recovery path is component-local because
+ * this stack owns a dedicated DSQL cluster the shared event-hub sweeper
+ * cannot reach, design › Workflows 5) and the client-id-pinned Cedar
  * policies (board m-1143: they live HERE, not in Identity — an Identity
  * reference to the ComponentIdentities client id would close a CFN cycle).
  *
- * Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
+ * Deploy order: Foundation → Identity → ComponentIdentities → IdentityAccess
+ * (task 8.4 split — the identity-access API re-hosted there) → EventHub →
  * EmailCaptureSimulator → **Notifications**. The M2M publisher client is
  * CONSUMED from ComponentIdentities (ADR-0004), never provisioned here; the
  * capture transport URL is the EmailCaptureSimulator API endpoint (fixed — no
@@ -88,7 +92,7 @@ export interface NotificationsStackProps extends cdk.StackProps {
   readonly productOrderingApiUrl: string;
   /** The project-management API endpoint (ProjectManagement output) — `GALAXY_PROJECT_MANAGEMENT_API_URL` base (the sweep's task reads; fixed — no SSRF surface). */
   readonly projectManagementApiUrl: string;
-  /** The identity-access API endpoint (Identity output) — `GALAXY_IDENTITY_ACCESS_API_URL` base (role holders, user emails, customerAssignment; fixed — no SSRF surface). */
+  /** The identity-access API endpoint (IdentityAccess output — task 8.4 split; NOT Identity) — `GALAXY_IDENTITY_ACCESS_API_URL` base (role holders, user emails, customerAssignment; fixed — no SSRF surface). */
   readonly identityAccessApiUrl: string;
   /**
    * The dedicated notifications M2M publisher client id — **consumed** from
@@ -346,9 +350,9 @@ export class NotificationsStack extends cdk.Stack {
     // the sweep function's ARN + name). The sweep Lambda
     // (`notifications.sweep.handler` — the overlap lock, the paged task reads,
     // the checkpoint-per-task transactions reusing the notify machinery, the
-    // retention DELETE loops). Invoked by the two Scheduler rules below + the
-    // API's on-demand trigger. Env: the machine-only vars (design ›
-    // Configuration).
+    // retention DELETE loops, the outbox-recovery mode). Invoked by the three
+    // Scheduler rules below + the API's on-demand trigger. Env: the
+    // machine-only vars (design › Configuration).
     const sweepFunction = new GalaxyPythonFunction(this, 'NotificationsSweepFunction', {
       component: 'notifications',
       entry: path.join(__dirname, '..', '..', 'services', 'notifications'),
@@ -374,6 +378,13 @@ export class NotificationsStack extends cdk.Stack {
         // age-based retention window (180 days — checkpoints are EXEMPT, TM-3).
         GALAXY_SWEEP_DEFAULT_WINDOW_DAYS: '3',
         GALAXY_NOTIFICATION_RETENTION_DAYS: '180',
+        // The outbox-recovery mode's bounded delay (design › Workflows 5 —
+        // board m-2028): the eligibility cutoff
+        // `created_at < now() - delay`. The recovery itself is the third
+        // Scheduler rule below (`{"mode": "outbox-recovery"}`) — NOT the
+        // shared sweeper's GALAXY_OUTBOX_TABLES registry (the shared sweeper
+        // cannot reach this stack's dedicated cluster).
+        GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -852,8 +863,15 @@ export class NotificationsStack extends cdk.Stack {
     // The hourly deadline sweep (the default mode — no input; the handler
     // treats a missing/unknown mode as the sweep) + the daily retention run
     // (`{"mode": "retention"}` — the bounded DELETE loops; checkpoints are
-    // EXEMPT, TM-3). The authorized on-demand trigger is the API's
-    // `POST /deadlineSweep` (the async invoke above).
+    // EXEMPT, TM-3) + the per-minute outbox-recovery run
+    // (`{"mode": "outbox-recovery"}` — the announcement-recovery path, board
+    // m-2028 / design › Workflows 5: this stack owns a dedicated DSQL cluster
+    // the shared event-hub sweeper cannot reach, so recovery is
+    // component-local; NO new Lambda/role/grant — the sweep role already
+    // holds the dedicated-cluster DbConnect, the M2M-secret GetSecretValue
+    // and GALAXY_HUB_PUBLISH_URL, and the recovery publishes through the hub
+    // boundary, so still no events:PutEvents). The authorized on-demand
+    // trigger is the API's `POST /deadlineSweep` (the async invoke above).
     const sweepTarget = new LambdaInvoke(sweepFunction);
     new scheduler.Schedule(this, 'SweepSchedule', {
       schedule: scheduler.ScheduleExpression.rate(Duration.hours(1)),
@@ -867,6 +885,14 @@ export class NotificationsStack extends cdk.Stack {
       schedule: scheduler.ScheduleExpression.rate(Duration.days(1)),
       target: retentionTarget,
       description: 'Galaxy notifications retention run (daily)',
+    });
+    const outboxRecoveryTarget = new LambdaInvoke(sweepFunction, {
+      input: scheduler.ScheduleTargetInput.fromText('{"mode": "outbox-recovery"}'),
+    });
+    new scheduler.Schedule(this, 'NotificationsOutboxRecoverySchedule', {
+      schedule: scheduler.ScheduleExpression.rate(Duration.minutes(1)),
+      target: outboxRecoveryTarget,
+      description: 'Galaxy notifications outbox-recovery run (per minute — board m-2028)',
     });
     // The LambdaInvoke targets create schedule-invocation roles on the stack
     // (`SchedulerRoleForTarget-<hash>`) granting `lambda:InvokeFunction` on the

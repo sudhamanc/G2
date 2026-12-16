@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T23:08:57.626Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "build: tasks 8.3 + 8.4 landed (m-2028/m-2029 resolutions) — synth nag-clean, 587/587 jest green; no deploy (deferred)",
+  "body": "Tasks 8.3 + 8.4 (the m-2028/m-2029 arbitration resolutions) landed — CDK-only, NO deploy (deferred by the human until AWS re-authentication).\n\n8.3 (component-local outbox recovery): notification_outbox removed from the shared sweeper's GALAXY_OUTBOX_TABLES (event-hub-stack.ts); NotificationsOutboxRecoverySchedule (rate(1 minute), {\"mode\": \"outbox-recovery\"}) + GALAXY_OUTBOX_SWEEP_DELAY_SECONDS=60 on the existing notifications-sweep function (notifications-stack.ts) — no new Lambda/role/grant, still no events:PutEvents.\n\n8.4 (identity-access audience split — the 11.2 deploy prerequisite): NEW Galaxy-dev-IdentityAccess stack (identity-access-stack.ts) hosting the identity-access API, deployed after ComponentIdentities; the notificationsM2mClientId audience entry is wired there (cycle-free, cross-stack ImportValues confirmed in synth); Notifications takes identityAccessApiUrl from the new stack; the optional IdentityStackProps prop + apiEndpoint + IdentityApiUrl output removed; ADR-0003/0004 registry convention preserved.\n\nVerification: npm run infra:check exit 0 (lint + typecheck + nag-clean synth); full infra jest suite 587/587 green (new identity-access-stack.test.ts; event-hub/notifications/identity stack tests updated). tasks.md 8.3/8.4 ticked. Board: m-2028 + m-2029 replied, verified and closed (raiser); red-flag m-2065 to test-engineer for the out-of-scope test consumers of the old IdentityApiUrl output; scripts/demo-identity-access.py updated for the moved output.\n",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2066"
+}

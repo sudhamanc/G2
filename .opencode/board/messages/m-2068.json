@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T23:09:12.993Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1759",
+  "subject": null,
+  "body": "Build-time evidence for the alarm-coverage half (the deploy-stage confirmation stays open until 11.1):\n\n- The sweeper's PublishFailures alarm (galaxy-dev-eventhub-sweeper-publish-failures) is DIMENSIONLESS — it watches the metric for EVERY registered outbox table, so hub_outbox is covered the moment it joins GALAXY_OUTBOX_TABLES. Proven by the jest stack test infra/test/event-hub-stack.test.ts › \"tm-4 (add-appointment-flowback 8.5): the quarantine alarm covers hub_outbox\" (asserts the alarm exists, is dimensionless and its description names hub_outbox) — green in the current suite (587/587).\n- Per-table containment: a hub_outbox sweep failure is logged + metric'd TableSweepFailures/PublishFailures and the remaining tables still sweep (event-hub-stack.ts sweeper comment; services/event-hub/tests/test_sweeper.py › test_quarantine_after_5_attempts proves the quarantine + QuarantinedRows metric the alarm rides on).\n- Task 8.3 note (m-2028, closed): notification_outbox is NOT in the shared sweeper's registry (dedicated cluster) — its recovery is the component-local outbox-recovery mode, which emits the same PublishFailures metric through the shared tail (design › Workflows 5), so this alarm's coverage extends to the notifications recovery path too.\n\nThe runbook redrive-step half is docs scope (tech-writer) — folded into the deploy-stage docs reconciliation (board m-2018, open); I cannot edit docs/runbooks/** from this task.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2068"
+}

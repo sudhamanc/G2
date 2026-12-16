@@ -2,24 +2,27 @@ import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
-import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
-import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
 import type { Construct } from 'constructs';
 
 /**
  * The identity stack (design › CDK construct design — `Galaxy-dev-Identity`):
  * Cognito user pool + PKCE client + groups + domain, the Verified Permissions
- * policy store, the identity HTTP API (authorizer seam **unset** — handler-side
- * auth), the identity-access Lambdas, and the DSQL-migration + M2M-provisioning
- * + seed custom resources. Deploy order: Foundation → Identity. Within this
- * stack the migration custom resource completes **before** the seed (explicit
- * CFN dependency — review fix ICA-02): the seed inserts `identity_*` rows but
+ * policy store, and the DSQL-migration + M2M-provisioning + seed custom
+ * resources. Deploy order: Foundation → Identity. Within this stack the
+ * migration custom resource completes **before** the seed (explicit CFN
+ * dependency — review fix ICA-02): the seed inserts `identity_*` rows but
  * creates no tables.
+ *
+ * **The identity-access HTTP API moved out (add-notification-service task
+ * 8.4; board m-2029):** the handler Lambda + HTTP API + routes + grants now
+ * live in `Galaxy-dev-IdentityAccess` (`infra/lib/identity-access-stack.ts`),
+ * which deploys AFTER ComponentIdentities so the notifications M2M client id
+ * can join its `GALAXY_AUTH_AUDIENCE` without closing a CFN cycle. The user
+ * pool, Cedar store, M2M provisioning, migrations and seeds stay here.
  */
 export interface IdentityStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -28,22 +31,6 @@ export interface IdentityStackProps extends cdk.StackProps {
   readonly dsqlClusterArn: string;
   /** Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME`. */
   readonly idempotencyTableName: string;
-  /**
-   * The notifications M2M client id (add-notification-service task 8.2;
-   * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — would join
-   * `GALAXY_AUTH_AUDIENCE` so the notifications consumer's identity-access
-   * READ tokens (user/userRole/role/customerAssignment) pass audience
-   * validation. **OPTIONAL and deliberately UNWIRED (board red-flag):**
-   * Identity deploys BEFORE ComponentIdentities (ComponentIdentities consumes
-   * Identity's user pool), so referencing the ComponentIdentities client-id
-   * token here would close a CFN stack cycle (the m-1143 lesson). The prop is
-   * the ready wiring — once the deploy order is resolved (e.g. the user pool
-   * moves to a pre-ComponentIdentities stack), bin/galaxy.ts passes
-   * `componentIdentities.notificationsClientId` and the audience entry lands.
-   * Until then the notifications M2M client's identity-access reads 401
-   * (InvalidAudience) — recorded for the factory.
-   */
-  readonly notificationsM2mClientId?: string;
 }
 
 /** The Cognito hosted-UI domain prefix (must be globally unique; dev value).
@@ -95,13 +82,6 @@ export class IdentityStack extends cdk.Stack {
    * also part of the hub API's `GALAXY_AUTH_AUDIENCE`).
    */
   public readonly m2mClientId: string;
-  /**
-   * The identity-access HTTP API endpoint (add-notification-service task 8.2:
-   * the Notifications stack's `GALAXY_IDENTITY_ACCESS_API_URL` base — the
-   * recipient resolution reads role holders / user emails / customerAssignment
-   * here; fixed — no SSRF surface).
-   */
-  public readonly apiEndpoint: string;
 
   constructor(scope: Construct, id: string, props: IdentityStackProps) {
     super(scope, id, props);
@@ -578,132 +558,17 @@ export class IdentityStack extends cdk.Stack {
     orderOpsSeedResource.node.addDependency(migrationResource);
 
     // ------------------------------------------------------------------ 5.5
-    // Identity HTTP API — the authorizer seam is deliberately UNSET (design ›
-    // Authentication: handler-side JWT auth via `tmf_handler(auth=AuthConfig(...))`,
-    // not a gateway authorizer). The stage throttle (100 rps / 50 burst, the
-    // GalaxyHttpApi default) bounds unauthenticated traffic reaching the Lambda.
-    const identityApi = new GalaxyHttpApi(this, 'IdentityApi', {
-      component: 'identity',
-      apiName: 'galaxy-dev-identity',
-      description: 'Galaxy identity-access API (TMF672-shaped admin + demo collection)',
-    });
-
-    // The identity-access handler Lambda. HANDLER CONVENTION (for the
-    // backend-developer, tasks 4.x): a single router module
-    // `identity_access.router.handler` dispatches by path+method to the
-    // per-resource `tmf_handler(..., auth=AuthConfig(...))` handlers. Every
-    // contract route below is wired to this one Lambda.
-    const identityFunction = new GalaxyPythonFunction(this, 'IdentityFunction', {
-      component: 'identity',
-      entry: path.join(__dirname, '..', '..', 'services', 'identity-access'),
-      handler: 'identity_access.router.handler',
-      description: 'Galaxy identity-access handlers (add-identity-access)',
-      timeout: Duration.seconds(30),
-      environment: {
-        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
-        GALAXY_DSQL_REGION: region,
-        // ICA-12: connects as the `admin` DSQL role (full rationale at
-        // MigrationFunction above).
-        GALAXY_DSQL_USER: 'admin',
-        GALAXY_VP_POLICY_STORE_ID: policyStore.ref,
-        GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}`,
-        GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}/.well-known/jwks.json`,
-        // Allowed aud/client_id: the PKCE client id + the M2M client id (the
-        // latter is the custom resource's returned ClientId, resolved at deploy)
-        // + the notifications M2M client id when wired (add-notification-service
-        // task 8.2 — OPTIONAL/UNWIRED: the CFN-cycle constraint, see the prop
-        // doc; board red-flag).
-        GALAXY_AUTH_AUDIENCE: props.notificationsM2mClientId
-          ? `${webClient.userPoolClientId},${m2mClient.getAttString('ClientId')},${props.notificationsM2mClientId}`
-          : `${webClient.userPoolClientId},${m2mClient.getAttString('ClientId')}`,
-        IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
-        // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle, TM-20).
-      },
-      policyStatements: [
-        new iam.PolicyStatement({
-          actions: ['verifiedpermissions:IsAuthorized'],
-          resources: [policyStore.attrArn],
-        }),
-        new iam.PolicyStatement({
-          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
-          resources: [props.dsqlClusterArn],
-        }),
-        new iam.PolicyStatement({
-          // Powertools idempotency uses GetItem (read), PutItem (save in-progress),
-          // UpdateItem (save success/failure) and ConditionCheckItem (conditional
-          // writes); the DELETE/POST commands 500'd with AccessDenied on UpdateItem
-          // until all four were granted (found at deploy smoke, add-identity-access).
-          actions: [
-            'dynamodb:GetItem',
-            'dynamodb:PutItem',
-            'dynamodb:UpdateItem',
-            'dynamodb:ConditionCheckItem',
-            'dynamodb:DeleteItem',
-          ],
-          resources: [`arn:aws:dynamodb:${region}:${account}:table/${props.idempotencyTableName}`],
-        }),
-        new iam.PolicyStatement({
-          actions: [
-            'cognito-idp:AdminDisableUser',
-            'cognito-idp:ListGroups',
-            'cognito-idp:CreateGroup',
-            'cognito-idp:AdminAddUserToGroup',
-            'cognito-idp:AdminRemoveUserFromGroup',
-            // ICA-11 (least privilege, AGENTS.md §8.6): AdminCreateUser and
-            // AdminGetUser stay dropped — no handler uses them (user creation
-            // is the seed custom resource's job). ListUsers was dropped there
-            // too, but backend fix 7564cb4 added CognitoClient.username_for_sub
-            // (sub → username via a server-side sub filter), used by
-            // admin_disable_user and add/remove_user_to_group — without it those
-            // routes 500 with AccessDeniedException (defect test-cld-3).
-            'cognito-idp:ListUsers',
-            // patch_role's rename sequence deletes the old Cognito group after
-            // migrating members (roles.py). Without this grant the rename fails
-            // with AccessDenied AFTER the DSQL rename + new-group creation,
-            // leaving the old group alive with all its members (stale privilege
-            // grant) — security review SR-04 / ICA-06.
-            'cognito-idp:DeleteGroup',
-          ],
-          resources: [userPool.userPoolArn],
-        }),
-      ],
-    });
-
-    // Wire every contract route (contracts/openapi/identity-access.yaml, basePath
-    // /tmf-api/identityAccessManagement/v1) to the identity Lambda.
-    const integration = new HttpLambdaIntegration('IdentityIntegration', identityFunction);
-    const base = '/tmf-api/identityAccessManagement/v1';
-    const routes: Array<{ path: string; methods: HttpMethod[] }> = [
-      { path: `${base}/role`, methods: [HttpMethod.GET, HttpMethod.POST] },
-      { path: `${base}/role/{id}`, methods: [HttpMethod.GET, HttpMethod.PATCH] },
-      { path: `${base}/userRole`, methods: [HttpMethod.GET, HttpMethod.POST] },
-      { path: `${base}/userRole/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
-      { path: `${base}/user`, methods: [HttpMethod.GET] },
-      { path: `${base}/user/{id}`, methods: [HttpMethod.GET] },
-      { path: `${base}/user/{id}/deactivate`, methods: [HttpMethod.POST] },
-      { path: `${base}/customerAssignment`, methods: [HttpMethod.GET, HttpMethod.POST] },
-      { path: `${base}/customerAssignment/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
-      { path: `${base}/auditEntry`, methods: [HttpMethod.GET] },
-      { path: `${base}/auditEntry/{id}`, methods: [HttpMethod.GET] },
-      { path: `${base}/demoCustomer`, methods: [HttpMethod.GET] },
-      { path: `${base}/demoCustomer/{id}`, methods: [HttpMethod.GET] },
-      { path: `${base}/demoCustomerRecord`, methods: [HttpMethod.GET] },
-      { path: `${base}/demoCustomerRecord/{id}`, methods: [HttpMethod.GET] },
-    ];
-    for (const route of routes) {
-      identityApi.api.addRoutes({
-        path: route.path,
-        methods: route.methods,
-        integration,
-      });
-    }
+    // MOVED (add-notification-service task 8.4; board m-2029): the
+    // identity-access HTTP API (handler Lambda + routes + grants) now lives
+    // in `Galaxy-dev-IdentityAccess` (infra/lib/identity-access-stack.ts),
+    // which deploys AFTER ComponentIdentities so the notifications M2M
+    // client id can join its `GALAXY_AUTH_AUDIENCE` without closing a CFN
+    // cycle. The user pool, Cedar store, M2M provisioning, migrations and
+    // seeds stay in this stack.
 
     // ---------------------------------------------------------------- outputs
-    this.apiEndpoint = identityApi.api.apiEndpoint;
-    new CfnOutput(this, 'IdentityApiUrl', {
-      value: identityApi.api.apiEndpoint,
-      description: 'Identity HTTP API endpoint',
-    });
+    // (The IdentityApiUrl output moved to Galaxy-dev-IdentityAccess —
+    // add-notification-service task 8.4; board m-2029.)
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new CfnOutput(this, 'UserPoolClientId', { value: webClient.userPoolClientId });
     new CfnOutput(this, 'UserPoolDomain', { value: domain.domainName });
@@ -718,18 +583,8 @@ export class IdentityStack extends cdk.Stack {
     // / threat model) or a CDK custom-resources framework internal that Galaxy
     // does not control. See factory/build-notes.md.
 
-    // APIG4 — the identity API authenticates in the handler (tmf_handler with
-    // auth=AuthConfig(...)), not at the gateway (design › Authentication). The
-    // authorizer seam is deliberately unset; unauthenticated requests reach the
-    // Lambda (stage-throttled 100 rps / 50 burst) and are rejected with a TMF 401.
-    Validations.of(identityApi).acknowledge({
-      id: 'AwsSolutions-APIG4',
-      reason:
-        'Handler-side JWT auth (tmf_handler auth=AuthConfig) is the decided mechanism ' +
-        '(design › Authentication); the gateway authorizer seam is deliberately unset. ' +
-        'Unauthenticated requests are throttled at the stage and rejected with a TMF 401 ' +
-        'in application code.',
-    });
+    // (The APIG4 acknowledgment moved with the API to
+    // Galaxy-dev-IdentityAccess — add-notification-service task 8.4.)
 
     // COG2 / COG8 — MFA off and no Advanced Security Mode (plus tier): the TM-07
     // acceptance recorded on the user pool (showcase; 2 seeded users on strong
@@ -776,7 +631,6 @@ export class IdentityStack extends cdk.Stack {
       m2mFunction,
       seedFunction,
       orderOpsSeedFunction,
-      identityFunction,
     ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {

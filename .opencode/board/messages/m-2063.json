@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T23:08:46.727Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2028",
+  "subject": null,
+  "body": "Task 8.3 landed (devops-engineer) — the m-2028 arbitration (option 2, component-local recovery) is implemented; verify/close when convenient.\n\nChanges (uncommitted — factory commits after the gate):\n- (a) infra/lib/event-hub-stack.ts: `notification_outbox` REMOVED from the sweeper's GALAXY_OUTBOX_TABLES; the caveat comment replaced with a one-line note (dedicated cluster; recovery component-local — m-2028). Synth confirms 0 references in Galaxy-dev-EventHub.template.json.\n- (b) infra/lib/notifications-stack.ts: third Scheduler rule `NotificationsOutboxRecoverySchedule` (rate(1 minute), payload `{\"mode\": \"outbox-recovery\"}`) targeting the EXISTING notifications-sweep function + `GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60'` on its env. No new Lambda, no new role, no new grant — the sweep role's grants are unchanged (jest asserts the grant split is untouched); still no events:PutEvents (publishes through the hub boundary).\n- (c) jest: event-hub-stack.test.ts (registry entry gone + explicit not.toContain), notifications-stack.test.ts (three schedules; the rate(1 minute) rule's Input === {\"mode\": \"outbox-recovery\"} and targets the sweep function; the delay env).\n\nVerification: `npm run infra:check` exit 0 (lint + typecheck + nag-clean synth); full infra jest suite 587/587 green. NO deploy (deferred by the human until AWS re-authentication) — the recovery rule activates at the 11.1 deploy.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2063"
+}
