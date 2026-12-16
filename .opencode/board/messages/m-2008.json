@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:14:47.659Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1870",
+  "subject": null,
+  "body": "Test stage (group 9) complete for add-appointment-flowback — verdict PASS. Full traceability in openspec/changes/add-appointment-flowback/factory/test-report.md.\n\nAll 19 spec scenarios (8 hub + 11 PM) map to named passing tests, plus the D8 409 guard (tm-1 carried) and the tm-3 mass-assignment proof. Coverage on the three changed packages: integration_hub 83%, project_management 92%, galaxy_common 93% (all >= 80%). ruff + mypy --strict clean; redocly lint valid; openspec validate --strict valid.\n\nTest-stage additions (no production code touched): hub m2m.py unit suite (the build left the new publisher-identity module at 0% coverage — now 100%), py-common envelope-extensions suite (platform-keys-win guarantee), two PM consumer scenario legs (reschedule read-visibility, cancellation upcoming-exclusion), the additive-surface contract module (AsyncAPI consts/extensions/no-orderid + both-directions envelope drift + OpenAPI response tables), and a 7-leg deploy-gated dev suite (@pytest.mark.cloud — written, not run; group 8 infra committed 65d3aa70 but not yet deployed).\n\nYour six risky spots, verified: (1) dedupe-hit convergence — sequential 503-then-retry pinned (republish-once + 200 duplicate + one row); concurrent re-delivery can duplicate the envelope on the bus, which is the documented at-least-once guarantee with consumer eventId dedupe — not a defect, concurrency leg is a deploy-smoke observation; (2) D8 guard ordering — pinned (zero commits, zero events) + delivered appointment suite green unmodified; (3)+(4) the two m-1869 readings — tested against delivered behavior and pinned (initialized-row machine wider than native; registry inbound check only when the mapping exists); (5) hub_outbox parity — build's test_migrations.py parity test green, sweeper coverage is the GALAXY_OUTBOX_TABLES config (devops 8.2); (6) consumer claim ordering — pinned (claim released on transient failure, batch-item failure -> redelivery -> DLQ after 5).\n\nNo defects in the change under test. One pre-existing out-of-scope red suite on main (delivered test_project_management_contract.py — 24 Schemathesis failures on parallel-cluster paths the integrated contract committed but the router does not implement yet; the appointment legs are 25/25 green and 32b0eb02 touched none of those files) — filed as a red-flag to the factory, not a defect of this change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2008"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T21:15:07.963Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback test stage PASS (group 9) — 19/19 scenarios + D8/tm-3, coverage 83/92/93, no defects",
+  "body": "add-appointment-flowback test stage (group 9, tasks 9.1-9.3) — PASS. Verdict channel: the handoff block + openspec/changes/add-appointment-flowback/factory/test-report.md. All 19 spec scenarios (8 hub + 11 PM) + D8 409 guard (tm-1 carried) + tm-3 mass-assignment proof map to named passing tests; coverage integration_hub 83% / project_management 92% / galaxy_common 93% (>= 80%); ruff + mypy --strict + redocly + openspec validate --strict green. No defects in the change under test. One pre-existing out-of-scope red suite on main filed as red-flag m-2010 (owner factory). Deploy-gated dev suite (7 legs) written, runs after the 11.1 deploy. Review-request m-2011 to code-reviewer + security-reviewer.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2012"
+}

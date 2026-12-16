@@ -35,3 +35,8 @@ Group 8 (infra 8.1-8.5) CDK-only, no deploy (deferred): integration-hub publishe
 - Artifacts: infra/lib/integration-hub-stack.ts,infra/lib/project-management-stack.ts,infra/bin/galaxy.ts
 - Issues: none
 - Decision: Build gate PASS. Committing. Test stage (group 9) already running in parallel. Releasing notification group-8 infra build (infra/ serialization clear).
+## 8. test · test-engineer · PASS · 2026-12-16T21:15:55Z
+Test stage PASS: all 19 spec scenarios (8 hub + 11 PM) + D8 409 guard (tm-1) + tm-3 mass-assignment proof + tm-2 README posture map to named passing tests; coverage 83/92/93% (hub m2m.py 0%→100% via a new suite); ruff + mypy --strict + redocly + asyncapi bundle + openspec validate --strict green. No defects in the change under test. The 24 red PM-contract tests are pre-existing on main (parallel-cluster contract committed ahead of its router — red-flag m-2010, factory-owned), provably untouched by build 32b0eb02. 7-leg deploy-gated dev suite written (runs after 11.1).
+- Artifacts: openspec/changes/add-appointment-flowback/factory/test-report.md,services/integration-hub/tests/test_m2m.py,packages/py-common/tests/test_envelope_extensions.py
+- Issues: m-2010 (factory-owned): 24 pre-existing red PM-contract tests on main — parallel-cluster contract committed ahead of its router.
+- Decision: Test gate PASS. Committing. Advance appointment-flowback to review (code + security). Address m-2010 (factory-owned red-flag).

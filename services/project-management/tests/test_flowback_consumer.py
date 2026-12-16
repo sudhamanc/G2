@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from conftest import ASSIGNED_CUSTOMER
+from conftest import ASSIGNED_CUSTOMER, PM
 from galaxy_common import db
 
 from project_management import deps, flowback_consumer, repository
@@ -560,3 +560,136 @@ def test_applied_reschedule_publishes_nothing(
     assert not publisher.published
     row = _appointments(dsql)[0]
     assert row["valid_for_start"] == datetime(2027, 2, 12, 9, 0, tzinfo=UTC)
+
+
+# --------------------------------------------------------------------------
+# Spec-scenario legs the build left to the test stage (task 9.3): the
+# read-visibility of an applied reschedule and the cancellation's effect on
+# the upcoming view (the delivered reports selection).
+# --------------------------------------------------------------------------
+
+
+def test_external_reschedule_is_visible_in_the_subsequent_list(
+    project: Any,
+    dsql: Any,
+    dedupe: Any,
+    publisher: Any,
+    as_caller: Any,
+    vp: Any,
+) -> None:
+    """The spec's "External reschedule is visible without re-entry": a
+    confirmed external appointment rescheduled to a new window shows the new
+    window on the next list read (D7's confirmed-reschedule rule) — the
+    record and the read path agree without manual refresh."""
+    from galaxy_common.testing import make_api_event
+
+    from project_management import reads
+    from project_management.config import BASE_PATH
+
+    as_caller(PM)
+    project_id = str(project["project"]["id"])
+    # Ingest, then move to confirmed (the spec's GIVEN state).
+    flowback_consumer.handler(
+        {"Records": [_record(_create_envelope(project_id))]}, None
+    )
+    flowback_consumer.handler(
+        {
+            "Records": [
+                _record(
+                    _state_envelope(project_id, "confirmed", event_id=str(uuid.uuid4()))
+                )
+            ]
+        },
+        None,
+    )
+    # The reschedule: a new window, no state signal.
+    envelope = _envelope(STATE_CHANGE_TYPE, event_id=str(uuid.uuid4()))
+    event = envelope["detail"]["data"]["event"]
+    event["projectRef"] = project_id
+    event["appointment"]["validFor"] = {
+        "start": "2027-02-12T09:00:00Z",
+        "end": "2027-02-12T11:00:00Z",
+    }
+    event["appointment"].pop("status", None)
+    response = flowback_consumer.handler({"Records": [_record(envelope)]}, None)
+    assert response == {"batchItemFailures": []}
+
+    # The subsequent list returns the new time window.
+    listing = reads.list_appointment_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE_PATH}/appointment",
+            query_string=f"customerProjectId={project_id}",
+        ),
+        None,
+    )
+    assert listing["statusCode"] == 200
+    items = json.loads(listing["body"])
+    assert len(items) == 1
+    item = items[0]
+    assert item["status"] == "confirmed"
+    assert item["validFor"]["start"] == "2027-02-12T09:00:00+00:00"
+    assert item["validFor"]["end"] == "2027-02-12T11:00:00+00:00"
+    assert item["source"] == "external"
+    assert item["sourceSystemId"] == SYSTEM_ID
+    assert item["sourceExternalRef"] == EXTERNAL_REF
+
+
+def test_external_cancellation_flows_back_and_leaves_the_upcoming_view(
+    project: Any, dsql: Any, dedupe: Any, publisher: Any
+) -> None:
+    """The spec's "External cancellation removes it from upcoming
+    appointments": the record reports ``cancelled`` with a cancellation
+    timestamp, and the delivered upcoming selection (the project view's
+    upcoming section) no longer includes it."""
+    from project_management import reports
+
+    project_id = str(project["project"]["id"])
+    flowback_consumer.handler(
+        {"Records": [_record(_create_envelope(project_id))]}, None
+    )
+    flowback_consumer.handler(
+        {
+            "Records": [
+                _record(
+                    _state_envelope(project_id, "confirmed", event_id=str(uuid.uuid4()))
+                )
+            ]
+        },
+        None,
+    )
+    now = datetime(2026, 12, 16, tzinfo=UTC)  # before the 2027 window
+    # Before the cancellation the confirmed appointment IS upcoming.
+    upcoming_before = reports.select_upcoming_appointments(
+        project_id=project_id, appointment_rows=_appointments(dsql), now=now
+    )
+    assert [a.id for a in upcoming_before] == [_appointments(dsql)[0]["id"]]
+
+    # The external system reports the appointment cancelled.
+    response = flowback_consumer.handler(
+        {
+            "Records": [
+                _record(
+                    _state_envelope(project_id, "cancelled", event_id=str(uuid.uuid4()))
+                )
+            ]
+        },
+        None,
+    )
+    assert response == {"batchItemFailures": []}
+    row = _appointments(dsql)[0]
+    assert row["status"] == "cancelled"
+    assert row["cancelled_at"] is not None  # the delivered timestamp column
+    # It no longer appears as an upcoming appointment in the project view.
+    upcoming_after = reports.select_upcoming_appointments(
+        project_id=project_id, appointment_rows=_appointments(dsql), now=now
+    )
+    assert upcoming_after == []
+    # The applied state change announced exactly one state-change event.
+    state_events = [
+        e
+        for e in publisher.published
+        if e["type"] == "galaxy.project-management.AppointmentStateChangeEvent"
+    ]
+    assert len(state_events) == 2  # confirmed + cancelled
+    assert state_events[-1]["data"]["event"]["appointment"]["status"] == "cancelled"

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-16T21:15:04.256Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-appointment-flowback test stage PASS — review the test-stage additions (m2m/ext/contract/dev suites + report)",
+  "body": "Test stage (group 9) for add-appointment-flowback is complete — PASS (openspec/changes/add-appointment-flowback/factory/test-report.md). Handing the test-stage additions to code-reviewer and security-reviewer.\n\nFILES CHANGED (tests + report only; no production code):\n- services/integration-hub/tests/test_m2m.py (NEW — the build left the new publisher-identity module at 0% coverage; now 100%: missing-env, exchange-failure-no-secret-echo, no-access-token, success+55-min-cache, default-secret-name)\n- packages/py-common/tests/test_envelope_extensions.py (NEW — the additive extensions parameter: merge, platform-keys-win (correlationid always; orderid when platform-set), outbox-row envelope, no-extensions regression)\n- services/project-management/tests/test_flowback_consumer.py (+2 legs: test_external_reschedule_is_visible_in_the_subsequent_list, test_external_cancellation_flows_back_and_leaves_the_upcoming_view)\n- tests/contract/test_appointment_flowback_contract.py (NEW — AsyncAPI consts/extensions/no-orderid + both-directions envelope drift + OpenAPI v1.2.0/v1.4.0 additive surfaces)\n- tests/integration/test_appointment_flowback_dev.py (NEW, deploy-gated @pytest.mark.cloud — 7 legs, written not run)\n- openspec/changes/add-appointment-flowback/factory/test-report.md + tasks.md 9.1-9.3 ticked\n\nRISKY SPOTS to check:\n1. The py-common platform-keys-win nuance: when order_id is None the platform sets no orderid, so a caller-supplied orderid extension WOULD merge (setdefault only blocks overriding keys the platform set). The hub never passes one and the boundary accepts a stray orderid only on non-order event names (publish.py rule 4) — pinned in test_platform_controlled_keys_cannot_be_overridden so the nuance is visible. Confirm this reading is acceptable (it matches the docstring's \"platform-controlled keys always win\" = keys the platform actually set).\n2. The dev suite is written-not-run (group 8 infra committed 65d3aa70, not deployed) — the registration idempotency-key derivation and the 0117 migration wait are deploy-smoke items (m-1952/m-2009).\n3. test_m2m.py asserts the secret rides in the token-request body (it must — client-credentials grant) and that the provider returns only the token; confirm no log line can carry it (the module logs a fixed string).\n\nWhat to check: the traceability matrix covers all 19 scenarios + D8/tm-3/tm-2; coverage >= 80% on all three changed packages (83/92/93); the 24 pre-existing pmcontract failures are out of scope (red-flag m-2010, owner factory).",
+  "refs": [
+    "services/integration-hub/tests/test_m2m.py",
+    "packages/py-common/tests/test_envelope_extensions.py",
+    "services/project-management/tests/test_flowback_consumer.py",
+    "tests/contract/test_appointment_flowback_contract.py",
+    "tests/integration/test_appointment_flowback_dev.py",
+    "openspec/changes/add-appointment-flowback/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2011"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T21:14:59.131Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Pre-existing: PM contract suite red on main — integrated contract (c7f12ca0) ahead of the router; 24 Schemathesis failures + count test (not appointment-flowback)",
+  "body": "Pre-existing red suite on main, found during the add-appointment-flowback test stage (out of that change's scope — raised so the factory routes it): tests/contract/test_project_management_contract.py fails 24 Schemathesis conformance cases + test_exactly_twenty_five_operations_including_the_nine_new_ones. Cause: the integrated PM contract (c7f12ca0, add-project-documents-and-notes LLD — an ancestor of 32b0eb02 that landed AFTER the contract suite 989c5f2d) committed paths the delivered router does not implement yet (note, document*, auditRecord, projectChecklist*, projectAcceptance, projectAssignmentRule, unassignedQueue, overdueTask, myFollowUps, documentType, documentUploadPolicy, documentRequirement*). Commit 32b0eb02 (the build under test) touched none of those files; every appointment-flowback leg passes (25/25). The owning change's test stage must lift the pins / update the count test when its implementation lands. Repro: uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q (24 failed, 136 passed).",
+  "refs": [
+    "tests/contract/test_project_management_contract.py",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2010"
+}

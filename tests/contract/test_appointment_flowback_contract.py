@@ -109,7 +109,11 @@ def _resolve_refs(node: Any, doc: dict[str, Any], platform: dict[str, Any]) -> A
             else:  # pragma: no cover
                 raise AssertionError(f"unsupported $ref: {ref}")
             resolved = _resolve_refs(target, doc, platform)
-            merged = {k: _resolve_refs(v, doc, platform) for k, v in node.items() if k != "$ref"}
+            merged = {
+                k: _resolve_refs(v, doc, platform)
+                for k, v in node.items()
+                if k != "$ref"
+            }
             if isinstance(resolved, dict) and merged:
                 return {**resolved, **merged}
             return resolved
@@ -127,7 +131,9 @@ def _lookup(doc: dict[str, Any], pointer: str) -> Any:
     return current
 
 
-def _payload_validator(message_name: str, doc: dict[str, Any], platform: dict[str, Any]) -> Draft202012Validator:
+def _payload_validator(
+    message_name: str, doc: dict[str, Any], platform: dict[str, Any]
+) -> Draft202012Validator:
     message = doc["components"]["messages"][message_name]
     schema = _resolve_refs(message["payload"], doc, platform)
     return Draft202012Validator(schema)
@@ -140,9 +146,16 @@ def _payload_validator(message_name: str, doc: dict[str, Any], platform: dict[st
 
 def test_asyncapi_declares_the_two_produced_channels(hub_async: dict[str, Any]) -> None:
     channels = hub_async["channels"]
-    assert set(channels) == {"appointmentNotificationCreate", "appointmentNotificationStateChange"}
-    create = channels["appointmentNotificationCreate"]["messages"]["AppointmentCreateEvent"]
-    state = channels["appointmentNotificationStateChange"]["messages"]["AppointmentStateChangeEvent"]
+    assert set(channels) == {
+        "appointmentNotificationCreate",
+        "appointmentNotificationStateChange",
+    }
+    create = channels["appointmentNotificationCreate"]["messages"][
+        "AppointmentCreateEvent"
+    ]
+    state = channels["appointmentNotificationStateChange"]["messages"][
+        "AppointmentStateChangeEvent"
+    ]
     assert create["$ref"].endswith("/AppointmentCreateEvent")
     assert state["$ref"].endswith("/AppointmentStateChangeEvent")
     # Both operations are sends (the hub produces; it consumes nothing here).
@@ -159,7 +172,10 @@ def test_asyncapi_declares_the_two_produced_channels(hub_async: dict[str, Any]) 
     ],
 )
 def test_asyncapi_payload_consts_and_required_extensions(
-    message_name: str, event_type: str, hub_async: dict[str, Any], event_hub_async: dict[str, Any]
+    message_name: str,
+    event_type: str,
+    hub_async: dict[str, Any],
+    event_hub_async: dict[str, Any],
 ) -> None:
     """The boundary-enforced consts (D3) and the required extensions; no
     orderid anywhere in the payload schema."""
@@ -197,7 +213,9 @@ def test_asyncapi_examples_validate_against_the_payload_schema(
     assert examples, "the contract documents no example for this message"
     for example in examples:
         errors = list(validator.iter_errors(example["payload"]))
-        assert not errors, f"{message_name} example '{example.get('name')}' invalid: {errors[:3]}"
+        assert not errors, (
+            f"{message_name} example '{example.get('name')}' invalid: {errors[:3]}"
+        )
 
 
 def test_code_envelopes_validate_against_the_asyncapi_schemas(
@@ -206,8 +224,12 @@ def test_code_envelopes_validate_against_the_asyncapi_schemas(
     """Code → contract drift: the envelope the hub's notifications route
     produces (``build_envelope`` with the component extensions, no order id)
     validates against both message payload schemas."""
-    create_validator = _payload_validator("AppointmentCreateEvent", hub_async, event_hub_async)
-    state_validator = _payload_validator("AppointmentStateChangeEvent", hub_async, event_hub_async)
+    create_validator = _payload_validator(
+        "AppointmentCreateEvent", hub_async, event_hub_async
+    )
+    state_validator = _payload_validator(
+        "AppointmentStateChangeEvent", hub_async, event_hub_async
+    )
 
     for message_name, event_type, validator in (
         ("AppointmentCreateEvent", CREATE_TYPE, create_validator),
@@ -221,7 +243,10 @@ def test_code_envelopes_validate_against_the_asyncapi_schemas(
                 "appointment": {
                     "externalRef": "ext-appt-1",
                     "category": "siteSurvey",
-                    "validFor": {"start": "2027-02-10T09:00:00Z", "end": "2027-02-10T11:00:00Z"},
+                    "validFor": {
+                        "start": "2027-02-10T09:00:00Z",
+                        "end": "2027-02-10T11:00:00Z",
+                    },
                 },
                 "projectRef": "proj-1",
                 "siteRef": "site-a",
@@ -246,7 +271,9 @@ def test_code_envelopes_validate_against_the_asyncapi_schemas(
 # ---------------------------------------------------------------------------
 
 
-def test_hub_contract_version_and_notification_route(hub_openapi: dict[str, Any]) -> None:
+def test_hub_contract_version_and_notification_route(
+    hub_openapi: dict[str, Any],
+) -> None:
     assert hub_openapi["info"]["version"] == "1.2.0"
     path = hub_openapi["paths"]["/notifications/{systemId}"]
     post = path["post"]
@@ -256,7 +283,9 @@ def test_hub_contract_version_and_notification_route(hub_openapi: dict[str, Any]
     assert frozenset({"callbackSignature", "callbackTimestamp"}) in schemes
     assert frozenset({"callbackOAuth"}) in schemes
     for scheme in schemes:
-        assert not any("user" in name.lower() or "jwt" in name.lower() for name in scheme)
+        assert not any(
+            "user" in name.lower() or "jwt" in name.lower() for name in scheme
+        )
 
 
 def test_hub_notification_response_table(hub_openapi: dict[str, Any]) -> None:
@@ -268,7 +297,10 @@ def test_hub_notification_response_table(hub_openapi: dict[str, Any]) -> None:
     content_200 = responses["200"]["content"]["application/json"]
     assert content_200["schema"]["$ref"].endswith("/NotificationResponse")
     notification_response = hub_openapi["components"]["schemas"]["NotificationResponse"]
-    assert notification_response["properties"]["result"]["enum"] == ["accepted", "duplicate"]
+    assert notification_response["properties"]["result"]["enum"] == [
+        "accepted",
+        "duplicate",
+    ]
     # Every failure response is a TMF Error (500 rides the shared
     # InternalError response component — resolved here).
     for status in ("400", "401", "404", "503", "500"):
@@ -303,21 +335,30 @@ def test_hub_mapping_direction_widened_and_inbound_declaration(
 # ---------------------------------------------------------------------------
 
 
-def test_pm_contract_version_and_readonly_source_fields(pm_openapi: dict[str, Any]) -> None:
+def test_pm_contract_version_and_readonly_source_fields(
+    pm_openapi: dict[str, Any],
+) -> None:
     assert pm_openapi["info"]["version"] == "1.4.0"
     appointment = pm_openapi["components"]["schemas"]["Appointment"]
     for field in ("source", "sourceSystemId", "sourceExternalRef"):
         assert field in appointment["properties"], field
         assert appointment["properties"][field].get("readOnly") is True, field
     # The fields are additive — not in the required list.
-    assert not ({"source", "sourceSystemId", "sourceExternalRef"} & set(appointment.get("required", [])))
+    assert not (
+        {"source", "sourceSystemId", "sourceExternalRef"}
+        & set(appointment.get("required", []))
+    )
 
 
 def test_pm_patch_appointment_declares_the_d8_409(pm_openapi: dict[str, Any]) -> None:
     """The D8 native-mutation refusal is in the contract: patchAppointment
     answers 409 for an externally sourced record (design D8 / Handlers › 4)."""
-    patch = pm_openapi["paths"]["/tmf-api/projectManagement/v5/appointment/{id}"]["patch"]
+    patch = pm_openapi["paths"]["/tmf-api/projectManagement/v5/appointment/{id}"][
+        "patch"
+    ]
     assert patch["operationId"] == "patchAppointment"
     assert "409" in patch["responses"]
-    description = patch["responses"]["409"].get("description", "") + patch["description"]
+    description = (
+        patch["responses"]["409"].get("description", "") + patch["description"]
+    )
     assert "external" in description.lower()
