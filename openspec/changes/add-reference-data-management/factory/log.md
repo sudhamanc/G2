@@ -35,3 +35,28 @@ Test stage delivered: 54/54 scenarios traced, coverage 93-97%, contract suite 21
 - Artifacts: openspec/changes/add-reference-data-management/factory/test-report.md,tests/contract/test_product_catalog_contract.py,tests/contract/test_service_catalog_contract.py,tests/integration/test_reference_data_local.py
 - Issues: test-1 (minor, backend-developer per report but contracts/** is technical-designer scope): DEF-1 m-1860 — declare the 400 (ReferenceDataBadRequest) on getReferenceData in both contracts.
 - Decision: Cycle 1 of 3. Route DEF-1 to technical-designer (contracts scope), batched with other contract items. Re-run test-engineer after the fix.
+## 8. test · technical-designer · PASS · 2026-12-16T20:28:02Z
+Contract-fix batch PASS: DEF-1 (getReferenceData 400 in both catalog contracts), TEST-N2 (resetSimulator 400), TEST-N3 (notifications 404-prose), TEST-IB-3 (seed siteId minLength:1), m-1847 (recipient_email DDL in notification design.md) + design record corrections for m-1584/m-1585/m-1628 (outbox-sweeper SQL-guard fullmatch + .join + residual; notification TM-6 AppSync per-user auth pin). Redocly clean on all five; openspec validate --strict green on all five touched changes; all nine addressed threads answered in-thread.
+- Artifacts: contracts/openapi/product-catalog.yaml,contracts/openapi/service-catalog.yaml,contracts/openapi/notifications.yaml,contracts/openapi/simulators/email-capture.yaml,contracts/openapi/simulators/inventory.yaml
+- Issues: none
+- Decision: Re-tests unblocked: dispatch notification + reference-data test re-runs. TEST-IB-3 xfail lift folds into the installed-base round after the TEST-IB-1/2 fix lands.
+## 9. test · test-engineer · PASS · 2026-12-16T20:54:59Z
+Re-test PASS (cycle 2 of 3): DEF-1 fix (0e4edb50) verified — both Schemathesis ST103 getReferenceData failures green; contract suite 216 passed / 7 failed (all 7 pre-existing out-of-scope #21/#28 items); Redocly + openspec validate --strict green. test-report.md updated to PASS, DEF-1 resolved; m-1860 verified+closed by raiser. UI e2e (6.3) unchanged — gated on apps/studio.
+- Artifacts: openspec/changes/add-reference-data-management/factory/test-report.md
+- Issues: none
+- Decision: Test gate PASS. Committing. Advance reference-data to review (code + security in parallel). Catalog (#21) build stays held until this review completes (shared files).
+## 10. review-code · code-reviewer · PASS · 2026-12-16T21:01:57Z
+Code review PASS: faithful build of the design — shared py-common catch-all validator (F-1 NFKC normalization, comparison-only), structural retire-never-delete (no DELETE route/statement + source-grep test), race-safe UNIQUE(type,code) + guarded retirement, transactional outbox exactly-one/zero with assert_no_secrets fail-closed, fail-closed Cedar on every mutation, DSQL-conformant migrations. 160 tests re-run independently green; all 54 scenarios behavior-tested. Seven minor/nit follow-ups posted (RC-1 paging tiebreaker, RC-2 docstring order, RC-3 contract wording, RC-4 rowcount default, RC-5 correlation-fallback divergence, RC-6 reload or {}, RC-7 e2e testid) — none blocks release.
+- Artifacts: openspec/changes/add-reference-data-management/factory/review-code.md
+- Issues: RC-1/2/4/5/6 (minor, backend-developer); RC-3 (minor, technical-designer); RC-7 (minor, test-engineer).
+- Decision: Code review half PASS. Awaiting security review. Minor fixes batched after the security reviewer finishes (avoid editing code mid-review).
+## 11. review-security · security-reviewer · PASS · 2026-12-16T21:02:33Z
+Security review PASS, zero findings: fail-closed Cedar manageReferenceData gating (deny→403+audit, VP error→503+audit, User-only ICA-08, authorize-before-work), catch-all validator enforced at the boundary (F-1 NFKC/Cc-Cf/trim/casefold, comparison-only), closed extra=forbid models, immutable code/type (no UPDATE path), parameterized-SQL-only, DB-arbitrated uniqueness + principal-scoped idempotency (no TOCTOU), secret-free transactional outbox, clean dependency audits. Cedar policies (5.1) + Studio (4.1/4.2) pending by design — interim fail-closed.
+- Artifacts: openspec/changes/add-reference-data-management/factory/review-security.md
+- Issues: none
+- Decision: Review gate satisfied (code + security PASS). Advance reference-data to docs + minor-fix batch. Catalog (#21) build release assessed.
+## 12. build · devops-engineer · PASS · 2026-12-16T22:03:29Z
+m-2030 infra sync PASS: service-catalog migrations 0022-0024 synced byte-for-byte into infra/lambda/service-catalog-migrations/ (mirroring the delivered bundle pattern), bundle pytest counts 23->26. Infra jest 556/556 green (the pre-existing 1-of-556 parity failure cleared); bundle pytest 12/12; cdk synth exit-0 nag-clean with the three migrations in the synthed MigrationFunction asset, so the deferred deploy will run them. m-2030 answered/fixed/verified/closed.
+- Artifacts: infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/0022_service_reference_data.sql,infra/lambda/service-catalog-migrations/tests/test_migrations.py
+- Issues: none
+- Decision: Infra drift cleared. Committing. Releasing fulfillment group-7 infra (independent, infra/ free). Catalog group-9 queued behind the catalog backend (sweep Lambda dependency).

@@ -186,9 +186,7 @@ def test_async_index_jobs_are_waited_on() -> None:
     # index set plus the add-appointment-flowback 0118/0120/0121 indexes —
     # and the 0117 ALTER TABLE ASYNC VALIDATE CONSTRAINT job, RC-IA-4) returns
     # a job id that is waited on before the version is recorded.
-    async_ddl = [
-        s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))
-    ]
+    async_ddl = [s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))]
     assert len(waits) == len(async_ddl)
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 

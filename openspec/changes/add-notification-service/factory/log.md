@@ -50,3 +50,58 @@ Test stage delivered: 29/29 scenarios traced, coverage 87.6%/93.7%, unit 244 + s
 - Artifacts: openspec/changes/add-notification-service/factory/test-report.md,tests/contract/test_notifications_contract.py,tests/security/test_notifications_security.py,tests/integration/test_notifications_dev.py
 - Issues: test-1 (major, backend-developer): TEST-N1 null sweepWindowDays; test-2 (minor, technical-designer): TEST-N2 resetSimulator BadRequest; test-3 (minor, technical-designer): TEST-N3 BadRequest prose 404 posture.
 - Decision: Cycle 1 of 3. Dispatch TEST-N1 fix to backend-developer; TEST-N2/N3 batched to technical-designer. Re-run test-engineer after the fix.
+## 11. test · backend-developer · PASS · 2026-12-16T20:23:40Z
+TEST-N1 fix PASS: rule_to_response omits sweepWindowDays when null (contract unchanged). Both red pins green (explicit null-sweep-window test + Schemathesis GET /notificationRule conformance); unit 222 + contract 37+20 + security 19 re-run green; ruff + mypy --strict clean. m-1874 fixed, m-1780 answered.
+- Artifacts: services/notifications/src/notifications/rules.py
+- Issues: none
+- Decision: Fix landed. Re-test held until the technical-designer contract batch lands (the re-test reads notifications.yaml/email-capture.yaml which that batch is editing).
+## 12. test · test-engineer · PASS · 2026-12-16T20:34:08Z
+Re-test PASS (cycle 2 of 3): TEST-N1 fix (5e145c21) + TEST-N2/N3 contract fixes (0e4edb50) confirmed — Schemathesis conformance fully green (notifications 37/37, email-capture 20/20 with the status_code_conformance exclusion lifted), security 19/19 + unit 244/244 regression green, coverage 88%/94%. test-report.md updated to PASS; m-1874/m-1875 verified+closed; 9.3 stays deploy-gated.
+- Artifacts: openspec/changes/add-notification-service/factory/test-report.md,tests/contract/test_notifications_email_capture_contract.py
+- Issues: none
+- Decision: Test gate PASS. Committing. Advance notification-service to review (code + security in parallel).
+## 13. review-security · security-reviewer · PASS · 2026-12-16T20:37:09Z
+Security review PASS: V-1/V-2 owner-scoping, V-3 log hygiene, V-7 capture-key handling, Cedar fail-closed, TM-2 post-commit dedup ordering, TM-6 AppSync posture, R9 tool scoping all verified in the delivered code (not just tests). No blocker/major; two minor observations (ops.py bare asserts; dead-code correlation-id fallback), no fixes required. m-1584/m-1585/m-1628 verified+closed; m-1877 answered. Infra legs carried to the deploy stage (pending group-8 infra).
+- Artifacts: openspec/changes/add-notification-service/factory/review-security.md
+- Issues: none blocking
+- Decision: Security review half PASS. Awaiting the code review before advancing to docs.
+## 14. review-code · code-reviewer · CHANGES_REQUESTED · 2026-12-16T20:58:06Z
+Code review: two majors block. RC-N1 — GET /notification opens one DSQL transaction per row for the emailDelivery sibling (up to 1001/request on the bell hot path); the design's inline-mirror note prescribes mirroring delivery_last_error to the in-app sibling. RC-N2 — a crash between commit and send-email can strand a delivery at pending forever (redelivery acks via marker, resend 409s non-failed); spec R7's guarantee does not reach that state and the design state machine lacks the transition. Plus RC-N3/N4/N5 (seed email channel that can never fire; ops deliveries N+1; nit bundle). All suites re-ran green at HEAD (222+19+22+57); TM-2 dedup, owner scoping, TMF630 discipline, security posture sound.
+- Artifacts: openspec/changes/add-notification-service/factory/review-code.md
+- Issues: review-code-1 (major, backend): RC-N1 N+1 sibling-read; review-code-2 (major, backend): RC-N2 stranded-pending crash window; review-code-3/4/5 (minor, backend): RC-N3/N4/N5.
+- Decision: Cycle 1 of 2. Dispatch fixes to backend-developer; then regression re-test + code-reviewer re-run. RC-N2 design-state-machine gap flagged to technical-designer.
+## 15. review-code · backend-developer · PASS · 2026-12-16T21:10:09Z
+All five code-review findings fixed: RC-N1 (N+1 on GET /notification) — mirror the full delivery outcome to the in-app sibling, read the emailDelivery summary from the in-app row (one query+count per page, regression-pinned); RC-N2 (stranded-pending crash window) — bounded recovery sender on all three stranding paths (consumer duplicate, consumer reprocess, sweep checkpoint-skip), exhaustion falls through to audited resend (six new tests); RC-N3 (seed email channel) dropped in-app; RC-N4 (ops N+1) batched via one IN query; RC-N5 nit bundle (metrics dimensions, region seams, production assert, sweep metric) fixed. All suites green: 233 unit + 19 security + 57 contract + 22 simulator; ruff + mypy --strict clean. Design.md alignments (state-machine recovery trigger, seed-rule description) posted to technical-designer (m-1986).
+- Artifacts: services/notifications/src/notifications/notify.py,services/notifications/src/notifications/repository.py,services/notifications/tests/test_notify.py
+- Issues: none
+- Decision: Fix landed. Cycle 1 of 2: dispatch test-engineer regression + code-reviewer re-run. m-1986 (design.md alignment) deferred to technical-designer's next touchpoint.
+## 16. review-code · code-reviewer · PASS · 2026-12-16T21:14:13Z
+Re-review PASS (cycle 1 of 2): all five findings genuinely resolved at bad36c32 — RC-N1 N+1 gone (sensitive exactly-one-page-query pin: COUNT + page SELECT, no channel=email query); RC-N2 recover_pending_sends re-sends through the same bounded-send loop on all three stranding paths (consumer marker-ack, consumer reprocess, sweep checkpoint-skip), exhaustion hands off to audited resend; RC-N3/N4/N5 fixed. Every suite re-run green (233 unit + 19 security + 57 contract + 22 simulator); 11 new tests behavior-asserting. m-1938..m-1942 verified+closed. design.md alignment (m-1986) remains a technical-designer doc follow-up.
+- Artifacts: openspec/changes/add-notification-service/factory/review-code.md
+- Issues: none
+- Decision: Review gate satisfied (code re-review PASS + security PASS). Advance notification-service to docs. Regression re-test still running (independent confirmation).
+## 17. test · test-engineer · PASS · 2026-12-16T21:14:39Z
+Regression re-test PASS (independent, HEAD c86c35be): all four suites green (notifications unit 233, security 19, contract 57 incl. Schemathesis, email-capture 22); both red-line pins pass and are non-vacuous (RC-N1 exactly-one-page-query: COUNT + page SELECT, no channel=email sibling; RC-N2 recovery on all three stranding paths + negative pin + exhaustion→failed→audited resend); RC-N3/N4/N5 verified in code. Coverage 88%/94%. test-report.md updated to post-fix state. 9.3 stays deploy-gated.
+- Artifacts: openspec/changes/add-notification-service/factory/test-report.md
+- Issues: none
+- Decision: Regression confirmed. Review gate already satisfied; docs in flight. No further test action for notification-service.
+## 18. docs · tech-writer · PASS · 2026-12-16T21:18:41Z
+Docs PASS: notifications + email-capture READMEs (verified against delivered code incl. RC-N1..N5 fixes), 5-minute demo script mirroring the 9.3 suite legs, deploy-dev runbook §3q (deploy) + §5 (teardown) with stack names matching the infra that landed in parallel. CHANGELOG entry added; tasks 10.1-10.3 ticked. Demo dry-run against dev deferred to the deploy stage (11.1 not run).
+- Artifacts: services/notifications/README.md,docs/demo/add-notification-service.md,docs/runbooks/deploy-dev.md
+- Issues: docs-1 (minor, devops-engineer): demo dry-run against dev deferred to deploy 11.1; reconcile stack-name drift + confirm PM fixture user email (m-1876) after deploy.
+- Decision: Docs gate PASS. notification-service: test/review/docs all green; group-8 infra running, deploy deferred (AWS re-auth). Committing.
+## 19. build · devops-engineer · PASS · 2026-12-16T21:46:45Z
+Group-8 infra (8.1/8.2) CDK-only, no deploy (deferred to 11.1): Galaxy-dev-Notifications (dedicated DSQL cluster + migrations CR as sole DbConnectAdmin holder bootstrapping the galaxy role per TM-7(b), 2 DynamoDB tables, 3 hub delivery queues + DLQs + rule-command queue, 4 Lambdas + 3 CRs, HTTP API, 2 Scheduler rules, 4 client-id-pinned Cedar policies) + Galaxy-dev-EmailCaptureSimulator (capture API-key secret, TM-1/V-7) + additive cross-stack entries. Full cdk synth (25 stacks) nag-clean; jest 555 passed (1 pre-existing service-catalog drift, m-2030). Two MAJOR design conflicts raised for arbitration before deploy: m-2028 (dedicated cluster vs shared outbox sweeper — notification_outbox unreachable) and m-2029 (identity-access audience entry cannot wire without a CFN cycle; optional unwired prop added). Build gate now fully satisfied (backend + infra).
+- Artifacts: infra/lib/notifications-stack.ts,infra/lib/email-capture-simulator-stack.ts,infra/bin/galaxy.ts
+- Issues: build-1 (major, technical-designer): m-2028 dedicated cluster vs shared sweeper; build-2 (major, technical-designer): m-2029 CFN cycle Identity-before-ComponentIdentities; build-3 (minor, factory): m-2030 pre-existing reference-data migrations missing from infra bundle.
+- Decision: Build gate PASS. Committing. Route m-2028/m-2029 to technical-designer (arbitration before deploy); route m-2030 to devops (infra bundle sync). Catalog group-9 + fulfillment group-7 queued behind the m-2030 infra fix (infra/ serialization).
+## 20. build · technical-designer · PASS · 2026-12-16T22:13:34Z
+Design arbitration PASS: m-2028 resolved as component-local outbox-recovery (new outbox-recovery mode on the existing notifications-sweep Lambda, rate(1min), reusing the shared OutboxBinding.publish tail — dedicated cluster + TM-7(b) DbConnect split kept, shared-sweeper registry entry dropped); m-2029 resolved as interim unwired (graceful 401→unresolved) + a permanent task-8.4 split of the identity-access API into Galaxy-dev-IdentityAccess after ComponentIdentities (a deploy prerequisite). design.md/tasks.md/contracts corrected + validating. Spawns rework: task 6.6 (backend outbox-recovery), 8.3 (devops drop registry entry + recovery Scheduler), 8.4 (devops identity-access split).
+- Artifacts: openspec/changes/add-notification-service/design.md,openspec/changes/add-notification-service/tasks.md
+- Issues: none
+- Decision: Rework tasks 6.6/8.3/8.4 are deploy prerequisites (deferred). Dispatch 6.6 (backend, no conflict) now; queue 8.3+8.4 (devops infra) behind the fulfillment group-7 commit.
+## 21. build · backend-developer · PASS · 2026-12-16T22:22:10Z
+Task 6.6 (m-2028 arbitration resolution) PASS: outbox-recovery mode live in the notifications sweep Lambda per design Workflows 5 — eligibility SELECT (unpublished rows older than GALAXY_OUTBOX_SWEEP_DELAY_SECONDS, LIMIT 100, ordered) republished through the shared OutboxBinding.publish tail (ADR-0032, no tail drift, no new infra, no events:PutEvents), no run lock, per-row containment, no quarantine (documented divergence), run metrics. 7 new unit tests; suite 240 green; ruff + mypy --strict clean. Devops rework 8.3/8.4 remains queued.
+- Artifacts: services/notifications/src/notifications/sweep.py,services/notifications/src/notifications/repository.py
+- Issues: none
+- Decision: 6.6 committed. Notification rework remaining: 8.3/8.4 (devops infra), queued behind the infra serialization (fulfillment group-7 running).

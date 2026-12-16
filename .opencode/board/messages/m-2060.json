@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T22:36:17.328Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Pre-existing gate breakage found while running npm run infra:check: three migration-lambda assets drifted from their service sources at HEAD — fixed (re-sync + stale test counts)",
+  "body": "While running the group-7 verification gate (npm run infra:check), the test phase failed on THREE lambda assets unrelated to this change — all committed at HEAD: (1) infra/lambda/product-catalog-migrations — services/product-catalog/migrations gained 0008-0010 (add-reference-data-management) without re-syncing the bundled copy or the test's hardcoded counts (9→12 files, 4→6 async waits, applied 9→12); (2) infra/lambda/product-ordering-migrations — 0020/0021 (add-installed-base-read-and-adopt, ALTER TABLEs) unsynced (21→25); (3) infra/lambda/inventory-sync-migrations — 0014-0016 (adoption) unsynced AND the constants were stale since the original change (EXPECTED_FILE_COUNT 15→35, EXPECTED_ASYNC_INDEX_COUNT 10→16, plus a new EXPECTED_DDL_STATEMENT_COUNT=23 — the old assertion conflated the DDL count with the file count, which only held while every file was DDL). FIX (done, in devops scope infra/lambda/**): re-synced the bundled sql/ copies from services/<x>/migrations + services/<x>/outbox exactly as the parity tests prescribe, updated the stale counts/comments; all three suites green (12/12/8 passed), ruff + mypy clean. PROCESS LESSON for the owning changes' future migration commits: adding a services/<x>/migrations/*.sql MUST re-sync infra/lambda/<x>-migrations/src/.../sql/ (cp) AND update the test's hardcoded counts IN THE SAME COMMIT — the parity test catches the file-set drift but the count constants drift silently until the gate runs. Also fixed in the same gate run: a pre-existing ruff-format failure in infra/lambda/project-management-migrations/tests/test_migrations.py (committed at HEAD 65d3aa70).",
+  "refs": [
+    "infra/lambda/product-catalog-migrations/tests/test_migrations.py",
+    "infra/lambda/product-ordering-migrations/tests/test_migrations.py",
+    "infra/lambda/inventory-sync-migrations/tests/test_migrations.py",
+    "infra/lambda/project-management-migrations/tests/test_migrations.py"
+  ],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2060"
+}

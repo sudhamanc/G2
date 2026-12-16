@@ -45,10 +45,16 @@ SERVICE_OUTBOX_DIR = (
     Path(__file__).resolve().parents[4] / "services" / "inventory-sync" / "outbox"
 )
 
-#: 5 tables (inventory_update, inventory_projection, inventory_assignment,
-#: inventory_fallout, inventory_sync_outbox) + 10 async indexes.
-EXPECTED_FILE_COUNT = 15
-EXPECTED_ASYNC_INDEX_COUNT = 10
+#: The full mirror of services/inventory-sync/migrations (33 files: 6 tables
+#: incl. the 2 adoption ones, 15 async indexes, 8 ALTERs, 4 CHECK-constraint
+#: files) + the 2 outbox files (1 table + 1 async index). 16 of the 35 are
+#: async-index migrations.
+EXPECTED_FILE_COUNT = 35
+EXPECTED_ASYNC_INDEX_COUNT = 16
+#: The CREATE TABLE/INDEX statements among the 35 files (the 8 ALTERs and the
+#: 4 CHECK-constraint files are not DDL by the test's prefix filter):
+#: 7 tables (4 core + 2 adoption + the outbox table) + 16 async indexes.
+EXPECTED_DDL_STATEMENT_COUNT = 23
 
 
 class FakeResult:
@@ -128,7 +134,7 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == EXPECTED_FILE_COUNT
+    assert len(ddl_statements) == EXPECTED_DDL_STATEMENT_COUNT
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1

@@ -105,8 +105,10 @@ def test_applies_all_bundled_migrations_in_order() -> None:
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
     assert (
-        len(expected) == 9
-    )  # four product_* tables + three async indexes + outbox + its index
+        len(expected) == 12
+    )  # five tables (four product_* + product_reference_data) + six async
+    # indexes (0005–0007, 0009–0010 + the outbox published_at index) + the
+    # outbox table
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -120,7 +122,7 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == 9
+    assert len(ddl_statements) == 12
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -163,10 +165,10 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # The four async-index migrations (0005/0006/0007 + the outbox published_at
-    # index) each return a job id that is waited on before the version is
-    # recorded.
-    assert len(waits) == 4
+    # The six async-index migrations (0005/0006/0007 + 0009/0010 + the
+    # outbox published_at index) each return a job id that is waited on
+    # before the version is recorded.
+    assert len(waits) == 6
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -278,7 +280,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 9}
+    assert response["Data"] == {"status": "migrated", "applied": 12}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 

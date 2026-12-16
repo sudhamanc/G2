@@ -107,11 +107,13 @@ def test_applies_all_bundled_migrations_in_order() -> None:
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
     assert (
-        len(expected) == 21
+        len(expected) == 25
     )  # five product_order* tables + seven async indexes + outbox + its index
     # + add-intake-routing-and-agreement: intake_routing_rule +
     # contracted_value_validation_rule + product_order_intake + their two
     # async indexes + the two intake_path constraint files (0013–0019)
+    # + add-installed-base-read-and-adopt: the two installed_base ALTER
+    # TABLEs (0020/0021 — no index, no async wait)
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -287,7 +289,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 21}
+    assert response["Data"] == {"status": "migrated", "applied": 25}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 

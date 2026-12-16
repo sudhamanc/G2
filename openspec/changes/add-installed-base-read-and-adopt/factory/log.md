@@ -50,3 +50,13 @@ Test stage PASS: 42/42 scenarios traced, coverage 90/89/81/86% on the four chang
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md,tests/integration/test_installed_base_dev.py,tests/contract/test_inventory_sync_contract.py
 - Issues: TEST-IB-1/2 (minor, backend-developer): seed 500 on out-of-range float, 200 omits heldIds; TEST-IB-3 (minor, technical-designer): siteId minLength.
 - Decision: Gate PASS. Committing test artifacts. Advance to review (code + security in parallel); dispatch the two backend minors in parallel.
+## 11. test · backend-developer · PASS · 2026-12-16T20:29:32Z
+TEST-IB-1/2 fixes landed and verified: store._clean recurses into lists (nested floats become Decimal); _seed_core rejects out-of-range numbers with TMF 400 before any put; _seed_core returns {seeded, heldIds} via new store.held_item_ids(). Both strict-xfail contract pins pass under --runxfail; simulator 107 + inventory-sync 305 green; +3 unit tests; ruff + mypy --strict clean. The xfail-marker removal in tests/contract/ is outside the backend write scope — delegated to test-engineer (board m-1913, IH precedent 78ff8c54).
+- Artifacts: simulators/inventory/src/inventory_simulator/store.py,simulators/inventory/src/inventory_simulator/router.py,simulators/inventory/tests/test_read_surface.py
+- Issues: test-1 (minor, test-engineer): remove the two strict-xfail markers (TEST-IB-1/2) + update the two defect comment blocks; TEST-IB-3 xfail lift folds in (contract minLength:1 landed).
+- Decision: Fix committed. Dispatching a small test-engineer task to lift the three xfail markers (TEST-IB-1/2/3) and update the test-report; installed-base review dispatches once the suite is green.
+## 12. test · test-engineer · PASS · 2026-12-16T21:00:17Z
+xfail lift PASS: TEST-IB-1/2/3 pins lifted (fixes f7c70512 store/router + 0e4edb50 contract minLength:1). TEST-IB-3 pin reworked to 'empty siteId is schema-invalid → 400'. Contract suite green (53 passed, 0 xfailed); inventory-simulator 107 + inventory-sync 305 regression green; test-report.md marks all three resolved, verdict stays PASS. Seed op stays excluded purely as harness isolation (re-inclusion poisons the shared moto table).
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md,tests/contract/test_inventory_simulator_contract.py
+- Issues: none
+- Decision: Suite green. Advance installed-base to review (code + security in parallel).

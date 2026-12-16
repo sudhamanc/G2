@@ -9,6 +9,7 @@ import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
 import { EmailCaptureSimulatorStack } from '../lib/email-capture-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
+import { FulfillmentSimulatorStack } from '../lib/fulfillment-simulator-stack';
 import { HubSeedStack } from '../lib/hub-seed-stack';
 import { IdentityStack, USER_POOL_DOMAIN } from '../lib/identity-stack';
 import { IntegrationHubStack } from '../lib/integration-hub-stack';
@@ -846,6 +847,35 @@ new NotificationsStack(app, 'Galaxy-dev-Notifications', {
   // The email-capture simulator API endpoint (the capture transport's fixed
   // target — no SSRF surface, ADR-0028).
   emailCaptureApiUrl: emailCaptureSimulator.apiEndpoint,
+});
+
+// 4j-novies. The fulfillment-simulator stacks (add-fulfillment-simulators
+// tasks 7.1/7.2; design › §9 — ONE parameterized class, TWO instantiations,
+// HLD D1): the Cosmos (OTT security + third-party fulfillment) and OSO
+// (connectivity fulfillment) system stand-ins — each with its own HTTP API +
+// router Lambda, the callback queue + DLQ + dispatcher Lambda (the ADR-0021
+// two-lane delivery: fast-lane SQS + rate(1 minute) Scheduler backstop), the
+// `<sys>-simulator-state` run-state table, the two scoped secrets (its API
+// key + the hub-managed registry callback secret — TM-IS-01; the
+// split-secret grants: the router reads the api-key only, the dispatcher the
+// callback-hmac only) and the seed custom resource. The simulators have NO
+// M2M client (targets, not clients — D8) and publish NO hub events.
+// Independent of each other and of IntegrationHub at deploy time (the
+// callback endpoint is runtime configuration — the `callbackUrl` knob).
+// Deploy order: Foundation → Identity → … → CosmosSimulator · OsoSimulator
+// (order free between the two).
+new FulfillmentSimulatorStack(app, 'Galaxy-dev-CosmosSimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  systemId: 'cosmos',
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+new FulfillmentSimulatorStack(app, 'Galaxy-dev-OsoSimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  systemId: 'oso',
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one
