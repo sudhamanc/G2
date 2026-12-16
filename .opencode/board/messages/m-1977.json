@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:04:22.292Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: review (code-reviewer + security-reviewer, parallel)",
+  "body": "Test gate PASS + TEST-FS-1..5 fixes landed. Reviewing the fulfillment-core engine + Cosmos/OSO simulators. Note: test-report.md's 'pinned defects' section is stale (defects now fixed) — review the fixed code.",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1977"
+}

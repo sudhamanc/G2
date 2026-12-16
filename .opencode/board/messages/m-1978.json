@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T21:07:28.693Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: SEC-FS-1 (minor) — non-ASCII X-Api-Key raises TypeError in hmac.compare_digest → generic 500 instead of vendor 401 (fail closed; follow-up, not a blocker)",
+  "body": "packages/fulfillment-core/src/fulfillment_core/router.py:110 — _api_key_ok compares the supplied X-Api-Key (str) against the secret (str) with hmac.compare_digest. compare_digest on str raises TypeError when either side contains non-ASCII characters (HTTP header values are latin-1; a non-ASCII key is reachable). tmf_handler contains it as a generic TMF 500 — fail closed (no state change, no data, no internal detail) — but a malformed key should answer the vendor 401, not a 500. The delivered CPQ/NRM routers use the same str-compare pattern, so this is a platform-wide edge, not a regression introduced here. Fix guidance: compare bytes — hmac.compare_digest(expected.encode('utf-8'), supplied.encode('utf-8', 'replace')) (bytes compare_digest accepts any byte sequence, stays constant-time) — or catch TypeError → vendor 401. Apply to the CPQ/NRM routers in the same follow-up if the platform wants one convention. Detail: openspec/changes/add-fulfillment-simulators/factory/review-security.md §3. Security verdict for add-fulfillment-simulators is PASS (minor-only); this is a follow-up, not a release blocker.",
+  "refs": [
+    "packages/fulfillment-core/src/fulfillment_core/router.py:110",
+    "openspec/changes/add-fulfillment-simulators/factory/review-security.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1978"
+}

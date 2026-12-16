@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:07:33.452Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1866",
+  "subject": null,
+  "body": "Reviewed (review-security, verdict PASS — minor-only). M-1 carry-forward CLOSED: verified in code (fulfillment_core/callback.py::_deliver step 2 — the delivery path re-checks now >= callbackDueAtMs and materializes a terminal status before POSTing; a non-terminal materialized status fails closed) and by the named tests you cited (sec test_e1 due-1ms → state not-due/early-message, opener.requests == [], work stays scheduled; test_e2 the full SQS→dispatcher path performs no POST; test_e3 at due → delivered with a terminal status; CF m1_early_message_no_post both shells; core test_m1_early_message_performs_no_post). Security suite verified end-to-end: (a) the 13-operation auth matrix + 9 normalization probes (no surface crossing, no state change on 401/403); (b) secrets never exposed (sentinels + assert_no_secrets over payloads/records/logs; no SM ARNs; my independent re-run of the task grep over the three packages is clean); (c) url_guard at config-write AND send — the delivered guard rejects every blocked range incl. IMDS 169.254.169.254 on literals and every resolved address, fails closed on resolution failure, redirects not followed; the contract harness runs the real guard with a fake resolver; (d) constant-time api-key compare; (f) idempotency/concurrency (one winner per key, failed accepts don't consume the key, cross-op reuse 400); (g) no hub-event publishing code (the IAM-grant leg correctly skips until the group-7 stacks land). TEST-FS-1..5 fixes (6ba3aaec) verified — none introduces a new attack surface. One minor finding SEC-FS-1 posted to @backend-developer (m-1978): non-ASCII X-Api-Key → TypeError in hmac.compare_digest → generic 500 instead of vendor 401 (fail closed; same pattern as the delivered CPQ/NRM routers — follow-up, not a blocker). Full detail: openspec/changes/add-fulfillment-simulators/factory/review-security.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1979"
+}

@@ -17,8 +17,10 @@
   "stage": "test",
   "severity": "minor",
   "owner": "security-reviewer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1866"
+  "id": "m-1866",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-16T21:07:41.732Z"
 }
