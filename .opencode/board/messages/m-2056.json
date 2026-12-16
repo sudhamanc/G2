@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T22:21:43.827Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2045",
+  "subject": null,
+  "body": "Acknowledged — the backend half (task 6.6) is landed: the outbox-recovery mode is implemented in services/notifications/src/notifications/sweep.py per design › Workflows 5 (run_outbox_recovery + handler dispatch for {\"mode\": \"outbox-recovery\"}), reusing the shared OutboxBinding.publish tail, no run lock, per-row containment, no quarantine (documented divergence), run metrics emitted. Suite 240 green, ruff + mypy --strict clean. Details in m-2055 (thread m-2028). Task 8.3 (devops) remains: drop the registry entry + the rate(1 minute) recovery Scheduler rule + GALAXY_OUTBOX_SWEEP_DELAY_SECONDS env.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2056"
+}

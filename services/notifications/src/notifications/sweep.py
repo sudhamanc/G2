@@ -34,6 +34,23 @@ exist only for committed tasks).
 is excluded from age-based deletion entirely** (TM-3: retired solely by the
 closed-task freshness leg — a 12-month order never re-notifies and a
 future-window due-date checkpoint survives).
+
+**Outbox-recovery mode** (``{"mode": "outbox-recovery"}``, third Scheduler
+rule ``rate(1 minute)`` — design › Workflows 5; board m-2028): the
+announcement-recovery path. This component owns a **dedicated DSQL cluster**,
+so the shared event-hub sweeper (shared Foundation cluster only) cannot reach
+``notification_outbox``; recovery is component-local. Per run:
+``select-eligible`` (unpublished rows older than
+``GALAXY_OUTBOX_SWEEP_DELAY_SECONDS``, oldest first, LIMIT 100) →
+``republish`` through the **shared ``OutboxBinding.publish`` tail** (the same
+``deps.get_publisher`` → HubPublisher path + conditional ``published_at``
+mark the consumer's post-commit publish uses — no tail re-implementation,
+ADR-0032; per-row containment; **no run lock** — republish is idempotent by
+construction) → ``finish`` (run metrics). **Documented divergence:** no
+quarantine — the shared sweeper's ``event_sweep_state`` bookkeeping is
+hub-owned on the shared cluster, unreachable; a permanently-invalid envelope
+retries every minute (contained per row, ``PublishFailures`` metric the
+existing hub alarm watches).
 """
 
 from __future__ import annotations
@@ -46,11 +63,12 @@ from typing import Any
 from aws_lambda_powertools import Metrics
 from botocore.exceptions import ClientError
 from galaxy_common.db import transaction
+from galaxy_common.events import OutboxRow
 from galaxy_common.observability import setup_observability
 
 from notifications import config, deps, events, notify, repository, resolution
 
-__all__ = ["handler", "run_retention", "run_sweep"]
+__all__ = ["handler", "run_outbox_recovery", "run_retention", "run_sweep"]
 
 _observability = setup_observability()
 _logger = _observability.logger
@@ -330,14 +348,79 @@ def run_retention(
     return deleted
 
 
+def run_outbox_recovery(
+    *, provider: Any = None, now: Callable[[], datetime] | None = None
+) -> dict[str, int]:
+    """The outbox-recovery mode (design › Workflows 5 — board m-2028):
+    republish the unpublished ``notification_outbox`` rows through the
+    **shared** :class:`~galaxy_common.outbox.OutboxBinding` tail — the same
+    ``deps.get_publisher`` → HubPublisher path + conditional ``published_at``
+    mark the consumer's post-commit publish uses (no tail re-implementation,
+    ADR-0032). **No run lock**: republish is idempotent by construction (the
+    conditional mark; a double-publish is effect-free via consumer dedupe on
+    ``eventId``), so a concurrent deadline-sweep run is harmless. Per-row
+    containment lives in the shared tail (a failing row is logged + metric'd
+    ``PublishFailures`` and the loop continues). **No quarantine** — the
+    shared sweeper's ``event_sweep_state`` bookkeeping is hub-owned on the
+    shared cluster, unreachable (documented divergence). Returns the run
+    metrics ``{swept, republished, failures}``.
+    """
+    clock = now if now is not None else (lambda: datetime.now(UTC))
+    if provider is None:
+        provider = deps.get_provider()
+    cutoff = clock() - timedelta(seconds=config.outbox_sweep_delay_seconds())
+
+    # select-eligible — unpublished rows older than the cutoff, oldest
+    # first, bounded (LIMIT 100; cutoff + limit bound parameters).
+    def work(conn: Any) -> list[tuple[str, Any]]:
+        return repository.select_unpublished_outbox(conn, cutoff)
+
+    selected = transaction(work, provider=provider)
+    outbox_rows = [
+        OutboxRow(id=row_id, envelope=envelope) for row_id, envelope in selected
+    ]
+
+    # republish — the shared tail (per-row containment, PublishFailures
+    # metric, conditional mark in its own transaction per row).
+    events.binding(provider).publish(outbox_rows)
+
+    # finish — run metrics. The shared tail already metric'd each failed row
+    # as PublishFailures; the run-level republished count comes from the
+    # conditional mark (a row the tail published is marked; a failed row
+    # stays unpublished for the next run).
+    ids = [row.id for row in outbox_rows]
+    republished = 0
+    if ids:
+
+        def count(conn: Any) -> int:
+            return repository.count_marked_outbox(conn, ids)
+
+        republished = transaction(count, provider=provider)
+
+    metrics = {
+        "swept": len(outbox_rows),
+        "republished": republished,
+        "failures": len(outbox_rows) - republished,
+    }
+    _metrics.add_metric("OutboxRecoverySwept", "Count", metrics["swept"])
+    _metrics.add_metric("OutboxRecoveryRepublished", "Count", metrics["republished"])
+    _metrics.add_metric("OutboxRecoveryFailures", "Count", metrics["failures"])
+    return metrics
+
+
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
-    """The sweep Lambda entry: ``{"mode": "retention"}`` → retention; the
-    scheduled run and ``{"mode": "on-demand"}`` → the sweep."""
+    """The sweep Lambda entry: ``{"mode": "retention"}`` → retention;
+    ``{"mode": "outbox-recovery"}`` → the outbox-recovery mode (design ›
+    Workflows 5); the scheduled run and ``{"mode": "on-demand"}`` → the
+    sweep."""
     mode = ""
     if isinstance(event, dict):
         mode = str(event.get("mode", ""))
     if mode == "retention":
         deleted = run_retention()
         return {"status": "retention-complete", "deleted": deleted}
+    if mode == "outbox-recovery":
+        result = run_outbox_recovery()
+        return {"status": "outbox-recovery-complete", **result}
     metrics = run_sweep()
     return {"status": "sweep-complete", **metrics}

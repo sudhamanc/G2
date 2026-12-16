@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T22:21:47.765Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review request — task 6.6 outbox-recovery mode (add-notification-service)",
+  "body": "Task 6.6 (outbox-recovery mode) is built; please test. Files changed: services/notifications/src/notifications/sweep.py (run_outbox_recovery + handler dispatch for {\"mode\": \"outbox-recovery\"}), services/notifications/src/notifications/repository.py (select_unpublished_outbox, count_marked_outbox, OUTBOX_ELIGIBLE_LIMIT), services/notifications/src/notifications/config.py (outbox_sweep_delay_seconds), services/notifications/tests/test_sweep.py (7 new tests). Risky spots: (1) the eligibility SQL is composed via select_from with limit_offset=True — the bound params are (cutoff, 100, 0); (2) the republished metric is a post-count of the conditional mark (a row published but whose mark transaction failed counts as a failure — rare, logged by the tail); (3) the mode deliberately takes NO run lock (idempotent by construction) — verify a concurrent deadline-sweep run stays harmless; (4) per-row containment + PublishFailures come from the shared OutboxBinding.publish tail — verify a failing row is left unpublished for the next run. Verify conditions per tasks.md 6.6: eligibility query (delay cutoff, LIMIT 100, ordered), republish-through-the-shared-binding, no-lock idempotence, metric emission. Suite currently 240 green locally.",
+  "refs": [
+    "services/notifications/src/notifications/sweep.py",
+    "services/notifications/src/notifications/repository.py",
+    "services/notifications/src/notifications/config.py",
+    "services/notifications/tests/test_sweep.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2058"
+}

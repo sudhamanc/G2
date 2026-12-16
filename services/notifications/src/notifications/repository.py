@@ -47,9 +47,12 @@ from galaxy_common.db import (
     update_from,
 )
 
+from notifications.events import OUTBOX_TABLE
+
 __all__ = [
     "RuleNameConflictError",
     "checkpoint_exists",
+    "count_marked_outbox",
     "count_unread",
     "delete_older_than",
     "get_notification",
@@ -72,6 +75,7 @@ __all__ = [
     "retire_checkpoints",
     "row_to_rule",
     "row_to_unresolved",
+    "select_unpublished_outbox",
     "update_delivery_outcome",
     "update_rule",
 ]
@@ -950,3 +954,54 @@ def delete_older_than(
     )
     result = conn.execute(sql, (cutoff, cutoff, limit))
     return _rowcount_of(result)
+
+
+# --------------------------------------------------------------------------
+# Outbox recovery (design › Workflows 5 — board m-2028)
+# --------------------------------------------------------------------------
+
+#: The per-run eligibility batch (design › Workflows 5 — ``LIMIT 100``; the
+#: value is a bound parameter, the shape rides the validated composer).
+OUTBOX_ELIGIBLE_LIMIT = 100
+
+#: The eligibility statement (module constant — the table name comes from
+#: :data:`notifications.events.OUTBOX_TABLE`, validated by
+#: :func:`~galaxy_common.db.select_from`; the cutoff and the limit are bound
+#: parameters). Same bounded-delay shape as the shared sweeper: unpublished
+#: rows older than the cutoff, oldest first.
+_OUTBOX_ELIGIBLE_SQL = select_from(
+    ("id", "payload"),
+    OUTBOX_TABLE,
+    where=("published_at IS NULL", "created_at < %s"),
+    order_by=("created_at ASC",),
+    limit_offset=True,
+)
+
+
+def select_unpublished_outbox(
+    conn: Executor, cutoff: datetime
+) -> list[tuple[str, Any]]:
+    """One outbox-recovery eligibility pass: up to
+    :data:`OUTBOX_ELIGIBLE_LIMIT` rows with ``published_at IS NULL`` and
+    ``created_at < cutoff``, oldest first — ``(id, envelope)`` pairs (the
+    stored envelope JSON deserializes to a dict through the jsonb column)."""
+    rows = _rows_of(
+        conn.execute(_OUTBOX_ELIGIBLE_SQL, (cutoff, OUTBOX_ELIGIBLE_LIMIT, 0))
+    )
+    return [(str(row[0]), row[1]) for row in rows]
+
+
+def count_marked_outbox(conn: Executor, ids: Sequence[str]) -> int:
+    """How many of the swept outbox ids now carry ``published_at`` (the run
+    metric's republished count — the shared tail marks each row in its own
+    transaction after a successful publish). One bound placeholder per id
+    (the RC-N4 placeholder shape); every value stays a bound parameter."""
+    if not ids:
+        return 0
+    placeholders = ", ".join(["%s"] * len(ids))
+    sql = count_from(
+        OUTBOX_TABLE,
+        where=(f"id IN ({placeholders})", "published_at IS NOT NULL"),
+    )
+    rows = _rows_of(conn.execute(sql, tuple(ids)))
+    return int(rows[0][0]) if rows else 0

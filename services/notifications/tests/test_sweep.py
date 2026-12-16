@@ -1,7 +1,7 @@
-"""Sweep tests (tasks 6.1 + 6.2 — ADR-0027): the window edges, the
+"""Sweep tests (tasks 6.1 + 6.2 + 6.6 — ADR-0027): the window edges, the
 once-per-due-date guarantee, the overdue leg, the due-date re-open, the
-overlap lock, the outage path and the retention mode (checkpoints exempt —
-TM-3)."""
+overlap lock, the outage path, the retention mode (checkpoints exempt —
+TM-3) and the outbox-recovery mode (design › Workflows 5 — board m-2028)."""
 
 from __future__ import annotations
 
@@ -423,3 +423,176 @@ def test_retention_mode_dispatch(fake_db: FakeDSQL) -> None:
     assert result["status"] == "retention-complete"
     result2 = sweep.handler({}, None)
     assert result2["status"] == "sweep-complete"
+
+
+# --------------------------------------------------------------------------
+# Outbox recovery (task 6.6 — design › Workflows 5; board m-2028)
+# --------------------------------------------------------------------------
+
+
+class _FakePublisher:
+    """The hub publisher fake (records envelopes; optionally fails on one
+    event id — the per-row containment leg)."""
+
+    def __init__(self, *, fail_on: str | None = None):
+        self.published: list[dict[str, Any]] = []
+        self.fail_on = fail_on
+
+    def publish(self, envelope: dict[str, Any]) -> None:
+        if self.fail_on and envelope.get("id") == self.fail_on:
+            raise RuntimeError("hub publish down")
+        self.published.append(envelope)
+
+
+def _outbox_row(
+    *,
+    created_at: datetime,
+    published_at: datetime | None = None,
+    event_id: str | None = None,
+) -> dict[str, Any]:
+    """One ``notification_outbox`` row (the stored envelope JSON is the
+    payload column — a dict through the jsonb column, as psycopg returns)."""
+    row_id = event_id or str(uuid.uuid4())
+    return {
+        "id": row_id,
+        "aggregate_id": "n-1",
+        "event_type": "NotificationCreateEvent",
+        "payload": {
+            "id": row_id,
+            "source": ["urn:galaxy:notifications"],
+            "type": "galaxy.notifications.NotificationCreateEvent",
+            "data": {"notification": {"id": "n-1", "channel": "in-app"}},
+        },
+        "created_at": created_at,
+        "published_at": published_at,
+    }
+
+
+def _stage_recovery(fake_db: FakeDSQL, publisher: _FakePublisher | None = None) -> None:
+    deps.set_publisher(publisher if publisher is not None else _FakePublisher())
+    deps.set_appsync(None)
+
+
+def test_outbox_recovery_republishes_eligible_rows(fake_db: FakeDSQL) -> None:
+    """The happy path: the two unpublished rows older than the cutoff are
+    republished through the shared binding tail and marked; the already-
+    published row and the too-recent row (inside the delay) are untouched."""
+    _stage_recovery(fake_db)
+    old = datetime(2026, 12, 16, 11, 0, 0, tzinfo=UTC)  # older than the cutoff
+    recent = datetime(2026, 12, 16, 11, 59, 30, tzinfo=UTC)  # inside the 60 s delay
+    row_a = _outbox_row(created_at=old, event_id="ev-a")
+    row_b = _outbox_row(created_at=old + timedelta(seconds=1), event_id="ev-b")
+    published = _outbox_row(created_at=old, published_at=old, event_id="ev-published")
+    fresh = _outbox_row(created_at=recent, event_id="ev-fresh")
+    fake_db.seed("notification_outbox", [row_a, row_b, published, fresh])
+
+    metrics = sweep.run_outbox_recovery(now=_clock)
+
+    assert metrics == {"swept": 2, "republished": 2, "failures": 0}
+    publisher = deps.get_publisher()
+    assert isinstance(publisher, _FakePublisher)
+    published_ids = {envelope["id"] for envelope in publisher.published}
+    assert published_ids == {"ev-a", "ev-b"}
+    # The stored envelope rides through unchanged (id == envelope id).
+    assert publisher.published[0]["data"]["notification"]["id"] == "n-1"
+    # The conditional mark landed on the republished rows only.
+    rows = {row["id"]: row for row in fake_db.tables["notification_outbox"]}
+    assert rows["ev-a"]["published_at"] is not None
+    assert rows["ev-b"]["published_at"] is not None
+    assert rows["ev-published"]["published_at"] == old  # untouched
+    assert rows["ev-fresh"]["published_at"] is None  # inside the delay
+
+
+def test_outbox_recovery_eligibility_query_shape(fake_db: FakeDSQL) -> None:
+    """The eligibility query: ``published_at IS NULL AND created_at < %s``,
+    ordered by ``created_at``, bounded (LIMIT 100); the cutoff is the bound
+    ``now() - GALAXY_OUTBOX_SWEEP_DELAY_SECONDS`` (default 60 s)."""
+    _stage_recovery(fake_db)
+    sweep.run_outbox_recovery(now=_clock)
+    queries = fake_db.sql_for("published_at IS NULL")
+    assert len(queries) == 1
+    sql, params = queries[0]
+    assert "SELECT id, payload FROM notification_outbox" in sql
+    assert "created_at < %s" in sql
+    assert "ORDER BY created_at" in sql
+    assert params is not None
+    cutoff, limit, offset = params
+    assert cutoff == _clock() - timedelta(seconds=60)  # the default delay
+    assert limit == 100  # the bounded batch
+    assert offset == 0
+
+
+def test_outbox_recovery_honours_the_delay_env(
+    fake_db: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GALAXY_OUTBOX_SWEEP_DELAY_SECONDS`` shifts the cutoff (a row inside
+    the configured delay is not yet eligible)."""
+    monkeypatch.setenv("GALAXY_OUTBOX_SWEEP_DELAY_SECONDS", "120")
+    _stage_recovery(fake_db)
+    sweep.run_outbox_recovery(now=_clock)
+    queries = fake_db.sql_for("published_at IS NULL")
+    assert queries
+    cutoff = queries[0][1][0] if queries[0][1] else None
+    assert cutoff == _clock() - timedelta(seconds=120)
+
+
+def test_outbox_recovery_failing_row_is_contained(fake_db: FakeDSQL) -> None:
+    """Per-row containment: a failing row is logged + metric'd (the shared
+    tail's ``PublishFailures``) and left unpublished for the next run; the
+    loop continues with the next row."""
+    _stage_recovery(fake_db)
+    old = datetime(2026, 12, 16, 11, 0, 0, tzinfo=UTC)
+    row_a = _outbox_row(created_at=old, event_id="ev-a")
+    row_b = _outbox_row(created_at=old + timedelta(seconds=1), event_id="ev-b")
+    fake_db.seed("notification_outbox", [row_a, row_b])
+    publisher = _FakePublisher(fail_on="ev-a")
+    deps.set_publisher(publisher)
+
+    metrics = sweep.run_outbox_recovery(now=_clock)
+
+    assert metrics == {"swept": 2, "republished": 1, "failures": 1}
+    assert [envelope["id"] for envelope in publisher.published] == ["ev-b"]
+    rows = {row["id"]: row for row in fake_db.tables["notification_outbox"]}
+    assert rows["ev-a"]["published_at"] is None  # left for the next run
+    assert rows["ev-b"]["published_at"] is not None
+
+
+def test_outbox_recovery_needs_no_run_lock(fake_db: FakeDSQL) -> None:
+    """No run lock: republish is idempotent by construction (the conditional
+    mark + consumer dedupe on ``eventId``), so a concurrent deadline-sweep
+    run (lock held) is harmless — the recovery mode never touches the lock."""
+    lock = _stage(fake_db, [])  # the run-lock fake (the mode must not touch it)
+    _stage_recovery(fake_db)  # the publisher seam
+    lock.held = True  # a deadline sweep is in flight
+    old = datetime(2026, 12, 16, 11, 0, 0, tzinfo=UTC)
+    fake_db.seed("notification_outbox", [_outbox_row(created_at=old, event_id="ev-a")])
+
+    metrics = sweep.run_outbox_recovery(now=_clock)
+
+    assert metrics["swept"] == 1
+    assert metrics["republished"] == 1
+    assert not lock.released  # the mode never acquired (or released) the lock
+    assert fake_db.tables["notification_outbox"][0]["published_at"] is not None
+
+
+def test_outbox_recovery_is_idempotent_across_runs(fake_db: FakeDSQL) -> None:
+    """A second run finds nothing eligible (the conditional mark retired the
+    rows) — the mode is safe to run every minute."""
+    _stage_recovery(fake_db)
+    old = datetime(2026, 12, 16, 11, 0, 0, tzinfo=UTC)
+    fake_db.seed("notification_outbox", [_outbox_row(created_at=old, event_id="ev-a")])
+
+    first = sweep.run_outbox_recovery(now=_clock)
+    second = sweep.run_outbox_recovery(now=_clock)
+
+    assert first == {"swept": 1, "republished": 1, "failures": 0}
+    assert second == {"swept": 0, "republished": 0, "failures": 0}
+
+
+def test_outbox_recovery_mode_dispatch(fake_db: FakeDSQL) -> None:
+    """The third Scheduler rule invokes the same function with
+    ``{"mode": "outbox-recovery"}``."""
+    _stage_recovery(fake_db)
+    result = sweep.handler({"mode": "outbox-recovery"}, None)
+    assert result["status"] == "outbox-recovery-complete"
+    assert result["swept"] == 0

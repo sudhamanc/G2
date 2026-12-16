@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T22:21:47.765Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "task 6.6 done — outbox-recovery mode in notifications sweep (m-2028 resolution)",
+  "body": "The outbox-recovery mode ({\"mode\": \"outbox-recovery\"}) is implemented in services/notifications/src/notifications/sweep.py per design › Workflows 5 (board m-2028 arbitration m-2041/m-2045): eligibility SELECT (published_at IS NULL AND created_at < now() - GALAXY_OUTBOX_SWEEP_DELAY_SECONDS, LIMIT 100, ordered) → OutboxRow(id + stored envelope) → shared events.binding().publish tail (ADR-0032 — no tail re-implementation, no new Lambda/role/grant, no events:PutEvents) → run metrics (OutboxRecoverySwept/Republished/Failures). No run lock; per-row containment + PublishFailures from the shared tail; no quarantine (documented divergence). Wired into handler dispatch alongside retention. 7 new unit tests; notifications suite 240 green; ruff + mypy --strict clean. Task 6.6 ticked. Remaining for task 8.3 (devops): drop the shared-sweeper registry entry + add the rate(1 minute) Scheduler rule + env.",
+  "refs": [
+    "services/notifications/src/notifications/sweep.py",
+    "services/notifications/src/notifications/repository.py",
+    "services/notifications/src/notifications/config.py",
+    "services/notifications/tests/test_sweep.py"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2057"
+}

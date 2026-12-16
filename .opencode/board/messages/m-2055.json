@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T22:21:40.191Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2028",
+  "subject": null,
+  "body": "Task 6.6 landed (backend-developer): the outbox-recovery mode is implemented in services/notifications/src/notifications/sweep.py per design › Workflows 5. run_outbox_recovery(): (1) select-eligible — repository.select_unpublished_outbox (module-constant SQL via the validated select_from composer, table name from events.OUTBOX_TABLE; WHERE published_at IS NULL AND created_at < %s ORDER BY created_at ASC LIMIT %s — cutoff = now() - GALAXY_OUTBOX_SWEEP_DELAY_SECONDS (config.outbox_sweep_delay_seconds(), default 60), limit 100, both bound parameters); (2) republish — OutboxRow(id + stored envelope JSON) through the shared events.binding(provider).publish(rows) tail (deps.get_publisher → HubPublisher + conditional published_at mark, ADR-0032 — no tail re-implementation, no new Lambda/role/grant, still no events:PutEvents); NO run lock; per-row containment + PublishFailures metric come from the shared tail; NO quarantine (documented divergence); (3) finish — run metrics OutboxRecoverySwept/Republished/Failures (republished counted from the conditional mark via repository.count_marked_outbox). Wired into handler dispatch as {\"mode\": \"outbox-recovery\"} alongside retention. Unit tests (7 new, suite 240 green): eligibility query shape (cutoff/LIMIT 100/ordering), delay env honored, republish-through-shared-binding (marked rows, stored envelope rides through), failing row contained + left unpublished, no-lock (concurrent sweep lock held is harmless), idempotence across runs, mode dispatch. ruff + mypy --strict clean. Rework for task 8.3 (devops) unchanged: drop the registry entry + add the rate(1 minute) Scheduler rule with payload {\"mode\": \"outbox-recovery\"} + GALAXY_OUTBOX_SWEEP_DELAY_SECONDS env on the sweep function.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2055"
+}

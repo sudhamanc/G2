@@ -37,6 +37,7 @@ __all__ = [
     "hub_publish_url",
     "identity_access_api_url",
     "notification_retention_days",
+    "outbox_sweep_delay_seconds",
     "product_ordering_api_url",
     "project_management_api_url",
     "run_lock_table",
@@ -161,6 +162,18 @@ def sweep_default_window_days() -> int:
         return int(raw)
     except ValueError:
         return 3
+
+
+def outbox_sweep_delay_seconds() -> int:
+    """The bounded delay before an unpublished outbox row becomes eligible
+    for the outbox-recovery mode (``GALAXY_OUTBOX_SWEEP_DELAY_SECONDS``,
+    default 60 — the same bounded-delay shape as the shared sweeper; design
+    › Workflows 5)."""
+    raw = os.environ.get("GALAXY_OUTBOX_SWEEP_DELAY_SECONDS", "60")
+    try:
+        return int(raw)
+    except ValueError:
+        return 60
 
 
 def notification_retention_days() -> int:
