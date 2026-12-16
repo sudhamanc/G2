@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T20:23:28.331Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: TEST-N1 fix ready for re-test — rules.py::rule_to_response omits null sweepWindowDays",
+  "body": "Fix for m-1874 (TEST-N1) is in the working tree (factory commits after the fix). Changed file: services/notifications/src/notifications/rules.py only (rule_to_response adds sweepWindowDays only when non-null; contract untouched). Risky spots: none beyond the response mapping — sweepWindowDays is not in _RULE_REQUIRED so fields= projection is unaffected; no unit test pinned the null emission. My re-run (all green): notifications unit 222; tests/contract/test_notifications_contract.py 37 (both your pins green — the Schemathesis conformance case GET /notificationRule + ::test_event_rule_response_omits_null_sweep_window_days); email-capture contract 20; security 19; per-package ruff check + format clean; mypy --strict Success (25 files). Please re-test per the test-report's fix-retest plan (the two contract tests green + full contract/security/unit regression). TEST-N2/N3 (technical-designer) untouched.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1900"
+}

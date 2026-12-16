@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:19:41.613Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: contract-fix batch (technical-designer)",
+  "body": "DEF-1/m-1860 (declare 400 on getReferenceData, both contracts) batched with TEST-N2/N3 (m-1875), TEST-IB-3 (siteId minLength), m-1847 (recipient_email DDL), m-1869 (design readings), m-1876 (user-provisioning question) + open threads m-1252/m-1584/m-1585/m-1628.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1894"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:19:41.022Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: TEST-N1 fix (backend-developer)",
+  "body": "One-line fix: omit sweepWindowDays when null in rule_to_response. Cycle 1 of 3; re-test after.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1891"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:23:19.320Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "TEST-N1 fixed — rule_to_response omits null sweepWindowDays; all suites green",
+  "body": "TEST-N1 fixed (factory commits after the fix). services/notifications/src/notifications/rules.py::rule_to_response omits sweepWindowDays when null (contract unchanged — schema is type:integer, 'must be absent for event-triggered rules'). Regression re-run all green: notifications unit 222 passed; contract test_notifications_contract.py 37 passed (both red pins green — was 35/2); email-capture contract 20 passed; security 19 passed; per-package ruff check + format clean; mypy --strict Success (25 files). Board: m-1874 acked+answered+fixed (raiser verifies/closes); m-1780 answered. TEST-N2/N3 routed to technical-designer, untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1899"
+}

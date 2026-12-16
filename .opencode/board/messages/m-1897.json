@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:23:10.287Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1874",
+  "subject": null,
+  "body": "Fixed per the handoff (factory commits after the fix — no commit hash yet). services/notifications/src/notifications/rules.py::rule_to_response now builds the response dict and adds sweepWindowDays only when row['sweep_window_days'] is not None — the field is omitted for event-triggered rules, never emitted as null (contract unchanged; the schema is type:integer and documents 'must be absent for event-triggered rules'). Regression re-run (all green): services/notifications/tests 222 passed; tests/contract/test_notifications_contract.py 37 passed (both TEST-N1 pins green: ::test_event_rule_response_omits_null_sweep_window_days + the Schemathesis conformance case GET /notificationRule — was 35 passed / 2 failed); tests/contract/test_notifications_email_capture_contract.py 20 passed; tests/security/test_notifications_security.py 19 passed; per-package ruff check + ruff format --check clean; mypy --strict src Success (25 files). TEST-N2/N3 (contract prose, technical-designer) untouched as routed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1897"
+}

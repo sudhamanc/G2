@@ -186,9 +186,14 @@ def rule_from_create(payload: NotificationRuleCreate) -> dict[str, Any]:
 
 
 def rule_to_response(row: dict[str, Any]) -> dict[str, Any]:
-    """The rule row → the contract's ``NotificationRule`` resource dict."""
+    """The rule row → the contract's ``NotificationRule`` resource dict.
+
+    ``sweepWindowDays`` is **omitted** when null (TEST-N1): the contract
+    schema is ``type: integer`` (null is not valid) and documents the field
+    as "must be absent for event-triggered rules" — never emit null.
+    """
     rule_id = str(row["id"])
-    return {
+    response: dict[str, Any] = {
         "id": rule_id,
         "href": f"{config.BASE_PATH}/notificationRule/{rule_id}",
         "@type": "NotificationRule",
@@ -197,7 +202,6 @@ def rule_to_response(row: dict[str, Any]) -> dict[str, Any]:
         "triggerKind": row["trigger_kind"],
         "eventTypes": row.get("event_types") or [],
         "payloadFilter": row.get("payload_filter") or {},
-        "sweepWindowDays": row.get("sweep_window_days"),
         "channels": row.get("channels") or [],
         "recipientSpecifiers": row.get("recipient_specifiers") or [],
         "severity": row["severity"],
@@ -209,6 +213,10 @@ def rule_to_response(row: dict[str, Any]) -> dict[str, Any]:
         "createdDate": iso_timestamp(row.get("created_at")),
         "lastUpdated": iso_timestamp(row.get("updated_at")),
     }
+    sweep_window_days = row.get("sweep_window_days")
+    if sweep_window_days is not None:
+        response["sweepWindowDays"] = sweep_window_days
+    return response
 
 
 # --------------------------------------------------------------------------

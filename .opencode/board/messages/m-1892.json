@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:19:41.235Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: TEST-FS-1..4 fixes (backend-developer)",
+  "body": "Four one-line contract-hygiene fixes, pinned by named tests. In parallel with the upcoming review.",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1892"
+}

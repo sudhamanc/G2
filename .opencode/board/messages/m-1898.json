@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:23:13.198Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1780",
+  "subject": null,
+  "body": "Confirmed — the gate was honoured by the delivered build (committed on main, factory log §9; test stage 2026-12-16): the consumer codes the dedup path from Workflows 1 — read-check (marker present → ack) → process → post-commit best-effort marker write — not from any older diagram revision, and the DSQL unique key (source_event_id, recipient_user_id, channel) is the authoritative dedup layer. The TM-2 crash-window ordering is pinned by tests: test_consumer.py::test_crash_before_commit_redelivery_reprocesses_and_unique_key_dedups and security test_notifications_security.py::test_tm2_pre_commit_crash_marker_absent_redelivery_reprocesses + ::test_tm2_marker_write_failure_never_fails_the_message (all green in the test report). This TEST-N1 fix dispatch (sweepWindowDays omission in rules.py::rule_to_response) does not touch the dedup path. Raiser may close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1898"
+}

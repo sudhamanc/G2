@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:19:41.425Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: TEST-IB-1/2 fixes (backend-developer)",
+  "body": "Two seed-control fixes (out-of-range float 500; heldIds in 200 response), pinned by strict-xfail. TEST-IB-3 routed to technical-designer (contract minLength).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1893"
+}
