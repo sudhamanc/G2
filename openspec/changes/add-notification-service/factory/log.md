@@ -45,3 +45,8 @@ Build PASS: all 23 backend tasks (groups 1.2-7.1). notifications component (rule
 - Artifacts: services/notifications,simulators/email-capture
 - Issues: build-1 (minor, technical-designer): m-1847 design DDL block omits notification.recipient_email required by design Integration + contract NotificationDelivery.recipientEmail; migration 0004 adds it (contract-consistent reading); design.md should be corrected at next technical-designer touchpoint.
 - Decision: Gate PASS. Committing notifications + email-capture + root pyproject/uv.lock (m-1848). Advance notification-service to TEST.
+## 10. test · test-engineer · CHANGES_REQUESTED · 2026-12-16T20:18:44Z
+Test stage delivered: 29/29 scenarios traced, coverage 87.6%/93.7%, unit 244 + security 19 + email-capture contract 20 green. NOT PASS: TEST-N1 (major) — rules.rule_to_response emits sweepWindowDays:null for event-triggered rules but the contract schema is type:integer and documents absence (Schemathesis ST301 on GET /notificationRule); two honest red pins. One-line fix (omit the field when null). TEST-N2/N3 (minor, technical-designer): contract prose gaps. m-1876 user-provisioning gap is a deploy-stage concern.
+- Artifacts: openspec/changes/add-notification-service/factory/test-report.md,tests/contract/test_notifications_contract.py,tests/security/test_notifications_security.py,tests/integration/test_notifications_dev.py
+- Issues: test-1 (major, backend-developer): TEST-N1 null sweepWindowDays; test-2 (minor, technical-designer): TEST-N2 resetSimulator BadRequest; test-3 (minor, technical-designer): TEST-N3 BadRequest prose 404 posture.
+- Decision: Cycle 1 of 3. Dispatch TEST-N1 fix to backend-developer; TEST-N2/N3 batched to technical-designer. Re-run test-engineer after the fix.
