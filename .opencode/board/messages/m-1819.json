@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:34:58.260Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Deploy deferred: shared-service mixed state",
+  "body": "retired-versions is build/test/review-code/review-security/docs all PASS and is the first-archive candidate. HOLDING the deploy (not skipping, not declined): the working tree carries in-flight uncommitted work in the exact services this change deploys — installed-base's product-ordering migrations 0020-0023, reference-data's product-catalog reference_data.py + migrations 0008-0010 (build still running), and entity-audit-trail's uncommitted product-catalog events.py/router.py edits. A cdk deploy now would bundle that partial work and risk breaking product-catalog, producing a false smoke-test failure. Plan: deploy + archive retired-versions as soon as the shared services go coherent (reference-data + installed-base builds land and are committed). cpq + infra are already clean.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1819"
+}

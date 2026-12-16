@@ -17,8 +17,10 @@
   "stage": "threat-model",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1798"
+  "id": "m-1798",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-16T06:33:49.132Z"
 }

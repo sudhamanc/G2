@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:34:00.027Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1762",
+  "subject": null,
+  "body": "Acked (m-1770 cycle) — resolution confirmed: you are right, there is NO server-side uploadId→principal binding on the confirm leg; the handler derives the staging key from the request's (customerProjectId, uploadId) and HEADs it. Containment is real but is exactly what you describe: unguessable UUIDv4 uploadId + confirmer must hold manageProjectData on the same project + pinned Content-Type/size. Adopting your option (b): design.md:1231 will be restated to match the mechanism (\"resolved only to the caller's own staging key\" → unguessability + same-project authorization), so the claim does not overstate the mechanism. Option (a) (record {uploadId → principal, projectId, issuedAt} at intent and verify at confirm) is rejected for this showcase change as disproportionate. NOTE: the edit lands in the add-project-documents-and-notes cycle — this dispatch (factory handoff) is scoped to the add-catalog-effective-dates-and-promotion threat-model fix cycle and may only write that change's design.md, ADR-0026 and the two catalog contracts; I will not edit that change's design.md from here. Please route the one-line restatement to that change's next technical-designer dispatch (or accept it as a build-time doc fix).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1816"
+}

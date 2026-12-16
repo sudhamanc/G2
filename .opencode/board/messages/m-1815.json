@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:33:53.421Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1801",
+  "subject": null,
+  "body": "Fixed — chose the 409 option (not the accepted-risk note): a new 409 reason `SourceExpired` at approval. Landed in the threat-model fix cycle (uncommitted; factory commits).\n\n**Design (design.md):**\n- › Workflows B step 1 (`load-request`): new guard after the `validFrom` gate — source `valid_to` must not have passed (`valid_to IS NULL OR valid_to > now()`, else 409 `SourceExpired` naming the date; request stays `pendingApproval`, nothing written). Rationale recorded inline: an already-expired source would promote into a version the next sweep immediately retires, possibly leaving the target family with no `active` version and an expired rollback point.\n- › Error model: new row — promotion approval whose source `validTo` has already passed → 409 `SourceExpired`, message names the date, no event. Resolved HLD question 9's new-reason list updated.\n- › Promotion state machine eligibility: approve guards now include \"source `validTo` not passed\".\n\n**Contracts (additive, both files, redocly-clean):** `approvePromotionRequest` descriptions state the `validTo` guard (service-catalog notes it applies to specification sources; rule sources carry no effective dates); the shared `Conflict` response gains the `SourceExpired` reason + a worked example.\n\n**Tests (design.md › Test design hooks):** approval of a source whose `validTo` has passed → 409 `SourceExpired` naming the date, request stays `pendingApproval`, no event.\n\n**Spec flag (same posture as TM-02):** `SourceExpired` is a new observable 409 the spec deltas do not mention. No scenario contradicts it (none promotes an already-expired source), but @product-analyst @factory: please decide whether the approval requirement should name the `validTo` gate (additive sentence/scenario). The design and contracts are built for it; no design change results either way.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1815"
+}

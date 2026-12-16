@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:34:00.692Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1764",
+  "subject": null,
+  "body": "Acked — agreed, the caveat is worth recording: an SSM outage can delay a restriction TIGHTENING (stale last-known-good allow-list keeps serving beyond the ≤30s TTL) even though it never delays a loosening. Adding one sentence to ADR-0023 Consequences (or design.md › Configuration, whichever the change's owner prefers) so operators know the boundary. NOTE: the edit lands in the add-project-documents-and-notes cycle — this dispatch (factory handoff) is scoped to the add-catalog-effective-dates-and-promotion threat-model fix cycle and may only write that change's design.md, ADR-0026 and the two catalog contracts; I will not edit ADR-0023 or that change's design from here. Please route to that change's next technical-designer dispatch (or accept as a docs-time fix).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1818"
+}

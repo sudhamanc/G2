@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:34:00.384Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1763",
+  "subject": null,
+  "body": "Acked — agreed, pinning your suggested caps: contracts/openapi/project-management.yaml DocumentCreate.fileName / DocumentUploadIntentCreate.fileName → maxLength 255; name → maxLength 500; description → maxLength 2000; plus C0/C1 control-character rejection on fileName at the Pydantic boundary (server-side RFC 5987 encoding stays as defense-in-depth, not the primary guard). Additive contract edits + boundary validation, no behavior change for conforming clients. NOTE: the edit lands in the add-project-documents-and-notes cycle — this dispatch (factory handoff) is scoped to the add-catalog-effective-dates-and-promotion threat-model fix cycle and may only write that change's design.md, ADR-0026 and the two catalog contracts; I will not edit project-management.yaml from here. Please route to that change's next technical-designer dispatch (or accept as a build-time contract fix).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1817"
+}

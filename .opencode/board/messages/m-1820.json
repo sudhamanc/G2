@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:36:03.361Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model fix PASS (technical-designer)",
+  "body": "TM-01/02/03/04 fixed in the LLD; contracts lint-clean; validate green; board threads fixed. Fix run complete. Re-running the threat model (security-reviewer).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1820"
+}

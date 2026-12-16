@@ -1764,8 +1764,12 @@ paths:
         Raises a promotion request for a service specification version **or**
         a decomposition rule version (`sourceType`) to the **next** environment
         only (`dev → test`, `test → prod`): any other target is rejected with a
-        TMF `400` naming the allowed environments, and an unknown source
-        version is a TMF `404`. The request starts `pendingApproval`; a
+        TMF `400` naming the allowed environments, an unknown source
+        version is a TMF `404`, and the source version must be `active` — a
+        `draft`/`test`/`retired` source is a TMF `409` `StateConflict`
+        (active versions are immutable, so the content approved at promotion
+        is exactly the content at creation time). The request starts
+        `pendingApproval`; a
         same-family pending request blocks new ones with a TMF `409`
         (`PendingPromotionExists`, the message names the open request).
         Requires an `Idempotency-Key` — a duplicate submission with the same
@@ -1912,8 +1916,12 @@ paths:
         `pendingApproval` (`409` `NotPendingApproval`); approval while the
         source's `validFrom` is in the future is `409` `NotYetEffective` naming
         the date (the request stays pending; rule sources carry no effective
-        dates and are never blocked by this gate). Any application failure
-        aborts everything: the request stays `pendingApproval` and the target
+        dates and are never blocked by this gate); the source version must
+        still be `active` (`409` `StateConflict` — pins the applied content
+        to the creation-time content; applies to specification and rule
+        sources alike) and, for specification sources, its `validTo` must not
+        have passed (`409` `SourceExpired` naming the date). Any application
+        failure aborts everything: the request stays `pendingApproval` and the target
         environment is unchanged. On success exactly one
         `PromotionStateChangeEvent` (`promoted`) plus the applied version's and
         the retired predecessor's state-change events are published. The
@@ -2114,7 +2122,11 @@ paths:
         of the family in the target environment can be rolled back (an older
         one is a `409` `NotMostRecentPromotion` naming the newer request); a
         non-empty `reason` is required (a missing or empty reason is a `400`
-        `InvalidInput`). Requires the `serviceDesigner` role (Cedar action
+        `InvalidInput`). If the applied version is no longer `active` (e.g.
+        the expiry sweep already retired it because its copied `validTo`
+        passed), the state swap is a TMF `409` `StateConflict` and nothing
+        changes — the request stays `promoted`. Requires the
+        `serviceDesigner` role (Cedar action
         `rollbackCatalogPromotion`, author role + admin, fail closed). The
         rollback point's `retired → active` re-activation is an internal
         promotion operation — never a client lifecycle `PATCH` (retired stays
@@ -2774,6 +2786,8 @@ components:
         (publish without a current dry run), `AlreadyProcessed` (a supplied version
         number exists), `NotYetEffective` (activation or promotion approval before
         the source's `validFrom` — the message names the date),
+        `SourceExpired` (promotion approval for a source whose `validTo` has
+        already passed — the message names the date),
         `SelfApprovalDisallowed` (the approver is the requester),
         `PendingPromotionExists` (a same-family pending request exists — the message
         names its id), `NotPendingApproval` (an approve/reject/cancel targets a
@@ -2815,6 +2829,12 @@ components:
                 code: "409"
                 reason: NotYetEffective
                 message: "Version is not effective until 2027-03-01T00:00:00Z"
+                status: "409"
+            sourceExpired:
+              value:
+                code: "409"
+                reason: SourceExpired
+                message: "Source version validTo 2026-11-01T00:00:00Z has already passed"
                 status: "409"
             selfApproval:
               value:

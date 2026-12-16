@@ -76,9 +76,11 @@ decisions below and live in `docs/adr/`.
   `environment text NOT NULL DEFAULT 'dev'` (CHECK `dev|test|prod`), assigned
   at creation, immutable, filterable (async index). The authoring actions
   (`manageProductSpecification`, `manageServiceCatalog`) are evaluated with
-  `context.environment` and carry an **explicit Cedar forbid** when
-  `context.environment != "dev"` — create/patch naming `test`/`prod`, or
-  patching a promoted version, is 403 and a VP outage cannot leak writes
+  `context.environment` and carry an **explicit `has`-guarded Cedar forbid**
+  (`unless { context has environment && context.environment == "dev" }` —
+  threat-model TM-01: the `has` guard makes a missing key deny instead of
+  silently failing open) — create/patch naming `test`/`prod`, or patching a
+  promoted version, is 403 and a VP outage cannot leak writes
   upward. *Alternative rejected:* a plain domain check (bypasses §8.6, does
   not fail closed); separate deployments per environment (m-1490 decision 1).
 - **D2 — Version numbering and rule heads become per-environment.
@@ -99,7 +101,9 @@ decisions below and live in `docs/adr/`.
   columns for everything filtered (`source_type`, `family_key`,
   `source_version_id`, `target_environment`, `state`, `requester_id`,
   `approver_id`, reason/rejection fields, `rollback_point_version_id`,
-  `applied_version_id`). Only next-environment moves (400 otherwise); source
+  `applied_version_id`). Only next-environment moves (400 otherwise); the
+  source must be `active` (409 otherwise — pins the promotion content at
+  creation time, threat-model TM-02); source
   `pendingApproval → promoted | rejected | cancelled | rolledBack`; one
   pending request per family enforced by a re-validate-on-OCC-retry guarded
   check inside the creation transaction (DSQL write-skew note); creation
@@ -113,7 +117,9 @@ decisions below and live in `docs/adr/`.
   delivered `adminFullAccess` blanket — platform admin by construction, 403
   for every other role; self-approval is an application check (409); approval
   while the source's `validFrom` is future is 409 and the request stays
-  `pendingApproval`. The apply transaction copies the source version **and
+  `pendingApproval`; approval also re-checks the source is still `active`
+  (409 — TM-02) and its `validTo` has not passed (409 `SourceExpired` —
+  TM-04). The apply transaction copies the source version **and
   its child rows** (characteristics, service links; rule targets) into the
   target environment as `max(version_number)+1` for `(family, environment)`,
   created directly `active`; retires the target predecessor in the same
@@ -382,12 +388,12 @@ sequenceDiagram
     participant Hub as Event hub publish boundary
 
     CM->>API: POST /promotionRequest (sourceVersionId, targetEnv=test, reason, Idempotency-Key)
-    API->>VP: IsAuthorized manageProductSpecification (author action, no env context)
-    API->>DB: TX: validate source exists (404) + next-env move (400)<br/>+ one-pending-per-family guarded check (409)<br/>INSERT pendingApproval + audit(created) + outbox(PromotionStateChangeEvent)
+    API->>VP: IsAuthorized manageProductSpecification (author action, env="dev" constant)
+    API->>DB: TX: validate source exists (404) + source active (409)<br/>+ next-env move (400) + one-pending-per-family guarded check (409)<br/>INSERT pendingApproval + audit(created) + outbox(PromotionStateChangeEvent)
     API-->>CM: 201 + Location (state pendingApproval)
     AD->>API: POST /promotionRequest/{id} approval (approve)
     API->>VP: IsAuthorized approveCatalogPromotion (admin-only action)
-    API->>DB: re-check state=pendingApproval, approver != requester (409),<br/>source validFrom passed (409 otherwise)
+    API->>DB: re-check state=pendingApproval, approver != requester (409),<br/>source validFrom passed + source still active + source validTo not passed<br/>(409 otherwise)
     API->>DB: ATOMIC APPLY TX: copy source version + child rows into target env<br/>as max(version_number)+1, state active; retire target predecessor,<br/>record rollback_point_version_id; request -> promoted;<br/>audit(approved, applied) + outbox(PromotionStateChangeEvent,<br/>SpecStateChangeEvent active, SpecStateChangeEvent retired)
     API-->>AD: 200 (state promoted)
     API->>Hub: post-commit publish (M2M); failure absorbed — sweeper recovers
@@ -519,9 +525,12 @@ The security reviewer builds the threat model from this section.
   `token_use=access`, audience = PKCE + component M2M client ids).
 - **AuthZ (fail-closed Cedar, §8.6):**
   - authoring actions `manageProductSpecification` / `manageServiceCatalog`
-    gain an **explicit forbid** when `context.environment != "dev"` — dev-only
-    direct authoring and the 403 on editing promoted versions hold even under
-    VP error (503, never allow);
+    gain an **explicit `has`-guarded forbid** — `unless { context has
+    environment && context.environment == "dev" }` — so dev-only direct
+    authoring and the 403 on editing promoted versions hold even under VP
+    error (503, never allow) **and** when the `environment` context key is
+    absent (a missing key denies, not allows — the plain `when` form would be
+    fail-open on a missing key; threat-model TM-01);
   - `approveCatalogPromotion` (new): permitted only via `adminFullAccess` —
     platform admin; every other role 403; **self-approval is an application
     check (409)** because Cedar cannot see the requester on the request row;
@@ -701,7 +710,17 @@ untouched — this design adds paths, parameters, schemas and channels only.
     (`MethodNotAllowed`); no DML path exists (ADR-0022 pattern).
     Schemas: `AuditRecord`, `AuditRecordCollection`.
 - The shared `Conflict` response description gains the new 409 reasons
-  (› Error model) with examples. The `405` refusal needs **no** response
+  (› Error model — including `SourceExpired`, threat-model TM-04) with
+  examples. The promotion command operation descriptions pin the
+  threat-model fixes additively: `createPromotionRequest` — the source
+  version must be `active` (409 `StateConflict` otherwise; active versions
+  are immutable, so the approved content is exactly the creation-time
+  content — TM-02); `approvePromotionRequest` — the source must still be
+  `active` (409 `StateConflict`) and its `validTo` must not have passed
+  (409 `SourceExpired` naming the date — TM-02/TM-04);
+  `rollbackPromotionRequest` — if the applied version is no longer `active`
+  (e.g. the expiry sweep already retired it) the swap is a 409
+  `StateConflict` and nothing changes (TM-03). The `405` refusal needs **no** response
   component — the write operations are absent from the contract (the delivered
   `add-entity-audit-trail` precedent) and the refusal is documented in the GET
   descriptions. Every operation keeps `X-Correlation-Id`, the TMF `Error`
@@ -1049,7 +1068,17 @@ write nothing at all — "rejected operations write nothing" is structural).
    from the **stored** source environment (400 `InvalidInput` if stale —
    naming the allowed target); source `valid_from` must have passed (else 409
    `NotYetEffective` naming the date — D6; request stays pending, nothing
-   written).
+   written); **source must still be `active`** (else 409 `StateConflict` —
+   threat-model TM-02: creation already required `lifecycleStatus = active`
+   and active versions are immutable under the delivered rules, so this
+   re-check pins the applied content to the creation-time content — the
+   approval decision can never diverge from what lands; the re-check is
+   cheap and guards any future mutability change); **source `valid_to` must
+   not have passed** — `valid_to IS NULL OR valid_to > now()` (else 409
+   `SourceExpired` naming the date — threat-model TM-04: an already-expired
+   source would promote into a version the next sweep immediately retires,
+   possibly leaving the target family with no `active` version and an
+   expired rollback point; request stays pending, nothing written).
 2. **`guard`** — upsert the family guard row:
 
    ```sql
@@ -1150,10 +1179,17 @@ write nothing at all — "rejected operations write nothing" is structural).
    break that is never expected) **and** the applied version
    `active → retired`; if null → the applied version `active → retired` only,
    **leaving the family with no `active` version in the target environment**
-   (spec scenario). The `retired → active` re-activation is the **internal
-   promotion operation** (D5/ADR-0026 §5): it is never a client `PATCH`, the
-   delivered client transition set (`retired` terminal for clients) is
-   untouched, and the path is state-guarded + audited.
+   (spec scenario). **Both updates are 0-rows-pinned (threat-model TM-03):**
+   the applied version's `active → retired` conditional update matching
+   **0 rows** — e.g. the expiry sweep already retired the promoted version
+   because its copied `valid_to` passed between apply and rollback — is a
+   **409 `StateConflict`** with **nothing changed**: the request stays
+   `promoted`, the rollback point (if any) stays `retired`, no audit row, no
+   event (fail closed, consistent with the rollback-point pin — the build
+   must not implement a partial swap). The `retired → active` re-activation
+   is the **internal promotion operation** (D5/ADR-0026 §5): it is never a
+   client `PATCH`, the delivered client transition set (`retired` terminal
+   for clients) is untouched, and the path is state-guarded + audited.
 6. **`mark-request`** — `state = 'rolledBack', rolled_back_at = now(),
    row_version + 1` (state-guarded on `promoted`).
 7. **`audit`** — `promotionRolledBack` (entity request, actor = requester,
@@ -1171,12 +1207,19 @@ The request row is its own state machine — there is no coordinator:
 terminal). Rejection (admin, reason required) and cancellation (requester
 only) are single-transaction guards + state updates + one audit row + one
 `PromotionStateChangeEvent` (`rejected`/`cancelled`) — no version rows are
-touched. Eligibility rules, pinned: **create** — source exists, source is in
-`dev`/`test`, target is the next environment, no pending request for the
-family; **approve/reject** — `pendingApproval` + independent approver +
-(`validFrom` passed, approve only); **cancel** — `pendingApproval` +
-requester; **rollback** — `promoted` + most-recent-of-family-in-target +
-reason.
+touched. Eligibility rules, pinned: **create** — source exists, **source
+`lifecycleStatus = active`** (else 409 `StateConflict` — threat-model TM-02:
+active versions are immutable under the delivered rules, so requiring an
+active source pins the promotion content at creation time and closes the
+creation→approval TOCTOU — a requester cannot patch the source after raising
+the request, and a never-activated `draft`/`test` source cannot skip the dev
+quality path into `active` in the target), source is in `dev`/`test`, target
+is the next environment, no pending request for the family;
+**approve/reject** — `pendingApproval` + independent approver + (`validFrom`
+passed, **source still `active`**, and **source `validTo` not passed** —
+approve only; the two source guards re-check at approval, threat-model
+TM-02/TM-04); **cancel** — `pendingApproval` + requester; **rollback** —
+`promoted` + most-recent-of-family-in-target + reason.
 
 ### Handlers
 
@@ -1215,7 +1258,13 @@ returns 404 — the delivered validation order is preserved). Validation order
 becomes: **pre-read (context fetch) → `fields=` (400) → authorize
 (403/503) → transactional load/guard (404/409)**. Promotion create/cancel
 carry the `"dev"` constant; approve/reject/rollback set no environment (their
-own actions — the forbid targets the authoring actions only).
+own actions — the forbid targets the authoring actions only). The
+`authorize` wrapper additionally **asserts `context.environment` is present
+on every authoring evaluation** and fails with 503 `PolicyServiceUnavailable`
+if a call site ever omits it (threat-model TM-01 defense-in-depth): the
+`has`-guarded forbid (› Security and IAM) makes a missing key deny (403) at
+the policy level, and the wrapper turns the same mistake into a loud 503 —
+belt and braces, neither relying on the other alone.
 
 **Activation gate wiring (existing PATCH route).** The `test → active`
 transition transaction re-checks `valid_from` (loaded with the row): `now() <
@@ -1294,15 +1343,31 @@ delivered catalog read posture.
   VP store, idempotency five verbs, M2M secret) already cover the new routes.
 - **Cedar (additive `CfnPolicy`s in each component stack, `GalaxyIdentity::
   Action` namespace, `name/`-prefixed VP names — the delivered pattern):**
-  1. `<Component>DevOnlyAuthoringForbid`:
+  1. `<Component>DevOnlyAuthoringForbid` — **`has`-guarded, fail-closed on a
+     missing context key (threat-model TM-01 fix):**
      `forbid(principal, action == GalaxyIdentity::Action::"manageProductSpecification", resource)
-     when { context.environment != "dev" };` (service variant:
-     `manageServiceCatalog`). Fail-closed by construction: the key is present
-     on **every** authoring evaluation (› Handlers context matrix — including
+     unless { context has environment && context.environment == "dev" };` (service variant:
+     `manageServiceCatalog`). The `has` guard is the policy-level fail-closed
+     property: in Cedar, referencing an **absent** context key raises an
+     evaluation error and the policy is not considered, so a plain
+     `when { context.environment != "dev" }` would silently stop firing when
+     the key is missing and the authoring permit would apply (fail-**open**).
+     With the `has` guard a missing key makes the `unless` condition evaluate
+     to `false` (no evaluation error), the forbid **matches**, and the request
+     is denied — fail-closed rests on the policy itself, not on call-site
+     discipline: even a future route or refactor that forgets
+     `context.environment` on an authoring evaluation denies instead of
+     allowing. The context matrix (› Handlers) still sets the key on
+     **every** authoring evaluation (including
      the `"dev"` constant on promotion create/cancel), so no evaluation
      error, and a VP outage still yields 503, never access. This is what
      makes `test`/`prod` writes promotion-only even under policy-store
-     flakiness (D1).
+     flakiness (D1). **Defense-in-depth (pinned, not optional):** the
+     handler's `authorize` wrapper asserts `context.environment` is present
+     on every authoring evaluation and fails with **503**
+     `PolicyServiceUnavailable` if a call site ever omits it — a programming
+     mistake becomes a loud 503 rather than relying on the forbid's
+     missing-key deny (403) alone.
   2. `<Component>RollbackPromotion`:
      `permit(principal, action == GalaxyIdentity::Action::"rollbackCatalogPromotion", resource)
      when { principal is User && principal.roles.contains("catalogManager") };`
@@ -1366,8 +1431,9 @@ delivered reasons unchanged, new reasons pinned here (HLD question 9):
 | non-dev authoring (create/patch/link/delete on `test`/`prod`) | 403 | `Forbidden` | message: "test and prod accept configuration only through promotion" (spec scenario) |
 | non-admin approve/reject; non-role promotion create; non-requester cancel | 403 | `Forbidden` | Cedar deny / application check |
 | unknown spec/rule/promotion-request/audit id | 404 | `NotFound` | delivered |
-| invalid lifecycle transition; effective-date change on an `active` version; delete guards; rollback on a non-`promoted` request; rollback-point invariant break (unexpected) | 409 | `StateConflict` | delivered reason vocabulary |
+| invalid lifecycle transition; effective-date change on an `active` version; delete guards; rollback on a non-`promoted` request; rollback-point invariant break (unexpected); **promotion create or approval on a non-`active` source (TM-02)**; **rollback swap whose applied version is no longer `active` — e.g. the expiry sweep already retired it (TM-03)** | 409 | `StateConflict` | delivered reason vocabulary; nothing changed, request stays as it was |
 | activation or promotion approval before `validFrom` | 409 | **`NotYetEffective`** | message names the `validFrom` date; state/request unchanged; **no event** |
+| promotion approval whose source `validTo` has already passed | 409 | **`SourceExpired`** (TM-04) | message names the `validTo` date; request stays `pendingApproval`; **no event** — prevents promoting into a version the next sweep immediately retires (target family could end with no `active` version) |
 | self-approval / self-rejection | 409 | **`SelfApprovalDisallowed`** | request stays `pendingApproval` |
 | second pending request for the family | 409 | **`PendingPromotionExists`** | message names the open request id |
 | approve/reject/cancel on a non-`pendingApproval` request | 409 | **`NotPendingApproval`** | |
@@ -1399,12 +1465,29 @@ before any response is committed, so no partial state ever maps to an error.
 - **Security tests**: Cedar forbid (non-dev create/patch → 403; VP-down →
   503 fail closed), admin-only approval (non-admin → 403), self-approval
   409, requester-only cancel, audit reads auth-only (401 without a token).
+  **TM-01 fail-closed pins:** an authoring evaluation **without**
+  `context.environment` → **deny** (the `has`-guarded forbid fires; assert
+  deny, not allow and not a swallowed evaluation error) — unit-level against
+  the policy text and integration-level via a call site that omits the key;
+  the `authorize` wrapper's missing-key assertion → 503 (defense-in-depth).
+- **Promotion integrity tests (TM-02/TM-04):** promotion create on a
+  non-`active` source (`draft`/`test`/`retired`) → 409 `StateConflict`, no
+  request stored; **patch source after creation → approval applies the
+  creation-time content or fails** (with the active-source pin, patching an
+  `active` source is impossible under the delivered immutability — assert
+  both the creation 409 and that the approval-time active re-check rejects a
+  source flipped to non-`active` mid-flight); approval of a source whose
+  `validTo` has passed → 409 `SourceExpired` naming the date, request stays
+  `pendingApproval`, no event.
 - **Concurrency tests** (delivered `concurrentdb` fake pattern): two
   concurrent promotion creations for one family → exactly one 201 + one 409
   `PendingPromotionExists`; rollback racing a newer promotion → one succeeds,
   the other 409 `NotMostRecentPromotion`; overlapping sweep runs → exactly one
   retirement and one event per version; apply failing mid-transaction →
-  request stays pending, target unchanged.
+  request stays pending, target unchanged; **rollback racing the expiry
+  sweep — the sweep retires the applied version (copied `valid_to` passed)
+  before the rollback runs → rollback 409 `StateConflict`, request stays
+  `promoted`, nothing changed (TM-03)**.
 - **DSQL subset check**: the ADD COLUMN / NOT VALID / VALIDATE / DROP
   CONSTRAINT / DROP TABLE / RENAME statements are exercised against the **dev
   DSQL cluster** in the cloud integration run (local Postgres accepts more
@@ -1474,9 +1557,9 @@ before any response is committed, so no partial state ever maps to an error.
    `prod > test > dev` ORDER BY pinned in › Handlers (bit-for-bit identical
    to today until the first promotion).
 9. **Error model** — full table pinned in › Error model (new 409 reasons
-   `NotYetEffective`, `SelfApprovalDisallowed`, `PendingPromotionExists`,
-   `NotPendingApproval`, `NotMostRecentPromotion`, `AlreadyRolledBack`; 405
-   `MethodNotAllowed`; delivered reasons unchanged).
+   `NotYetEffective`, `SourceExpired`, `SelfApprovalDisallowed`,
+   `PendingPromotionExists`, `NotPendingApproval`, `NotMostRecentPromotion`,
+   `AlreadyRolledBack`; 405 `MethodNotAllowed`; delivered reasons unchanged).
 
 HLD "Open Questions" section: on-demand sweep trigger — deferred (ADR-0027
 §5, tests invoke the function); audit action vocabulary — pinned (Q3);

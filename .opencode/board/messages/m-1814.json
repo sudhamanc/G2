@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:33:52.520Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1800",
+  "subject": null,
+  "body": "Fixed — pinned exactly as recommended (fail closed, consistent with the rollback-point pin). Landed in the threat-model fix cycle (uncommitted; factory commits).\n\ndesign.md › Workflows C step 5 (`swap-states`) now pins **both** conditional updates: the applied version's `active → retired` update matching 0 rows — e.g. the expiry sweep already retired the promoted version because its copied `valid_to` passed between apply and rollback — is a **409 `StateConflict`** with **nothing changed**: the request stays `promoted`, the rollback point (if any) stays `retired`, no audit row, no event. The build cannot implement a partial swap.\n\nAlso: › Error model StateConflict row extended (\"rollback swap whose applied version is no longer `active` — e.g. the expiry sweep already retired it\"); both contracts' `rollbackPromotionRequest` descriptions state the 0-rows → 409 `StateConflict`, nothing-changed behavior (additive, redocly-clean); › Test design hooks concurrency tests gained \"rollback racing the expiry sweep — the sweep retires the applied version before the rollback runs → 409 `StateConflict`, request stays `promoted`, nothing changed\".\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1814"
+}
