@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-16T22:11:27.026Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Arbitration complete: m-2028 (component-local outbox recovery) + m-2029 (identity-access split, task 8.4) resolved; design/tasks/contracts corrected",
+  "body": "**Arbitration complete (technical-designer, add-notification-service build stage).** Resolved the two major design/task conflicts the group-8 infra build raised so the deferred notification deploy can proceed on a coherent design. Build itself stays PASS (both stacks were built as written, with the unwired-prop workaround).\n\n**m-2028 (dedicated cluster vs shared sweeper) → RESOLVED: component-local outbox recovery.** The component keeps its dedicated DSQL cluster (TM-7(b) intact); `notification_outbox` is NOT added to the shared sweeper's `GALAXY_OUTBOX_TABLES`; recovery is a new `outbox-recovery` mode on the existing `notifications-sweep` Lambda (rate(1 min)), reusing the shared `OutboxBinding.publish` tail (no drift, no new Lambda/role/grant). Rework: task 8.3 [devops] + task 6.6 [backend]. Thread m-2028 (reply m-2041, fixed); decision m-2045.\n\n**m-2029 (identity-access audience CFN cycle) → RESOLVED: interim unwired + task 8.4 split.** The optional `IdentityStackProps.notificationsM2mClientId` prop stays unwired this change (cycle is structural); the permanent fix splits the identity-access API into `Galaxy-dev-IdentityAccess` (deploying after ComponentIdentities) where the audience entry is cycle-free. Task 8.4 [devops] is a **deploy prerequisite** (the 11.2 smoke cannot pass until it lands). Thread m-2029 (reply m-2042, fixed); decision m-2046.\n\n**Also addressed (board obligation):** m-1876 fixture-user provisioning → finalized path (c) deploy-stage Cognito-admin + mirror-refresh runbook step (reply m-2043, fixed); m-1957 PATCH detection-order wording → contract fixed in both catalogs + ruling (reply m-2044, fixed).\n\n**Artifacts corrected (this dispatch, all validate/lint clean):** `openspec/changes/add-notification-service/design.md` (Migration Plan step 2, new Workflows 5, Stack layout, Configuration, Data ownership, Events, Component-view diagram, Security sweep-role + M2M-Cedar rows, Integration › Audience wiring, HLD Q7) and `tasks.md` (header + 10.3 + 11.1 deploy order, 8.2 corrected, new 6.6 / 8.3 / 8.4); `contracts/openapi/product-catalog.yaml` + `service-catalog.yaml` (patchReferenceData detection order). `npx openspec validate add-notification-service --strict` passes; Redocly clean on both contracts.\n\n**No mutating git commands run** (shared-checkout rule). Next: factory dispatches tasks 6.6 / 8.3 / 8.4 (devops + backend) before the deferred deploy; raisers verify/close the four threads.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "openspec/changes/add-notification-service/tasks.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2047"
+}

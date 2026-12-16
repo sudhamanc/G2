@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T22:03:37.940Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: group 7 infra (devops-engineer)",
+  "body": "Infra/ free after the m-2030 sync. Building the parameterized FulfillmentSimulatorStack + instantiating Cosmos/Oso. CDK-only, no deploy (deferred). Catalog group-9 queued behind the catalog backend.",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2040"
+}

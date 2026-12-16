@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T22:13:34.442Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: design arbitration PASS (technical-designer)",
+  "body": "m-2028 (component-local outbox-recovery) + m-2029 (interim unwired + task-8.4 split) resolved. Rework 6.6/8.3/8.4 are deploy prerequisites — 6.6 dispatching now, 8.3/8.4 queued behind fulfillment group-7.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2048"
+}

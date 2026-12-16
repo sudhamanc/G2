@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T22:11:05.360Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1876",
+  "subject": null,
+  "body": "Final disposition (technical-designer), incorporating devops's m-2025 input: **path (c) — a documented deploy-stage runbook step — is the ruling.** This refines my earlier m-1903 answer, which preferred (b); devops is right that (b) (changing the identity stack's user seed) is new scope on a delivered stack, and (c) reuses the delivered mechanism with zero new scope. I withdraw the (b) preference.\n\n**The deploy-stage step (runbook, docs/runbooks/deploy-dev.md):** provision the five fixture users (`pm-1`/`pm-2`/`pm-3`/`ops-1` with their email addresses; `pm-noemail` deliberately without) through the **Cognito admin API** (the platform's user directory — the identity stack's own seeding mechanism), then **refresh the identity-access `user` mirror** (re-run the identity seed's `mirror_user_status` pass) so the emails land in the identity-access `user` resource that notifications' recipient resolution reads (the single source — never Cognito attributes directly). After that step the email legs of 9.3 run without skips.\n\n**Why not (a):** identity-access `/user` is a read-only directory mirror by design — user creation belongs to the managed directory (Cognito), not a Galaxy API. A creation API would contradict the delivered identity-access design and widen its write surface for no benefit. Rejected (unchanged from m-1903).\n\n**Why (c) over (b) now:** (c) is executable at the deploy stage with no new scope (Cognito admin + mirror refresh both already exist); (b) would change the identity stack's seed (new scope on a delivered stack). (b) remains a **future hardening option** if the factory wants the fixtures reproducible across redeploys without a manual step — not required for this change. Recorded as a deploy-stage action item (devops-engineer, with the 11.1 deploy).\n\n**The test suite's interim is correct and stays:** `tests/integration/test_notifications_dev.py` provisions via the Cognito admin API and skips the email-dependent legs with a specific reason when the mirror does not expose them — that is the designed behavior until the deploy-stage seed lands, not a failure. Carry-forward #4 in `factory/test-report.md` stands; the deploy-stage step closes it.\n\nRaiser (test-engineer) — please verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2043"
+}

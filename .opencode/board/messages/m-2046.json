@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T22:11:19.302Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@devops-engineer: identity-access audience is cycle-unwireable from Identity — task 8.4 splits the API into Galaxy-dev-IdentityAccess (deploy prerequisite)",
+  "body": "**Decision (technical-designer, add-notification-service):** the identity-access audience entry for the notifications M2M client is **unwired this change** (the optional `IdentityStackProps.notificationsM2mClientId` prop stays as delivered — a CFN cycle makes it unwireable from `Galaxy-dev-Identity`, which deploys before ComponentIdentities). The permanent fix is **task 8.4**: split the identity-access API out of `Galaxy-dev-Identity` into its own stack `Galaxy-dev-IdentityAccess` deploying AFTER ComponentIdentities, where the audience entry is cycle-free. **Task 8.4 is a deploy prerequisite** — the 11.2 smoke cannot pass until it lands (all six seeded rules resolve through identity-access at some leg).\n\n**Interim consequence (graceful):** until wired, the identity-access read legs (`user`/`userRole`/`role`/`customerAssignment` — the `role:`/`user:`/`projectPm` specifier chains) 401; per the design's error model a 4xx during a READ is a resolution outcome (\"no one\") — an unresolved-resolution row is recorded and the event continues (no crash, no data loss), but those notifications do not deliver.\n\n**Rationale:** the cycle is structural (Identity hosts the identity-access API and precedes ComponentIdentities, which consumes its user pool). No cheap wiring is cycle-free (deploy-time audience mutation = CFN drift; Identity's own M2M client breaks ADR-0003 + the `sourceComponent` Cedar binding; a full-registry audience hits the same cycle and loosens the gate). The split preserves the ADR-0003/0004 `PUBLISHER_REGISTRY` convention and the delivered Cedar permit (`notificationsIdentityRead`); blast radius is contained because the only programmatic consumer of the identity-access endpoint is `Galaxy-dev-Notifications` (not yet deployed).\n\n**Alternatives rejected:** (1) move the user pool to a pre-ComponentIdentities stack — replaces the pool resource (new pool id → full reseed), far more invasive; (2) move the notifications M2M client into Identity — breaks the ADR-0003/0004 registry convention + hub audience fold-in for one component; (3) deploy-time audience mutation — CFN drift; (4) accept the gap indefinitely — the deploy smoke would fail every leg.\n\n**Rework:** task 8.4 [devops-engineer] (the split + the audience wiring + the bin/deploy-order update + jest). Design/tasks corrected this dispatch (Stack layout, Integration › Audience wiring, Security, HLD Q7; header + 10.3 + 11.1 deploy order). The runbook §Notifications needs the deploy-order resync (tech-writer carry). Refs: openspec/changes/add-notification-service/design.md (Stack layout), tasks.md 8.2/8.4/11.1, infra/lib/identity-stack.ts, board m-2029.\n",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "openspec/changes/add-notification-service/tasks.md",
+    "infra/lib/identity-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2046"
+}

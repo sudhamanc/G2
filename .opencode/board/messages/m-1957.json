@@ -16,8 +16,10 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1957"
+  "id": "m-1957",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-16T22:11:10.989Z"
 }

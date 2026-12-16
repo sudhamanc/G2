@@ -1633,12 +1633,15 @@ paths:
         catch-all tokens (case-insensitive) before anything is stored: a
         reserved name is a TMF `400`, the entry unchanged.
 
-        **Detection order.** (1) key allow-list / `null` values → `400`;
-        (2) immutable `type`/`code` present → `400` (a payload-validity fault
-        in every state); (3) catch-all `name` → `400`; (4) entry lookup →
-        `404`; (5) `status` transition rules → `409`. Step (2) therefore wins
-        over step (5): a patch carrying both `code` and `status: "active"` on
-        a retired entry is a `400`.
+        **Detection order.** (1) `null` values → `400`; (2) immutable
+        `type`/`code` present → `400` (a dedicated payload-validity fault in
+        every state — it wins over the generic unknown-key rejection below,
+        so `type`/`code` always carry the immutable-key message, never the
+        generic one); (3) any other key outside the allow-list → `400`
+        (generic unknown-key message); (4) catch-all `name` → `400`;
+        (5) entry lookup → `404`; (6) `status` transition rules → `409`.
+        Step (2) therefore wins over step (6): a patch carrying both `code`
+        and `status: "active"` on a retired entry is a `400`.
 
         Requires the `order-operations` or `admin` role (Cedar
         `manageReferenceData`, fail closed). `Idempotency-Key` is optional (the

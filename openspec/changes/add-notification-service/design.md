@@ -182,8 +182,13 @@ Greenfield component — no existing behavior to migrate:
    M2M client (ADR-0003/0004 pattern; added to the hub's audience list), and
    the deploy-time hub listener registration custom resource for the seeded
    event types.
-2. Register the component's outbox table with the shared outbox sweeper
-   configuration (`GALAXY_OUTBOX_TABLES`) so announcement recovery works.
+2. Announcement recovery runs as a **component-local outbox-recovery mode** on
+   the `notifications-sweep` Lambda (a `rate(1 minute)` Scheduler rule,
+   `{"mode": "outbox-recovery"}`) — **not** the shared event-hub sweeper: the
+   component owns a dedicated DSQL cluster (› Stack layout) and the shared
+   sweeper connects only to the shared Foundation cluster, so it cannot reach
+   `notification_outbox` (board m-2028). `notification_outbox` is therefore
+   **not** added to the shared sweeper's `GALAXY_OUTBOX_TABLES`.
 3. Seed the six rules idempotently post-deploy (ensure-by-natural-key; at-risk
    seeded `enabled=false`) — the seed-rule spec scenario asserts they exist on
    a fresh deployment.
@@ -228,7 +233,7 @@ flowchart LR
 
   subgraph notif["notifications component (NEW)"]
     CONSUMER["event-consumer Lambda<br/>(SQS event handler)"]
-    SWEEP["deadline-sweep Lambda<br/>(EventBridge Scheduler)"]
+    SWEEP["sweep Lambda<br/>(deadline + retention +<br/>outbox recovery; Scheduler)"]
     API["REST API Lambda<br/>rules / notifications / ops"]
     RQ["rule-command async queue<br/>(§8.2 async entry)"]
     DSQL[("Aurora DSQL<br/>rules, notifications,<br/>delivery attempts, checkpoints,<br/>unresolved records, outbox")]
@@ -266,10 +271,10 @@ flowchart LR
   CONSUMER -- "live announcement (fail-open)" --> APPSYNC
   SWEEP -- "read open tasks with due dates" --> PMAPI
   SWEEP -- "checkpoint + notify (1 tx)" --> DSQL
+  SWEEP -- "recover unpublished<br/>outbox rows (rate 1 min)" --> DSQL
+  SWEEP -- "republish via hub publish" --> BUS
   API -- "rule CRUD, list/read/mark-read,<br/>resend, unresolved, trigger sweep" --> DSQL
   RQ --> API
-  DSQL -- "outbox rows" --> SWEEPER
-  SWEEPER -- "republish / publish" --> BUS
   APPSYNC -- "live updates" --> UI
   BUS -- "NotificationCreate/StateChangeEvent" --> UI
   API -- "OpenAPI via gateway" --> GW
@@ -364,9 +369,12 @@ sequenceDiagram
   end
 ```
 
-Hub announcements (`NotificationCreateEvent`) leave via the outbox → shared
-sweeper/publish path like every component's events, so connected UIs and any
-external listener see them without this change's consumer being in the path.
+Hub announcements (`NotificationCreateEvent`) leave via the outbox → the
+immediate post-commit HubPublisher publish (the shared `OutboxBinding` tail),
+with the **component-local outbox-recovery mode** republishing anything left
+unpublished (› Stack layout — the shared sweeper cannot reach the dedicated
+cluster), so connected UIs and any external listener see them without this
+change's consumer being in the path.
 
 **Sweep path — task due / overdue (ADR-0027):**
 
@@ -434,7 +442,9 @@ All events use the platform envelope: CloudEvents 1.0,
 `type = galaxy.<component>.<TmfEventType>`, `source = urn:galaxy:<component>`,
 `subject` = affected resource id, extensions `correlationid` (and `orderid` on
 order-scoped events). Produced events go through the transactional outbox with
-the shared sweeper as recovery.
+the **component-local outbox-recovery mode** as recovery (the shared event-hub
+sweeper cannot reach this component's dedicated DSQL cluster — › Stack layout;
+board m-2028).
 
 **Consumed (all existing producers; the service changes no contract):**
 
@@ -470,7 +480,7 @@ acked without effect (spec scenario).
 | `notification_delivery_attempt` | per-send attempts: status, error reason, operator/time on resend | by notification id |
 | `deadline_sweep_checkpoint` | `(task_id, category, due_date)` → notified-at; unique constraint is the once-per-due-date guarantee | point lookup by task; expiry/retirement for closed tasks |
 | `notification_unresolved_resolution` | operations-visible record of specifier-resolution gaps (rule, task/event ref, specifier) | list for ops diagnosis |
-| outbox rows | announcement events in the same transaction as state changes | shared outbox sweeper |
+| outbox rows | announcement events in the same transaction as state changes | **component-local outbox-recovery mode** (`notifications-sweep`, rate(1 min) — the shared sweeper cannot reach the dedicated cluster; › Stack layout) |
 | DynamoDB consumed-event table (TTL) | post-commit skip-cache dedup marker per `eventId` | read-first lookup by event id (present → ack); marker written **after** the DSQL commit succeeds, conditional `attribute_not_exists`, best-effort (TM-2 ordering) |
 
 **Read but not owned (live M2M reads, no projection — D4):** tasks (owner,
@@ -884,9 +894,11 @@ Notes:
   API-level `409`s are natural-key conflicts (rule `name`), not this.
 - **`task_due_date` is a `date`** (typed, indexable) — the sweep's UTC-day
   semantics (› Test design hooks, Q11) compare against it directly.
-- **Outbox**: `notification_outbox` joins the shared sweeper's
-  `GALAXY_OUTBOX_TABLES` registry (additive entry — the event-hub stack's
-  one-line change, Migration Plan step 2). Rows are written in the **same
+- **Outbox**: `notification_outbox` is recovered by the **component-local
+  outbox-recovery mode** (› Workflows 5), **not** the shared sweeper's
+  `GALAXY_OUTBOX_TABLES` registry — the component owns a dedicated DSQL
+  cluster the shared sweeper cannot reach (board m-2028; Migration Plan step
+  2). Rows are written in the **same
   DSQL transaction** as every notification insert and state change.
 
 **DynamoDB — consumed-event dedup (fast path):**
@@ -947,9 +959,10 @@ PONR points, compensation sagas or 1-year rollover guards to design — the
 template's durable-execution fields are explicitly N/A for every unit
 below. Reliability comes from the layered machinery instead: SQS redelivery
 (maxReceiveCount 5 → DLQ, redrive via event-hub ops), the two-layer dedup,
-the transactional outbox with the shared sweeper, and the checkpoint table
-for the sweep. What follows are the **named step procedures** each Lambda
-runs, their failure semantics, and the state machines.
+the transactional outbox with the component-local outbox-recovery mode, and
+the checkpoint table for the sweep. What follows are the **named step
+procedures** each Lambda runs, their failure semantics, and the state
+machines.
 
 **1. Event consumer (`notifications-event-consumer`, SQS ESM, batch 10,
 `ReportBatchItemFailures`).** Per message (= one hub event envelope):
@@ -1085,6 +1098,41 @@ the authorized API (the rule resource).
 age-based deletion** (retired solely by the closed-task freshness leg), so a
 12-month order never re-notifies and a future-window due-date checkpoint
 survives. No user-visible state.
+
+**5. Outbox-recovery mode** (`{"mode": "outbox-recovery"}`, a third Scheduler
+rule `rate(1 minute)` — the announcement-recovery path; board m-2028). This
+component owns a **dedicated DSQL cluster** (› Stack layout), so the shared
+event-hub sweeper (which connects only to the shared Foundation cluster)
+cannot reach `notification_outbox`; recovery is therefore component-local.
+Per run:
+
+1. `select-eligible` — `SELECT id, payload FROM notification_outbox WHERE
+   published_at IS NULL AND created_at < now() - <delay> ORDER BY created_at
+   LIMIT 100` (the delay is `GALAXY_OUTBOX_SWEEP_DELAY_SECONDS`, default 60 s
+   — the same bounded-delay shape as the shared sweeper; the cutoff is a bound
+   parameter, the table name a module constant).
+2. `republish` — for each row, build the `OutboxRow` (id + the stored envelope
+   JSON) and run the **shared `OutboxBinding.publish` tail** (the same
+   `deps.get_publisher` → HubPublisher path the consumer's post-commit publish
+   uses): publish → conditional `published_at` mark in its own transaction →
+   per-row containment (a failing row is logged + metric'd `PublishFailures`
+   and the loop continues; one bad row never stops the run). **No run lock** —
+   republish is idempotent by construction (the conditional mark; a
+   double-publish is effect-free via consumer dedupe on `eventId`), so a
+   concurrent deadline-sweep run is harmless.
+3. `finish` — emit run metrics (rows swept, republished, failures).
+
+**Documented divergence from the shared sweeper:** no quarantine — the shared
+sweeper's `event_sweep_state` bookkeeping is hub-owned and lives on the shared
+Foundation cluster, unreachable from this component's cluster. A permanently
+invalid envelope would therefore retry every minute (contained per row,
+observable via the `PublishFailures` metric the existing hub alarm watches)
+rather than quarantining after 5 attempts. Accepted at showcase scale: the
+envelopes are built by the same validated `events.py` path that the immediate
+publish already exercises, so a persistently-invalid row is a build defect,
+not steady state; the alternative (a component-local bookkeeping table) is not
+worth the infra. The immediate post-commit publish (› Workflows 1 / task 5.4)
+remains the primary path; this mode is the recovery net only.
 
 **State machines (the component's transitions):**
 
@@ -1245,19 +1293,32 @@ whose data simply says "no owner"; one failing **source** delays the whole
 event through the queue's own retry budget (≤ 5, then DLQ + redrive) — the
 HLD risk, accepted and designed.
 
-**Audience wiring (the m-1252 lesson, applied up front).** The
-notifications M2M client id must join: the **hub's** audience (automatic —
-the hub folds the whole `ComponentIdentities` `PUBLISHER_REGISTRY` list into
-`GALAXY_AUTH_AUDIENCE`, ADR-0004), and — as explicit per-caller props
-following the delivered m-1252 pattern — the **product-ordering**,
-**project-management** and **identity-access** stacks'
-`GALAXY_AUTH_AUDIENCE` (each gains a `notificationsM2mClientId` prop). For
-identity-access's admin-readable collections (`user`, `userRole`,
-`role`, `customerAssignment`), a Cedar policy grants read to the Client
-principal bound to `sourceComponent == "notifications"` (fail closed as
-usual); build verifies the delivered identity-stack's M2M authorization
-posture and follows whichever gate it enforces (audience-only vs
-audience+Cedar, matching how orchestration's reads pass today).
+**Audience wiring (the m-1252 lesson, applied up front — with one cycle
+exception).** The notifications M2M client id must join: the **hub's**
+audience (automatic — the hub folds the whole `ComponentIdentities`
+`PUBLISHER_REGISTRY` list into `GALAXY_AUTH_AUDIENCE`, ADR-0004), and — as
+explicit per-caller props following the delivered m-1252 pattern — the
+**product-ordering** and **project-management** stacks'
+`GALAXY_AUTH_AUDIENCE` (each gains a `notificationsM2mClientId` prop; both
+deploy after ComponentIdentities, so no cycle). The **identity-access**
+entry **cannot** be wired from `Galaxy-dev-Identity` that way: that stack
+hosts the identity-access API and deploys **before** ComponentIdentities
+(which consumes its user pool), so a client-id token reference would close a
+CFN stack cycle (the m-1143 lesson). **Interim:** the optional
+`notificationsM2mClientId` prop on `IdentityStackProps` stays unwired — the
+identity-access read legs (`user`/`userRole`/`role`/`customerAssignment`,
+i.e. the `role:`/`user:`/`projectPm` specifier chains below) 401 until wired,
+which the failure handling below treats as a resolution outcome ("no one") —
+an unresolved-resolution row, the event continues. **Permanent fix (task 8.4,
+a deploy prerequisite):** split the identity-access API into its own stack
+`Galaxy-dev-IdentityAccess` deploying after ComponentIdentities, where the
+audience entry is cycle-free (› Stack layout). For identity-access's
+admin-readable collections (`user`, `userRole`, `role`, `customerAssignment`),
+a Cedar policy grants read to the Client principal bound to
+`sourceComponent == "notifications"` (fail closed as usual); build verifies
+the delivered identity-stack's M2M authorization posture and follows whichever
+gate it enforces (audience-only vs audience+Cedar, matching how orchestration's
+reads pass today).
 
 **Email transport (ADR-0028).** `EmailTransport` interface with two
 implementations selected by `GALAXY_EMAIL_TRANSPORT` (fixed stack config —
@@ -1413,7 +1474,7 @@ users, tagged `project=galaxy`, `env=<env>`, `component=notifications`):**
 |---|---|
 | `notifications-api` execution | DSQL **`DbConnect` only** (TM-7: runtime handlers never hold `DbConnectAdmin` — that grant is reserved for the migrations custom-resource role); `dynamodb:GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem` on `galaxy-idempotency` (the shared gateway's exact five-verb grant — m-0928); `dynamodb:GetItem/PutItem` (conditional) on `galaxy-notifications-run-lock` (the sweep overlap guard the on-demand trigger checks); `lambda:InvokeFunction` on `notifications-sweep` only (the on-demand trigger); `secretsmanager:GetSecretValue` on the AppSync events key secret (read-only, if configured); `x-ray:WriteTrace`/`TraceSegment` + CloudWatch Logs (platform defaults) |
 | `notifications-event-consumer` execution | DSQL `DbConnect` (component cluster); `dynamodb:PutItem` (conditional) + `GetItem` on `galaxy-notifications-consumed-events` (post-commit marker write — TM-2); `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on the **three** delivery queues + their DLQs only (no `SendMessage` anywhere); the consumer publishes through `HubPublisher` (HTTPS to the hub publish endpoint with its M2M token), so it holds **no direct `events:PutEvents` grant** — the outbox sweeper owns bus publishes for recovery; `ses:SendEmail` (only when `GALAXY_EMAIL_TRANSPORT=ses` — scoped to the single verified source identity); `secretsmanager:GetSecretValue` on the AppSync key secret **and the capture API key secret** (`galaxy/dev/email-capture-simulator/api-key`, TM-1 — read-only, only when transport=capture); logs/tracing |
-| `notifications-sweep` execution | DSQL connect; `dynamodb:GetItem/PutItem` (conditional) on the run-lock table; `logs/tracing` |
+| `notifications-sweep` execution | DSQL connect (the dedicated cluster, plain `DbConnect`); `dynamodb:GetItem/PutItem` (conditional) + `DeleteItem` on the run-lock table; `secretsmanager:GetSecretValue` scoped to the notifications M2M client-secret path (the sweep's project-management task reads **and** the outbox-recovery mode's HubPublisher publish both authenticate with it — the design's earlier role table omitted this grant; recorded on board m-2028); the hub publish is via `GALAXY_HUB_PUBLISH_URL` (HTTPS + M2M bearer), so **no `events:PutEvents`**; `logs/tracing` |
 | `notifications-command-consumer` execution | DSQL connect; `dynamodb:*` five-verb grant on `galaxy-idempotency`; `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on `notifications-rule-commands` + DLQ only; `verifiedpermissions:IsAuthorized` (platform default policy endpoint); logs/tracing |
 | Deploy-time CR functions (`notifications-seed`, `notifications-listener-registration`, **and the migrations custom resource**) | Same minimal set as the API role minus `lambda:InvokeFunction`/SES/AppSync; the registration function additionally holds **no** hub secret beyond the M2M client secret reference. **The migrations CR role is the sole holder of DSQL `DbConnectAdmin`** (it runs DDL); every runtime role holds plain `DbConnect` (TM-7) |
 
@@ -1431,7 +1492,14 @@ users, tagged `project=galaxy`, `env=<env>`, `component=notifications`):**
   `customerAssignment` + project-management `projectTask`/`customerProject`
   + product-ordering `productOrder` reads (the last two follow the delivered
   audience-gate pattern; build verifies and follows each callee's actual
-  gate — m-1252 lesson).
+  gate — m-1252 lesson). **Audience caveat (board m-2029):** the
+  product-ordering and project-management audience entries are wired; the
+  **identity-access** audience entry is unwired this change (CFN cycle —
+  › Stack layout), so the identity-access read legs 401 until task 8.4 lands
+  the `Galaxy-dev-IdentityAccess` split. The Cedar permit
+  (`notificationsIdentityRead`, named-Client, `sourceComponent ==
+  "notifications"`) is delivered regardless; the gap is the audience gate in
+  front of it, not the policy.
 
 **Secrets:** the M2M client secret — Secrets Manager
 `galaxy/dev/notifications/m2m-client-secret` (written by the
@@ -1493,7 +1561,7 @@ function's env):**
 | `GALAXY_RUN_LOCK_TABLE` | ● | — | ● | — | `galaxy-notifications-run-lock` |
 | `GALAXY_SWEEP_DEFAULT_WINDOW_DAYS` | — | — | ● | — | fallback window when a `task-due` rule omits one (seed sets 3; default 3) |
 | `GALAXY_NOTIFICATION_RETENTION_DAYS` | — | — | ● | — | 180 (retention mode) |
-| `GALAXY_OUTBOX_TABLE` awareness | — | — | — | — | none: the shared sweeper discovers `notification_outbox` via its own `GALAXY_OUTBOX_TABLES` registry entry (event-hub stack, additive) |
+| `GALAXY_OUTBOX_SWEEP_DELAY_SECONDS` | — | — | ● | — | the outbox-recovery mode's bounded delay (default 60; the eligibility cutoff `created_at < now() - delay`). The recovery itself is the `rate(1 minute)` Scheduler rule `{"mode": "outbox-recovery"}` on this function — **not** the shared sweeper's `GALAXY_OUTBOX_TABLES` registry (the shared sweeper cannot reach the dedicated cluster; › Stack layout, board m-2028) |
 
 **SSM parameters:** none new — the platform keeps configuration in env +
 Secrets Manager (the repo's delivered pattern); the two secrets above are
@@ -1505,25 +1573,68 @@ deploy behind them: `GALAXY_EMAIL_TRANSPORT` (capture ↔ SES — ADR-0028's
 demo moment) and the optional AppSync pair (D7). The at-risk rule's
 disabled state is **data** (the rule row), not a flag.
 
-**Stack layout (one stack, `Galaxy-dev-Notifications`, plus two additive
-cross-stack entries):** the component stack owns DSQL (cluster + database +
-migrations CR), the DynamoDB tables, the three hub delivery queues + DLQs
-(pre-provisioned, `owner` untagged — hub-verified redrive policy, the
-orchestration m-1253/m-1259 pattern), the rule-command queue + DLQ, the
-four Lambdas + two CR functions, the HTTP API + Cognito authorizer, the
-EventBridge Scheduler rules, the M2M client (via ComponentIdentities
-`PUBLISHER_REGISTRY` — one additive entry), the seed + listener-registration
-CRs, and the `addStackDependency` edges (ComponentIdentities, EventHub for
-the hub URLs, ProductOrdering/ProjectManagement/IdentityAccess for the read
-URLs — **no cycle**: the component stack consumes their outputs, they never
-consume this stack's). Additive cross-stack entries:
-`notification_outbox` joins the event-hub sweeper's
-`GALAXY_OUTBOX_TABLES`; `notificationsM2mClientId` joins the
-product-ordering / project-management / identity-access audience props
-(m-1252 pattern); the hub audience folds it automatically via
-`PUBLISHER_REGISTRY` (ADR-0004). **Rollback:** delete the stack; the
-additive entries are harmless without it (the audience entries admit a
-token nobody uses; the outbox registry entry finds no rows).
+**Stack layout (one stack, `Galaxy-dev-Notifications`, plus additive
+cross-stack entries):** the component stack owns a **dedicated DSQL cluster**
+(cluster + database + migrations CR — the migrations CR is the sole
+`DbConnectAdmin` holder and bootstraps the custom `galaxy` database role, so
+every runtime role holds plain `DbConnect`; TM-7(b). The dedicated cluster is
+also why announcement recovery is component-local, below), the DynamoDB
+tables, the three hub delivery queues + DLQs (pre-provisioned, `owner`
+untagged — hub-verified redrive policy, the orchestration m-1253/m-1259
+pattern), the rule-command queue + DLQ, the four Lambdas + two CR functions,
+the HTTP API + Cognito authorizer, the EventBridge Scheduler rules (hourly
+deadline sweep, daily retention, **`rate(1 minute)` outbox-recovery**), the
+M2M client (via ComponentIdentities `PUBLISHER_REGISTRY` — one additive
+entry), the seed + listener-registration CRs, and the `addStackDependency`
+edges (ComponentIdentities, EventHub for the hub URLs, ProductOrdering/
+ProjectManagement/IdentityAccess for the read URLs — **no cycle**: the
+component stack consumes their outputs, they never consume this stack's).
+
+**Announcement recovery is component-local (board m-2028).** Because the
+component owns a dedicated cluster, the shared event-hub sweeper (which
+connects only to the shared Foundation cluster) cannot reach
+`notification_outbox` — so `notification_outbox` is **not** added to the
+shared sweeper's `GALAXY_OUTBOX_TABLES` (a registry entry there would find no
+table in the swept cluster and log a `TableSweepFailures` every minute).
+Recovery runs as the component-local **outbox-recovery mode** on
+`notifications-sweep` (› Workflows 5): a `rate(1 minute)` Scheduler rule
+republishes unpublished rows through the same HubPublisher path, reusing the
+shared `OutboxBinding.publish` tail (no tail drift). This keeps the dedicated
+cluster's TM-7(b) isolation intact (the alternative — moving the component
+onto the shared cluster — would force `DbConnectAdmin` on every runtime role,
+the ICA-12 posture this component's threat model deliberately improved on).
+
+**Audience wiring (the m-1252 pattern, with one cycle exception — board
+m-2029).** `notificationsM2mClientId` joins the **product-ordering** and
+**project-management** audience props (both stacks deploy after
+ComponentIdentities — no cycle), and the **hub** audience folds it
+automatically via `PUBLISHER_REGISTRY` (ADR-0004). The **identity-access**
+audience entry **cannot** be wired from `Galaxy-dev-Identity`: that stack
+hosts the identity-access API and deploys **before** ComponentIdentities
+(which consumes its user pool), so referencing the ComponentIdentities
+client-id token from it would close a CFN stack cycle (the m-1143 lesson:
+client-id-pinned references live in the consuming component's stack, never in
+Identity). **Interim (this change):** the optional `notificationsM2mClientId`
+prop on `IdentityStackProps` stays **unwired**; until it is, the
+notifications M2M client's identity-access reads (`user`/`userRole`/`role`/
+`customerAssignment` — the `role:`/`user:`/`projectPm` resolution legs) 401,
+which the design's own error model treats as a resolution outcome ("no one")
+— an unresolved-resolution row is recorded and the event continues (no crash,
+no data loss), but those notification categories do not deliver. **Permanent
+fix (task 8.4, a deploy prerequisite):** split the identity-access API out of
+`Galaxy-dev-Identity` into its own stack `Galaxy-dev-IdentityAccess` that
+deploys **after** ComponentIdentities (the user pool, Cedar store, M2M
+provisioning, migrations and seed stay in Identity); the new stack's
+`GALAXY_AUTH_AUDIENCE` carries the notifications client id (cycle-free), and
+`Galaxy-dev-Notifications` takes `identityAccessApiUrl` from it. Deploy order
+becomes `Foundation → Identity → ComponentIdentities → IdentityAccess →
+EventHub → … → Notifications`. The Cedar half (`notificationsIdentityRead`
+named-Client permit) is already delivered in the Notifications stack.
+
+**Rollback:** delete the stack; the additive entries are harmless without it
+(the audience entries admit a token nobody uses; the outbox-recovery rule
+finds no unpublished rows). The task 8.4 `Galaxy-dev-IdentityAccess` split is
+reverted by re-hosting the API in Identity if the component is torn down.
 
 ### Error model
 
@@ -1731,9 +1842,14 @@ refs are within this `## Detailed design`):
    gateway's five-verb idempotency grant — m-0928); M2M provisioning via
    the ComponentIdentities `PUBLISHER_REGISTRY` (one additive entry,
    ADR-0003/0004); the hub audience folds it automatically; the
-   product-ordering / project-management / identity-access stacks gain a
+   product-ordering / project-management stacks gain a
    `notificationsM2mClientId` audience prop (the m-1252 pattern, applied up
-   front); no VPC, no banned services, `cdk-nag` clean targets.
+   front) — the **identity-access** audience entry is cycle-unwireable from
+   `Galaxy-dev-Identity` (board m-2029) and lands with the task 8.4
+   `Galaxy-dev-IdentityAccess` split; announcement recovery is
+   component-local (the dedicated cluster is unreachable by the shared
+   sweeper — board m-2028, › Workflows 5); no VPC, no banned services,
+   `cdk-nag` clean targets.
 8. **AppSync Events** → › Integration (last paragraph) + › UI. Channel
    `/users/{userId}/notifications`; API-key auth via the shared
    `galaxy/dev/appsync/events-api-key` secret; config-optional endpoint +

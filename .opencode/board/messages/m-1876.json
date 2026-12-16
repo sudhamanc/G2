@@ -18,8 +18,10 @@
   "stage": "test",
   "severity": "major",
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1876"
+  "id": "m-1876",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-16T22:11:07.200Z"
 }
