@@ -13,8 +13,10 @@ members = [
     "galaxy-agent-tracing-example",
     "galaxy-billing-bridge",
     "galaxy-common",
+    "galaxy-cosmos-simulator",
     "galaxy-cpq-simulator",
     "galaxy-event-hub",
+    "galaxy-fulfillment-core",
     "galaxy-fulfillment-dsl",
     "galaxy-health",
     "galaxy-identity-access",
@@ -23,8 +25,10 @@ members = [
     "galaxy-inventory-simulator",
     "galaxy-inventory-sync",
     "galaxy-model-registry",
+    "galaxy-notifications",
     "galaxy-nrm-simulator",
     "galaxy-orchestration",
+    "galaxy-oso-simulator",
     "galaxy-party-account",
     "galaxy-party-simulator",
     "galaxy-product-catalog",
@@ -829,6 +833,31 @@ provides-extras = ["testing"]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
 [[package]]
+name = "galaxy-cosmos-simulator"
+version = "0.1.0"
+source = { editable = "simulators/cosmos" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "galaxy-fulfillment-core" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "galaxy-fulfillment-core", editable = "packages/fulfillment-core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+[[package]]
 name = "galaxy-cpq-simulator"
 version = "0.1.0"
 source = { editable = "simulators/cpq" }
@@ -857,6 +886,29 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[[package]]
+name = "galaxy-fulfillment-core"
+version = "0.1.0"
+source = { editable = "packages/fulfillment-core" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
 
 [[package]]
 name = "galaxy-fulfillment-dsl"
@@ -991,6 +1043,29 @@ requires-dist = [
 ]
 
 [[package]]
+name = "galaxy-notifications"
+version = "0.1.0"
+source = { editable = "services/notifications" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "psycopg" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "psycopg", specifier = ">=3.3,<4" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
+
+[[package]]
 name = "galaxy-nrm-simulator"
 version = "0.1.0"
 source = { editable = "simulators/nrm" }
@@ -1033,6 +1108,31 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "aws-durable-execution-sdk-python-testing", specifier = ">=1.5,<1.6" }]
+
+[[package]]
+name = "galaxy-oso-simulator"
+version = "0.1.0"
+source = { editable = "simulators/oso" }
+dependencies = [
+    { name = "galaxy-common" },
+    { name = "galaxy-fulfillment-core" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "moto" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "galaxy-common", editable = "packages/py-common" },
+    { name = "galaxy-fulfillment-core", editable = "packages/fulfillment-core" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", specifier = ">=5,<6" }]
 
 [[package]]
 name = "galaxy-party-account"
@@ -1182,6 +1282,7 @@ dev = [
     { name = "galaxy-common" },
     { name = "galaxy-cpq-simulator" },
     { name = "galaxy-event-hub" },
+    { name = "galaxy-fulfillment-core" },
     { name = "galaxy-fulfillment-dsl" },
     { name = "galaxy-health" },
     { name = "galaxy-identity-access" },
@@ -1210,6 +1311,7 @@ dev = [
     { name = "galaxy-common", editable = "packages/py-common" },
     { name = "galaxy-cpq-simulator", editable = "simulators/cpq" },
     { name = "galaxy-event-hub", editable = "services/event-hub" },
+    { name = "galaxy-fulfillment-core", editable = "packages/fulfillment-core" },
     { name = "galaxy-fulfillment-dsl", editable = "packages/fulfillment-dsl" },
     { name = "galaxy-health", editable = "services/health" },
     { name = "galaxy-identity-access", editable = "services/identity-access" },

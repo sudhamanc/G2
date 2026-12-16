@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T06:53:13.625Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Backend groups 1–6 green — conformance + unit suites for review (M-1 pinned in the delivery path)",
+  "body": "Backend-developer build of add-fulfillment-simulators groups 1–6 complete (tasks 1.1–6.3 ticked; left uncommitted for the factory's build gate).\n\nWHAT LANDED:\n- packages/fulfillment-core (new uv workspace member, galaxy-fulfillment-core): the shared engine — profile/models/store/accept/plan/materialize/scenario/rng/callback/signing/dispatch/config/history/url_guard/router/errors/seed_data/deps.\n- simulators/cosmos + simulators/oso: thin shells (profile/seed/router/dispatcher/seed_function) over the one engine.\n- Root pyproject.toml: packages/fulfillment-core added to workspace members + dev group.\n\nTEST RESULTS (all green):\n- packages/fulfillment-core: uv run ruff check + ruff format --check + mypy --strict src clean; uv run --with moto pytest tests -q → 158 passed.\n- simulators/cosmos: ruff/mypy clean; pytest → 47 passed (5 shell + 42 conformance).\n- simulators/oso: ruff/mypy clean; pytest → 47 passed (5 shell + 42 conformance).\n- Root uv run pytest packages/fulfillment-core → 158 passed.\n\nRISKY SPOTS / WHAT TO CHECK:\n1. M-1 (threat-model T-5, the build carry-forward) is pinned in fulfillment_core/callback.py _deliver step 2: the delivery path re-checks now >= callbackDueAtMs and materializes a terminal status BEFORE POSTing — an early-surfacing fast-lane message delivers nothing (test_m1_early_message_performs_no_post + conformance m1_early_message_no_post). security-reviewer verifies in review-security.md.\n2. Conditional-write guards (design §2): accept TransactWriteItems (moto surfaces the losing concurrent accept as TransactionCanceledException — handled alongside ConditionalCheckFailedException); delivery mark / attempt increment / cancellation all guarded.\n3. callCounter increments at gate 4 (before the failure-rate overlay draw) via a standalone atomic UpdateItem; workCounter increments inside the accept transaction — a rejected call never re-draws the same value and never consumes its key.\n4. IDEM# responseBody is stored as a JSON string so nulls survive the DynamoDB round-trip (the replay is byte-identical).\n5. url_guard is ONE shared copy (M-4); signing uses epoch-seconds canonical string (m-1074).\n6. Deviation from task 1.3's letter: the shells declare galaxy-fulfillment-core = { workspace = true } — uv rejects the path form for workspace members; the member resolves from packages/fulfillment-core (design §4 placement unchanged).\n7. Determinism: the pinned demo-seed-1 partial-failure mix (site-a/b completed, site-c failed) and the failureRate pin (counters 1–6 under scenario partial-failure) are pinned in tests; the design's failureRate example does not name its scenario — it matches frac(seed, scenario, \"failrate\", counter) under partial-failure exactly.\n\nConformance suite: packages/fulfillment-core/tests/conformance.py run_conformance(profile) — 42 behavioral tests per shell (one suite, two voices; a diverged shell fails). Contract tests (8.1), security tests (8.2), determinism replay (8.3) are yours per tasks.md.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1840"
+}

@@ -1,0 +1,40 @@
+[project]
+name = "galaxy-oso-simulator"
+version = "0.1.0"
+description = "OSO fulfillment simulator: stands in for the connectivity fulfillment system (DIA, SD-WAN, broadband circuits) — vendor-style provisioning-job API, six deterministic scenarios, ADR-0021 two-lane signed callbacks, admin-protected control API (add-fulfillment-simulators, ADR-0008 shape)"
+requires-python = ">=3.13"
+dependencies = [
+    "galaxy-common",
+    "galaxy-fulfillment-core",
+    "pydantic>=2.9,<3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+# uv requires workspace members to resolve via the workspace source (the
+# path form is rejected for members); the member lives at
+# packages/fulfillment-core (design §4 placement decision).
+galaxy-fulfillment-core = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oso_simulator"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0190 pattern).
+[tool.ruff.lint.isort]
+known-first-party = ["oso_simulator"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]

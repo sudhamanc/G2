@@ -30,3 +30,8 @@ Plan PASS: tasks.md — 31 owner-tagged verifiable tasks in 10 dependency-ordere
 - Artifacts: openspec/changes/add-fulfillment-simulators/tasks.md
 - Issues: none
 - Decision: Gate PASS. Dispatch build (backend-developer, groups 1–6).
+## 7. build · backend-developer · PASS · 2026-12-16T07:25:01Z
+Build PASS: backend groups 1-6 implemented + green. Shared packages/fulfillment-core engine (19 modules), the Cosmos + OSO thin shells, and the shared 42-test conformance suite running against both profiles (one suite, two voices). M-1 carried explicitly — the dispatcher's delivery path re-checks now >= callbackDueAtMs and materializes a terminal status before POSTing (pinned by test_m1_early_message_performs_no_post + conformance m1_early_message_no_post); security-reviewer verifies in review-security.md. 158 + 47 + 47 tests pass; ruff, ruff format and mypy --strict clean on all three packages. Deviations recorded (none CHANGES_REQUESTED): shells declare galaxy-fulfillment-core = { workspace = true } (uv rejects the path form for workspace members); failureRate pin matches the pinned derivation under partial-failure; callCounter increments at gate 4, workCounter inside the accept transaction; IDEM# responseBody stored as a JSON string so nulls survive the DynamoDB round-trip.
+- Artifacts: packages/fulfillment-core,simulators/cosmos,simulators/oso
+- Issues: none
+- Decision: Gate PASS. Advance to TEST (test-engineer, group 8). The devops build (group 7) + deploy (group 9) follow before the deploy-gated tests + docs.

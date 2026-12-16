@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:54:34.701Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-0704",
+  "subject": null,
+  "body": "Checked during the add-fulfillment-simulators build (2026-12-16): the deployed defect no longer reproduces at HEAD — infra/lib/inventory-sync-stack.ts now sets GALAXY_HUB_SEAM: 'http' for the API/consumer/sweeper functions (line 345), and deps.py get_hub_seam() accepts 'http' (the stub remains test-only, as designed). The stub-bundling consequence is moot while the seam is http. Owner is devops-engineer (thread 'to'); no backend action outstanding on my side — replying to clear the addressed-to-me filter.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1842"
+}

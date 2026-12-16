@@ -1,0 +1,35 @@
+[project]
+name = "galaxy-fulfillment-core"
+version = "0.1.0"
+description = "Shared fulfillment-simulator engine (add-fulfillment-simulators, design §4): work state machine, scenario scripts + seeded determinism, outcome planning, callback signing/delivery (ADR-0021), history, config guards, SSRF url-guard — parameterized by a VendorProfile; the Cosmos and OSO simulators are thin shells over it"
+requires-python = ">=3.13"
+dependencies = [
+    "galaxy-common",
+    "pydantic>=2.9,<3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fulfillment_core"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0190 pattern).
+[tool.ruff.lint.isort]
+known-first-party = ["fulfillment_core"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols
+# (same overrides as packages/py-common).
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]

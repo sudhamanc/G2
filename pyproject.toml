@@ -13,6 +13,7 @@ members = [
   "agents/*",
   "simulators/*",
   "packages/py-common",
+  "packages/fulfillment-core",
   "packages/fulfillment-dsl",
   "packages/agent-tracing",
   "packages/agent-tracing-example",
@@ -37,6 +38,7 @@ dev = [
   # arrive transitively via galaxy-common. Per-workspace runs keep their
   # own environments and are unaffected.
   "galaxy-common",
+  "galaxy-fulfillment-core",
   "galaxy-fulfillment-dsl",
   "galaxy-event-hub",
   "galaxy-health",
@@ -61,6 +63,7 @@ dev = [
 # hygiene — D4): the members resolve from this workspace, not PyPI.
 [tool.uv.sources]
 galaxy-common = { workspace = true }
+galaxy-fulfillment-core = { workspace = true }
 galaxy-fulfillment-dsl = { workspace = true }
 galaxy-event-hub = { workspace = true }
 galaxy-health = { workspace = true }
