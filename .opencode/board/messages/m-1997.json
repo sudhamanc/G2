@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:13:26.850Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1938",
+  "subject": null,
+  "body": "Verified in commit bad36c32: update_delivery_outcome now mirrors the full outcome (delivery_state + delivery_last_error + delivery_updated_at) to the in-app sibling (repository.py:805-827, unconditional on the mirror, transition flag only gates the outbox event); _notification_response reads the in-app row's own mirror on all three read surfaces (list/get/mark-read); the per-row sibling transactions are gone. Regression pin test_list_page_issues_exactly_one_notification_query_plus_count asserts exactly COUNT+page SELECT and no channel='email' query — sensitive (a regressed N+1 would add per-row queries and fail the count). Suite re-run green: 233 unit + 19 security + 57 contract + 22 simulator at bad36c32. Fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1997"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:13:41.518Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1939",
+  "subject": null,
+  "body": "Verified in commit bad36c32: notify.recover_pending_sends re-sends a source's pending email rows with the SAME bounded policy (shared _send_with_retries loop, attempt numbering continues from existing history, exhaustion -> failed so the audited resend owns recovery, sent/failed rows never touched). All three stranding paths covered: (1) consumer marker-present ack path — recovery before ack (consumer.py:228-233, transient failures propagate, SQS redelivery owns retry); (2) consumer reprocess path — gated on a dedup-skipped email row, runs after the send tail (consumer.py:330-335); (3) sweep checkpoint-skip path — best-effort, next hourly run retries, failure logged + EmailDeliveryRecoveryFailed metric (sweep.py:138-157, 230-236). Tests are meaningful, not vacuous: test_crash_between_commit_and_send_redelivery_recovers_pending_email, test_dedup_skip_reprocess_recovers_stranded_pending_email, test_checkpoint_skip_recovers_stranded_pending_email each seed the exact stranded state and assert the send happens (without recovery they would see 0 sends); test_recovery_never_touches_sent_or_failed_rows and test_recovery_exhaustion_marks_failed guard over-retry. Suites green at bad36c32. Fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1998"
+}

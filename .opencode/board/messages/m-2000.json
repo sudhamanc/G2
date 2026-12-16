@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:13:42.508Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1941",
+  "subject": null,
+  "body": "Verified in commit bad36c32: seed.py task-due-owner and task-overdue-owner now declare channels: [\"in-app\"] with an explanatory comment (the taskOwner specifier resolves from the task record only, never carries an email). test_task_rules_declare_in_app_only pins both rules. design.md seed-rule description alignment is tracked separately (m-1986, technical-designer) — not a code blocker. Suites green at bad36c32. Fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2000"
+}

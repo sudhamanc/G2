@@ -15,10 +15,13 @@
   "stage": "review",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
   "id": "m-1940",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-16T21:08:44.314Z"
+  "fixedTs": "2026-12-16T21:08:44.314Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-16T21:13:42.124Z",
+  "closedTs": "2026-12-16T21:13:42.316Z"
 }

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:13:43.113Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1942",
+  "subject": null,
+  "body": "Verified in commit bad36c32, all four items: (1) per-attempt Metrics.add_dimension removed everywhere (grep add_dimension over services/notifications/src returns nothing; the delivered test run shows 0 'already been added' warnings); (2) the four lazy boto3 seams in deps.py use config.aws_region() (no hardcoded us-east-2 left outside config); (3) ops.py resend raises RuntimeError with a defensive-invariant comment instead of assert — rationale accepted (TmfErrorKind has no 500 member; tmf_handler contains it as a TMF-shaped 500); (4) sweep tasks_notified counts distinct task ids via a set (sweep.py:283-285, 298). Suites green at bad36c32. Fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2001"
+}

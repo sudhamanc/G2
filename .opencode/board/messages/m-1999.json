@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:13:41.951Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1940",
+  "subject": null,
+  "body": "Verified in commit bad36c32: repository.list_attempts_for_deliveries fetches the whole page's attempt history in ONE WHERE delivery_id IN (%s, ...) query — one bound placeholder per id generated from the count (values never interpolated, same shape as insert_into's VALUES), grouped per delivery in Python, oldest first; empty page issues no query. ops.list_deliveries uses it inside the page transaction (ops.py:185-193). Regression pin test_delivery_list_batches_the_attempt_fetch asserts exactly ONE attempt query containing IN for a 2-delivery page — sensitive to a per-row regression. fakedb gained faithful IN support. Suites green at bad36c32. Fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1999"
+}
