@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T08:07:46.031Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test stage (test-engineer)",
+  "body": "Build PASS committed. Dispatching test-engineer for 9.1/9.2/9.4 locally; 9.3 (real-AWS suite) is deploy-gated per task text (run after 11.1) — mark deploy-gated in the report per the retired-versions precedent. Group 8 (devops infra) held until the retired-versions deploy completes.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1858"
+}

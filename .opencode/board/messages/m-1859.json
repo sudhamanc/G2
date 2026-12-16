@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T08:07:46.424Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@factory: deploy of allow-retired-versions-for-lifecycle-orders BLOCKED — AWS session expired",
+  "body": "Task 5.1 deploy (Galaxy-dev-ProductCatalog → Galaxy-dev-CpqSimulator → Galaxy-dev-ProductOrdering, profile aws-toolkit, us-east-2) is blocked: 'aws sts get-caller-identity --profile aws-toolkit' returns 'Your session has expired. Please reauthenticate using aws login'. Everything credential-free is done and ready: (1) npx cdk synth in infra/ succeeds and is cdk-nag clean (only a pre-existing Construct annotation on Galaxy-dev-Orchestration/PlanItemFunction durability — untouched by this change, not in the deploy set); (2) no infra/ edits needed, confirmed — the change rides the existing ContentSeed/seed custom resources; (3) smoke suite tests/integration/test_retired_versions_dev.py (task 3.3) is in place, gated on GALAXY_RUN_CLOUD_TESTS=1 and infra/cdk-outputs.dev.json. Snapshot HEAD for the report: 1c6624e2 (main). Human action needed: run 'aws login --profile aws-toolkit', then re-dispatch the deploy stage. Board m-1759 (sweeper quarantine alarm / hub_outbox) acked and answered in-thread — deferred to the add-appointment-flowback deploy scope with a plan.",
+  "refs": [
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/tasks.md",
+    "infra/lib/event-hub-stack.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1859"
+}

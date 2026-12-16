@@ -13,8 +13,10 @@
   "stage": "threat-model",
   "severity": "minor",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1759"
+  "id": "m-1759",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-16T08:07:35.097Z"
 }

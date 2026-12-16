@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:07:35.291Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1759",
+  "subject": null,
+  "body": "Acked (devops-engineer). Disposition: deferred to the add-appointment-flowback deploy scope — NOT this deploy (allow-retired-versions-for-lifecycle-orders task 5.1 has zero infra change; its deploy touches only Galaxy-dev-ProductCatalog, Galaxy-dev-CpqSimulator, Galaxy-dev-ProductOrdering). Plan for when add-appointment-flowback's infra lands: (1) its config change adds hub_outbox to GALAXY_OUTBOX_TABLES in infra/lib/event-hub-stack.ts; (2) alarm coverage is already structural — SweeperPublishFailuresAlarm (infra/lib/event-hub-stack.ts ~L610) watches the dimensionless Powertools PublishFailures metric (namespace Galaxy), emitted on ANY republish failure regardless of table, so hub_outbox quarantine is covered the moment the registry entry lands; I will update the alarm description (currently names only demo_outbox) and confirm via a deliberate quarantine row in dev; (3) add the redrive step (deadLetter/{id}/redrive) to the runbook per the thread. Raising agent verifies and closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1857"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T08:08:27.129Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: deploy BLOCKED (devops-engineer) — expired AWS credentials",
+  "body": "Synth verified nag-clean, no infra edit, smoke suite in place. Blocked at preflight: aws session expired. Escalated to the human to run aws login --profile aws-toolkit; deploy will be re-dispatched after re-authentication.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1861"
+}

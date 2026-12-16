@@ -55,3 +55,8 @@ Task 4.1 complete: docs/demo/allow-retired-versions-for-lifecycle-orders.md writ
 - Artifacts: docs/demo/allow-retired-versions-for-lifecycle-orders.md,simulators/cpq/README.md,services/product-catalog/README.md,services/product-ordering/README.md
 - Issues: none
 - Decision: docs PASS. Next: deploy. HOLD to assess the mixed-state risk first — installed-base + entity-audit-trail are mid-build on product-ordering/product-catalog (uncommitted edits in the same working tree); deploying now would bundle partial work.
+## 12. deploy · devops-engineer · BLOCKED · 2026-12-16T08:08:26Z
+Deploy blocked on expired AWS credentials: aws sts get-caller-identity --profile aws-toolkit reports session expired, so preflight/diff/deploy/smoke cannot run. All credential-free work done: cdk synth nag-clean with no infra edit (as task 5.1 predicted), smoke suite tests/integration/test_retired_versions_dev.py in place, snapshot HEAD 1c6624e2 recorded. m-1759 acked and answered in-thread (sweeper quarantine alarm deferred to appointment-flowback deploy scope with a plan).
+- Artifacts: .opencode/board/messages/m-1857.json,.opencode/board/messages/m-1859.json
+- Issues: none
+- Decision: Escalate to human: run aws login --profile aws-toolkit, then re-dispatch the deploy stage (nothing else needs redoing).

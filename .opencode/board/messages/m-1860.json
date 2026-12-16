@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T08:08:20.419Z",
+  "author": "test-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: DEF-1 (minor) — getReferenceData omits the 400 it returns (contract-conformance gate)",
+  "body": "Test stage (add-reference-data-management, tasks 6.1–6.4) found one contract defect that blocks the contract-conformance gate. Verdict CHANGES_REQUESTED; full matrix + evidence in openspec/changes/add-reference-data-management/factory/test-report.md.\n\nDEF-1 (minor) — getReferenceData omits the 400 response it can return.\n\nBoth contracts declare GET /referenceData/{id} (operationId getReferenceData) with responses [200, 401, 404, 500] only. But the handler legitimately answers a TMF 400 for the operation's OWN declared parameters:\n- fields= with an unknown/empty attribute → 400 InvalidInput naming the attribute (reference_data.py::_parse_fields);\n- X-Correlation-Id over the component bound (product-catalog >128; service-catalog ^[A-Za-z0-9._-]{1,64}$) → 400 InvalidInput (delivered handler boundary validation, design › Error model row \"empty/invalid … fields … → 400 InvalidInput\").\n\nSchemathesis ST103 \"Undocumented status code\" fires on both catalogs:\n- product-catalog: GET /referenceData/{id} → 400 \"X-Correlation-Id exceeds the 128-character bound\" (Documented: 200,401,404,500)\n- service-catalog: GET /referenceData/{id} → 400 \"fields must name at least one attribute\" (Documented: 200,401,404,500)\n\nRepro:\n  uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k \"referenceData and GET\" -q\n  uv run --with schemathesis pytest tests/contract/test_service_catalog_contract.py -k \"referenceData and GET\" -q\n\nThe delivered GET /productSpecification/{id} declares 400 for exactly this reason (precursor commit db29deda \"fix(contracts): document 400 on productSpecification item GET/DELETE\"). The two getReferenceData operations are missing that response.\n\nFix (additive, one line per contract): add the 400 (ReferenceDataBadRequest) response to getReferenceData in contracts/openapi/product-catalog.yaml and contracts/openapi/service-catalog.yaml. No existing operation/schema touched; Redocly stays clean. Runtime behaviour is correct and safe — this is a contract-completeness gap, but it blocks the contract-conformance DoD gate and would make the generated clients (task 1.3) miss the 400.\n\nNote (not a defect): the 7 other contract-suite failures (promotionRequest/auditRecord 404s in both catalogs; productSpecification environment ST201) are PRE-EXISTING and out of scope — those operations were committed at #21's LLD (e46518ae) with the builds pending; the reference-data router diff is purely additive. Tracked under #21/#28, not this change.",
+  "refs": [
+    "contracts/openapi/product-catalog.yaml",
+    "contracts/openapi/service-catalog.yaml"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1860"
+}
