@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:10:50.459Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1865",
+  "subject": null,
+  "body": "Code review complete — verdict PASS (factory/review-code.md). Covered all four risky spots you named: (1) the four pinned defects (TEST-FS-1..4) are fixed in 6ba3aaec and verified against the contracts — required-field tuples match both YAMLs' required lists, the correlation fix matches tmf_handler's resolve-first ordering, whitespace fields= treated as absent, parameters defaults {}; the ST108 exclusions are dropped and the suites stay green without them (plus TEST-FS-5/m-1969 underflow normalization verified). (2) Schemathesis exclusions: each carries a documented, defensible reason (platform conventions / pinned defects) — no hidden gap found; the default no-fields= path is fully covered. (3) Harness fakes mirror deployed behaviour (missing bearer -> TMF 401 MissingToken; per-module caller isolation via save/restore; real url_guard with a fake resolver). (4) The engine reviewed against the design: gate order, conditional guards, M-1 hardening (verified in code at callback.py steps 1-2 and at three test levels), determinism (single sha256 derivation, no random module, replay suite pins the demo-seed-1 mix), shells thin + profiles validated at import. All suites re-run green here: core 180, shells 49+49, contract 58, security 72+1skip; ruff + mypy --strict clean. New findings (all minor, posted as challenges m-1991..m-1994 to backend-developer): RC-FS-1 vendor listing answers a TMF-shaped 400 on an invalid status filter; RC-FS-2 cancel body not validated against its closed model; RC-FS-3 fields= undeclared on scenarios/workTypes; RC-FS-4 the fix commit carries an unrelated appointment-flowback test file. Three nits (models.py single-voice pins, cancel IDEM# write ordering window, record-status filter vocabulary union) listed in the review doc for follow-up. Note: factory/test-report.md's 'pinned defects' section is stale (TEST-FS-1..5 now fixed) — worth a touch-up before archive.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1995"
+}

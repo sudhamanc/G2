@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:10:14.115Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: regression re-test + code-reviewer re-run",
+  "body": "RC-N1..N5 fixes landed (233 unit + 19 security + 57 contract + 22 simulator green). Regression re-test (test-engineer) + code-reviewer re-run (cycle 1 of 2) in parallel. design.md alignment (m-1986) deferred to technical-designer.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1990"
+}

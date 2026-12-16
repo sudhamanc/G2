@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:11:11.741Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code review PASS (code-reviewer)",
+  "body": "Faithful build, M-1 verified, all suites green. Four minor + 3 nits (none blocking). Review gate satisfied. Advance to docs.",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1996"
+}

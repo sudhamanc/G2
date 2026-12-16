@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T21:10:39.656Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-FS-1 — vendor listing answers a TMF-shaped 400 on the vendor surface (invalid status filter)",
+  "body": "router.py::_list (vendor GET /v1/workOrders and GET /v1/provisioningJobs) validates the status filter with _query_enum, which raises TmfApiError — so ?status=bogus answers 400 with the TMF Error body {\"code\":\"400\",\"reason\":\"InvalidInput\",...} (reproduced against the built router). Both contracts declare VendorBadRequest ({error:{code,reason}}) for that operation's 400, and design §17 is explicit the vendor surface is deliberately not TMF-shaped. offset/limit correctly use the vendor-shaped _int_param; only the enum check leaks. Schemathesis cannot catch it (enum-typed parameter + ST201 exclusion). Fix: a vendor-shaped enum check in _list (VendorApiError.invalid_request), pinned by an explicit contract test. Full detail: openspec/changes/add-fulfillment-simulators/factory/review-code.md §RC-FS-1.",
+  "refs": [
+    "packages/fulfillment-core/src/fulfillment_core/router.py:286"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "review",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1991"
+}

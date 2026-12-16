@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T21:10:45.161Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-FS-3 — fields= accepted on scenarios/workTypes but undeclared in both contracts",
+  "body": "The router passes fields= to list_scenarios, list_worktypes and get_worktype (and can raise a TMF 400 for an unknown attribute), but neither contracts/openapi/simulators/{cosmos,oso}.yaml declares a fields parameter on those three operations — only GET /config and GET /workRecords declare it. Design §1 intended allow-lists for workTypes/scenarios. An undeclared parameter with an undeclared 400 response is contract/description drift against the live-system-replacement promise. Fix: declare the fields parameter (and its allow-list) on the three operations in both contracts, or drop the acceptance from the handlers. Detail: factory/review-code.md §RC-FS-3.",
+  "refs": [
+    "contracts/openapi/simulators/cosmos.yaml"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "review",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1993"
+}

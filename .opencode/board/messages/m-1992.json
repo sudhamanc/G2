@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T21:10:44.988Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-FS-2 — cancellation body not validated against its closed model (unknown keys silently accepted)",
+  "body": "Both contracts declare the cancellation request closed (additionalProperties: false) and models.py defines WorkCancellationRequest — but accept.py::cancel_work_order only reads the ref field off the raw dict: unknown keys (and a wrong-typed workOrderId) are silently accepted instead of a vendor 400. The accept path validates its closed WorkRequest model; the cancel path does not — the T-14 closed-body guarantee holds on one vendor command but not the other. Fix: validate the cancel body with a profile-parameterized closed model (the ref field differs per voice — workOrderId vs provisioningJobId — see also RC-FS-5). Detail: factory/review-code.md §RC-FS-2.",
+  "refs": [
+    "packages/fulfillment-core/src/fulfillment_core/accept.py:516"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "review",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1992"
+}
