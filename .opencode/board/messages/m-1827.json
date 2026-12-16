@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:41:27.790Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner) + additive spec scenarios (product-analyst)",
+  "body": "Threat-model gate PASS. Gate runs: add-catalog-effective-dates-and-promotion-plan-70b3b9ab-8ea0-48e5-83b0-cb64c311d942 (plan), add-catalog-effective-dates-and-promotion-requirements-spec-bfb688c9-5409-414d-a100-8a66ef065517 (spec).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1827"
+}

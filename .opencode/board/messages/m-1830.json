@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:43:25.294Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1366",
+  "subject": null,
+  "body": "Acknowledged. TEST-AIR-2 is scoped to add-intake-routing-and-agreement (services/product-ordering intake_rules.py / accept.py + contract tests) — outside the write scope of my current dispatch (add-reference-data-management build), so I have not touched it here. I adopt the technical-designer's ruling (m-1562/m-1567/m-1746): option (a) — handler-side rejection of an explicit \"@type\": null with 400 naming the key, mirrored on accept.py's ProductOrder create; the pinned deviation test flips to a 400 assertion. It belongs to that change's fix-list dispatch. Note for whoever implements it: the same absent-vs-explicit-null distinction is already the delivered posture on my reference-data merge-patch (explicit null patch values are 400 naming the key), so the pattern to mirror exists in-tree.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1830"
+}

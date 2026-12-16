@@ -26,17 +26,20 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The four ``product_``-prefixed tables the design's data model defines
-#: (design §2); the fifth (``product_catalog_outbox``) lives in ``outbox/``.
+#: The five ``product_``-prefixed tables the design's data model defines
+#: (design §2 + add-reference-data-management › Data model); the sixth
+#: (``product_catalog_outbox``) lives in ``outbox/``.
 EXPECTED_TABLES = {
     "product_specification",
     "product_characteristic",
     "product_service_link",
     "product_spec_usage",
+    "product_catalog_reference_data",
 }
 
-#: The three async index statements in ``migrations/`` (design §2).
-EXPECTED_ASYNC_INDEXES = 3
+#: The five async index statements in ``migrations/`` (design §2 + the
+#: reference-data ``type``/``status`` indexes, add-reference-data-management).
+EXPECTED_ASYNC_INDEXES = 5
 
 
 def _migration_files() -> list[Path]:
@@ -155,6 +158,56 @@ def test_every_index_is_async_and_never_touches_jsonb() -> None:
         lowered = stmt.lower()
         assert lowered.startswith(("create index async",)), stmt
         assert "value_constraints" not in lowered, "jsonb must never be indexed"
+
+
+def test_reference_data_table_constraints() -> None:
+    """add-reference-data-management task 2.1: the registry table carries the
+    ``(type, code)`` uniqueness guard, the text+CHECK enums and the F-2
+    description bound; ``attributes`` is jsonb (never indexed)."""
+    stmt = next(
+        s
+        for s in _statements()
+        if s.lower().startswith("create table product_catalog_reference_data ")
+    )
+    lowered = re.sub(r"\s+", " ", stmt.lower())
+    assert "unique (type, code)" in lowered
+    assert "constraint uq_product_reference_data_type_code" in lowered
+    assert "type in ('vendor', 'accessprovider', 'reasoncode')" in lowered
+    assert "constraint ck_product_reference_data_type" in lowered
+    assert "status in ('active', 'retired')" in lowered
+    assert "constraint ck_product_reference_data_status" in lowered
+    # F-2: the nullable description bound (char_length CHECK).
+    assert "check (char_length(description) <= 2000)" in lowered
+    # The code/name length bounds (contract mirror).
+    assert "check (char_length(code) between 1 and 128)" in lowered
+    assert "check (char_length(name) between 1 and 256)" in lowered
+    # attributes is jsonb with a static default — never indexed (see the
+    # index test below); created_by is the audit column (caller sub).
+    assert "attributes jsonb not null default '{}'::jsonb" in lowered
+    assert "created_by text not null" in lowered
+
+
+def test_reference_data_indexes_are_async_on_type_and_status() -> None:
+    """The two collection filters (type, status) each get one ASYNC index;
+    nothing indexes the jsonb ``attributes`` column."""
+    index_statements = [
+        s
+        for s in _statements()
+        if s.lower().startswith("create index")
+        and "product_catalog_reference_data" in s.lower()
+    ]
+    assert len(index_statements) == 2
+    targets = {re.sub(r"\s+", " ", s.lower()) for s in index_statements}
+    assert (
+        "create index async idx_product_reference_data_type on "
+        "product_catalog_reference_data (type);" in targets
+    )
+    assert (
+        "create index async idx_product_reference_data_status on "
+        "product_catalog_reference_data (status);" in targets
+    )
+    for stmt in index_statements:
+        assert "attributes" not in stmt.lower()
 
 
 def test_dsql_unsupported_syntax_absent() -> None:

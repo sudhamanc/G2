@@ -2,11 +2,15 @@
 
 Exactly one event per lifecycle transition (a rule activation that retires its
 predecessor emits two, **predecessor first**); none for create, attach/detach, a
-dry run or a rejected change. The outbox row is written **inside the same DSQL
-transaction** as the state change (through the sink the services call), and each
-row is published right after commit through the hub boundary (ADR-0001) with the
-dedicated M2M token; the sweeper republishes anything left unpublished
-(at-least-once — consumers dedupe on ``eventId``).
+dry run or a rejected change. Since add-reference-data-management, the
+reference registry follows the same rule with its own semantics: exactly one
+event per successful reference-data create/retirement
+(:func:`write_reference_data_event` / :func:`publish_reference_data_event`),
+none for content edits or rejections. The outbox row is written **inside the
+same DSQL transaction** as the state change (through the sink the services
+call), and each row is published right after commit through the hub boundary
+(ADR-0001) with the dedicated M2M token; the sweeper republishes anything left
+unpublished (at-least-once — consumers dedupe on ``eventId``).
 
 Envelope invariants (``contracts/asyncapi/service-catalog.yaml``): ``type`` =
 ``galaxy.service-catalog.<Event>``, ``source`` = ``urn:galaxy:service-catalog``,
@@ -37,6 +41,7 @@ from galaxy_common.observability import (
     setup_observability,
 )
 
+from service_catalog import deps
 from service_catalog import repository as repo
 from service_catalog.common import Doc
 
@@ -45,8 +50,11 @@ __all__ = [
     "OUTBOX_TABLE",
     "OutboxSink",
     "pattern_event",
+    "publish_reference_data_event",
+    "reference_data_event",
     "rule_event",
     "spec_event",
+    "write_reference_data_event",
 ]
 
 _observability = setup_observability()
@@ -111,6 +119,108 @@ def pattern_event(pattern: Doc) -> EventSpec:
         },
         order_id=None,
     )
+
+
+def reference_data_event(entry: Doc) -> EventSpec:
+    """``ReferenceDataStateChangeEvent`` (add-reference-data-management).
+
+    Published exactly once per successful reference-data create (status
+    ``active``) and retirement (status ``retired``); content edits and every
+    rejection publish nothing. ``order_id`` is ``None`` — a non-order event,
+    so the ``orderid`` extension is omitted.
+    """
+    return EventSpec(
+        component=COMPONENT,
+        event_type="ReferenceDataStateChangeEvent",
+        subject=entry["id"],
+        event={
+            "referenceData": {
+                "id": entry["id"],
+                "type": entry["type"],
+                "code": entry["code"],
+                "name": entry["name"],
+                "status": entry["status"],
+            }
+        },
+        order_id=None,
+    )
+
+
+def write_reference_data_event(
+    conn: Executor,
+    *,
+    entry_id: str,
+    type_: str,
+    code: str,
+    name: str,
+    status: str,
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the reference-data outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit.
+    """
+    spec = reference_data_event(
+        {
+            "id": entry_id,
+            "type": type_,
+            "code": code,
+            "name": name,
+            "status": status,
+        }
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def publish_reference_data_event(row: OutboxRow) -> None:
+    """Publish the committed reference-data row after the transaction; never
+    raises.
+
+    On success the row is marked published with a conditional
+    ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
+    effect-free). On ``HubPublishError`` — or a marking failure — the row stays
+    unpublished and the hub sweeper recovers it; the API response is unaffected
+    (the change already committed).
+    """
+    publisher = deps.get_publisher()
+    if publisher is None:
+        _logger.warning(
+            "no hub publisher configured; the sweeper will publish",
+            extra={"eventId": row.id},
+        )
+        return
+    try:
+        publisher.publish(row.envelope)
+    except HubPublishError as exc:
+        _logger.warning(
+            "hub publish failed; the outbox sweeper will recover the row",
+            extra={"eventId": row.id, "status": exc.status},
+        )
+        _metrics.add_metric("PublishFailures", "Count", 1)
+        return
+    except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
+        _logger.warning(
+            "hub publish errored; the outbox sweeper will recover the row",
+            extra={"eventId": row.id, "error_type": type(exc).__name__},
+        )
+        _metrics.add_metric("PublishFailures", "Count", 1)
+        return
+
+    try:
+        db.transaction(
+            lambda conn: repo.mark_outbox_published(conn, row.id),
+            provider=deps.get_provider(),
+        )
+    except Exception as exc:  # noqa: BLE001 — marking is best-effort
+        _logger.warning(
+            "outbox publish marking failed; the sweeper will republish "
+            "(consumers dedupe on eventId)",
+            extra={"eventId": row.id, "error_type": type(exc).__name__},
+        )
 
 
 class OutboxSink:

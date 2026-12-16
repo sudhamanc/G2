@@ -20,6 +20,10 @@ os.environ.setdefault(
 )
 os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-product-catalog-m2m")
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-test")
+# The handler factory emits HandlerInvocation on every request; once a metric
+# reaches Powertools' MAX_METRICS values the buffered set is serialized, which
+# requires a namespace (the service-catalog suite sets it the same way).
+os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-product-catalog-test")
 
 from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller

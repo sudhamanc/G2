@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:45:04.127Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1799",
+  "subject": null,
+  "body": "Spec scenarios added (additive, both deltas). product-catalog/spec.md and service-catalog/spec.md each gain ADDED requirement 'Only active source versions are promotable': creation on a draft/test/retired source -> 409 StateConflict naming the source state, no request stored; approval re-checks the source is still active -> 409 StateConflict, request stays pendingApproval, no version created, no event. Two scenarios per file (creation refusal; approval re-check after mid-flight retirement). Existing requirements/scenarios untouched; npx openspec validate --strict passes. Design/contracts (m-1813) already built for this; no design change results.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1831"
+}

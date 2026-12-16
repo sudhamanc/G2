@@ -26,7 +26,15 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: The jsonb columns of this schema. psycopg deserializes jsonb to Python
 #: objects on read, so the fake parses the JSON string on write — a SELECT then
 #: returns a dict, exactly as the real DSQL connector does.
-_JSONB_COLUMNS = frozenset({"value_constraints", "payload"})
+_JSONB_COLUMNS = frozenset({"value_constraints", "payload", "attributes"})
+
+#: The UNIQUE constraints the DDL declares (table → column tuple). The fake
+#: enforces them on INSERT with a real ``psycopg.errors.UniqueViolation``
+#: (SQLSTATE 23505), so the race-safe duplicate path is exercised end to end
+#: (add-reference-data-management: ``UNIQUE (type, code)``).
+_UNIQUE_CONSTRAINTS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "product_catalog_reference_data": (("type", "code"),),
+}
 
 _INSERT_RE = re.compile(
     r"INSERT INTO (?P<table>\w+)\s*\((?P<cols>[^)]*)\)\s*VALUES\s*\((?P<ph>[^)]*)\)",
@@ -57,11 +65,12 @@ _DELETE_RE = re.compile(
     r"DELETE\s+FROM\s+(?P<table>\w+)\s+WHERE\s+(?P<wcol>\w+)\s*=\s*%s\s*$",
     re.IGNORECASE | re.DOTALL,
 )
-#: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``), ``col = ANY(%s)``
-#: or ``col IS [NOT] NULL``. Conditions are joined with AND by the callers; the
-#: fake applies them in order.
+#: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``), ``col = ANY(%s)``,
+#: ``col op 'literal'`` (a fixed literal such as the retirement guard's
+#: ``status = 'active'``) or ``col IS [NOT] NULL``. Conditions are joined with
+#: AND by the callers; the fake applies them in order.
 _WHERE_COND_RE = re.compile(
-    r"(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s)"
+    r"(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s|'(?P<lit>[^']*)')"
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
@@ -120,6 +129,12 @@ def _apply_where(
                 rows = [row for row in rows if row.get(col) is not None]
             continue
         op = match.group("op")
+        if match.group("lit") is not None:
+            # A fixed literal (e.g. the retirement guard's status = 'active')
+            # — consumes no parameter.
+            literal = match.group("lit")
+            rows = [row for row in rows if _compare(row.get(col), op, literal)]
+            continue
         value = params[idx]
         idx += 1
         if re.search(r"ANY", rhs, re.IGNORECASE):
@@ -144,10 +159,11 @@ def _parse_literal(expr: str) -> Any:
 
 
 class _Result:
-    """psycopg-cursor stand-in: only ``fetchall()`` is used."""
+    """psycopg-cursor stand-in: ``fetchall()`` and ``rowcount`` are used."""
 
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+    def __init__(self, rows: list[tuple[Any, ...]], rowcount: int = 0) -> None:
         self._rows = rows
+        self.rowcount = rowcount
 
     def fetchall(self) -> list[tuple[Any, ...]]:
         return self._rows
@@ -251,6 +267,21 @@ class FakeDSQL:
                 for existing_row in existing
             ):
                 return _Result([])
+        # Enforce the DDL's UNIQUE constraints (SQLSTATE 23505) — the
+        # concurrency guard for creation is the constraint itself.
+        for columns in _UNIQUE_CONSTRAINTS.get(table, ()):
+            if not all(col in row for col in columns):
+                continue
+            if any(
+                all(str(existing.get(col)) == str(row.get(col)) for col in columns)
+                for existing in self.tables.get(table, [])
+            ):
+                import psycopg
+
+                constraint = "uq_" + "_".join(columns)
+                raise psycopg.errors.UniqueViolation(
+                    f'duplicate key value violates unique constraint "{constraint}"'
+                )
         self.tables.setdefault(table, []).append(row)
         return _Result([])
 
@@ -313,23 +344,28 @@ class FakeDSQL:
         live, _ = _apply_where([dict(r) for r in rows], where_clause, where_params)
         live_keys = {tuple(sorted((k, str(v)) for k, v in row.items())) for row in live}
 
+        matched = 0
         for row in rows:
             row_snapshot = tuple(sorted((k, str(v)) for k, v in row.items()))
             if row_snapshot in live_keys:
+                matched += 1
                 for col, value in assignments:
+                    if col in _JSONB_COLUMNS and isinstance(value, str):
+                        value = json.loads(value)
                     row[col] = value
-        return _Result([])
+        return _Result([], rowcount=matched)
 
     def _delete(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")
         wcol = match.group("wcol")
         wvalue = params[0]
+        before = len(self.tables.get(table, []))
         self.tables[table] = [
             row
             for row in self.tables.get(table, [])
             if str(row.get(wcol)) != str(wvalue)
         ]
-        return _Result([])
+        return _Result([], rowcount=before - len(self.tables[table]))
 
     # -- test helpers -----------------------------------------------------
     def seed(self, table: str, rows: list[dict[str, Any]]) -> None:

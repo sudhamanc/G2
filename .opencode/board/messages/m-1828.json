@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-16T06:42:17.160Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Backend build green for add-reference-data-management (tasks 1.1, 1.2, 2.1, 2.2, 3.1, 3.2) — review-request",
+  "body": "Backend tasks implemented; all gates green. FILES: py-common src/galaxy_common/reference_data.py + tests/test_reference_data.py (shared catch-all validator with F-1 NFKC/Cc-Cf/trim normalization, env override read per call, next_status state machine; additive assert_value_ok for the patch name-only path); contracts/openapi/{product,service}-catalog.yaml additive hardening (code pattern ^[A-Za-z0-9._-]{1,128}$ F-3 pin on ReferenceDataCreate + ReferenceData resource schema, description maxLength 2000 F-2, attributes 16384-byte cap documented, BadRequest notes refreshed — Redocly lint zero errors/warnings on both); product-catalog migrations 0008-0010 + service-catalog 0022-0024 (UNIQUE(type,code), text+CHECK enums, description CHECK, attributes jsonb never indexed, CREATE INDEX ASYNC on type/status); product_catalog/reference_data.py + service_catalog/reference_data.py (four tmf_handler routes each, pinned validation order, guarded retirement UPDATE WHERE status='active' + same-txn outbox row, 23505→409 StateConflict naming the existing entry, no DELETE statement anywhere, non-{GET,POST,PATCH}→404); router dispatch in both routers; events.py reference-data EventSpec/write/publish in both services. TESTS: py-common 393 pass, product-catalog 254 pass (43 new), service-catalog 575 pass (41 new); ruff + mypy --strict clean on all three packages. RISKY SPOTS to check: (1) fakedb extensions — product_catalog_fakedb now enforces UNIQUE(type,code) with a real psycopg UniqueViolation, supports literal WHERE conditions and rowcount (the guarded-retirement rowcount-0 race path); service-catalog gets a new scoped fake tests/sc_reference_data_fakedb.py; (2) product-catalog tests/conftest.py now sets POWERTOOLS_METRICS_NAMESPACE — without it the suite trips Powertools' MAX_METRICS serialization once a metric reaches 100 values (latent pre-existing issue my tests exposed); (3) F-3 pin means fullwidth/zero-width CODE variants are rejected by the pattern before the catch-all check — the F-1 normalization cases are pinned on NAME (no charset pin) and in py-common unit tests; (4) patch detection order: null-values check precedes the immutable type/code check (design step 1 before step 2); (5) created_by = current_caller().subject with an empty-string fallback (auth is required-by-default, so unreachable in production). Migration numbers per m-1582 (0008-0010 / 0022-0024); #21 continues from 0011/0025. Left uncommitted per the handoff (factory commits after the build gate).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/reference_data.py",
+    "contracts/openapi/product-catalog.yaml",
+    "contracts/openapi/service-catalog.yaml",
+    "services/product-catalog/src/product_catalog/reference_data.py",
+    "services/service-catalog/src/service_catalog/reference_data.py",
+    "services/product-catalog/tests/product_catalog_fakedb.py",
+    "services/service-catalog/tests/sc_reference_data_fakedb.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1828"
+}

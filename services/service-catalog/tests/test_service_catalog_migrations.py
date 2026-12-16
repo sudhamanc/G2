@@ -23,8 +23,10 @@ EXPECTED_TABLES = {
     "service_catalog_rule",
     "service_catalog_rule_target",
     "service_catalog_rule_head",
+    "service_catalog_reference_data",
 }
-#: The 15 async indexes of the design (14 here + the outbox index in outbox/).
+#: The 16 async indexes of the design (14 here + 2 reference-data + the
+#: outbox index in outbox/).
 EXPECTED_INDEXES = {
     "idx_sc_spec_lifecycle",
     "idx_sc_spec_role",
@@ -40,6 +42,8 @@ EXPECTED_INDEXES = {
     "idx_sc_rule_created",
     "idx_sc_target_rule",
     "idx_sc_target_spec",
+    "idx_sc_reference_data_type",
+    "idx_sc_reference_data_status",
 }
 
 
@@ -61,7 +65,7 @@ def test_files_match_runner_pattern_and_are_contiguous() -> None:
     names = [p.name for p in _files()]
     assert all(re.match(r"^\d{4}_.+\.sql$", n) for n in names)
     assert [int(n[:4]) for n in names] == list(range(1, len(names) + 1))
-    assert len(names) == 7 + len(EXPECTED_INDEXES)
+    assert len(names) == 8 + len(EXPECTED_INDEXES)
 
 
 def test_each_file_is_exactly_one_static_statement() -> None:
@@ -138,6 +142,56 @@ def test_key_constraints_and_guard_row() -> None:
     assert "fulfillment_pattern_id uuid" in sql  # the single `fulfillable` source
 
 
+def test_reference_data_table_constraints() -> None:
+    """add-reference-data-management task 3.1: the identical shape to
+    product-catalog's 0008 with the service-catalog type set and the delivered
+    sc_ constraint naming; the F-2 description bound is a nullable CHECK."""
+    stmt = next(
+        s
+        for s in _statements()
+        if s.lower().startswith("create table service_catalog_reference_data ")
+    )
+    lowered = re.sub(r"\s+", " ", stmt.lower())
+    assert "unique (type, code)" in lowered
+    assert "constraint uq_sc_reference_data_type_code" in lowered
+    assert "type in ('milestonecode', 'jeopardycode')" in lowered
+    assert "constraint ck_sc_reference_data_type" in lowered
+    assert "status in ('active', 'retired')" in lowered
+    assert "constraint ck_sc_reference_data_status" in lowered
+    # F-2: the nullable description bound (char_length CHECK).
+    assert "check (char_length(description) <= 2000)" in lowered
+    # The code/name length bounds (contract mirror).
+    assert "check (char_length(code) between 1 and 128)" in lowered
+    assert "check (char_length(name) between 1 and 256)" in lowered
+    # attributes is jsonb with a static default — never indexed (see the
+    # index test); created_by is the audit column (caller sub).
+    assert "attributes jsonb not null default '{}'::jsonb" in lowered
+    assert "created_by text not null" in lowered
+
+
+def test_reference_data_indexes_are_async_on_type_and_status() -> None:
+    """The two collection filters (type, status) each get one ASYNC index;
+    nothing indexes the jsonb ``attributes`` column."""
+    index_statements = [
+        s
+        for s in _statements()
+        if s.lower().startswith("create index")
+        and "service_catalog_reference_data" in s.lower()
+    ]
+    assert len(index_statements) == 2
+    targets = {re.sub(r"\s+", " ", s.lower()) for s in index_statements}
+    assert (
+        "create index async idx_sc_reference_data_type on "
+        "service_catalog_reference_data (type);" in targets
+    )
+    assert (
+        "create index async idx_sc_reference_data_status on "
+        "service_catalog_reference_data (status);" in targets
+    )
+    for stmt in index_statements:
+        assert "attributes" not in stmt.lower()
+
+
 def test_indexes_are_async_one_each_and_never_on_jsonb() -> None:
     idx = [
         s
@@ -181,6 +235,8 @@ def test_every_filtered_or_sorted_column_has_an_index_file() -> None:
         ("service_catalog_dry_run", "pattern_id"),
         ("service_catalog_characteristic", "spec_id"),
         ("service_catalog_spec", "fulfillment_pattern_id"),
+        ("service_catalog_reference_data", "type"),
+        ("service_catalog_reference_data", "status"),
     ]:
         assert f"{table} ({col})" in indexed, (table, col)
     assert "ORDER BY created_at, id" in repo  # collection order (rc-7)

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:48:24.004Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan for #21: 32 tasks in 12 groups — threat-model TM-01..05 folded into build tasks, migration numbers 0011+/0025+ (re-read ledger at build), galaxy_common.audit reused, no workflow/simulator/agent/UI groups (out of scope)",
+  "body": "tasks.md written (npx openspec validate --strict passes; isPlanningComplete true). Key choices for challenge: (1) GROUP SHAPE — horizontal layers per the configured order, skipping the absent ones (no durable workflows, no simulators, no agents/MCP, no UI per design › Workflows/Integration/MCP/UI and the proposal scope): 1 contracts+scaffolding, 2/3 data per catalog (parallel), 4 effective-dates+environments+Cedar wiring per catalog (parallel), 5 audit writer+read API, 6/7 promotions per catalog (6 then 7 parallel), 8 expiry sweep, 9 infra (Cedar policies + sweep Lambdas + Scheduler), 10 test hardening, 11 docs, 12 deploy. (2) THREAT-MODEL FOLD — TM-01 (has-guarded forbid + wrapper missing-key 503) → 4.1/4.2 (code) + 9.1 (policy text) + 10.2 (deny-not-allow tests); TM-02 (active-source pin at creation + approval re-check) → 6.1/6.2/7.1/7.2 + 10.3; TM-03 (rollback swap 0-rows → 409, no partial swap) → 6.3/7.3 + 10.3; TM-04 (409 SourceExpired at approval) → 6.2/7.2 + 10.3; TM-05 (m-1802 devops build note) → 9.2 (cdk-nag clean, Workflow-A-only statements; code-reviewer confirms at review). The two additive spec scenarios (TM-02 precondition, TM-04 SourceExpired) are already on disk in both deltas and referenced as promotion preconditions. (3) MIGRATIONS — product-catalog 0011+, service-catalog 0025+ per m-1582/m-1777; #22's 0008-0010/0022-0024 are already on disk, so the next free numbers are confirmed, but every migration task re-reads the ledger at build time. Rule-head re-key is the 4-file copy-swap (task 3.2); the migration-runner VALIDATE-job wait is task 1.2 (devops — infra/lambda write scope). (4) AUDIT — galaxy_common.audit EXISTS (add-entity-audit-trail delivered) → tasks 5.1/5.2 reuse AuditWriter (redact → assert_no_secrets → insert) + wire same-tx audit into every existing config-change path; auditRecord write ops stay contract-omitted with the router's structural 405 (5.2). (5) OWNERS — backend-developer 17, devops-engineer 5 (1.2, 9.1, 9.2, 12.1, 12.2), test-engineer 6, tech-writer 3, frontend-developer 1 (client regen only — no UI in scope). (6) PARALLEL — groups 2+3 (disjoint migration dirs), group 4 (both catalogs' src, after data), groups 6+7 (disjoint service src dirs). Alternatives rejected: per-component vertical groups (the design is organized horizontally and the promotion transactions are the crown jewel — horizontal keeps the guard vocabulary in one place); a separate events group (event emission is woven into the transactions that own it — EventSpec builders land in 6.1/7.1 per the reference-data precedent); local audit re-implementation (the shared module exists — design D8 prefers reuse). Refs: openspec/changes/add-catalog-effective-dates-and-promotion/tasks.md, design.md, factory/threat-model.md.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/tasks.md",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1836"
+}

@@ -1,9 +1,11 @@
 """Event publication: EventSpec construction and the outbox → publish ordering.
 
 Exactly one :class:`~galaxy_common.events.EventSpec` per **successful**
-lifecycle transition (design §5). The outbox row is written **inside the same
-DSQL transaction** as the ``lifecycle_status`` UPDATE (atomic state change +
-event row), then published right after commit through the hub publish boundary
+lifecycle transition (design §5) — and, since add-reference-data-management,
+per successful reference-data create/retirement
+(:func:`write_reference_data_event`). The outbox row is written **inside the
+same DSQL transaction** as the ``lifecycle_status`` UPDATE (atomic state change
++ event row), then published right after commit through the hub publish boundary
 (ADR-0001) with the dedicated M2M token (:mod:`product_catalog.m2m`).
 
 Publication is **at-least-once**: on ``HubPublishError`` the handler logs and
@@ -37,8 +39,11 @@ __all__ = [
     "COMPONENT",
     "EVENT_TYPE",
     "OUTBOX_TABLE",
+    "REFERENCE_DATA_EVENT_TYPE",
     "publish_state_change",
+    "reference_data_spec",
     "state_change_spec",
+    "write_reference_data_event",
     "write_state_change_event",
 ]
 
@@ -55,6 +60,10 @@ EVENT_TYPE = "ProductSpecificationStateChangeEvent"
 #: The component-prefixed outbox table (m-0027/D9 resolution; added to the
 #: hub sweeper's ``GALAXY_OUTBOX_TABLES`` registry).
 OUTBOX_TABLE = "product_catalog_outbox"
+
+#: The reference-data TMF event type (add-reference-data-management; envelope
+#: ``type`` = ``galaxy.product-catalog.ReferenceDataStateChangeEvent``).
+REFERENCE_DATA_EVENT_TYPE = "ReferenceDataStateChangeEvent"
 
 
 def state_change_spec(
@@ -109,6 +118,67 @@ def write_state_change_event(
         version=version,
         family_name=family_name,
         new_status=new_status,
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def reference_data_spec(
+    *,
+    entry_id: str,
+    type_: str,
+    code: str,
+    name: str,
+    status: str,
+) -> EventSpec:
+    """Build the ``ReferenceDataStateChangeEvent`` EventSpec (add-reference-data-management).
+
+    Published exactly once per successful create (status ``active``) and
+    retirement (status ``retired``); content edits and every rejection publish
+    nothing. ``order_id`` is ``None`` — a non-order event, so the ``orderid``
+    extension is omitted (the hub's order-scoped rule accepts its absence).
+    """
+    return EventSpec(
+        component=COMPONENT,
+        event_type=REFERENCE_DATA_EVENT_TYPE,
+        subject=entry_id,
+        event={
+            "referenceData": {
+                "id": entry_id,
+                "type": type_,
+                "code": code,
+                "name": name,
+                "status": status,
+            }
+        },
+        order_id=None,
+    )
+
+
+def write_reference_data_event(
+    conn: Executor,
+    *,
+    entry_id: str,
+    type_: str,
+    code: str,
+    name: str,
+    status: str,
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the reference-data outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit — the same ordering as
+    :func:`write_state_change_event`.
+    """
+    spec = reference_data_spec(
+        entry_id=entry_id,
+        type_=type_,
+        code=code,
+        name=name,
+        status=status,
     )
     return OutboxWriter(table=OUTBOX_TABLE).write(
         conn, spec, correlation_id=correlation_id

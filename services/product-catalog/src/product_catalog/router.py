@@ -8,8 +8,9 @@ is ``product_catalog.router.handler``. This module dispatches by request method
 handler then does its own full ``tmf_handler`` processing (correlation,
 parsing, authentication, authorization, idempotency).
 
-Dispatch matches the **first path segment that equals ``productSpecification``**
-(robust to the API base path), then the method and the remaining segments:
+Dispatch matches the **first path segment that equals ``productSpecification``
+or ``referenceData``** (robust to the API base path), then the method and the
+remaining segments:
 
 | Route                                        | Handler        |
 |----------------------------------------------|----------------|
@@ -17,7 +18,15 @@ Dispatch matches the **first path segment that equals ``productSpecification``**
 | ``POST /productSpecification``               | ``create``     |
 | ``GET``/``PATCH``/``DELETE /productSpecification/{id}`` | ``item`` |
 | ``POST /productSpecification/{id}/serviceLink`` | ``service_link`` |
+| ``GET /referenceData``                       | ``referenceData.list`` |
+| ``POST /referenceData``                      | ``referenceData.create`` |
+| ``GET``/``PATCH /referenceData/{id}``        | ``referenceData.item`` |
 | anything else                                | TMF-shaped 404 |
+
+``referenceData`` has **no DELETE route** (retire-never-delete is structural —
+add-reference-data-management, ADR-0021 decision 2): a ``DELETE``/``PUT`` or
+any other method on ``/referenceData[/{id}]`` matches nothing and answers the
+delivered TMF 404 (threat-model T-4 / V-1).
 
 **Request-boundary validation (TM-03):** ``X-Correlation-Id`` is bounded at
 **128 characters** — a longer value is rejected with a TMF 400 ``InvalidInput``
@@ -40,7 +49,7 @@ from typing import Any
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from product_catalog import specifications
+from product_catalog import reference_data, specifications
 
 __all__ = ["handler"]
 
@@ -52,6 +61,9 @@ _CORRELATION_ID_MAX_LEN = 128
 
 #: The resource family this router serves.
 _RESOURCE = "productSpecification"
+
+#: The reference-data resource family (add-reference-data-management).
+_REFERENCE_DATA = "referenceData"
 
 
 def _extract_path(event: Any) -> str:
@@ -84,6 +96,19 @@ def _lowered_headers(event: Any) -> dict[str, str]:
 def _match_handler(path: str, method: str) -> _Handler | None:
     """The per-route handler for ``(path, method)``, or None when no route."""
     segments = [segment for segment in path.split("/") if segment]
+    if _REFERENCE_DATA in segments:
+        # No DELETE route exists — retire-never-delete is structural (T-4):
+        # any other method on /referenceData[/{id}] matches nothing → 404.
+        rest = segments[segments.index(_REFERENCE_DATA) + 1 :]
+        if not rest:
+            if method == "GET":
+                return reference_data.list_handler
+            if method == "POST":
+                return reference_data.create_handler
+            return None
+        if len(rest) == 1 and method in ("GET", "PATCH"):
+            return reference_data.item_handler
+        return None
     if _RESOURCE not in segments:
         return None
     rest = segments[segments.index(_RESOURCE) + 1 :]

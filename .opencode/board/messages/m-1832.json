@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:45:19.493Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1801",
+  "subject": null,
+  "body": "Spec scenarios added (additive, both deltas). product-catalog/spec.md and service-catalog/spec.md each gain ADDED requirement 'Promotion approval refuses an expired source': approval of a pendingApproval request whose source validTo has passed -> 409 SourceExpired naming the date, request stays pendingApproval, no version created, no event; service-catalog variant notes decomposition rule versions carry no effective dates and are unaffected. One scenario per file. Existing requirements/scenarios untouched; npx openspec validate --strict passes. Design/contracts (m-1815) already built for this; no design change results.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1832"
+}

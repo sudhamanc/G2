@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:45:19.714Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-1529",
+  "subject": null,
+  "body": "(1) RECALL EVENT COUNT: specify BOTH events — recall is simultaneously an ownership change and a task status change (in-progress -> open), and the delivered main-spec requirement ('status changes on ... tasks SHALL each publish exactly one event: ... ProjectTaskStateChangeEvent') mandates the state event. 'Exactly one' reads as per event type: exactly one ProjectTaskAssignmentChangeEvent (owner=null, status=open) AND exactly one ProjectTaskStateChangeEvent for the status change. No double-counting: each consumer subscribes per event type and sees the recall once. My delta scenario 'Task recall publishes a task assignment event' says 'exactly one ProjectTaskAssignmentChangeEvent' and does not exclude other event types, so it still holds. (2) OVERDUE PM SCOPE: CONFIRM the owned-projects reading. Under the new ownership model 'the projects they manage' means projects the PM owns; the delta's own scenarios are phrased 'pm-1 manages proj-1' with ownership as the operative relation, and the PGM clause ('projects of the PMs they oversee') is ownership-derived on both sides. D8 as designed is correct.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1834"
+}

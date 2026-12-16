@@ -16,7 +16,14 @@ names a resource family, then the method and the remaining segments:
 | ``GET/POST /decompositionRule``                          | ``rule_handlers``         |
 | ``GET/PATCH/DELETE /decompositionRule/{id}``             | ``rule_handlers``         |
 | ``POST /decompositionEvaluation``                        | ``rule_handlers``         |
+| ``GET/POST /referenceData``                              | ``reference_data``        |
+| ``GET/PATCH /referenceData/{id}``                        | ``reference_data``        |
 | anything else                                            | TMF-shaped 404            |
+
+``referenceData`` has **no DELETE route** (retire-never-delete is structural —
+add-reference-data-management, ADR-0021 decision 2): a ``DELETE``/``PUT`` or
+any other method on ``/referenceData[/{id}]`` matches nothing and answers the
+delivered TMF 404 (threat-model T-4 / V-1).
 
 Authentication is required-by-default in every per-route ``tmf_handler`` (a known
 route always authenticates before any work); only an unmatched route is answered
@@ -46,6 +53,7 @@ type _Handler = Callable[[dict[str, Any], Any], dict[str, Any]]
 _SPEC = "service_catalog.spec_handlers"
 _PATTERN = "service_catalog.pattern_handlers"
 _RULE = "service_catalog.rule_handlers"
+_REFERENCE_DATA = "service_catalog.reference_data"
 
 #: ``resource → [(rest-segment count, trailing segment, methods, module, attribute)]``
 _ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
@@ -74,6 +82,13 @@ _ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
     ],
     "decompositionEvaluation": [
         (0, None, frozenset({"POST"}), _RULE, "evaluation_handler"),
+    ],
+    # No DELETE route exists — retire-never-delete is structural (T-4): any
+    # other method on /referenceData[/{id}] matches nothing → 404.
+    "referenceData": [
+        (0, None, frozenset({"GET"}), _REFERENCE_DATA, "list_handler"),
+        (0, None, frozenset({"POST"}), _REFERENCE_DATA, "create_handler"),
+        (1, None, frozenset({"GET", "PATCH"}), _REFERENCE_DATA, "item_handler"),
     ],
 }
 
