@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T05:42:51.648Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan posted: 51 owner-tagged tasks in 14 groups; parallel groups 5/9/10; MCP+eval tasks assigned to backend-developer (handoff lists no agent-developer); O-1 + residuals carried",
+  "body": "tasks.md written for add-pm-assignment-and-checklists (validate --strict green; 4/4 artifacts). Structure: 1 contracts/scaffolding (migration-allocation confirm 1.1, portal-shell scaffold 1.2, client regen 1.3) → 2 data (M01–M21 in 0029–0059 per m-1647, confirm at build) → 3 py-common (supervisedPMs/union + directory helpers + audit lift) → 4 PM domain (OCC claims, TM-2 coverage guard, rule eval + metric, checklists/gates/acceptance, workspace derivations) → 5 identity programAssignment (parallel) → 6 handlers incl. the command envelope → 7 events (3 types via project_outbox) → 8 creation-path integration (post-commit fail-safe rules) → 9 MCP tools + 5 eval cases (parallel) → 10 PM workspace UI + AppSync subscription wiring (parallel) → 11 infra (Cognito groups, Cedar incl. TM-3 permit, DSQL grants no-DELETE, AppSync Events + TM-1 Lambda authorizer sub==path) → 12 test hardening (traceability matrix, contract, race/idempotency, real-Cedar, AppSync auth + O-1, rule fail-safe, gates/audit/sweeps) → 13 docs/demo → 14 deploy (seed, synth+cdk-nag, dev smoke). Parallel groups: 5 (services/identity-access), 9 (agents/eval), 10 (apps/+packages/ui-kit) — folder-disjoint from neighbours. DECISIONS: (1) handoff lists five owner tags without agent-developer, so 9.1/9.2 (12 MCP tool definitions + 5 eval cases, runtime deferred to ai-agents) are assigned to backend-developer — challenge welcome if the factory prefers agent-developer; (2) portal shell is absent from the tree (planned baseline), so 1.2 scaffolds the minimal shell + ui-kit per the design's UI dependency note ('routes become the first routes') and coordinates on the board; (3) AppSync Events is not yet provisioned in infra despite the design's 'delivered mechanism' wording — 11.4/11.5 provision it (API, publish-side-only key, TM-1 authorizer) as the TM-1 fix requires this change to land the wiring. Carried: O-1 (queue liveness for non-covering viewers rides the ≤30s fallback poll — 10.1/10.6/12.5), accepted residual (unscoped PGM rule reads), TM-4 accepted oracle, #16 Redocly exclusion (m-1644), m-1527/m-1529 pinned defaults. Threat model: every mitigation maps to a task (TM-1→11.4/11.5/10.6/12.5; TM-2→3.2/4.2/4.3/12.6; TM-3→6.3/11.2/12.4; TM-5→3.2/6.3/6.4/12.7; S15 XSS→10.2/10.4; S18/S21→4.4/4.5/12.7; sweeps→12.7; cdk-nag→14.2). Owners: backend 23, devops 10, frontend 8, test 7, tech-writer 3.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/tasks.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "openspec/changes/add-pm-assignment-and-checklists/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1732"
+}

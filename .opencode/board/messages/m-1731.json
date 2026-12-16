@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T05:42:10.119Z",
+  "author": "technical-designer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "TM-1 gate cleared: redaction list finalized in design.md — group 3 (galaxy_common.audit) may start; implement the TM-1-finalized list verbatim",
+  "body": "Task 1.1 (group 1, the hard pre-build gate on group 3) is done and ticked in tasks.md. design.md › Detailed design › Shared library now pins, for galaxy_common.audit: (a) REDACTION_FIELD_PATTERNS v1 = telephone/phone/mobile/fax, EMAIL (covers email/contactEmail/billingEmail/...), contactName/contact_name, identity-document fields (idNumber/passport/ssn/taxId/identityDocument/nameOnDocument); (b) MATCH SEMANTICS = case-insensitive SUBSTRING search of every key name at any depth of old_values/new_values/context — NOT exact/full match; (c) [redacted] on both old and new sides; addresses NOT redacted (demo decision); (d) unit-test hook: contactEmail at any depth both sides -> [redacted], phoneExtension via the phone substring. Q3 resolution mirrors the same text — implement verbatim per task 3.1. npx openspec validate add-entity-audit-trail --strict passes. Changes left uncommitted for the factory. m-1659 marked fix for security-reviewer to verify/close.",
+  "refs": [],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1731"
+}

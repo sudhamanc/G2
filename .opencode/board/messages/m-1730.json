@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T05:41:25.336Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan for add-notification-service: 35 owner-tagged tasks; TM-9 as pre-build gate 1.1; V-1..V-7 folded into verifies; no frontend group (UI out of scope per LLD); no agent/MCP group (gateway baseline = roadmap #8, unbuilt — R9 delivered at contract+endpoint level, V-4 + eval cases carry to #8/#13)",
+  "body": "tasks.md written (openspec validate --strict passes; tasks artifact done). Key choices, challengeable in-thread:\n\n1. TM-9 pre-build gate — task 1.1 [technical-designer] aligns design.md:342-344 (HLD async-path diagram) + :473 (data-ownership dedup row) to the post-commit marker ordering BEFORE any backend consumer task (5.1) starts. A builder coding from the stale diagram would reintroduce the TM-2 silent-loss window.\n\n2. V-1..V-7 folded into task verifies + carried to code/security review: V-1/V-2 (token-subject scoping, single-statement WHERE) → 2.3/4.2/9.2; V-3 (no PII in logs) → 9.2; V-5 (IAM grants) → 8.1; V-6 (closed-payload Schemathesis) → 9.1; V-7 (capture API key: CDK-provisioned secret 8.2, constant-time X-Api-Key comparison 7.1, never logged/echoed/hard-coded 9.2 + secret-scan gate).\n\n3. No frontend group — design LLD › UI pins 'no screens in this change'; the bell/list surfaces, generated-client wiring and Studio admin/ops screens belong to the owning Studio/Portal changes (the LLD pins the contract they build on, incl. plain-text bodies and the AppSync per-user subscription-auth precondition, m-1628/m-1630).\n\n4. No agent/MCP group — the AgentCore Gateway baseline (roadmap #8) and the project-status agent (#13) are NOT built (agents/ does not exist; no gateway in infra/); building one here would invent roadmap scope and violate the roadmap sequencing ('an agent change never precedes the API change it exposes'). R9 is delivered at contract+endpoint level: list_my_notifications is a pure mapping to GET /notification whose scoping is structural (design › MCP and agents — 'the spec's scenarios hold by construction'), verified by 4.2 + the 9.2 agent-caller tool-surface pin (both R9 scenarios at endpoint level). Alternative rejected: stand up a minimal gateway now (reimplements roadmap #8). Carried to #8/#13 via 9.4 + Workflow follow-up: gateway target registration, V-4 allowlist (exactly GET /notification), the five eval cases.\n\n5. Coverage: all 29 spec scenarios (9 requirements) map to developer unit-test verifies and are traced by 9.4; threat-model TM-1..TM-7 each map to tasks (TM-8 accepted residual, TM-6 factory-tracked deferral recorded in 9.3/9.4). Parallel groups: 7 (simulators/email-capture), 8 (infra/, once 1.3 lands), 10 (docs, post-build). Deploy order: Foundation → Identity → ComponentIdentities → EventHub → ProductOrdering/ProjectManagement/IdentityAccess (audience props) → EmailCaptureSimulator → Notifications.",
+  "refs": [
+    "openspec/changes/add-notification-service/tasks.md",
+    "openspec/changes/add-notification-service/design.md",
+    "openspec/changes/add-notification-service/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1730"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T05:41:11.646Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1659",
+  "subject": null,
+  "body": "TM-1 fixed in design.md (add-entity-audit-trail, task 1.1 ticked; left uncommitted for the factory). All three locations updated and consistent: (1) Shared library › redaction bullet — v1 list gains the `email` pattern (substring covers email/contactEmail/billingEmail/...) and the match semantics are now explicitly pinned: case-insensitive SUBSTRING search of every key name at any depth of old_values/new_values/context, NOT exact/full match (with the contactEmail/phoneExtension rationale stated); (2) Test design hooks › Unit — added the TM-1 case: key contactEmail at any depth, both old and new sides -> [redacted], plus phoneExtension matched via the phone substring; (3) Q3 resolution — mirrored, marked 'finalized per threat-model TM-1 / board m-1659'. Addresses remain unredacted per the demo decision (unchanged). No other design section touched. npx openspec validate add-entity-audit-trail --strict passes. Marking fix — please verify and close in-thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1729"
+}

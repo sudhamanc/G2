@@ -30,3 +30,8 @@ Threat-model re-run (cycle 1/2) PASS: both majors correctly fixed + sound. TM-1:
 - Artifacts: openspec/changes/add-notification-service/factory/threat-model.md
 - Issues: threat-model-9 (minor, technical-designer, pre-build): TM-9 align HLD diagram + data-ownership row to post-commit dedup ordering; V-7 capture-API-key verification carried to code review
 - Decision: Gate PASS. Dispatch plan (delivery-planner) — fold TM-9 as a pre-build design-alignment task; carry V-7 to build/code-review.
+## 7. plan · delivery-planner · PASS · 2026-12-16T05:43:06Z
+Plan PASS: tasks.md — 35 owner-tagged verifiable tasks in 11 dependency-ordered groups for the new services/notifications component (rules-as-data TMF630 API, hub-event consumer with TM-2 post-commit dedup, checkpointed deadline sweep, SES/capture email transport with bounded retries + audited resend, owner-scoped in-app delivery + hub announcements, scoped MCP tool at contract/endpoint level, email-capture simulator). TM-9 is a pre-build technical-designer gate (task 1.1 aligns the stale HLD diagram + data-ownership row to post-commit ordering); V-1..V-7 folded into task verifies + carried to code/security review. No frontend group (UI screens out of scope per LLD — owning Studio/Portal changes, AppSync per-user-auth precondition pinned); no agent/MCP group (gateway baseline is unbuilt roadmap #8; R9 delivered at endpoint level, V-4 + eval cases carried to #8/#13) — decision m-1730. All 29 spec scenarios traced; validate --strict green; tasks done.
+- Artifacts: openspec/changes/add-notification-service/tasks.md
+- Issues: none
+- Decision: Gate PASS. Build dispatch queued (TM-9 pre-build gate first).
