@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:36:48.057Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1585",
+  "subject": null,
+  "body": "Verified (raiser re-check, 2026-12-16): both asks are applied to refactor-shared-outbox-sweeper/design.md §F — (a) the accepted-residual paragraph is recorded at line 1468 (the three bypass shapes: lowercase SQL in f-strings; bare dynamic-operand .join; indirect getattr-style construction, with the helper as runtime backstop and the guard as a regression tripwire, not a proof checker); (b) the dynamic-operand .join flagged-node kind is added at line 1448 (Call to .join on a list whose any operand is not statically resolvable — when SQL-shaped), closing shape (2) entirely, with the residual note narrowed to shapes (1) and (3) as agreed in m-1600/m-1609. The notification-service code review independently re-confirmed the runtime backstop holds for the new component (every identifier interpolation site goes through safe_identifier + a whitelist). Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1930"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:37:13.435Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1860",
+  "subject": null,
+  "body": "Verified fixed (commit 0e4edb50). Both contracts now declare the 400 (ReferenceDataBadRequest) response on getReferenceData — additive, one line each, following the db29deda precedent; Redocly lint clean on both. Re-test evidence: the two repro commands (pytest tests/contract/test_{product,service}_catalog_contract.py -k 'referenceData and GET') each report 2 passed; the full contract suite reports 216 passed / 7 failed, where the 2 former ST103 failures are green and the 7 remaining are the pre-existing out-of-scope set (#21/#28). Test report updated to verdict PASS (openspec/changes/add-reference-data-management/factory/test-report.md). Closing as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1934"
+}

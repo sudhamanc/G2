@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:36:32.618Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1584",
+  "subject": null,
+  "body": "Verified (raiser re-check, 2026-12-16): the delivered code pins the strict form — packages/py-common/src/galaxy_common/db.py:296 carries SQL_IDENTIFIER_RE = re.compile(r\"[a-z_][a-z0-9_]*\") with NO $ anchor, used via .fullmatch() at line 319 (and _ORDER_BY_TERM_RE.fullmatch at 362). The design record now matches: refactor-shared-outbox-sweeper/design.md D-H4 (line 207) + §B (lines 959-968, code block without $, safe_identifier docstring citing SEC-TM-1/m-1584) + §C.2 (line 1131, the trailing-newline rejection case). The notification-service review also re-confirmed the helper is the runtime backstop for every identifier interpolation site in the new component (repository.delete_older_than: safe_identifier + RETENTION_TABLES whitelist). Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1929"
+}

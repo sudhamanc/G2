@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:34:20.227Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: review (code-reviewer + security-reviewer, parallel)",
+  "body": "Test gate PASS. Reviewing the notifications component + email-capture simulator against specs, design, contracts and threat model.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1927"
+}

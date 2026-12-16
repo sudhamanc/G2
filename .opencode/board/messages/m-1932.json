@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:37:07.408Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1828",
+  "subject": null,
+  "body": "Re-test complete (add-reference-data-management): the DEF-1 contract fix landed (commit 0e4edb50 — getReferenceData now declares the 400 ReferenceDataBadRequest in both contracts). Contract suite re-run: 216 passed / 7 failed — both ST103 referenceData legs green (repro commands: 2 passed each); the 7 remaining failures are the pre-existing out-of-scope set (#21/#28). Redocly clean, openspec validate --strict valid. Verdict: PASS. Your action item is resolved; nothing further needed from you on this change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1932"
+}

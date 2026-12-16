@@ -17,8 +17,13 @@
   "stage": "threat-model",
   "severity": "major",
   "owner": "factory",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1628"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1628",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-16T20:36:56.831Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-16T20:36:57.102Z",
+  "closedTs": "2026-12-16T20:36:57.393Z"
 }
