@@ -81,25 +81,28 @@ def _decode(value: Any) -> Any:
     return value
 
 
+def _clean_value(value: Any) -> Any:
+    """One value for storage: recurse into dicts and lists (TEST-IB-1 — a
+    float nested in a list must become Decimal too, or boto3 raises
+    ``TypeError: Float types are not supported``) and convert floats."""
+    if isinstance(value, dict):
+        return _clean(value)
+    if isinstance(value, list):
+        return [_clean_value(entry) for entry in value]
+    if isinstance(value, float):
+        return Decimal(str(value))
+    return value
+
+
 def _clean(item: dict[str, Any]) -> dict[str, Any]:
     """Strip ``None`` values recursively (DynamoDB has no null type — absence
-    is the null representation; readers use ``.get(...)``)."""
+    is the null representation; readers use ``.get(...)``) and convert every
+    float — nested in dicts and lists alike — to Decimal."""
     cleaned: dict[str, Any] = {}
     for key, value in item.items():
         if value is None:
             continue
-        if isinstance(value, bool):
-            cleaned[key] = value
-        elif isinstance(value, float):
-            cleaned[key] = Decimal(str(value))
-        elif isinstance(value, dict):
-            cleaned[key] = _clean(value)
-        elif isinstance(value, list):
-            cleaned[key] = [
-                _clean(entry) if isinstance(entry, dict) else entry for entry in value
-            ]
-        else:
-            cleaned[key] = value
+        cleaned[key] = _clean_value(value)
     return cleaned
 
 
@@ -323,6 +326,14 @@ class InventorySimulatorStore:
                     "itemId": item_id,
                 }
             )
+        )
+
+    def held_item_ids(self) -> list[str]:
+        """Every held inventory item id, sorted (the seed response's
+        ``heldIds`` — contract › SimulatorSeedResult: "all held inventory item
+        ids after seeding", the seeded entries and the pre-existing ones)."""
+        return sorted(
+            str(item["id"]) for item in self._scan_entity("ITEM") if item.get("id")
         )
 
     def list_items(

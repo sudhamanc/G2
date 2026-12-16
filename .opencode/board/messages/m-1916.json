@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:28:06.915Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test re-run (test-engineer)",
+  "body": "TEST-N1 fix + TEST-N2/N3 contract fixes landed. Re-run the contract conformance + security + unit suites; lift the email-capture status_code_conformance exclusion.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1916"
+}

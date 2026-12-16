@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import os
 import time
 from collections.abc import Callable
@@ -408,6 +409,45 @@ _SEED_MUTABLE_KEYS = frozenset({"entries"})
 _SEED_ENTRY_KEYS = frozenset({"inventoryType", "customerId", "siteId", "id", "item"})
 _SEED_MAX_ENTRIES = 500
 
+#: DynamoDB's storable number range (design §9 — the run-state store): a
+#: number must be 0 or 1e-130 <= |n| <= 9.99…e125 (the same bound the store
+#: service enforces). TEST-IB-1: a schema-valid JSON number outside it cannot
+#: be stored — the seed boundary rejects it with a 400 naming the offender
+#: instead of letting the store raise a contained 500.
+_DDB_MAX_MAGNITUDE = 9.9999999999999999999999999999999999999e125
+_DDB_MIN_MAGNITUDE = 1e-130
+
+
+def _reject_unstorable_numbers(value: Any, path: str) -> None:
+    """Reject numbers outside DynamoDB's storable range inside a seed item
+    (recursively, dicts and lists alike) with a 400 naming the offender."""
+    if isinstance(value, bool):
+        return
+    if isinstance(value, (int, float)):
+        try:
+            magnitude = abs(float(value))
+        except OverflowError:  # an integer too large for float — out of range
+            magnitude = math.inf
+        if magnitude != 0.0 and not (
+            _DDB_MIN_MAGNITUDE <= magnitude <= _DDB_MAX_MAGNITUDE
+        ):
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=(
+                    f"{path} carries a number outside DynamoDB's storable "
+                    "range (1e-130 to 9.99…e125)"
+                ),
+            )
+        return
+    if isinstance(value, dict):
+        for key, entry in value.items():
+            _reject_unstorable_numbers(entry, f"{path}.{key}")
+        return
+    if isinstance(value, list):
+        for index, entry in enumerate(value):
+            _reject_unstorable_numbers(entry, f"{path}[{index}]")
+
 
 def _seed_core(request: TmfRequest) -> TmfResponse:
     _require_admin()
@@ -471,6 +511,9 @@ def _seed_core(request: TmfRequest) -> TmfResponse:
                 reason="InvalidInput",
                 message=f"entries[{position}].item must be the TMF body the entry holds",
             )
+        # TEST-IB-1: a number outside DynamoDB's storable range is rejected
+        # here (400 naming the offender), never a store-level 500.
+        _reject_unstorable_numbers(item, f"entries[{position}].item")
         site_id = entry.get("siteId")
         if site_id is not None and (not isinstance(site_id, str) or not site_id):
             raise TmfApiError(
@@ -512,7 +555,9 @@ def _seed_core(request: TmfRequest) -> TmfResponse:
         # Merge-by-id: an entry with an existing id replaces it.
         store.put_item(inventory_type, held)
         seeded += 1
-    return TmfResponse(200, {"seeded": seeded})
+    # TEST-IB-2: the contract requires {seeded, heldIds} — heldIds is every
+    # held inventory item id after seeding (the seeded and the pre-existing).
+    return TmfResponse(200, {"seeded": seeded, "heldIds": store.held_item_ids()})
 
 
 # ---------------------------------------------------------------------------

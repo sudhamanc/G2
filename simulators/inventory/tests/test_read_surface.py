@@ -381,6 +381,108 @@ def test_seeding_merge_by_id_and_deterministic_ids(
     assert first_ids == second_ids
 
 
+def test_seed_response_carries_held_ids(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    as_caller: Any,
+) -> None:
+    """TEST-IB-2: the seed 200 response carries ``{seeded, heldIds}`` (both
+    contract-required) — ``heldIds`` is every held inventory item id after
+    seeding (the seeded entry and the pre-existing ones)."""
+    from inventory_sim_testkit import ADMIN
+
+    as_caller(ADMIN)
+    _seed_item(store, "product", "inv-preexisting", customer_id="cust-0")
+    result = router.handler(
+        _seed_request(
+            [
+                {
+                    "inventoryType": "service",
+                    "customerId": "cust-1",
+                    "siteId": "site-1",
+                    "id": "svc-held-1",
+                    "item": {"@type": "Service", "state": "active"},
+                }
+            ]
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["seeded"] == 1
+    assert isinstance(body["heldIds"], list)
+    # The seeded entry and the pre-existing one are both held.
+    assert "svc-held-1" in body["heldIds"]
+    assert "inv-preexisting" in body["heldIds"]
+
+
+def test_seed_out_of_range_number_is_rejected_not_500(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    as_caller: Any,
+) -> None:
+    """TEST-IB-1: a schema-valid item carrying a number outside DynamoDB's
+    storable range is rejected with a 400 naming the offender — never a
+    contained 500 from the store serialization."""
+    from inventory_sim_testkit import ADMIN
+
+    as_caller(ADMIN)
+    result = router.handler(
+        _seed_request(
+            [
+                {
+                    "inventoryType": "product",
+                    "customerId": "cust-1",
+                    "item": {"@type": "Product", "n": 1.0000000000000001e126},
+                }
+            ]
+        ),
+        None,
+    )
+    assert result["statusCode"] == 400
+    assert _body(result)["code"] == "400"
+    # Nothing was stored (the rejection happens before any put).
+    _items, total = store.read_items("product")
+    assert total == 0
+
+
+def test_seed_float_nested_in_list_is_stored(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    as_caller: Any,
+) -> None:
+    """TEST-IB-1: a float nested in a list is converted like any other float
+    (the store's ``_clean`` recurses into lists) — the entry is stored and
+    reads back with the value intact."""
+    from inventory_sim_testkit import ADMIN
+
+    as_caller(ADMIN)
+    result = router.handler(
+        _seed_request(
+            [
+                {
+                    "inventoryType": "product",
+                    "customerId": "cust-1",
+                    "id": "svc-nested-1",
+                    "item": {"@type": "Product", "weights": [1.5, 2.5, {"x": 0.25}]},
+                }
+            ]
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    read = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{PRODUCT_PATH}/svc-nested-1",
+            headers=API_KEY_HEADERS,
+        ),
+        None,
+    )
+    assert read["statusCode"] == 200
+    assert _body(read)["weights"] == [1.5, 2.5, {"x": 0.25}]
+
+
 def test_seeding_requires_admin(
     store: InventorySimulatorStore,
     secrets: Any,

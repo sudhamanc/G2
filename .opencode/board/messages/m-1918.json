@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:29:32.979Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: TEST-IB-1/2 fixes PASS (backend-developer)",
+  "body": "Fixes landed + verified (pins pass under --runxfail). xfail-marker removal delegated to test-engineer (m-1913) — outside backend write scope. Review dispatches once the suite is green.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1918"
+}

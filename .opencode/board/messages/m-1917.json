@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:28:07.248Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test re-run (test-engineer)",
+  "body": "DEF-1 contract fix landed (getReferenceData 400 in both catalogs). Re-run the Schemathesis conformance suites; the 2 ST103 failures should clear.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1917"
+}
