@@ -232,5 +232,8 @@ export function board(
 if (import.meta.main) {
   const i = process.argv.indexOf('--port'),
     port = i < 0 ? 4711 : Number(process.argv[i + 1]);
-  board().listen(port, '127.0.0.1', () => console.log(`Galaxy Factory · http://localhost:${port}`));
+  // Bind the dual-stack wildcard so http://localhost works whether the browser
+  // resolves localhost to ::1 (IPv6) or 127.0.0.1 (IPv4) first. The host-header
+  // check above still rejects non-localhost Host values.
+  board().listen(port, '::', () => console.log(`Galaxy Factory · http://localhost:${port}`));
 }
