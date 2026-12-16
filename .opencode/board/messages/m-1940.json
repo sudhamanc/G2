@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T20:57:16.810Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-N4 (minor) — GET /notificationDelivery runs one list_attempts query PER ROW (N+1, single transaction but up to 1000 queries per page)",
+  "body": "Code review of add-notification-service (factory/review-code.md). ops.py:185-189 — list_deliveries calls repository.list_attempts per row inside the page transaction: up to 1000 point queries per ops worklist page. Lower impact than RC-N1 (admin surface, one transaction, bounded), but the same batching fix applies: one SELECT ... WHERE delivery_id IN (...) grouped in Python, or a JOIN. Suggested fix: batch the attempt fetch for the page's delivery ids. Refs: services/notifications/src/notifications/ops.py:186",
+  "refs": [
+    "services/notifications/src/notifications/ops.py:186"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1940"
+}

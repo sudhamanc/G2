@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-16T20:57:10.090Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-N2 (major) — an email delivery row can stick at delivery_state='pending' forever with NO recovery path (crash between commit and send-email); spec R7's failed→resendable guarantee does not cover it",
+  "body": "Code review of add-notification-service (factory/review-code.md). The TM-2 crash-window analysis covers notification loss but not EMAIL-send loss. Reachable path: the consumer commits (step 6), then the invocation dies before/during step 9 (Lambda timeout mid-batch is realistic: 3 attempts x 10 s transport timeout x batch 10; or a deploy/kill). On redelivery: (a) marker present -> ack, no effect (consumer.py:210-212); (b) marker absent -> reprocess, the unique key skips the rows, so commit_plan returns CreatedNotification items with email_row_id=None and send_emails skips them (notify.py:352-354). Either way the send is NEVER retried and the row stays 'pending' forever. Recovery is blocked: the resend endpoint 409s anything not 'failed' (ops.py:240-245, NotResendable) — so a pending-stuck delivery is neither auto-retried, nor failed, nor resendable, and never appears on the failed worklist. Spec R7 requires delivery outcomes to be recorded and failed deliveries to be 'listed for operations and eligible for authorized resend'; the design's state machine (design.md 'Email delivery state') has no transition out of a stuck pending either. Same gap on the sweep path (the checkpoint commits atomically with the notifications, so a re-run skips the task). Suggested fix (implementation-side, pick one): (a) on the dedup-skip/reprocess path, look up the source's pending email rows and re-run the bounded send for them; or (b) a bounded sweeper marks pending rows older than N minutes as failed (reason 'abandoned — no automatic sender') so the audited resend becomes available. Please also have technical-designer add the transition to the design's state machine. Refs: services/notifications/src/notifications/consumer.py:210,services/notifications/src/notifications/notify.py:352,services/notifications/src/notifications/ops.py:240",
+  "refs": [
+    "services/notifications/src/notifications/consumer.py:210",
+    "services/notifications/src/notifications/notify.py:352",
+    "services/notifications/src/notifications/ops.py:240"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1939"
+}

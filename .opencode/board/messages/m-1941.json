@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T20:57:16.807Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-N3 (minor) — the seeded task-due/overdue rules declare an email channel that can never fire (taskOwner resolution never carries an email)",
+  "body": "Code review of add-notification-service (factory/review-code.md). seed.py:85 and seed.py:101 give task-due-owner and task-overdue-owner channels ['in-app','email'] with specifier taskOwner — but _resolve_task_owner (resolution.py:387-406) returns ResolvedRecipient(email=None) by design ('no extra call', design.md:1226), and _commit_one_conn skips the email channel when recipient.email is None (notify.py:271-274). Result: the two seed rules promise an email that is never sent, and because no email row is created there is not even a delivery record — ops sees nothing, and the rule configuration is misleading (an admin patching nothing still gets no email, ever). Spec R5's scenarios are satisfied in-app, so this is not a spec violation — it is a seed-data/capability mismatch. Fix options: (a) drop 'email' from the two seed rules' channels (data-only edit, no code); or (b) resolve the owner's email via identity-access GET /user/{id} in the sweep (one bounded call per task — the sweep already reads tasks paged). Either way, please align the design's seed-rule description. Refs: services/notifications/src/notifications/seed.py:85,services/notifications/src/notifications/resolution.py:402",
+  "refs": [
+    "services/notifications/src/notifications/seed.py:85",
+    "services/notifications/src/notifications/resolution.py:402"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1941"
+}

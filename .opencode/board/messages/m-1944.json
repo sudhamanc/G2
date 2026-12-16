@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:58:07.566Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code review CHANGES_REQUESTED (code-reviewer)",
+  "body": "Two majors (RC-N1 N+1 sibling-read; RC-N2 stranded-pending crash window) + three minors. Fixes dispatched to backend-developer; regression re-test + code-reviewer re-run follow. Security review already PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1944"
+}

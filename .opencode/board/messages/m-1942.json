@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T20:57:21.310Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-N5 (nit bundle, 4 items) — metrics-dimension misuse, hardcoded region in deps seams, production asserts, misleading sweep metric name",
+  "body": "Code review of add-notification-service (factory/review-code.md) — four nits, grouped (all trivial, no behavior risk): (1) notify.py:386 + ops.py:299 call Metrics.add_dimension('outcome'/'kind', ...) per attempt inside the send loops — dimensions are per-execution; re-adding overwrites (Powertools warns 'Dimension outcome has already been added' — visible in the delivered test run) and the last value leaks into every subsequent metric of the invocation. Set the dimension once per execution or drop it (the per-attempt metric already carries the outcome via EmailDeliveryAttempts/EmailDeliveryFailed). (2) deps.py:93,128,144,246 hardcode region_name='us-east-2' in the lazy boto3 clients while SesTransport uses config.aws_region() — use config.aws_region() everywhere for consistency (harmless today, drifts if the region ever moves). (3) ops.py:251 uses a bare assert on a production invariant (recipient_email not None) — asserts are stripped under -O; raise a TmfApiError 500-class or return a safe reason instead (same for notify.py:258/328 asserts, though those guard internal invariants). (4) sweep.py:247-248 increments tasks_notified per (task, rule) pair, not per task — rename or count distinct task ids so the SweepTasksNotified metric means what it says. Refs: services/notifications/src/notifications/notify.py:386,services/notifications/src/notifications/deps.py:93,services/notifications/src/notifications/ops.py:251,services/notifications/src/notifications/sweep.py:247",
+  "refs": [
+    "services/notifications/src/notifications/notify.py:386",
+    "services/notifications/src/notifications/deps.py:93",
+    "services/notifications/src/notifications/ops.py:251",
+    "services/notifications/src/notifications/sweep.py:247"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1942"
+}
