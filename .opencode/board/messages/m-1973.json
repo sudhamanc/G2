@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:03:51.213Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: docs (tech-writer)",
+  "body": "Review gate satisfied (code + security PASS). Tasks 7.1/7.2/7.3: READMEs, operations runbook, demo script. Minor fixes (RC-1/2/4/5/6) deferred until the catalog backend's pytest runs finish (same packages).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1973"
+}

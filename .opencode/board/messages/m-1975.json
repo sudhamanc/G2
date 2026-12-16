@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:03:52.571Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build frontend task 1.1 (frontend-developer)",
+  "body": "Regenerate api-clients from the bumped contracts (promotionRequest committed at #21's LLD). Parallel with the backend.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1975"
+}

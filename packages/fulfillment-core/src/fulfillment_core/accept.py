@@ -98,7 +98,12 @@ def work_resource(
 
     ``error`` is present when the materialized status is ``failed`` (the
     in-flight failure carried **on the work resource**, never as an API
-    rejection — design §17)."""
+    rejection — design §17).
+
+    ``parameters`` serializes as ``{}`` when the request carried none (the
+    contract declares it ``type: object``, non-nullable — TEST-FS-1): a
+    schema-valid request (``parameters`` optional) always yields a
+    schema-valid response."""
     status = materialize(work, now_ms)
     resource: dict[str, Any] = {
         profile.external_ref_field: work["workId"],
@@ -107,7 +112,7 @@ def work_resource(
         "orderItemRef": work["orderItemRef"],
         "siteRef": work["siteRef"],
         "relatedWorkRef": work.get("relatedWorkRef"),
-        "parameters": work.get("parameters"),
+        "parameters": work.get("parameters") or {},
         "correlationId": work.get("correlationId"),
         "error": None,
         "createdAt": to_iso(int(work["acceptedAt"])),

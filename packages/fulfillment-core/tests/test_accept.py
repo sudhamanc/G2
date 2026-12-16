@@ -16,6 +16,36 @@ def _config(store: Any, **overrides: Any) -> dict[str, Any]:
     return {**(store.get_config() or default_config()), **overrides}
 
 
+def test_absent_parameters_serialize_as_empty_object(seeded_profile: Any) -> None:
+    """TEST-FS-1: the contract declares ``parameters`` ``type: object``
+    (non-nullable) — a request without ``parameters`` (optional) answers
+    ``{}``, never ``null``."""
+    store = seeded_profile
+    body = {key: value for key, value in BODY.items() if key != "parameters"}
+    outcome = accept_work(
+        PROFILE,
+        store,
+        body=body,
+        idempotency_key="k-params-absent",
+        correlation_id=None,
+        config=_config(store),
+        now_ms=1_700_000_000_000,
+    )
+    assert outcome.status == 201
+    assert outcome.body["parameters"] == {}
+    # The same-key replay returns the identical original.
+    replay = accept_work(
+        PROFILE,
+        store,
+        body=body,
+        idempotency_key="k-params-absent",
+        correlation_id=None,
+        config=_config(store),
+        now_ms=1_700_000_000_000,
+    )
+    assert replay.body == outcome.body
+
+
 def test_missing_site_ref_rejected_no_work(seeded_profile: Any) -> None:
     store = seeded_profile
     with pytest.raises(VendorApiError) as excinfo:

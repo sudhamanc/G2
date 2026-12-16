@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:03:51.824Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build backend groups 2-8 (backend-developer)",
+  "body": "Released from hold — reference-data review complete, no file overlap (catalog touches sweep.py + domain files, not reference_data.py). 17 backend tasks. Group 9 (devops infra) held until the notification group-8 infra commits.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1974"
+}

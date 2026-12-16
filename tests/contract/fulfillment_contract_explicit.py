@@ -171,19 +171,12 @@ def test_all_13_operations_reachable(harness: Harness) -> None:
 
 
 def test_fields_selection_keeps_identity_fields(harness: Harness) -> None:
-    """Pins defect **TEST-FS-2** (minor, owner backend-developer): a
-    ``fields=`` selection on the workRecords collection returns only the
-    requested attribute(s) plus ``id`` — the other **required** ``WorkRecord``
-    fields (``kind``, ``workRef``, ``orderItemRef``, ``siteRef``, ``scenario``,
-    ``idempotencyKey``, ``createdAt``, ``updatedAt``) are dropped, violating
-    the contract schema (``WorkRecord.required``) and the delivered platform
-    convention (TEST-CPQ-1 — fixed and enforced on the CPQ simulator: a
-    ``fields=`` selection keeps every required identity field).
-
-    This test pins the **current** behavior so the fix (``project_fields``
-    keeping the record's required fields as identity keys, the CPQ precedent)
-    flips the assertion — at which point this pin is replaced by the
-    contract-correct assertion below (kept here, commented, for the fix).
+    """TEST-FS-2 — **fixed** (the former pin flipped): a ``fields=`` selection
+    on the workRecords collection keeps every **required** ``WorkRecord``
+    field (the TEST-CPQ-1 convention, fixed and enforced on the CPQ
+    simulator). The fix landed in ``fulfillment_core/history.py`` —
+    ``project_fields`` keeps the record's required fields as identity keys,
+    so a projection can never produce a schema-violating body.
     """
     profile = harness.profile
     work = accept_work(harness, "fields-1")
@@ -197,22 +190,23 @@ def test_fields_selection_keeps_identity_fields(harness: Harness) -> None:
     # The identity field is preserved (the delivered guarantee).
     assert item["id"] == work[profile.external_ref_field]
     assert "status" in item
-    # PIN (TEST-FS-2): the current projection drops the other required
-    # fields — if this assertion fails the defect was fixed: replace the pin
-    # with the contract-correct assertion below (the WorkRecord.required set:
-    # id, kind, workRef, orderItemRef, siteRef, scenario, status,
-    # idempotencyKey, createdAt, updatedAt).
-    assert set(item.keys()) == {"id", "status"}, (
-        "the current projection returns only id + the requested attribute — "
-        "if this fails the defect was fixed"
+    # The contract-correct assertion (WorkRecord.required):
+    required = {
+        "id",
+        "kind",
+        "workRef",
+        "orderItemRef",
+        "siteRef",
+        "scenario",
+        "status",
+        "idempotencyKey",
+        "createdAt",
+        "updatedAt",
+    }
+    assert required <= set(item.keys()), (
+        "fields= selection must keep the required identity fields; "
+        f"got {sorted(item.keys())}"
     )
-    # CONTRACT-CORRECT ASSERTION (uncomment when TEST-FS-2 is fixed):
-    # required = {"id", "kind", "workRef", "orderItemRef", "siteRef",
-    #             "scenario", "status", "idempotencyKey", "createdAt", "updatedAt"}
-    # assert required <= set(item.keys()), (
-    #     "fields= selection must keep the required identity fields; "
-    #     f"got {sorted(item.keys())}"
-    # )
 
 
 def test_collection_totals_headers(harness: Harness) -> None:
@@ -382,18 +376,15 @@ def test_correlation_id_echo_and_substitution(harness: Harness) -> None:
     **substituted** (a fresh id) and never echoed (TM-02 — log-injection
     safe).
 
-    Pins defect **TEST-FS-3** (minor, owner backend-developer): on the
-    **invalid-value** path the router resolves the correlation id **twice**
-    (once in ``_accept`` via ``resolve_correlation_id``, once in
-    ``tmf_handler``), so each call generates a *different* fresh id — the
-    work records one id while the response header carries another. The
-    contract promises "the same value is returned in the ``X-Correlation-Id``
-    response header" as the one recorded on the work. The valid-value path is
-    unaffected (both resolutions return the same valid value), and the hub
-    always sends valid ids, so the practical impact is nil — but the
-    recorded id and the echoed id must be the same id. The fix: the router
-    reads the correlation id from the request context (``get_correlation()``
-    — ``tmf_handler`` sets it before the core) instead of re-resolving.
+    TEST-FS-3 — **fixed** (the former pin flipped): on the **invalid-value**
+    path the router used to resolve the correlation id **twice** (once in
+    ``_accept`` via ``resolve_correlation_id``, once in ``tmf_handler``), so
+    each call generated a *different* fresh id — the work recorded one id
+    while the response header carried another. The fix landed in
+    ``fulfillment_core/router.py`` — ``_accept`` reads the correlation id
+    from the request context (``get_correlation()`` — ``tmf_handler`` sets it
+    before the core) instead of re-resolving, so the recorded id and the
+    echoed id are the **same** id on every path.
     """
     profile = harness.profile
     valid = "corr-3"
@@ -432,13 +423,10 @@ def test_correlation_id_echo_and_substitution(harness: Harness) -> None:
     # The security property: the hostile value is never echoed.
     assert echoed and "\n" not in echoed and echoed != hostile
     assert payload["correlationId"] != hostile
-    # PIN (TEST-FS-3): the current behavior records a different id than the
-    # one echoed — if this assertion fails the defect was fixed (the two are
-    # now the same id): drop the pin.
-    assert payload["correlationId"] != echoed, (
-        "the current behavior resolves the correlation id twice on the "
-        "invalid path, recording one id and echoing another — if this fails "
-        "the defect was fixed"
+    # TEST-FS-3 fixed: the recorded id and the echoed id are the same id.
+    assert payload["correlationId"] == echoed, (
+        "the recorded correlationId must be the same id echoed on the "
+        "response header (TEST-FS-3)"
     )
 
 
@@ -536,20 +524,12 @@ def test_reset_clears_history(harness: Harness) -> None:
 
 
 def test_whitespace_fields_projection_defect_pinned(harness: Harness) -> None:
-    """Pins defect **TEST-FS-4** (minor, owner backend-developer, shared
-    engine): an all-whitespace ``fields=`` value (e.g. ``fields=%0D``) makes
-    ``project_fields`` strip every part to empty and return an **empty or
-    identity-only projection** — violating the response schema (every
-    required field is dropped). A schema-valid ``fields=`` value therefore
-    produces a schema-invalid response (ST108). The contract intends a
-    whitespace-only selection to be either the full item (treated as absent)
-    or a 400 — never an empty projection.
-
-    This test pins the **current** behavior on the config read (the
-    generated suite's deterministic trigger) so the fix (``project_fields``
-    treating an all-whitespace selection as absent) flips the assertion — at
-    which point the ``response_schema_conformance`` exclusion for the
-    fields= reads and this pin are both dropped.
+    """TEST-FS-4 — **fixed** (the former pin flipped): an all-whitespace
+    ``fields=`` value (e.g. ``fields=%0D``) is treated as **absent** — the
+    full item returns, never an empty projection. The fix landed in
+    ``fulfillment_core/history.py::project_fields``; the
+    ``response_schema_conformance`` exclusion for the ``fields=`` reads is
+    dropped with the pin.
     """
     profile = harness.profile
     with harness.admin_caller():
@@ -557,12 +537,19 @@ def test_whitespace_fields_projection_defect_pinned(harness: Harness) -> None:
             harness, "GET", f"{profile.control_base}/config", query="fields=%0D"
         )
     assert status == 200
-    # PIN (TEST-FS-4): the current behavior returns an empty projection —
-    # if this assertion fails the defect was fixed (the full config returns):
-    # drop the pin and the ST108 exclusion for the fields= reads.
-    assert config == {}, (
-        "the current behavior returns an empty projection for an "
-        "all-whitespace fields= value — if this fails the defect was fixed"
+    # The full config returns (treated as absent) — every required
+    # SimulatorConfig field is present.
+    required = {
+        "scenario",
+        "seed",
+        "latencyMs",
+        "failureRate",
+        "callbackDelayMs",
+        "timeoutHoldMs",
+    }
+    assert required <= set(config.keys()), (
+        "an all-whitespace fields= must be treated as absent (the full "
+        f"item returns) — got {sorted(config.keys())}"
     )
 
 

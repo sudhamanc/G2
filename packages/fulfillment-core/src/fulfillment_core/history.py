@@ -4,8 +4,9 @@
 The ``workRecords`` collection (GSI1 ``records-by-time`` pagination,
 ``offset``/``limit`` + ``X-Total-Count``/``X-Result-Count``, filters
 ``kind``/``status``/``orderItemRef``/``siteRef``/``scenario``, ``fields=``
-allow-list projection that **never drops identity fields** — the
-TEST-CPQ-1 lesson; unknown attribute → TMF 400), the record read (live
+allow-list projection that **never drops the resource's required
+fields** — the TEST-CPQ-1 / TEST-FS-2 convention; an all-whitespace selection
+is treated as absent (TEST-FS-4); unknown attribute → TMF 400), the record read (live
 materialized status for in-flight work; unknown → 404), ``GET /config``
 (live config incl. the counters), ``PUT /config`` (the §8 merge),
 ``GET /scenarios`` (the six-scenario catalog), ``GET /workTypes[/{name}]``
@@ -36,9 +37,13 @@ from fulfillment_core.store import (
 
 __all__ = [
     "CONFIG_FIELDS_ALLOW_LIST",
+    "CONFIG_REQUIRED_FIELDS",
     "RECORD_FIELDS_ALLOW_LIST",
+    "RECORD_REQUIRED_FIELDS",
     "SCENARIO_FIELDS_ALLOW_LIST",
+    "SCENARIO_REQUIRED_FIELDS",
     "WORKTYPE_FIELDS_ALLOW_LIST",
+    "WORKTYPE_REQUIRED_FIELDS",
     "get_config",
     "get_work_record",
     "get_worktype",
@@ -88,6 +93,39 @@ WORKTYPE_FIELDS_ALLOW_LIST: frozenset[str] = frozenset(
 )
 SCENARIO_FIELDS_ALLOW_LIST: frozenset[str] = frozenset({"name", "description"})
 
+#: The required properties per resource (contract ``*.required`` — the
+#: TEST-CPQ-1 / TEST-FS-2 convention, fixed + enforced on the CPQ simulator):
+#: a ``fields=`` selection always keeps them, so a projection can never
+#: produce a schema-violating body.
+RECORD_REQUIRED_FIELDS: tuple[str, ...] = (
+    "id",
+    "kind",
+    "workRef",
+    "orderItemRef",
+    "siteRef",
+    "scenario",
+    "status",
+    "idempotencyKey",
+    "createdAt",
+    "updatedAt",
+)
+CONFIG_REQUIRED_FIELDS: tuple[str, ...] = (
+    "scenario",
+    "seed",
+    "latencyMs",
+    "failureRate",
+    "callbackDelayMs",
+    "timeoutHoldMs",
+)
+SCENARIO_REQUIRED_FIELDS: tuple[str, ...] = ("name", "description")
+WORKTYPE_REQUIRED_FIELDS: tuple[str, ...] = (
+    "name",
+    "kind",
+    "serviceCategory",
+    "statusProgression",
+    "description",
+)
+
 
 def project_fields(
     item: dict[str, Any],
@@ -96,10 +134,17 @@ def project_fields(
     identity_keys: tuple[str, ...],
 ) -> dict[str, Any]:
     """Apply a ``fields=`` selection against the allow-list; unknown attribute
-    → TMF 400; identity keys always present."""
+    → TMF 400; identity keys always present.
+
+    An all-whitespace (or empty-parts) selection — e.g. ``fields=%0D`` — is
+    treated as **absent** (the full item is returned), never as an empty
+    projection (TEST-FS-4): a schema-valid ``fields=`` value must produce a
+    schema-valid response."""
     if not fields:
         return dict(item)
     requested = [part.strip() for part in fields.split(",") if part.strip()]
+    if not requested:
+        return dict(item)
     unknown = [name for name in requested if name not in allow_list]
     if unknown:
         raise TmfApiError(
@@ -166,7 +211,7 @@ def list_work_records(
     page = items[offset : offset + limit]
     bodies = [_record_to_body(item) for item in page]
     projected = [
-        project_fields(body, fields, RECORD_FIELDS_ALLOW_LIST, ("id",))
+        project_fields(body, fields, RECORD_FIELDS_ALLOW_LIST, RECORD_REQUIRED_FIELDS)
         for body in bodies
     ]
     return projected, total
@@ -216,7 +261,9 @@ def get_config(store: FulfillmentStore, *, fields: str | None = None) -> dict[st
         "workCounter": config.get("workCounter") or 0,
         "callCounter": config.get("callCounter") or 0,
     }
-    return project_fields(body, fields, CONFIG_FIELDS_ALLOW_LIST, ())
+    return project_fields(
+        body, fields, CONFIG_FIELDS_ALLOW_LIST, CONFIG_REQUIRED_FIELDS
+    )
 
 
 def put_config(
@@ -259,7 +306,9 @@ def list_scenarios(
         for item in items
     ]
     return [
-        project_fields(body, fields, SCENARIO_FIELDS_ALLOW_LIST, ("name",))
+        project_fields(
+            body, fields, SCENARIO_FIELDS_ALLOW_LIST, SCENARIO_REQUIRED_FIELDS
+        )
         for body in bodies
     ]
 
@@ -270,7 +319,9 @@ def list_worktypes(
     """The seeded work-type catalog (mapping-authoring aid)."""
     bodies = [_worktype_body(item) for item in store.list_worktypes()]
     return [
-        project_fields(body, fields, WORKTYPE_FIELDS_ALLOW_LIST, ("name",))
+        project_fields(
+            body, fields, WORKTYPE_FIELDS_ALLOW_LIST, WORKTYPE_REQUIRED_FIELDS
+        )
         for body in bodies
     ]
 
@@ -282,7 +333,10 @@ def get_worktype(
     if item is None:
         return None
     return project_fields(
-        _worktype_body(item), fields, WORKTYPE_FIELDS_ALLOW_LIST, ("name",)
+        _worktype_body(item),
+        fields,
+        WORKTYPE_FIELDS_ALLOW_LIST,
+        WORKTYPE_REQUIRED_FIELDS,
     )
 
 

@@ -12,6 +12,9 @@ from galaxy_common.tmf import TmfApiError
 from fulfillment_core import deps
 from fulfillment_core.accept import accept_work
 from fulfillment_core.history import (
+    CONFIG_REQUIRED_FIELDS,
+    RECORD_REQUIRED_FIELDS,
+    get_config,
     get_work_record,
     list_work_records,
     project_fields,
@@ -101,13 +104,43 @@ def test_fields_allow_list_and_identity_preservation(seeded_profile: Any) -> Non
         store, filters={}, offset=0, limit=10, fields="id,status"
     )
     body = items[0]
-    # Identity (id) is never dropped (TEST-CPQ-1 lesson).
+    # The required fields are never dropped (TEST-CPQ-1 / TEST-FS-2
+    # convention — a projection can never produce a schema-violating body).
     assert body["id"] == work_id
     assert "status" in body
-    assert "kind" not in body
+    assert set(RECORD_REQUIRED_FIELDS) <= set(body.keys())
     # Unknown attribute → TMF 400.
     with pytest.raises(TmfApiError):
         list_work_records(store, filters={}, offset=0, limit=10, fields="bogus")
+
+
+def test_whitespace_fields_selection_treated_as_absent(seeded_profile: Any) -> None:
+    """TEST-FS-4: an all-whitespace ``fields=`` value is the full item
+    (treated as absent) — never an empty projection."""
+    store = seeded_profile
+    _accept(store, "k-rec-ws")
+    full, _ = list_work_records(store, filters={}, offset=0, limit=10, fields=None)
+    for value in (" ", "\r", " , ", "\t\n"):
+        items, _ = list_work_records(
+            store, filters={}, offset=0, limit=10, fields=value
+        )
+        assert items == full, value
+
+
+def test_project_fields_whitespace_selection_returns_full_item() -> None:
+    item = {"id": "wo-1", "kind": "activate", "status": "pending"}
+    assert (
+        project_fields(item, " \r\t ", frozenset({"id", "kind", "status"}), ("id",))
+        == item
+    )
+
+
+def test_config_fields_selection_keeps_required(seeded_profile: Any) -> None:
+    """TEST-FS-2 convention on the config read: the required SimulatorConfig
+    fields ride along regardless of the selection."""
+    config = get_config(seeded_profile, fields="scenario")
+    assert set(CONFIG_REQUIRED_FIELDS) <= set(config.keys())
+    assert config["scenario"]
 
 
 def test_project_fields_identity_always_present() -> None:

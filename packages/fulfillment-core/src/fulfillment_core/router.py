@@ -36,7 +36,7 @@ from typing import Any
 
 from galaxy_common.auth import AuthConfig, Caller, current_caller
 from galaxy_common.handler import TmfRequest, TmfResponse, tmf_handler
-from galaxy_common.observability import resolve_correlation_id
+from galaxy_common.observability import get_correlation, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from fulfillment_core import deps
@@ -259,12 +259,25 @@ def build_router(profile: VendorProfile) -> Router:
         key = _idempotency_key(request)
         body = _body(request)
         config = store_provider().get_config() or {}
+        # TEST-FS-3: read the correlation id the handler factory resolved —
+        # ``tmf_handler`` activates the context before the core — so the id
+        # recorded on the work is the **same** id echoed on the response
+        # header, including the invalid-inbound-value path (the factory
+        # substitutes one fresh id; re-resolving here would generate a second
+        # one). The header fallback keeps the core correct when it runs
+        # outside a handler (no active context).
+        ctx = get_correlation()
+        correlation_id = (
+            ctx.correlation_id
+            if ctx is not None
+            else resolve_correlation_id(request.headers)
+        )
         outcome = accept_work(
             profile,
             store_provider(),
             body=body,
             idempotency_key=key,
-            correlation_id=resolve_correlation_id(request.headers),
+            correlation_id=correlation_id,
             config=config,
             now_ms=now_provider(),
         )

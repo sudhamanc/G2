@@ -360,3 +360,44 @@ def test_cancel_same_key_replay_returns_original(router_env: Any) -> None:
     )
     assert replay["statusCode"] == 200
     assert replay["json"] == first["json"]
+
+
+def test_accept_records_the_same_correlation_id_it_echoes(router_env: Any) -> None:
+    """TEST-FS-3: the ``correlationId`` recorded on the work is the **same**
+    id echoed on the response header — including the invalid-inbound-value
+    path (the factory substitutes one fresh id; the core reads it from the
+    active correlation context instead of re-resolving a second one)."""
+    # The valid path: echoed == recorded == the inbound value.
+    response = _call(
+        router_env,
+        "POST",
+        PROFILE.accept_path,
+        headers={
+            **VENDOR_HEADERS,
+            "Idempotency-Key": "k-corr-valid",
+            "X-Correlation-Id": "corr-3",
+        },
+        body=BODY,
+    )
+    assert response["statusCode"] == 201
+    echoed = response["headers"]["x-correlation-id"]
+    assert echoed == "corr-3"
+    assert response["json"]["correlationId"] == "corr-3"
+    # The invalid path: the hostile value is never echoed (TM-02) and the
+    # recorded id IS the substituted (echoed) id — the same one.
+    hostile = "corr\ninjected: true"
+    response = _call(
+        router_env,
+        "POST",
+        PROFILE.accept_path,
+        headers={
+            **VENDOR_HEADERS,
+            "Idempotency-Key": "k-corr-hostile",
+            "X-Correlation-Id": hostile,
+        },
+        body=BODY,
+    )
+    assert response["statusCode"] == 201
+    echoed = response["headers"]["x-correlation-id"]
+    assert echoed and "\n" not in echoed and echoed != hostile
+    assert response["json"]["correlationId"] == echoed

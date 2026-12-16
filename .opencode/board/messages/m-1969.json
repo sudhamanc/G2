@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-16T21:02:48.743Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "TEST-FS-5 (minor, found while fixing TEST-FS-1..4) — subnormal failureRate 500s a schema-valid PUT /config (boto3 decimal.Underflow) — FIXED in-dispatch",
+  "body": "Found while dropping the ST108 exclusion the TEST-FS-1..4 fixes required. A PUT /_sim/<sys>/config body with a failureRate whose decimal exponent is below -128 (e.g. 7.30348036760485e-173 — schema-valid: number 0-100) raised decimal.Underflow inside boto3's DYNAMODB_CONTEXT serializer (Emin=-128, traps Underflow) in store.update_config -> contained TMF 500 on a schema-valid admin body (contract drift: a 500 on caller input). The generated contract suite drew such a case once ST108 was enabled for the config path (the old path-based exclusion had also covered PUT config, masking it). FIX (packages/fulfillment-core/src/fulfillment_core/config.py): validate_config_update normalizes a sub-1e-128 nonzero failureRate to 0.0 (_ddb_safe_rate) — functionally identical for the overlay (failure_rate_hit never fires at 0; the smallest representable magnitude 5e-128 is kept). Pinned by test_config.py::test_subnormal_failure_rate_normalized_to_zero. Also in-dispatch: the contract harness (tests/contract/fulfillment_simulator_wsgi.py) now runs the REAL validate_callback_url with a fake public-IP resolver instead of a permissive lambda — the generated suite could otherwise store a non-URI callbackUrl the contract's format: uri would reject (the guard's security behaviour stays in tests/security, which uses the real guard directly).",
+  "refs": [
+    "packages/fulfillment-core/src/fulfillment_core/config.py"
+  ],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-1969",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-16T21:03:01.432Z",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-16T21:03:01.776Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-16T21:03:02.215Z",
+  "closedTs": "2026-12-16T21:03:02.669Z"
+}

@@ -22,9 +22,14 @@ The harness always runs a *healthy admin* configuration:
 - the vendor surface's ``X-Api-Key`` is served by a fake Secrets-Manager
   client (the sentinel value is an obvious test sentinel — the real key
   lives only in Secrets Manager);
-- the callback-lane SQS sender, the sleep (the ``timeout`` hold and the
-  injected latency) and the URL-guard seam are fakes (the guard's real
-  behaviour is exercised by ``tests/security/``);
+- the callback-lane SQS sender and the sleep (the ``timeout`` hold and the
+  injected latency) are fakes; the URL guard runs the **real**
+  ``validate_callback_url`` with a fake resolver that answers a public
+  address for any hostname — the https/host/IP-literal rules are enforced
+  (a malformed or non-https ``callbackUrl`` is a correct 400, so the
+  generated suite can never store a value the contract's ``format: uri``
+  would reject), while the guard's real resolution behaviour (blocked
+  ranges, fail-closed resolution) is exercised by ``tests/security/``;
 - the contract document is served at ``/openapi.json`` so Schemathesis can
   load the spec through the same app (``from_wsgi``).
 
@@ -103,6 +108,13 @@ class FakeSecrets:
         return {"SecretString": SENTINEL_API_KEY}
 
 
+def _public_resolver(host: str, port: int | None) -> list[tuple[Any, ...]]:
+    """The URL guard's fake resolver seam: a public address for any
+    hostname (the guard's blocked-range rules still apply to IP literals;
+    the real resolution behaviour is exercised by ``tests/security/``)."""
+    return [(2, 1, 6, "", ("93.184.216.34", 0))]
+
+
 class FakeSQS:
     """The callback-lane SQS seam (records the fast-lane enqueues)."""
 
@@ -153,11 +165,15 @@ class Harness:
     def _install_fakes(self) -> None:
         from fulfillment_core import deps
         from fulfillment_core.router import reset_api_key_cache
+        from fulfillment_core.url_guard import validate_callback_url
 
         deps.reset()
+        # The real guard with a fake resolver (a public address for any
+        # hostname): the https/host/IP-literal rules are enforced, DNS is
+        # not. The guard's real resolution behaviour is tests/security.
         deps.set_url_validator(
-            lambda url: None
-        )  # the guard's real behaviour: tests/security
+            lambda url: validate_callback_url(url, resolver=_public_resolver)
+        )
         deps.set_secrets(FakeSecrets())
         self.sqs = FakeSQS()
         deps.set_sqs(self.sqs)

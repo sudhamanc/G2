@@ -8,7 +8,7 @@
 | ``scenario``     | enum of the six                         |
 | ``seed``         | string, 1–64 chars                      |
 | ``latencyMs``    | integer 0–25 000                        |
-| ``failureRate``  | number 0–100                            |
+| ``failureRate``  | number 0–100 (a sub-1e-128 rate is normalized to 0 — DynamoDB's serializer traps ``Underflow`` below exponent -128) |
 | ``callbackDelayMs`` | integer ≥ 0, **no upper bound** (ADR-0021) |
 | ``callbackUrl``  | uri-or-null, url-guarded                |
 | ``timeoutHoldMs``| integer 0–25 000                        |
@@ -24,6 +24,7 @@ an unknown key — including the read-only counters — is a 400.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from decimal import Decimal
 from typing import Any
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -54,6 +55,31 @@ CONFIG_READ_ONLY_KEYS: frozenset[str] = frozenset({"workCounter", "callCounter"}
 
 #: The injectable URL-guard seam (the real one lives in ``url_guard``).
 UrlValidator = Callable[[str], None]
+
+#: The smallest decimal exponent the DynamoDB boto3 serializer accepts
+#: (``DYNAMODB_CONTEXT`` has ``Emin=-128`` and traps ``Underflow``). A
+#: ``failureRate`` below ~1e-128 is functionally 0 for the percentage
+#: overlay (``failure_rate_hit`` never fires at 0), but storing it verbatim
+#: would raise ``decimal.Underflow`` inside boto3 — a 500 on a
+#: schema-valid body. The engine therefore normalizes such values to 0.0,
+#: the value the overlay behaves as anyway (discovered by the contract
+#: suite's generated cases once the ST108 exclusion was dropped).
+_DDB_MIN_RATE_EXPONENT = -128
+
+
+def _ddb_safe_rate(rate: float) -> float:
+    """Normalize a ``failureRate`` to a DynamoDB-serializable value: a
+    nonzero rate whose decimal exponent is below :data:`_DDB_MIN_RATE_EXPONENT`
+    becomes ``0.0`` (functionally identical for the overlay)."""
+    if rate == 0.0:
+        return 0.0
+    # The exponent of a finite Decimal is an int (NaN/Infinity carry the
+    # sentinels 'n'/'F' — unreachable here: the range check above rejects
+    # them before this runs).
+    exponent = Decimal(str(rate)).as_tuple().exponent
+    if isinstance(exponent, int) and exponent < _DDB_MIN_RATE_EXPONENT:
+        return 0.0
+    return rate
 
 
 def _validation_error(message: str) -> TmfApiError:
@@ -109,7 +135,7 @@ def validate_config_update(
             or not (0 <= rate <= 100)
         ):
             raise _validation_error("failureRate must be between 0 and 100")
-        validated["failureRate"] = float(rate)
+        validated["failureRate"] = _ddb_safe_rate(float(rate))
 
     if "callbackDelayMs" in body:
         delay = body["callbackDelayMs"]

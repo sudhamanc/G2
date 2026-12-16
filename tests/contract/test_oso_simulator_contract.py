@@ -61,7 +61,6 @@ from schemathesis.specs.openapi.checks import (
     ignored_auth,
     negative_data_rejection,
     positive_data_acceptance,
-    response_schema_conformance,
     unsupported_method,
 )
 
@@ -157,88 +156,34 @@ def test_oso_simulator_api_conforms_to_contract(case) -> None:
     mainly guards here — are pinned by the explicit test
     ``test_closed_bodies_reject_unknown_keys`` below.
 
-    ``response_schema_conformance`` (ST108) is excluded for two families,
-    each pinned by an explicit test below:
-
-    - the four vendor **ProvisioningJob** operations (accept / list / status /
-      cancel): the handler serializes an absent ``parameters`` as ``null``
-      while the ``ProvisioningJob`` schema declares ``parameters`` non-nullable
-      (``type: object``) — a schema-valid request (``parameters`` is
-      optional) produces a schema-violating response (defect **TEST-FS-1**,
-      minor, ``test_parameters_nullability_defect_pinned``).
-    - the six **fields=** control reads (config / scenarios / workTypes /
-      workTypes/{name} / workRecords / workRecords/{id}): ``project_fields``
-      can return a schema-violating projection for a ``fields=`` value — an
-      all-whitespace value yields an empty/partial projection (defect
-      **TEST-FS-4**, ``test_whitespace_fields_projection_defect_pinned``),
-      and a single-attribute value drops the other required fields (defect
-      **TEST-FS-2**, ``test_fields_selection_keeps_identity_fields``). The
-      default (no ``fields=``) path — the common case — is fully covered by
-      the conformance suite and the explicit tests below, so the exclusion
-      leaves no gap.
-
-    If the fixes land (``work_resource`` defaulting ``parameters``;
-    ``project_fields`` keeping required fields and treating an all-whitespace
-    selection as absent), drop the exclusions and the pins.
+    ``response_schema_conformance`` (ST108) is **not** excluded: the three
+    response-hygiene defects it once caught are fixed in the shared engine —
+    TEST-FS-1 (``work_resource`` defaults an absent ``parameters`` to
+    ``{}``, matching the non-nullable ``type: object``), TEST-FS-2
+    (``project_fields`` keeps every required field of the resource) and
+    TEST-FS-4 (an all-whitespace ``fields=`` is treated as absent) — so
+    every response is schema-conformant. The fixes are pinned by the
+    explicit tests below.
     """
     case.call_and_validate(
-        excluded_checks=_excluded_checks_for(case),
+        excluded_checks=[
+            unsupported_method,
+            ignored_auth,
+            positive_data_acceptance,
+            negative_data_rejection,
+        ],
     )
 
 
-_WORK_ORDER_PATHS = frozenset(
-    {
-        "/v1/provisioningJobs",
-        "/v1/provisioningJobs/{id}",
-        "/v1/provisioningJobCancellations",
-    }
-)
-
-#: The six ``fields=`` control reads (TEST-FS-2 / TEST-FS-4 — the
-#: ``project_fields`` projection defects; see the docstring above).
-_FIELDS_READ_PATHS = frozenset(
-    {
-        f"/_sim/{_sys}/{_op}"
-        for _sys in ("oso",)
-        for _op in (
-            "config",
-            "scenarios",
-            "workTypes",
-            "workTypes/{name}",
-            "workRecords",
-            "workRecords/{id}",
-        )
-    }
-)
-
-
-def _excluded_checks_for(case: object) -> list[object]:
-    """The check exclusions for one generated case (see the docstring above)."""
-    excluded: list[object] = [
-        unsupported_method,
-        ignored_auth,
-        positive_data_acceptance,
-        negative_data_rejection,
-    ]
-    path = getattr(getattr(case, "operation", None), "path", None)
-    if path in _WORK_ORDER_PATHS or path in _FIELDS_READ_PATHS:
-        excluded.append(response_schema_conformance)
-    return excluded
-
-
 def test_parameters_nullability_defect_pinned() -> None:
-    """Pins defect **TEST-FS-1** (minor, owner backend-developer): a work
-    request without ``parameters`` (optional in ``ProvisioningJobRequest``) is
-    accepted, and the ``ProvisioningJob`` response serializes ``parameters`` as
-    ``null`` — while the contract declares ``parameters: type: object``
-    (non-nullable). A schema-valid request therefore produces a
-    schema-violating response (ST108). The platform's own clients tolerate
-    it; the impact is contract hygiene, not function.
-
-    This test pins the **current** behavior so the fix (the handler defaulting
-    ``parameters`` to ``{}``, or the contract declaring it nullable) flips the
-    assertion — at which point the ``response_schema_conformance`` exclusion
-    for the ProvisioningJob operations and this pin are both dropped.
+    """TEST-FS-1 — **fixed** (the former pin flipped): a work request
+    without ``parameters`` (optional in ``ProvisioningJobRequest``) is accepted
+    and the ``ProvisioningJob`` response serializes ``parameters`` as ``{}`` —
+    the contract declares ``parameters: type: object`` (non-nullable), so a
+    schema-valid request yields a schema-valid response. The fix landed in
+    ``fulfillment_core/accept.py::work_resource`` (default ``parameters`` to
+    ``{}``); the ``response_schema_conformance`` exclusion for the ProvisioningJob
+    operations is dropped with the pin.
     """
     event = make_api_event(
         method="POST",
@@ -256,11 +201,9 @@ def test_parameters_nullability_defect_pinned() -> None:
     result = harness._handler()(event, None)
     assert int(result["statusCode"]) == 201
     payload: dict[str, Any] = json.loads(result["body"])
-    assert payload.get("parameters") is None, (
-        "the current serialization emits null for an absent parameters — "
-        "if this assertion fails the defect was fixed: drop the "
-        "response_schema_conformance exclusion for the ProvisioningJob operations "
-        "and this pin"
+    assert payload.get("parameters") == {}, (
+        "an absent parameters must serialize as {} — the contract declares "
+        "type: object (non-nullable); TEST-FS-1"
     )
 
 

@@ -85,6 +85,25 @@ def test_merge_semantics_only_validated_keys() -> None:
     assert set(validated) == {"scenario"}
 
 
+def test_subnormal_failure_rate_normalized_to_zero() -> None:
+    """A schema-valid ``failureRate`` below ~1e-128 is normalized to 0.0 —
+    DynamoDB's boto3 serializer traps ``Underflow`` below decimal exponent
+    -128, so storing it verbatim would 500 a valid body. The overlay behaves
+    identically at 0 (``failure_rate_hit`` never fires at 0)."""
+    validated = validate_config_update(
+        {"failureRate": 7.30348036760485e-173}, url_validator=_allow_all
+    )
+    assert validated["failureRate"] == 0.0
+    # The smallest representable magnitude (exponent exactly -128) is kept.
+    validated = validate_config_update(
+        {"failureRate": 5e-128}, url_validator=_allow_all
+    )
+    assert validated["failureRate"] == 5e-128
+    # Ordinary rates are untouched.
+    validated = validate_config_update({"failureRate": 25.5}, url_validator=_allow_all)
+    assert validated["failureRate"] == 25.5
+
+
 def test_all_or_nothing_first_violation_wins() -> None:
     # The first violation raises; nothing is persisted (the caller applies
     # nothing — the previous configuration remains in effect).
