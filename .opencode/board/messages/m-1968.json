@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:02:33.515Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: security review PASS (security-reviewer)",
+  "body": "Zero findings. Review gate satisfied (code + security PASS). Advance to docs + minor fixes.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1968"
+}
