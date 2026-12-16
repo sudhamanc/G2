@@ -20,3 +20,8 @@ LLD PASS: full ## Detailed design (18 sections, design.md 1802 lines) for Cosmos
 - Artifacts: openspec/changes/add-fulfillment-simulators/design.md,contracts/openapi/simulators/cosmos.yaml,contracts/openapi/simulators/oso.yaml
 - Issues: none
 - Decision: Gate PASS. All artifacts new files (no shared contention) — committed. Dispatch threat-model (security-reviewer).
+## 5. threat-model · security-reviewer · PASS · 2026-12-16T05:44:15Z
+STRIDE threat model PASS, every claim cross-checked against delivered code (hub receiver.py int()-epoch + ±300s window + compare_digest + correlation state machine; NRM url_guard/sign_callback fail-closed, is_private catches IPv4-mapped link-local; galaxy_common/auth.py + CPQ _require_admin fail-closed admin gate; NRM 4 random generateSecretString secrets; split-role IAM; contracts security cognitoBearer with vendor ops → apiKeyHeader). 18 STRIDE threats weighted to callback forgery/replay + control-API auth + SSRF; all mitigations covered. 6 minor notes (non-blocking); M-1 actionable at build: pin a now≥callbackDueAtMs re-check in the dispatcher delivery path so an early fast-lane message can't deliver a non-terminal callback (owner backend-developer; verified in review-security.md). M-2..M-5 precedent-consistent residuals. validate --strict green.
+- Artifacts: openspec/changes/add-fulfillment-simulators/factory/threat-model.md
+- Issues: M-1 (minor, backend-developer, build): pin due-time re-check in dispatcher delivery path
+- Decision: Gate PASS. Dispatch plan (delivery-planner) — fold M-1 as a build task.

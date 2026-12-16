@@ -30,3 +30,8 @@ Threat-model re-run (cycle 1/2) PASS: all 3 majors correctly fixed + sound — T
 - Artifacts: openspec/changes/add-pm-assignment-and-checklists/factory/threat-model.md
 - Issues: build note O-1 (queue liveness fallback poll) → carry to build; accepted residual: unscoped PGM rule reads
 - Decision: Gate PASS. Dispatch plan (delivery-planner).
+## 7. plan · delivery-planner · PASS · 2026-12-16T05:44:15Z
+Plan PASS: tasks.md — 51 owner-tagged verifiable tasks in 14 dependency-ordered groups (backend 23, devops 10, frontend 8, test 7, tech-writer 3; groups 5/9/10 folder-disjoint parallel). Covers ownership/OCC claims, fail-safe rule auto-assignment, decision-time Cedar roles (ADR-0024), checklist gates with named 409s + immutable acceptance, task recall/bypass/transfer, 3 outbox events, per-role overdue/follow-up derivation, PM workspace + TM-1 AppSync authorizer. Threat-model TM-1/2/3/5 + build note O-1 + accepted residuals all mapped. validate --strict green; 4/4 artifacts; decision m-1732 (MCP/eval tasks to backend-developer, challengeable).
+- Artifacts: openspec/changes/add-pm-assignment-and-checklists/tasks.md
+- Issues: none
+- Decision: Gate PASS. Build dispatch queued.
