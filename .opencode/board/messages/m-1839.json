@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:52:36.546Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: plan PASS (delivery-planner)",
+  "body": "tasks.md 32 tasks / 12 groups, validate green; TM-01..05 folded; m-1836. Plan run complete. Build HELD behind #22 reference-data (shared product-catalog/service-catalog files; archive order #28 -> #22 -> #21).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1839"
+}

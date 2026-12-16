@@ -168,6 +168,32 @@ Approval or rejection of a `pendingApproval` request MUST be performed only by a
 - **WHEN** a platform admin attempts to approve it
 - **THEN** the response has status 409 with a TMF-shaped error body naming the `validFrom` date, the request remains `pendingApproval`, and no `PromotionStateChangeEvent` is published
 
+### Requirement: Only active source versions are promotable
+
+A promotion request MUST be created only for a source version whose lifecycle state is `active`; creation for a `draft`, `test` or `retired` source MUST be refused with a TMF-shaped 409 `StateConflict` naming the source's state, storing no request. Approval MUST re-check that the source is still `active`; a source no longer `active` MUST cause the approval to be refused with 409 `StateConflict`, leaving the request `pendingApproval`, creating no version and publishing no event.
+
+#### Scenario: Creation on a non-active source is refused
+
+- **GIVEN** a product specification version in state `draft`
+- **WHEN** a catalog manager creates a promotion request for it targeting `test`
+- **THEN** the response has status 409 with a TMF-shaped error body whose reason is `StateConflict` naming the source's state, and no request is stored
+
+#### Scenario: Approval re-checks that the source is still active
+
+- **GIVEN** a `pendingApproval` promotion request whose source version was `active` at creation and was retired afterwards
+- **WHEN** a platform admin attempts to approve it
+- **THEN** the response has status 409 with a TMF-shaped error body whose reason is `StateConflict`, the request remains `pendingApproval`, the target environment contains no new version, and no `PromotionStateChangeEvent` is published
+
+### Requirement: Promotion approval refuses an expired source
+
+Approval of a `pendingApproval` promotion request MUST be refused with a TMF-shaped 409 whose reason is `SourceExpired` when the source version's `validTo` has already passed. The error MUST name the `validTo` date. The request MUST remain `pendingApproval`, no version MUST be created in the target environment, and no event MUST be published. A source without a `validTo` is unaffected by this rule.
+
+#### Scenario: Approval of a source whose validTo has passed is refused
+
+- **GIVEN** a `pendingApproval` promotion request whose source version has `validTo` one hour in the past
+- **WHEN** a platform admin attempts to approve it
+- **THEN** the response has status 409 with a TMF-shaped error body whose reason is `SourceExpired` naming the `validTo` date, the request remains `pendingApproval`, the target environment contains no new version, and no `PromotionStateChangeEvent` is published
+
 ### Requirement: Promotion state changes are published as events
 
 Every promotion state change — creation, approval, rejection, cancellation and rollback — MUST publish exactly one `PromotionStateChangeEvent` on the platform event hub: type `galaxy.product-catalog.PromotionStateChangeEvent`, subject the promotion request id, `correlationid` extension, no `orderid`, committed in the same transaction as the state change. A rejected attempt MUST publish nothing.

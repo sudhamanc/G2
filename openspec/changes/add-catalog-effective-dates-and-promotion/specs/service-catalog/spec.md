@@ -145,6 +145,32 @@ Approval or rejection of a `pendingApproval` request MUST be performed only by a
 - **WHEN** a platform admin approves a promotion request
 - **THEN** the listener receives the event with the promotion request id as subject and the new state in the payload
 
+### Requirement: Only active source versions are promotable
+
+A promotion request MUST be created only for a source version whose lifecycle state is `active`; creation for a `draft`, `test` or `retired` source MUST be refused with a TMF-shaped 409 `StateConflict` naming the source's state, storing no request. Approval MUST re-check that the source is still `active`; a source no longer `active` MUST cause the approval to be refused with 409 `StateConflict`, leaving the request `pendingApproval`, creating no version and publishing no event.
+
+#### Scenario: Creation on a non-active source is refused
+
+- **GIVEN** a service specification version in state `draft`
+- **WHEN** a service designer creates a promotion request for it targeting `test`
+- **THEN** the response has status 409 with a TMF-shaped error body whose reason is `StateConflict` naming the source's state, and no request is stored
+
+#### Scenario: Approval re-checks that the source is still active
+
+- **GIVEN** a `pendingApproval` promotion request whose source version was `active` at creation and was retired afterwards
+- **WHEN** a platform admin attempts to approve it
+- **THEN** the response has status 409 with a TMF-shaped error body whose reason is `StateConflict`, the request remains `pendingApproval`, the target environment contains no new version, and no `PromotionStateChangeEvent` is published
+
+### Requirement: Promotion approval refuses an expired source
+
+Approval of a `pendingApproval` promotion request MUST be refused with a TMF-shaped 409 `SourceExpired` naming the date when the source service specification version's `validTo` has already passed, leaving the request `pendingApproval`, creating no version and publishing no event. Decomposition rule versions carry no effective dates and are unaffected by this rule.
+
+#### Scenario: Approval of a source whose validTo has passed is refused
+
+- **GIVEN** a `pendingApproval` promotion request whose source service specification version has `validTo` one hour in the past
+- **WHEN** a platform admin attempts to approve it
+- **THEN** the response has status 409 with a TMF-shaped error body whose reason is `SourceExpired` naming the `validTo` date, the request remains `pendingApproval`, the target environment contains no new version, and no `PromotionStateChangeEvent` is published
+
 ### Requirement: Promotion state changes are published as events
 
 Every promotion state change — creation, approval, rejection, cancellation, rollback — MUST publish exactly one `PromotionStateChangeEvent`: type `galaxy.service-catalog.PromotionStateChangeEvent`, subject the request id, `correlationid`, no `orderid`, in the same transaction as the state change. An approved promotion that retires a predecessor also publishes the corresponding `ServiceSpecificationStateChangeEvent` or `DecompositionRuleStateChangeEvent`. A rejected attempt publishes nothing.

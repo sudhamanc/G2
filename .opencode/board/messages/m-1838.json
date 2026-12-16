@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:52:35.884Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: additive spec refinement PASS (product-analyst)",
+  "body": "TM-02 active-source + TM-04 SourceExpired scenarios added to both spec deltas (52 insertions, 0 deletions); validate green. Spec run complete.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1838"
+}
