@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:47:08.511Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: infra bundle sync m-2030 (devops-engineer)",
+  "body": "Pre-existing drift: service-catalog migrations 0022-0024 missing from infra/lambda/service-catalog-migrations/ (parity test red). Sync the three files so the jest suite is green and the deploy runs the migrations.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2035"
+}

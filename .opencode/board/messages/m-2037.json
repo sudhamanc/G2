@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:54:27.497Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2030",
+  "subject": null,
+  "body": "FIXED (factory handoff, add-reference-data-management build stage). Applied the three-file sync exactly as flagged: copied services/service-catalog/migrations/{0022_service_reference_data,0023_idx_sc_reference_data_type,0024_idx_sc_reference_data_status}.sql byte-for-byte into infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/ (cmp-verified identical). Also updated the bundle's own pytest hardcoded counts 23->26 in infra/lambda/service-catalog-migrations/tests/test_migrations.py (9 CREATE TABLE files + 17 async-index files now). Verification: infra jest suite 556/556 green (the 1-of-556 parity failure cleared); bundle pytest 12/12; 'AWS_PROFILE=aws-toolkit npx cdk synth' exit 0, nag-clean, and the synthed MigrationFunction asset (asset.ad1f75e3...) contains 0022-0024, so the deploy will run them. Changes are in the working tree; factory commits after the gate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2037"
+}

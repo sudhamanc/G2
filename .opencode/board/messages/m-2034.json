@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:47:08.402Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: design arbitration m-2028/m-2029 (technical-designer)",
+  "body": "Two major design conflicts from the group-8 infra build need arbitration before the deferred deploy: m-2028 (dedicated DSQL cluster vs shared outbox sweeper) and m-2029 (CFN cycle Identity-before-ComponentIdentities).",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2034"
+}

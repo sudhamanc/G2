@@ -104,7 +104,7 @@ def test_applies_all_bundled_migrations_in_order() -> None:
     applied = run_migrations(conn, BUNDLED_SQL_DIR)
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
-    assert len(expected) == 23  # 7 tables + 14 async indexes + outbox + its index
+    assert len(expected) == 26  # 9 tables + 17 async indexes (incl. outbox + its index)
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -118,7 +118,7 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == 23
+    assert len(ddl_statements) == 26
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -282,7 +282,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 23}
+    assert response["Data"] == {"status": "migrated", "applied": 26}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 

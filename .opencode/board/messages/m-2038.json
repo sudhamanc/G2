@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:54:41.592Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "m-2030 fix applied: service-catalog migrations 0022-0024 synced into the infra lambda bundle",
+  "body": "Three-file sync applied (byte-identical, cmp-verified): services/service-catalog/migrations/{0022_service_reference_data,0023_idx_sc_reference_data_type,0024_idx_sc_reference_data_status}.sql -> infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/. Bundle pytest hardcoded counts updated 23->26 (test_migrations.py). Results: infra jest 556/556 green (parity failure cleared), bundle pytest 12/12, cdk synth exit 0 nag-clean with 0022-0024 present in the synthed MigrationFunction asset. Thread m-2030 fixed/verified/closed (reply m-2037). Changes in working tree; factory commits after the gate. No cdk deploy (deferred).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2038"
+}

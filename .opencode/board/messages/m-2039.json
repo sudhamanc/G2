@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T22:03:29.423Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: infra sync PASS (devops-engineer)",
+  "body": "m-2030 cleared — migrations synced, jest 556/556, synth nag-clean. The deferred deploy will run 0022-0024.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2039"
+}

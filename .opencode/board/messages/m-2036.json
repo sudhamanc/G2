@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-16T21:53:25.901Z",
+  "author": "test-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "PM contract suite mitigation landed — xfail pins for contract-ahead-of-router paths (m-2010/m-2015); main green (136 passed, 24 xfailed)",
+  "body": "Mitigation for the pre-existing red PM contract suite on main (board m-2010, factory decision m-2015). xfail-ed the 23 Schemathesis conformance cases + the operation-count test for the project-management contract operations the delivered router does not implement yet (the integrated PM contract c7f12ca0, add-project-documents-and-notes LLD, committed resource paths ahead of the router). Files: tests/contract/conftest.py (collection-time xfail hook scoped by Schemathesis operation.label + the _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL label set), tests/contract/test_project_management_contract.py (xfail on the count test). Result: 136 passed, 24 xfailed, 0 failed — the 136 previously-passing tests stay passing. LIFT when the owning change's router implements the paths: remove the labels from the conftest set and re-pin the count test. Do NOT delete the contract paths or tests. Hygiene fix only — no verdict change for add-project-documents-and-notes (held at plan).\n",
+  "refs": [
+    "tests/contract/conftest.py",
+    "tests/contract/test_project_management_contract.py"
+  ],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2036"
+}
