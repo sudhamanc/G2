@@ -9,7 +9,9 @@ load-bearing)**:
    ``-pm`` ↔ ``galaxy.project-management.*``; mismatch → permanent reject,
    logged + acked, never processed). ``galaxy.eventhub.canary.*`` → silent
    ack.
-2. ``dedup-check`` — **read** the DynamoDB marker (present → ack, no effect).
+2. ``dedup-check`` — **read** the DynamoDB marker (present → ack, no effect;
+   before the ack, any email rows a crashed previous invocation stranded at
+   ``pending`` for this source are re-sent — RC-N2 recovery).
 3. ``load-rules`` (enabled, per batch — D8). ``ProjectTaskStateChangeEvent``
    takes the **freshness branch** (retire the closed task's checkpoints in
    one transaction and ack — never produces notifications).
@@ -22,7 +24,10 @@ load-bearing)**:
    write failure is logged + metric'd, never fails the message).
 8. ``announce-live`` (fail-open).
 9. ``send-email`` (bounded retries; the outcome updates the delivery row +
-   the in-app sibling + a state-change outbox row on transition).
+   the in-app sibling + a state-change outbox row on transition). After the
+   sends, any rows this invocation's dedup skip left ``pending`` (a previous
+   invocation committed them and died before its sends) are re-sent — RC-N2
+   recovery.
 
 SQS ESM × 3, batch 10, ``ReportBatchItemFailures``. Failure classification:
 transient raise → redelivery → DLQ after 5; permanent → ack.
@@ -172,6 +177,20 @@ def _freshness_branch(detail: dict[str, Any]) -> None:
     _metrics.add_metric("SweepCheckpointsRetired", "Count", 1)
 
 
+def _recover_stranded_sends(source_event_id: str) -> None:
+    """RC-N2 recovery: re-send the email rows a previous (crashed) invocation
+    committed but never sent — the marker ack or the unique-key skip would
+    otherwise strand them at ``pending`` forever. The resulting
+    state-change outbox rows leave via the shared publish tail. Transient
+    failures **propagate** (the message fails → SQS redelivery owns the
+    retry — the same classification as every other transient fault)."""
+    outbox_rows = notify.recover_pending_sends(
+        source_event_id, provider=deps.get_provider()
+    )
+    if outbox_rows:
+        events.binding(deps.get_provider()).publish(outbox_rows)
+
+
 def _process_record(
     record: dict[str, Any], rules: list[dict[str, Any]] | None
 ) -> tuple[list[dict[str, Any]], str]:
@@ -209,6 +228,11 @@ def _process_record(
     # Step 2 — the dedup read (present → ack, no effect).
     if dedup.marker_exists(event_id):
         _metrics.add_metric("NotificationsDedupSkipped", "Count", 1)
+        # RC-N2: the marker proves a previous invocation committed — but it
+        # may have died before the email sends (the crash window between
+        # step 6 and step 9). Recover any rows still pending for this source
+        # before acking (a no-op point lookup when nothing was stranded).
+        _recover_stranded_sends(event_id)
         return rules or [], "duplicate"
 
     # Step 3 — load rules (per batch) / the freshness branch.
@@ -302,6 +326,14 @@ def _process_record(
     email_outbox_rows = notify.send_emails(all_created, provider=deps.get_provider())
     if email_outbox_rows:
         events.binding(deps.get_provider()).publish(email_outbox_rows)
+
+    # RC-N2: a previous invocation may have committed this source's rows and
+    # died before the sends — the dedup unique key skipped them here
+    # (email_row_id None), so send_emails skipped them too. Recover any rows
+    # still pending for this source (gated on a skipped email row: a fresh
+    # commit that created every row never strands one).
+    if any(item.email_row_id is None for item in all_created):
+        _recover_stranded_sends(event_id)
 
     return rules, "processed"
 

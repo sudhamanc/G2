@@ -240,6 +240,47 @@ def test_delivery_list_with_attempt_history(
     assert response["headers"]["x-total-count"] == "1"
 
 
+def test_delivery_list_batches_the_attempt_fetch(
+    fake_db: FakeDSQL, as_caller: Any, vp: Any
+) -> None:
+    """RC-N4 regression pin: a delivery page fetches the whole page's attempt
+    history in ONE batched query — never one ``list_attempts`` per row."""
+    as_caller(OPS)
+    first = _seed_delivery(fake_db, state="failed")
+    second = _seed_delivery(fake_db, state="failed")
+    for delivery_id, attempt_no in ((first, 1), (first, 2), (second, 1)):
+        fake_db.tables.setdefault("notification_delivery_attempt", []).append(
+            {
+                "id": str(uuid.uuid4()),
+                "delivery_id": delivery_id,
+                "attempt_no": attempt_no,
+                "kind": "auto",
+                "status": "failed",
+                "error_reason": "boom",
+                "operator_user_id": None,
+                "created_at": datetime.now(UTC),
+            }
+        )
+    response = ops.list_notification_delivery_handler(
+        make_api_event(method="GET", path=DELIVERY_PATH), None
+    )
+    assert response["statusCode"] == 200
+    body = json.loads(response["body"])
+    assert len(body) == 2
+    by_id = {record["id"]: record for record in body}
+    assert len(by_id[first]["attempts"]) == 2
+    assert len(by_id[second]["attempts"]) == 1
+    # ONE batched attempt query for the whole page (the count + the delivery
+    # page are their own queries; no per-row attempt lookups).
+    attempt_queries = [
+        entry
+        for entry in fake_db.executed
+        if "FROM notification_delivery_attempt" in entry[0]
+    ]
+    assert len(attempt_queries) == 1
+    assert "IN" in attempt_queries[0][0]
+
+
 def test_ops_surface_is_gated(fake_db: FakeDSQL, as_caller: Any) -> None:
     """The delivery list, resend, unresolved list and sweep trigger all
     carry the operateNotifications decision (deny → 403, no data)."""

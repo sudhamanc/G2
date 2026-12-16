@@ -182,10 +182,15 @@ def list_deliveries(request: TmfRequest) -> TmfResponse:
             offset=offset,
             limit=limit,
         )
-        items = []
-        for row in rows:
-            attempts = repository.list_attempts(conn, str(row["id"]))
-            items.append(_delivery_response(row, attempts))
+        # RC-N4: ONE batched attempt fetch for the whole page (no per-row
+        # point queries), grouped per delivery.
+        attempts_by_delivery = repository.list_attempts_for_deliveries(
+            conn, [str(row["id"]) for row in rows]
+        )
+        items = [
+            _delivery_response(row, attempts_by_delivery.get(str(row["id"]), []))
+            for row in rows
+        ]
         return items, total
 
     items, total = transaction(work, provider=deps.get_provider())
@@ -248,7 +253,13 @@ def resend_delivery(request: TmfRequest, delivery_id: str) -> TmfResponse:
     # policy as automatic sends), each recorded as an audited resend row.
     active_transport = deps.get_transport()
     recipient_email = record.get("recipient_email")
-    assert recipient_email is not None  # the email row exists only with an email
+    if recipient_email is None:
+        # Defensive invariant: an email-channel row exists only with a
+        # recipient email (the commit path never creates one otherwise).
+        # A violation is a server-side defect — raised so the handler
+        # contains it as a TMF-shaped 500 (a bare ``assert`` would be
+        # stripped under ``-O`` and crash the send loop on ``None``).
+        raise RuntimeError("delivery record carries no recipient email")
     last_error: str | None = None
     status = "failed"
 
@@ -296,7 +307,6 @@ def resend_delivery(request: TmfRequest, delivery_id: str) -> TmfResponse:
             )
 
         transaction(work_attempt, provider=deps.get_provider())
-        _metrics.add_dimension("kind", "resend")
         _metrics.add_metric("EmailDeliveryAttempts", "Count", 1)
         if status == "sent":
             break

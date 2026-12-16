@@ -175,6 +175,81 @@ def test_second_sweep_does_not_re_notify_the_same_due_date(fake_db: FakeDSQL) ->
     assert len(fake_db.tables["notification"]) == 1  # unchanged
 
 
+def test_checkpoint_skip_recovers_stranded_pending_email(
+    fake_db: FakeDSQL,
+) -> None:
+    """RC-N2 on the sweep path: a previous run committed the task's rows +
+    checkpoint and died before the sends — the next run's checkpoint-skip leg
+    re-sends the stranded pending email (the checkpoint alone would otherwise
+    skip the task forever)."""
+    _stage(fake_db, [_task("t-2", TODAY + timedelta(days=2))])
+    _seed_sweep_rule(fake_db, _sweep_rule())
+    source = f"sweep:t-2:task-due:{(TODAY + timedelta(days=2)).isoformat()}"
+    # The stranded state: the checkpoint + the in-app row committed, the
+    # email row still pending (the crashed run died before the sends).
+    fake_db.tables.setdefault("deadline_sweep_checkpoint", []).append(
+        {
+            "id": str(uuid.uuid4()),
+            "task_id": "t-2",
+            "category": "task-due",
+            "due_date": TODAY + timedelta(days=2),
+            "notified_at": datetime.now(UTC),
+        }
+    )
+    base: dict[str, Any] = {
+        "recipient_user_id": "pm-3",
+        "category": "task-due",
+        "severity": "info",
+        "rule_id": str(uuid.uuid4()),
+        "rule_name": "task-due-owner",
+        "order_id": None,
+        "project_id": "proj-1",
+        "task_id": "t-2",
+        "task_title": "Task t-2",
+        "task_due_date": TODAY + timedelta(days=2),
+        "source_event_id": source,
+        "correlation_id": "",
+        "state": "unread",
+        "delivery_last_error": None,
+        "delivery_updated_at": None,
+        "created_at": datetime.now(UTC),
+        "read_at": None,
+        "updated_at": datetime.now(UTC),
+    }
+    fake_db.tables.setdefault("notification", []).extend(
+        [
+            dict(
+                base,
+                id=str(uuid.uuid4()),
+                channel="in-app",
+                title="Task due: Task t-2",
+                body="Task Task t-2 (t-2) is due.",
+                recipient_email=None,
+                delivery_state=None,
+            ),
+            dict(
+                base,
+                id=str(uuid.uuid4()),
+                channel="email",
+                title="Task due: Task t-2",
+                body="Task Task t-2 is due.",
+                recipient_email="pm-3@example.internal",
+                delivery_state="pending",
+            ),
+        ]
+    )
+    metrics = sweep.run_sweep(now=_clock)
+    assert metrics["skipped_checkpoint"] == 1
+    assert metrics["tasks_notified"] == 0  # the checkpoint skipped the task
+    transport = deps.get_transport()
+    assert len(transport.sends) == 1  # the stranded send recovered
+    assert transport.sends[0]["to"] == "pm-3@example.internal"
+    email_row = next(
+        r for r in fake_db.tables["notification"] if r["channel"] == "email"
+    )
+    assert email_row["delivery_state"] == "sent"
+
+
 def test_overdue_task_is_notified_once(fake_db: FakeDSQL) -> None:
     """Overdue: ``due_date < today`` → one notification (once)."""
     _stage(fake_db, [_task("t-3", TODAY - timedelta(days=1))])

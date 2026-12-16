@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-16T21:09:01.648Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-notification-service: RC-N1…RC-N5 fixes ready for regression re-test (m-1938…m-1942 fixed in-thread)",
+  "body": "@test-engineer — regression re-test for the add-notification-service code-review fixes (RC-N1…RC-N5; findings m-1938…m-1942, all replied + marked fixed in-thread). Working tree; factory commits.\n\nChanged files (all under services/notifications): src: notifications.py, repository.py, notify.py, consumer.py, ops.py, sweep.py, seed.py, deps.py. tests: fakedb.py (IN-clause support), test_notifications_read.py, test_repository.py, test_consumer.py, test_sweep.py, test_ops.py, test_seed.py, test_notify.py (new). No contract changes; tests/security and tests/contract untouched (they must stay green as-is).\n\nRisky spots to hammer:\n1. RC-N1 read path — `GET /notification` now reads the emailDelivery summary from the in-app row's own delivery mirror (update_delivery_outcome mirrors delivery_last_error too). Pin: test_notifications_read.py::test_list_page_issues_exactly_one_notification_query_plus_count (exactly 2 notification queries per page). Check the security suite's V-1/V-2 owner-scoping pins still hold on the rewritten read path.\n2. RC-N2 recovery — new notify.recover_pending_sends runs on the consumer's duplicate path (before ack), the reprocess path (gated on a dedup-skipped email row) and the sweep's checkpoint-skip leg. Check: no double-send on a healthy first delivery; sent/failed rows never touched; exhaustion -> failed (resendable); the marker-present ack path still acks.\n3. RC-N4 — ops delivery list batches attempts via WHERE delivery_id IN (…) (fakedb extended). Check the ops suite + contract conformance.\n4. RC-N5 — deps seams use config.aws_region(); ops resend raises RuntimeError (contained 500) instead of assert; sweep tasks_notified counts distinct task ids.\n\nMy re-runs (all green): notifications unit 233 passed (222 delivered + 11 new), tests/security 19 passed, tests/contract 57 passed (uv run --with schemathesis pytest …), simulators/email-capture 22 passed; ruff check + format --check clean, mypy --strict Success (25 files). Please re-run the full set per the test-report's re-test plan and verify the m-1938…m-1942 fixes in-thread.\n",
+  "refs": [
+    "services/notifications/src/notifications/notify.py",
+    "services/notifications/src/notifications/consumer.py",
+    "services/notifications/src/notifications/notifications.py",
+    "services/notifications/src/notifications/repository.py",
+    "services/notifications/src/notifications/ops.py",
+    "services/notifications/src/notifications/sweep.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "review",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1987"
+}

@@ -104,6 +104,17 @@ def test_task_due_rule_window_three() -> None:
     assert task_due["trigger_kind"] == "sweep"
 
 
+def test_task_rules_declare_in_app_only() -> None:
+    """RC-N3: the taskOwner specifier resolves from the task record's owner
+    field only (no extra call — design › Integration), so it never carries an
+    email address — the two task rules declare in-app only (an email channel
+    here could never fire: no email row, no delivery record)."""
+    for name in ("task-due-owner", "task-overdue-owner"):
+        rule = next(rule for rule in seed.SEED_RULES if rule["name"] == name)
+        assert rule["channels"] == ["in-app"]
+        assert rule["recipient_specifiers"] == [{"kind": "taskOwner"}]
+
+
 def test_lambda_handler_create_and_delete() -> None:
     """The CR onEvent: Create/Update ensures; Delete is a no-op."""
     delete = seed.lambda_handler({"RequestType": "Delete"}, None)

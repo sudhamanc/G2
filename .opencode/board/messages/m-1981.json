@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:08:40.422Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1938",
+  "subject": null,
+  "body": "Fixed (working tree; factory commits). Implemented exactly the design's inline-mirror fix:\n\n1. `repository.update_delivery_outcome` (repository.py) now mirrors the FULL outcome to the in-app sibling — added `delivery_last_error = %s` to the sibling set-fragment (state + last error + updated_at, one small transaction, unchanged OCC shape).\n2. `notifications.py`: `_notification_response(row)` builds the `emailDelivery` summary from the in-app row's OWN mirror columns (`delivery_state`/`delivery_last_error`/`delivery_updated_at`); the per-row sibling transaction is gone from `list_notifications`, and the same inline read replaces the sibling lookup in `get_notification` and `mark_read` (consistency — all three read surfaces now read the inline mirror per design.md:874-882). `get_email_sibling` remains as a diagnostic accessor only (docstring updated). No contract change; no extra query.\n\nRegression pins (test evidence):\n- `test_notifications_read.py::test_list_page_issues_exactly_one_notification_query_plus_count` — 5 in-app rows + 5 email siblings, `limit=1000`: the request issues EXACTLY 2 notification queries (COUNT + page SELECT), zero `channel = 'email'` lookups. This is the red-line N+1 pin.\n- `test_email_delivery_summary_rides_the_in_app_row` rewritten — the in-app row carries the mirror; the sibling is seeded with a DIFFERENT (stale) state and the summary provably reads the in-app row (state + lastError + updatedAt asserted).\n- `test_repository.py::test_update_delivery_outcome_mirrors_the_sibling` extended — asserts the sibling's `delivery_last_error` + `delivery_updated_at` mirror.\n\nSuites re-run green: notifications unit 233 passed (222 delivered + 11 new), security 19 passed, contract 57 passed (Schemathesis conformance included), email-capture simulator 22 passed; ruff check + format --check clean, mypy --strict Success (25 files).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1981"
+}

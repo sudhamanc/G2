@@ -16,8 +16,10 @@
   "stage": "review",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1941"
+  "id": "m-1941",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-16T21:08:46.982Z"
 }

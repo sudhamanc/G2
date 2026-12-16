@@ -90,7 +90,11 @@ def get_secrets() -> Any:
     if _secrets_client is None:
         import boto3
 
-        _secrets_client = boto3.client("secretsmanager", region_name="us-east-2")
+        from notifications import config
+
+        _secrets_client = boto3.client(
+            "secretsmanager", region_name=config.aws_region()
+        )
     return _secrets_client
 
 
@@ -125,7 +129,9 @@ def get_dedupe_client() -> Any:
     if _dedupe_client is None:
         import boto3
 
-        _dedupe_client = boto3.resource("dynamodb", region_name="us-east-2")
+        from notifications import config
+
+        _dedupe_client = boto3.resource("dynamodb", region_name=config.aws_region())
     return _dedupe_client
 
 
@@ -141,7 +147,9 @@ def get_run_lock_client() -> Any:
     if _run_lock_client is None:
         import boto3
 
-        _run_lock_client = boto3.resource("dynamodb", region_name="us-east-2")
+        from notifications import config
+
+        _run_lock_client = boto3.resource("dynamodb", region_name=config.aws_region())
     return _run_lock_client
 
 
@@ -243,7 +251,9 @@ def get_sweep_invoker() -> Any:
     if _sweep_invoker is None:
         import boto3
 
-        _sweep_invoker = boto3.client("lambda", region_name="us-east-2")
+        from notifications import config
+
+        _sweep_invoker = boto3.client("lambda", region_name=config.aws_region())
     return _sweep_invoker
 
 

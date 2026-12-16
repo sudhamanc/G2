@@ -30,6 +30,8 @@ def _seed_notification(
     state: str = "unread",
     age_seconds: int = 0,
     delivery_state: str | None = None,
+    delivery_last_error: str | None = None,
+    delivery_updated_at: datetime | None = None,
 ) -> str:
     notification_id = str(uuid.uuid4())
     base = datetime.now(UTC) - timedelta(seconds=age_seconds)
@@ -54,8 +56,8 @@ def _seed_notification(
             "recipient_email": "pm-1@example.internal" if channel == "email" else None,
             "state": state,
             "delivery_state": delivery_state,
-            "delivery_last_error": None,
-            "delivery_updated_at": None,
+            "delivery_last_error": delivery_last_error,
+            "delivery_updated_at": delivery_updated_at,
             "created_at": base,
             "read_at": base if state == "read" else None,
             "updated_at": base,
@@ -227,22 +229,65 @@ def test_mark_read_foreign_id_is_a_404_and_marks_nothing(
 def test_email_delivery_summary_rides_the_in_app_row(
     fake_db: FakeDSQL, as_caller: Any
 ) -> None:
-    """The in-app row carries the sibling email row's outcome summary."""
+    """The in-app row carries the email delivery outcome **inline** (the
+    outcome transaction mirrors the sibling email row's full outcome to it —
+    design › Data model): the summary reads the in-app row's own mirror, not
+    the sibling. The seeded sibling carries a DIFFERENT (stale) state to pin
+    that the summary never reads it."""
     as_caller(PM)
-    _seed_notification(fake_db, recipient="pm-1", source="ev-1")
+    updated = datetime.now(UTC)
+    _seed_notification(
+        fake_db,
+        recipient="pm-1",
+        source="ev-1",
+        delivery_state="failed",
+        delivery_last_error="boom",
+        delivery_updated_at=updated,
+    )
     _seed_notification(
         fake_db,
         recipient="pm-1",
         source="ev-1",
         channel="email",
-        delivery_state="sent",
+        delivery_state="pending",  # stale — never read by the summary
     )
     response = _get(make_api_event(method="GET", path=LIST_PATH))
     body = json.loads(response["body"])
     assert len(body) == 1  # only the in-app row is listed
     summary = body[0]["emailDelivery"]
     assert summary is not None
-    assert summary["state"] == "sent"
+    assert summary["state"] == "failed"  # the in-app row's own mirror
+    assert summary["lastError"] == "boom"
+    assert summary["updatedAt"] == updated.isoformat()
+
+
+def test_list_page_issues_exactly_one_notification_query_plus_count(
+    fake_db: FakeDSQL, as_caller: Any
+) -> None:
+    """RC-N1 regression pin: a list page issues exactly the page query + the
+    count — never a per-row sibling transaction (the old N+1: up to 1001
+    DSQL transactions per request at limit=1000 on the bell's hot path)."""
+    as_caller(PM)
+    for index in range(5):
+        _seed_notification(fake_db, recipient="pm-1", source=f"ev-{index}")
+        _seed_notification(
+            fake_db,
+            recipient="pm-1",
+            source=f"ev-{index}",
+            channel="email",
+            delivery_state="sent",
+        )
+    response = _get(
+        make_api_event(method="GET", path=LIST_PATH, query_string="limit=1000")
+    )
+    assert response["statusCode"] == 200
+    assert len(json.loads(response["body"])) == 5
+    notification_queries = [
+        entry for entry in fake_db.executed if "FROM notification" in entry[0]
+    ]
+    # Exactly the COUNT(*) + the page SELECT — no sibling lookups.
+    assert len(notification_queries) == 2
+    assert not any("channel = 'email'" in sql for sql, _ in notification_queries)
 
 
 def test_fields_selection_and_unknown_attribute(

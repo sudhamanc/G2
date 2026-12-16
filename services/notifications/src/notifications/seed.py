@@ -82,7 +82,11 @@ SEED_RULES: list[dict[str, Any]] = [
         "event_types": [],
         "payload_filter": {},
         "sweep_window_days": 3,
-        "channels": ["in-app", "email"],
+        # RC-N3: the taskOwner specifier resolves from the task record's
+        # owner field only (no extra call — design › Integration), so it
+        # never carries an email address; an email channel here could never
+        # fire (no email row, no delivery record). In-app only.
+        "channels": ["in-app"],
         "recipient_specifiers": [{"kind": "taskOwner"}],
         "severity": "info",
         "in_app_title_template": "Task due: {{task.title}}",
@@ -98,7 +102,9 @@ SEED_RULES: list[dict[str, Any]] = [
         "event_types": [],
         "payload_filter": {},
         "sweep_window_days": None,
-        "channels": ["in-app", "email"],
+        # RC-N3: in-app only — the taskOwner specifier never carries an
+        # email address (see task-due-owner).
+        "channels": ["in-app"],
         "recipient_specifiers": [{"kind": "taskOwner"}],
         "severity": "warning",
         "in_app_title_template": "Overdue task: {{task.title}}",

@@ -61,8 +61,10 @@ __all__ = [
     "insert_rule",
     "insert_unresolved",
     "list_attempts",
+    "list_attempts_for_deliveries",
     "list_deliveries",
     "list_notifications",
+    "list_pending_email_rows",
     "list_rules",
     "list_unresolved",
     "load_enabled_rules",
@@ -513,8 +515,12 @@ def get_notification(
 def get_email_sibling(
     conn: Executor, source_event_id: str, recipient_user_id: str
 ) -> dict[str, Any] | None:
-    """The sibling ``email``-channel row of the same (source, recipient) —
-    the ``emailDelivery`` summary source on the in-app row."""
+    """The sibling ``email``-channel row of the same (source, recipient).
+
+    Diagnostic accessor only: the read surface (``GET /notification``) reads
+    the ``emailDelivery`` summary from the **in-app row's own** delivery
+    mirror (design › Data model — the outcome transaction mirrors the full
+    outcome to the sibling), never via this per-row lookup."""
     sql = select_from(
         _NOTIFICATION_SELECT_COLUMNS,
         "notification",
@@ -522,6 +528,31 @@ def get_email_sibling(
     )
     rows = _rows_of(conn.execute(sql, (source_event_id, recipient_user_id)))
     return row_to_notification(rows[0]) if rows else None
+
+
+def list_pending_email_rows(
+    conn: Executor, source_event_id: str
+) -> list[dict[str, Any]]:
+    """The source's email-channel rows still ``pending`` (RC-N2 recovery: a
+    crashed invocation committed the rows but died before the sends, and on
+    redelivery the marker ack or the unique-key skip would otherwise strand
+    them at ``pending`` forever). Rows already ``sent``/``failed`` are never
+    returned — recovery re-sends only what never reached a terminal state;
+    a recovered send that exhausts goes ``failed`` (the audited operations
+    resend then owns recovery — never retried forever)."""
+    sql = select_from(
+        _NOTIFICATION_SELECT_COLUMNS,
+        "notification",
+        where=(
+            "source_event_id = %s",
+            "channel = 'email'",
+            "delivery_state = 'pending'",
+        ),
+    )
+    return [
+        row_to_notification(row)
+        for row in _rows_of(conn.execute(sql, (source_event_id,)))
+    ]
 
 
 def insert_notification(conn: Executor, row: dict[str, Any]) -> str | None:
@@ -676,36 +707,67 @@ def insert_delivery_attempt(
     )
 
 
+def _attempt_row(row: Sequence[Any]) -> dict[str, Any]:
+    """Map a ``notification_delivery_attempt`` select row to its dict shape."""
+    return {
+        "id": str(row[0]),
+        "delivery_id": str(row[1]),
+        "attempt_no": int(row[2]),
+        "kind": str(row[3]),
+        "status": str(row[4]),
+        "error_reason": row[5],
+        "operator_user_id": row[6],
+        "created_at": row[7],
+    }
+
+
+#: The attempt table's select column order (the row-mapper shape).
+_ATTEMPT_SELECT_COLUMNS = (
+    "id",
+    "delivery_id",
+    "attempt_no",
+    "kind",
+    "status",
+    "error_reason",
+    "operator_user_id",
+    "created_at",
+)
+
+
 def list_attempts(conn: Executor, delivery_id: str) -> list[dict[str, Any]]:
     """The attempt history of one delivery, oldest first."""
     sql = select_from(
-        (
-            "id",
-            "delivery_id",
-            "attempt_no",
-            "kind",
-            "status",
-            "error_reason",
-            "operator_user_id",
-            "created_at",
-        ),
+        _ATTEMPT_SELECT_COLUMNS,
         "notification_delivery_attempt",
         where=("delivery_id = %s",),
         order_by=("created_at ASC",),
     )
-    return [
-        {
-            "id": str(row[0]),
-            "delivery_id": str(row[1]),
-            "attempt_no": int(row[2]),
-            "kind": str(row[3]),
-            "status": str(row[4]),
-            "error_reason": row[5],
-            "operator_user_id": row[6],
-            "created_at": row[7],
-        }
-        for row in _rows_of(conn.execute(sql, (delivery_id,)))
-    ]
+    return [_attempt_row(row) for row in _rows_of(conn.execute(sql, (delivery_id,)))]
+
+
+def list_attempts_for_deliveries(
+    conn: Executor, delivery_ids: Sequence[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """The attempt history of a **page** of deliveries in ONE query (RC-N4 —
+    no per-row point queries on the ops worklist): ``WHERE delivery_id IN
+    (%s, …)`` — one bound placeholder per id (the placeholder shape is
+    generated from the count, exactly like :func:`insert_into`'s VALUES;
+    every value stays a bound parameter) — grouped per delivery in Python,
+    oldest first within each delivery."""
+    if not delivery_ids:
+        return {}
+    placeholders = ", ".join(["%s"] * len(delivery_ids))
+    sql = select_from(
+        _ATTEMPT_SELECT_COLUMNS,
+        "notification_delivery_attempt",
+        where=(f"delivery_id IN ({placeholders})",),
+        order_by=("created_at ASC",),
+    )
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in _rows_of(conn.execute(sql, tuple(delivery_ids))):
+        attempt = _attempt_row(row)
+        grouped.setdefault(attempt["delivery_id"], []).append(attempt)
+    return grouped
 
 
 def update_delivery_outcome(
@@ -717,8 +779,12 @@ def update_delivery_outcome(
 ) -> bool:
     """Record a delivery outcome: the email row's ``delivery_state`` /
     ``delivery_last_error`` / ``delivery_updated_at`` AND the in-app
-    sibling's ``delivery_state`` mirror, in one small transaction. Returns
-    True when the state actually transitioned (the caller writes the
+    sibling's **full** outcome mirror (``delivery_state`` +
+    ``delivery_last_error`` + ``delivery_updated_at``), in one small
+    transaction. The mirror is what the contract's ``emailDelivery`` summary
+    reads (design › Data model — the in-app row carries the outcome inline),
+    so the read surface never queries the sibling. Returns True when the
+    state actually transitioned (the caller writes the
     ``NotificationStateChangeEvent`` outbox row in the same transaction)."""
     current = get_delivery(conn, delivery_id)
     if current is None:
@@ -740,6 +806,7 @@ def update_delivery_outcome(
             "notification",
             set_fragments=(
                 "delivery_state = %s",
+                "delivery_last_error = %s",
                 "delivery_updated_at = now()",
                 "updated_at = now()",
             ),
@@ -751,7 +818,12 @@ def update_delivery_outcome(
         )
         conn.execute(
             sibling_sql,
-            (state, current["source_event_id"], current["recipient_user_id"]),
+            (
+                state,
+                last_error,
+                current["source_event_id"],
+                current["recipient_user_id"],
+            ),
         )
     return bool(transitioned)
 

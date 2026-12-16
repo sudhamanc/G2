@@ -28,6 +28,13 @@ delivery row + the in-app sibling's ``delivery_state`` + a
 ``NotificationStateChangeEvent`` outbox row on transition. Exhaustion →
 ``failed`` + last error, **no further automatic attempts** (recovery = the
 audited operations resend).
+
+**Stranded-pending recovery (RC-N2):** an invocation that commits and then
+dies before the sends would strand the rows at ``pending`` forever (the
+marker ack / unique-key skip never re-sends, and the resend endpoint only
+accepts ``failed``). :func:`recover_pending_sends` re-sends a source's rows
+still ``pending`` with the same bounded policy — the consumer calls it on
+the redelivery paths, the sweep on its checkpoint-skip path.
 """
 
 from __future__ import annotations
@@ -53,6 +60,7 @@ __all__ = [
     "build_template_context",
     "commit_plan",
     "commit_plan_single",
+    "recover_pending_sends",
     "send_emails",
 ]
 
@@ -352,51 +360,139 @@ def send_emails(
     for item in created:
         if item.email_row_id is None:
             continue  # no email channel or no email address — no send, no record
-        delivery_id = item.email_row_id
         recipient = item.recipient
         if (
             recipient.email is None
         ):  # pragma: no cover — the email row exists only with an email
             continue
-        last_error: str | None = None
-        status = "failed"
-        for attempt_no in range(1, EMAIL_SEND_ATTEMPTS + 1):
-            try:
-                active_transport.send(
-                    to=recipient.email,
-                    from_address="",
-                    subject=item.email_subject,
-                    body=item.email_body,
-                    correlation_id=item.correlation_id,
-                )
-                status = "sent"
-                last_error = None
-            except Exception as exc:  # noqa: BLE001 — a transport failure is
-                # an outcome, never fatal (the in-app row is committed).
-                status = "failed"
-                last_error = _safe_error_reason(exc)
-            # Each attempt appends its row (its own small transaction).
-            _record_attempt(
-                delivery_id,
-                attempt_no,
-                status,
-                last_error,
-                provider=provider,
-            )
-            _metrics.add_dimension("outcome", status)
-            _metrics.add_metric("EmailDeliveryAttempts", "Count", 1)
-            if status == "sent":
-                break
-            if attempt_no < EMAIL_SEND_ATTEMPTS:
-                sleeper(_EMAIL_BACKOFF_S[attempt_no - 1])
-        if status == "failed":
-            _metrics.add_metric("EmailDeliveryFailed", "Count", 1)
         outbox_rows.extend(
-            _record_outcome(
-                delivery_id, status, last_error, item.correlation_id, provider=provider
+            _send_with_retries(
+                item.email_row_id,
+                recipient.email,
+                item.email_subject,
+                item.email_body,
+                item.correlation_id,
+                start_no=1,
+                provider=provider,
+                sleep=sleeper,
+                transport=active_transport,
             )
         )
     return outbox_rows
+
+
+def recover_pending_sends(
+    source_event_id: str,
+    *,
+    provider: ConnectionProvider | None = None,
+    sleep: Callable[[float], None] | None = None,
+    transport: Any | None = None,
+) -> list[OutboxRow]:
+    """RC-N2 recovery — re-send the email rows a previous invocation
+    committed but never sent.
+
+    The crash window: an invocation commits the rows (step 6), then dies
+    before/during the sends (step 9 — a Lambda timeout mid-batch, a
+    deploy/kill). On redelivery the marker ack (marker present) or the
+    unique-key skip (marker absent) would otherwise strand the rows at
+    ``pending`` **forever** — the resend endpoint only accepts ``failed``.
+    This picks up the source's rows still ``pending`` and runs the SAME
+    bounded send policy for them (attempt numbering continues the delivery's
+    history). A recovered send that exhausts goes ``failed`` — the audited
+    operations resend then owns recovery (never retried forever). Rows
+    already ``sent``/``failed`` are never touched. Returns the state-change
+    outbox rows written on transitions.
+    """
+    active_transport = transport if transport is not None else deps.get_transport()
+    sleeper = sleep if sleep is not None else time.sleep
+
+    def load(conn: Executor) -> list[dict[str, Any]]:
+        return repository.list_pending_email_rows(conn, source_event_id)
+
+    pending = transaction(load, provider=provider)
+    outbox_rows: list[OutboxRow] = []
+    for row in pending:
+        delivery_id = str(row["id"])
+        to = row.get("recipient_email")
+        if not to:  # pragma: no cover — the email row exists only with an email
+            continue
+
+        def count_attempts(conn: Executor, delivery_id: str = delivery_id) -> int:
+            return len(repository.list_attempts(conn, delivery_id))
+
+        existing = transaction(count_attempts, provider=provider)
+        outbox_rows.extend(
+            _send_with_retries(
+                delivery_id,
+                str(to),
+                str(row["title"]),
+                str(row["body"]),
+                str(row["correlation_id"]),
+                start_no=existing + 1,
+                provider=provider,
+                sleep=sleeper,
+                transport=active_transport,
+            )
+        )
+        _metrics.add_metric("EmailDeliveryRecovered", "Count", 1)
+    return outbox_rows
+
+
+def _send_with_retries(
+    delivery_id: str,
+    to: str,
+    subject: str,
+    body: str,
+    correlation_id: str,
+    *,
+    start_no: int,
+    provider: ConnectionProvider | None,
+    sleep: Callable[[float], None],
+    transport: Any,
+) -> list[OutboxRow]:
+    """The bounded send loop shared by the post-commit sends (step 9) and
+    the RC-N2 stranded-pending recovery: up to ``EMAIL_SEND_ATTEMPTS``
+    attempts (~1 s/2 s backoff), **each appending** a
+    ``notification_delivery_attempt`` row (numbered from ``start_no``); the
+    outcome updates the delivery row + the in-app sibling mirror + a
+    ``NotificationStateChangeEvent`` outbox row on transition. Exhaustion →
+    ``failed`` + last error, no further automatic attempts."""
+    last_error: str | None = None
+    status = "failed"
+    for offset in range(EMAIL_SEND_ATTEMPTS):
+        attempt_no = start_no + offset
+        try:
+            transport.send(
+                to=to,
+                from_address="",
+                subject=subject,
+                body=body,
+                correlation_id=correlation_id,
+            )
+            status = "sent"
+            last_error = None
+        except Exception as exc:  # noqa: BLE001 — a transport failure is
+            # an outcome, never fatal (the in-app row is committed).
+            status = "failed"
+            last_error = _safe_error_reason(exc)
+        # Each attempt appends its row (its own small transaction).
+        _record_attempt(
+            delivery_id,
+            attempt_no,
+            status,
+            last_error,
+            provider=provider,
+        )
+        _metrics.add_metric("EmailDeliveryAttempts", "Count", 1)
+        if status == "sent":
+            break
+        if offset < EMAIL_SEND_ATTEMPTS - 1:
+            sleep(_EMAIL_BACKOFF_S[offset])
+    if status == "failed":
+        _metrics.add_metric("EmailDeliveryFailed", "Count", 1)
+    return _record_outcome(
+        delivery_id, status, last_error, correlation_id, provider=provider
+    )
 
 
 def _record_attempt(

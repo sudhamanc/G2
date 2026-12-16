@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:08:43.973Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1940",
+  "subject": null,
+  "body": "Fixed (working tree; factory commits). Batched the attempt fetch:\n\n1. `repository.list_attempts_for_deliveries(conn, delivery_ids)` — ONE `WHERE delivery_id IN (%s, …)` query (one bound placeholder per id; the placeholder shape is generated from the count exactly like `insert_into`'s VALUES — every value stays a bound parameter, T-1 holds), grouped per delivery in Python, oldest first within each delivery. Empty page -> `{}`, no query. `list_attempts` (single delivery) is kept for the resend reload/count paths and shares the row mapper.\n2. `ops.list_deliveries` now fetches the page's attempts in that one batched query inside the page transaction — no per-row point queries.\n3. `tests/fakedb.py` extended with `col IN (%s, …)` WHERE support (the fake mirrors the new SQL vocabulary).\n\nRegression pins:\n- `test_ops.py::test_delivery_list_batches_the_attempt_fetch` — 2 deliveries with 3 attempts total: the page issues EXACTLY 1 attempt query, containing `IN`, both records carry their full attempt history.\n- `test_repository.py::test_list_attempts_for_deliveries_batches_the_page` — grouping + per-delivery ordering + 1 query + empty page issues no query.\n\nSuites re-run green: unit 233, security 19, contract 57, simulator 22; ruff + mypy --strict clean.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1983"
+}

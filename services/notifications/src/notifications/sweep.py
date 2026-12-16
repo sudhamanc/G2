@@ -46,11 +46,14 @@ from typing import Any
 from aws_lambda_powertools import Metrics
 from botocore.exceptions import ClientError
 from galaxy_common.db import transaction
+from galaxy_common.observability import setup_observability
 
 from notifications import config, deps, events, notify, repository, resolution
 
 __all__ = ["handler", "run_retention", "run_sweep"]
 
+_observability = setup_observability()
+_logger = _observability.logger
 _metrics = Metrics()
 
 #: The fixed run-lock item id (TTL 30 min — design › Workflows 2 step 1).
@@ -132,6 +135,29 @@ def _sweep_rules() -> list[dict[str, Any]]:
     return transaction(work, provider=deps.get_provider())
 
 
+def _recover_task_sends(source_ref: str, *, provider: Any) -> None:
+    """RC-N2 recovery on the sweep's checkpoint-skip path: a previous run may
+    have committed the task's rows + checkpoint and died before the sends —
+    re-send any rows still ``pending`` for the synthetic source. Best-effort:
+    a recovery failure never fails the run (the next hourly run retries)."""
+    try:
+        outbox_rows = notify.recover_pending_sends(
+            source_ref, provider=provider, sleep=lambda _s: None
+        )
+        if outbox_rows:
+            events.binding(provider).publish(outbox_rows)
+    except Exception as exc:  # noqa: BLE001 — best-effort, logged + metric'd
+        _logger.warning(
+            "stranded-pending recovery failed (the next run retries)",
+            extra={
+                "outcome": "recovery-failed",
+                "source_ref": source_ref,
+                "error_type": type(exc).__name__,
+            },
+        )
+        _metrics.add_metric("EmailDeliveryRecoveryFailed", "Count", 1)
+
+
 def run_sweep(
     *,
     now: Callable[[], datetime] | None = None,
@@ -152,6 +178,7 @@ def run_sweep(
     if not _acquire_lock():
         _metrics.add_metric("SweepOverlapSkipped", "Count", 1)
         return metrics
+    notified_tasks: set[str] = set()
     try:
         tasks = _read_open_tasks()
         metrics["tasks_seen"] = len(tasks)
@@ -200,6 +227,14 @@ def run_sweep(
 
                 if transaction(lookup, provider=provider):
                     metrics["skipped_checkpoint"] += 1
+                    # RC-N2: a previous run may have committed this task's
+                    # rows + checkpoint and died before the sends — recover
+                    # any rows still pending for this synthetic source
+                    # (best-effort; the next hourly run retries).
+                    _recover_task_sends(
+                        f"sweep:{task_id}:{category}:{due_date.isoformat()}",
+                        provider=provider,
+                    )
                     continue
 
                 # The SAME resolution/commit machinery as the event path —
@@ -245,7 +280,9 @@ def run_sweep(
                     provider=provider,
                 )
                 if result.recipients:
-                    metrics["tasks_notified"] += 1
+                    # RC-N5: the metric counts TASKS, not (task, rule) pairs
+                    # — a task notified by two rules counts once.
+                    notified_tasks.add(task_id)
                 outbox_rows = [row for item in created for row in item.outbox_rows]
                 if outbox_rows:
                     events.binding(provider).publish(outbox_rows)
@@ -258,6 +295,7 @@ def run_sweep(
     finally:
         _release_lock()
 
+    metrics["tasks_notified"] = len(notified_tasks)
     duration_ms = int((time.monotonic() - started) * 1000)
     _metrics.add_metric("SweepDuration", "Milliseconds", duration_ms)
     _metrics.add_metric("SweepTasksNotified", "Count", metrics["tasks_notified"])

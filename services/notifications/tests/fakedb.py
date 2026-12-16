@@ -10,7 +10,8 @@ the extensions this component's SQL vocabulary needs:
   once-per-due-date guarantee);
 - **``INSERT ... ON CONFLICT (name) DO NOTHING``** (the seed ensure path);
 - **DELETE** — the checkpoint retirement and the bounded retention loops;
-- **date comparisons** (the checkpoint ``due_date`` key).
+- **date comparisons** (the checkpoint ``due_date`` key);
+- **``col IN (%s, …)``** WHERE conditions (the batched attempt fetch — RC-N4).
 
 Understands the fixed SQL vocabulary the repository issues (INSERT / SELECT
 with WHERE / ORDER BY (ASC|DESC) / LIMIT / OFFSET / COUNT / UPDATE with
@@ -97,6 +98,12 @@ _WHERE_COND_RE = re.compile(
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
+#: One WHERE condition may also be ``col IN (%s, %s, …)`` — the batched
+#: attempt fetch (RC-N4): one bound placeholder per id.
+_IN_COND_RE = re.compile(
+    r"(?P<col>\w+)\s+IN\s*\(\s*%s(?:\s*,\s*%s)*\s*\)",
+    re.IGNORECASE,
+)
 
 
 def _as_datetime(value: Any) -> Any:
@@ -155,8 +162,13 @@ def _match_single(
     row: dict[str, Any], condition: str, params: tuple[Any, ...], idx: int
 ) -> tuple[bool, int]:
     """Evaluate one simple condition (``col op %s`` / ``col op 'literal'`` /
-    ``col IS [NOT] NULL``) against a row; returns the match and the advanced
-    param cursor."""
+    ``col IS [NOT] NULL`` / ``col IN (%s, …)``) against a row; returns the
+    match and the advanced param cursor."""
+    in_match = _IN_COND_RE.fullmatch(condition.strip())
+    if in_match:
+        count = condition.count("%s")
+        values = {str(value) for value in params[idx : idx + count]}
+        return str(row.get(in_match.group("col"))) in values, idx + count
     match = _WHERE_COND_RE.search(condition)
     assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
     col = match.group("col")

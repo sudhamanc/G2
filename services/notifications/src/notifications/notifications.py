@@ -194,11 +194,13 @@ def _caller_subject() -> str:
     return caller.subject
 
 
-def _notification_response(
-    row: dict[str, Any], sibling: dict[str, Any] | None
-) -> dict[str, Any]:
-    """The row → the contract's ``Notification`` resource dict (the
-    ``emailDelivery`` summary rides the sibling email-channel row)."""
+def _notification_response(row: dict[str, Any]) -> dict[str, Any]:
+    """The row → the contract's ``Notification`` resource dict. The
+    ``emailDelivery`` summary reads the **in-app row's own** delivery mirror
+    (``delivery_state`` / ``delivery_last_error`` / ``delivery_updated_at``)
+    — the outcome transaction mirrors the sibling email row's full outcome
+    to the in-app row (design › Data model), so the list page issues no
+    per-row sibling query (RC-N1)."""
     task_ref: dict[str, Any] | None = None
     if row.get("task_id") is not None:
         task_ref = {
@@ -207,11 +209,11 @@ def _notification_response(
             "dueDate": iso_timestamp(row.get("task_due_date")),
         }
     email_delivery: dict[str, Any] | None = None
-    if sibling is not None and sibling.get("delivery_state") is not None:
+    if row.get("delivery_state") is not None:
         email_delivery = {
-            "state": sibling["delivery_state"],
-            "lastError": sibling.get("delivery_last_error"),
-            "updatedAt": iso_timestamp(sibling.get("delivery_updated_at")),
+            "state": row["delivery_state"],
+            "lastError": row.get("delivery_last_error"),
+            "updatedAt": iso_timestamp(row.get("delivery_updated_at")),
         }
     notification_id = str(row["id"])
     return {
@@ -309,16 +311,10 @@ def list_notifications(request: TmfRequest) -> TmfResponse:
         )
 
     rows, total = transaction(work, provider=deps.get_provider())
-    items: list[dict[str, Any]] = []
-    for row in rows:
-
-        def sibling_work(conn: Any, row: dict[str, Any] = row) -> dict[str, Any] | None:
-            return repository.get_email_sibling(
-                conn, str(row["source_event_id"]), recipient
-            )
-
-        sibling = transaction(sibling_work, provider=deps.get_provider())
-        items.append(_notification_response(row, sibling))
+    # RC-N1: the emailDelivery summary reads each in-app row's own delivery
+    # mirror — exactly ONE page query (+ the count), never a per-row sibling
+    # transaction.
+    items: list[dict[str, Any]] = [_notification_response(row) for row in rows]
     items = apply_fields(items, fields, _NOTIFICATION_REQUIRED)
     return TmfResponse(
         status=200, body=items, headers=paging_headers(total, len(items))
@@ -349,18 +345,12 @@ def get_notification(request: TmfRequest, notification_id: str) -> TmfResponse:
     fields = parse_fields(request, NOTIFICATION_FIELDS)
 
     def work(conn: Any) -> dict[str, Any] | None:
-        row = repository.get_notification(conn, notification_id, recipient)
-        if row is None:
-            return None
-        sibling = repository.get_email_sibling(
-            conn, str(row["source_event_id"]), recipient
-        )
-        return {"row": row, "sibling": sibling}
+        return repository.get_notification(conn, notification_id, recipient)
 
-    found = transaction(work, provider=deps.get_provider())
-    if found is None:
+    row = transaction(work, provider=deps.get_provider())
+    if row is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND, message="Notification not found")
-    item = _notification_response(found["row"], found["sibling"])
+    item = _notification_response(row)
     item = apply_fields([item], fields, _NOTIFICATION_REQUIRED)[0]
     return TmfResponse(status=200, body=item)
 
@@ -393,15 +383,12 @@ def mark_read(request: TmfRequest, notification_id: str) -> TmfResponse:
         row = repository.get_notification(conn, notification_id, recipient)
         if row is None:
             return None
-        sibling = repository.get_email_sibling(
-            conn, str(row["source_event_id"]), recipient
-        )
-        return {"row": row, "sibling": sibling}
+        return row
 
-    found = transaction(work, provider=deps.get_provider())
-    if found is None:
+    item_row = transaction(work, provider=deps.get_provider())
+    if item_row is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND, message="Notification not found")
-    item = _notification_response(found["row"], found["sibling"])
+    item = _notification_response(item_row)
     return TmfResponse(status=200, body=item)
 
 

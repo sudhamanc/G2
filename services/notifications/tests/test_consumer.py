@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fakedb import FakeDSQL
@@ -231,6 +232,54 @@ _PM_USER = {
 }
 
 
+def _seed_stranded_rows(fake_db: FakeDSQL, *, delivery_state: str = "pending") -> None:
+    """Seed the RC-N2 stranded state: one source's in-app row + email row,
+    exactly as a crashed invocation's commit would have left them (the email
+    row still ``pending`` — the invocation died before the sends)."""
+    base: dict[str, Any] = {
+        "recipient_user_id": "pm-1",
+        "category": "jeopardy",
+        "severity": "warning",
+        "rule_id": str(uuid.uuid4()),
+        "rule_name": "jeopardy-project-pm",
+        "order_id": "po-1",
+        "project_id": None,
+        "task_id": None,
+        "task_title": None,
+        "task_due_date": None,
+        "source_event_id": "ev-1",
+        "correlation_id": "corr-abc-123",
+        "state": "unread",
+        "delivery_last_error": None,
+        "delivery_updated_at": None,
+        "created_at": datetime.now(UTC),
+        "read_at": None,
+        "updated_at": datetime.now(UTC),
+    }
+    fake_db.tables.setdefault("notification", []).extend(
+        [
+            dict(
+                base,
+                id=str(uuid.uuid4()),
+                channel="in-app",
+                title="Jeopardy on order po-1",
+                body="A plan item of order po-1 is in jeopardy.",
+                recipient_email=None,
+                delivery_state=None,
+            ),
+            dict(
+                base,
+                id=str(uuid.uuid4()),
+                channel="email",
+                title="Jeopardy on order po-1",
+                body="Order po-1: a plan item is in jeopardy.",
+                recipient_email="pm-1@example.internal",
+                delivery_state=delivery_state,
+            ),
+        ]
+    )
+
+
 def _pm_routes() -> tuple[dict[str, Any], dict[str, Any]]:
     return (
         {"/productOrder/po-1": _PM_ORDER},
@@ -312,6 +361,78 @@ def test_crash_before_commit_redelivery_reprocesses_and_unique_key_dedups(
     result = consumer.handler({"Records": [_record()]}, None)
     assert result == {"batchItemFailures": []}
     assert len(fake_db.tables["notification"]) == first_count  # no duplicates
+
+
+def test_crash_between_commit_and_send_redelivery_recovers_pending_email(
+    fake_db: FakeDSQL,
+) -> None:
+    """RC-N2: an invocation that committed and then died before the sends
+    (the crash window between step 6 and step 9) strands the email row at
+    ``pending`` — the redelivery (marker present → the ack path) re-sends it
+    before acking, so the delivery never sticks at ``pending`` forever."""
+    _stage(fake_db, markers={"ev-1"})  # the crashed invocation committed + marked
+    transport = _FakeTransport()
+    deps.set_transport(transport)
+    _seed_stranded_rows(fake_db)  # the email row still pending
+    result = consumer.handler({"Records": [_record()]}, None)
+    assert result == {"batchItemFailures": []}  # acked
+    assert len(transport.sends) == 1  # the stranded send recovered
+    assert transport.sends[0]["to"] == "pm-1@example.internal"
+    rows = fake_db.tables["notification"]
+    email_row = next(r for r in rows if r["channel"] == "email")
+    in_app = next(r for r in rows if r["channel"] == "in-app")
+    assert email_row["delivery_state"] == "sent"
+    assert in_app["delivery_state"] == "sent"  # the sibling mirror
+    attempts = fake_db.tables["notification_delivery_attempt"]
+    assert len(attempts) == 1
+    assert attempts[0]["kind"] == "auto"
+    assert attempts[0]["attempt_no"] == 1
+    # The transition published its state-change event.
+    publisher = deps.get_publisher()
+    assert any(
+        e["type"] == "galaxy.notifications.NotificationStateChangeEvent"
+        for e in publisher.envelopes  # type: ignore[attr-defined]
+    )
+
+
+def test_dedup_skip_reprocess_recovers_stranded_pending_email(
+    fake_db: FakeDSQL,
+) -> None:
+    """RC-N2, the marker-absent leg: the marker write failed before the
+    crash, so the redelivery reprocesses — the unique key skips the committed
+    rows (``email_row_id`` None, ``send_emails`` skips them); the recovery leg
+    re-sends the stranded pending email instead of stranding it forever."""
+    order_routes, identity_routes = _pm_routes()
+    transport = _FakeTransport()
+    _stage(
+        fake_db,
+        transport=transport,
+        order_routes=order_routes,
+        identity_routes=identity_routes,
+    )
+    _seed_rule(fake_db, _jeopardy_rule())
+    _seed_stranded_rows(fake_db)  # committed by the crashed invocation
+    result = consumer.handler({"Records": [_record()]}, None)
+    assert result == {"batchItemFailures": []}
+    assert len(fake_db.tables["notification"]) == 2  # no duplicates
+    assert len(transport.sends) == 1  # the stranded send recovered
+    email_row = next(
+        r for r in fake_db.tables["notification"] if r["channel"] == "email"
+    )
+    assert email_row["delivery_state"] == "sent"
+
+
+def test_recovery_never_touches_sent_or_failed_rows(fake_db: FakeDSQL) -> None:
+    """RC-N2 recovery re-sends ONLY ``pending`` rows — a source whose sends
+    already reached a terminal state is a no-op (never retried forever)."""
+    _stage(fake_db, markers={"ev-1"})
+    transport = _FakeTransport()
+    deps.set_transport(transport)
+    _seed_stranded_rows(fake_db, delivery_state="sent")
+    result = consumer.handler({"Records": [_record()]}, None)
+    assert result == {"batchItemFailures": []}
+    assert transport.sends == []  # nothing re-sent
+    assert fake_db.tables.get("notification_delivery_attempt", []) == []
 
 
 def test_marker_write_failure_never_fails_the_message(fake_db: FakeDSQL) -> None:

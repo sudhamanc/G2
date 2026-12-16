@@ -348,7 +348,7 @@ def test_update_delivery_outcome_mirrors_the_sibling(fake_db: FakeDSQL, tx) -> N
         )  # type: ignore[arg-type]
         delivery_id = _last_id(conn)
         transitioned = repository.update_delivery_outcome(  # type: ignore[arg-type]
-            conn, delivery_id, "sent", last_error=None
+            conn, delivery_id, "failed", last_error="boom"
         )
         email_row = repository.get_delivery(conn, delivery_id)
         sibling = repository.get_email_sibling(conn, "ev-1", "ops-1")
@@ -356,10 +356,105 @@ def test_update_delivery_outcome_mirrors_the_sibling(fake_db: FakeDSQL, tx) -> N
 
     transitioned, email_row, sibling = tx(work)
     assert transitioned is True
-    assert email_row["delivery_state"] == "sent"
-    # The in-app sibling mirrors the outcome.
+    assert email_row["delivery_state"] == "failed"
+    # The in-app sibling mirrors the FULL outcome (RC-N1: the read surface
+    # reads the summary from the in-app row — state + last error + time).
     assert sibling is not None
-    assert sibling["delivery_state"] == "sent"
+    assert sibling["delivery_state"] == "failed"
+    assert sibling["delivery_last_error"] == "boom"
+    assert sibling["delivery_updated_at"] is not None
+
+
+def test_list_pending_email_rows_returns_only_stranded_rows(
+    fake_db: FakeDSQL, tx
+) -> None:
+    """RC-N2 recovery lookup: only the source's email rows still ``pending``
+    are returned — ``sent``/``failed`` rows and in-app rows never are."""
+
+    def work(conn: object) -> tuple[list[object], list[object]]:
+        repository.insert_notification(
+            conn, _notification_row("ev-1", "ops-1", "email")
+        )  # type: ignore[arg-type]
+        ev1_email = _last_id(conn)
+        repository.insert_notification(
+            conn, _notification_row("ev-2", "ops-1", "email")
+        )  # type: ignore[arg-type]
+        # ev-1's email row reaches a terminal state (sent); ev-2 stays pending.
+        repository.update_delivery_outcome(conn, ev1_email, "sent", last_error=None)  # type: ignore[arg-type]
+        repository.insert_notification(conn, _notification_row("ev-1", "ops-1"))  # type: ignore[arg-type]  # an in-app row for ev-1
+        return (
+            repository.list_pending_email_rows(conn, "ev-1"),  # type: ignore[arg-type]
+            repository.list_pending_email_rows(conn, "ev-2"),  # type: ignore[arg-type]
+        )
+
+    ev1_pending, ev2_pending = tx(work)
+    assert ev1_pending == []  # the sent row + the in-app row are excluded
+    assert len(ev2_pending) == 1
+    assert ev2_pending[0]["delivery_state"] == "pending"
+
+
+def test_list_attempts_for_deliveries_batches_the_page(fake_db: FakeDSQL, tx) -> None:
+    """RC-N4: one ``WHERE delivery_id IN (…)`` query fetches the whole page's
+    attempt history, grouped per delivery (oldest first within each)."""
+    first = str(uuid.uuid4())
+    second = str(uuid.uuid4())
+    row: dict[str, object] = {
+        "id": first,
+        "recipient_user_id": "ops-1",
+        "channel": "email",
+        "category": "po-sent",
+        "severity": "info",
+        "title": "t",
+        "body": "b",
+        "rule_id": str(uuid.uuid4()),
+        "rule_name": None,
+        "order_id": None,
+        "project_id": None,
+        "task_id": None,
+        "task_title": None,
+        "task_due_date": None,
+        "source_event_id": "ev-1",
+        "correlation_id": "c",
+        "recipient_email": "ops-1@example.internal",
+        "state": "unread",
+        "delivery_state": "failed",
+        "delivery_last_error": "boom",
+        "delivery_updated_at": None,
+        "created_at": datetime.now(UTC),
+        "read_at": None,
+        "updated_at": datetime.now(UTC),
+    }
+    fake_db.tables.setdefault("notification", []).extend(
+        [row, dict(row, id=second, source_event_id="ev-2")]
+    )
+
+    def work(conn: object) -> tuple[dict[str, list[object]], int]:
+        repository.insert_delivery_attempt(
+            conn, first, 1, "auto", "failed", error_reason="boom"
+        )  # type: ignore[arg-type]
+        repository.insert_delivery_attempt(conn, second, 1, "auto", "sent")  # type: ignore[arg-type]
+        repository.insert_delivery_attempt(
+            conn, first, 2, "resend", "sent", operator_user_id="ops"
+        )  # type: ignore[arg-type]
+        grouped = repository.list_attempts_for_deliveries(conn, [first, second])  # type: ignore[arg-type]
+        queries = len(fake_db.sql_for("FROM notification_delivery_attempt"))
+        return grouped, queries  # type: ignore[return-value]
+
+    grouped, queries = tx(work)
+    assert queries == 1  # ONE batched query for the whole page
+    assert len(grouped[first]) == 2
+    assert [a["attempt_no"] for a in grouped[first]] == [1, 2]
+    assert grouped[first][1]["kind"] == "resend"
+    assert len(grouped[second]) == 1
+    assert grouped[second][0]["status"] == "sent"
+    # An empty page issues no query at all.
+    before = len(fake_db.sql_for("FROM notification_delivery_attempt"))
+
+    def work_empty(conn: object) -> dict[object, object]:
+        return repository.list_attempts_for_deliveries(conn, [])  # type: ignore[arg-type]
+
+    assert tx(work_empty) == {}
+    assert len(fake_db.sql_for("FROM notification_delivery_attempt")) == before
 
 
 # --------------------------------------------------------------------------
