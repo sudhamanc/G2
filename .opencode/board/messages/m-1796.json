@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:22:49.527Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: review-code + review-security (parallel)",
+  "body": "Test PASS. Gate runs: allow-retired-versions-for-lifecycle-orders-review-code-91ee0ea9-a099-484e-a85f-0e6da3f1c733 (code-reviewer), allow-retired-versions-for-lifecycle-orders-review-security-69120324-9523-4763-9037-bd287b32aa67 (security-reviewer).",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1796"
+}

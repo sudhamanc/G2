@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:25:19.410Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: TM-05 note for build — sweep role holds cluster-wide dsql:DbConnectAdmin (accepted ICA-12 pattern); keep cdk-nag clean",
+  "body": "Threat model TM-05 (minor, note for build-stage review, no design change required). The sweep function role grants dsql:DbConnect + dsql:DbConnectAdmin on the cluster ARN — cluster-wide admin because DSQL offers no finer grant; this is the delivered ICA-12 pattern and is accepted. At build: verify cdk-nag stays clean on the new sweep Lambdas/schedules/policies, and that the sweep code path performs only the Workflow A statements (conditional retire + audit + outbox) so the broad grant is never exercised beyond it. Code-reviewer to confirm at review stage. Full analysis: factory/threat-model.md › TM-05 and Galaxy-specific checks (least-privilege IAM row).",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md:1281"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1802"
+}

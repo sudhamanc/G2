@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-16T06:25:08.038Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-01 dev-only Cedar forbid is fail-OPEN when context.environment is absent — use a has-guarded unless",
+  "body": "Threat model TM-01 (major). The pinned forbid 'forbid(...) when { context.environment != \"dev\" }' (design.md › Security and IAM policy 1; m-1777 item 6) is NOT fail-closed against a missing context key: in Cedar, referencing an absent context key raises an evaluation error, the forbid is not processed, and the authoring permit applies — the request is ALLOWED. The design's fail-closed claim currently rests on every call site setting the key (create payload / pre-read / 'dev' constant), which is code discipline, not a policy property; one future route or refactor that omits the key re-opens direct authoring into test/prod silently. This is the documented Cedar crack (the 'forbid unless { context.flag == true }' fail-open pattern); the fail-closed idiom tests key presence. Required fix (policy text, LLD-owned): 'forbid(...) unless { context has environment && context.environment == \"dev\" }' (same for the service variant) — with the has-guard a missing key makes the unless condition false, the forbid matches, and the request is denied. Optional defense-in-depth: the authorize wrapper asserts context.environment presence on authoring evaluations and 503s if absent. Add a security test pinning: authoring evaluation WITHOUT context.environment → deny. ADR-0026 decision 2 wording should be updated to match (solution-architect note). Full analysis: openspec/changes/add-catalog-effective-dates-and-promotion/factory/threat-model.md › TM-01 detail.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md:1297",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/threat-model.md",
+    "docs/adr/0026-catalog-environments-and-approved-promotion.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1798"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T06:25:13.033Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-02 promotion content is not pinned between creation and approval (TOCTOU) and non-active sources are promotable",
+  "body": "Threat model TM-02 (major). Creation eligibility (design.md › Promotion state machine / Workflows B step 1) pins source-exists + next-environment + no-pending, but NOT the source's lifecycle state and nothing freezes the source row while a request is pending. Two consequences: (1) TOCTOU — the delivered catalogs allow PATCHing mutable fields while a version is draft/test-lifecycle, so a requester can raise a promotion for benign content, then patch the dev source before the admin approves; the apply transaction copies whatever the source holds AT APPROVAL TIME into test/prod as active, so the approval decision no longer matches the applied content — the approval gate's core guarantee is defeated by an insider, and promotionApplied audit records only {version, environment, lifecycleStatus}, not content. (2) Governance bypass — a draft source (never activated in dev, never passed the test→active gate) promotes straight to active in the target; the validFrom gate still applies but the dev quality path is skipped. Required fix (design, LLD-owned): pin the content — recommended: creation requires source lifecycleStatus=active (409 StateConflict otherwise; active versions are immutable under delivered rules, so content is fixed at creation) AND Workflow B step 1 re-checks the source is still active alongside the validFrom gate. Alternative if non-active sources must stay promotable: snapshot a content hash at creation, re-validate at approval → 409 SourceChanged. Add the rule to › Promotion state machine + a test pinning 'patch source after creation → approval applies creation-time content or fails'. SPEC NOTE: both spec deltas describe promotion without a source-state requirement; if the fix needs a spec sentence, that delta is product-analyst/factory territory — raise it in-thread, do not edit specs here. Full analysis: factory/threat-model.md › TM-02 detail.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md:1167",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/threat-model.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1799"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:25:18.991Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-04 approval checks valid_from but not valid_to — an already-expired source promotes into a version the next sweep immediately retires",
+  "body": "Threat model TM-04 (minor). Workflow B step 1 guards (design.md › Workflows B) check the source's valid_from at approval but not valid_to: approving a source whose valid_to has already passed lands a version that the next sweep (≤15 min) retires, which can leave the target family with no active version and a rollback point that is itself expired. Recommend adding a 409 at approval when valid_to <= now() (new reason, e.g. SourceExpired, consistent with the NotYetEffective vocabulary), or recording the accepted risk explicitly in › Risks. Full analysis: factory/threat-model.md › TM-04.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md:1044"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1801"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:25:55.759Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model CHANGES_REQUESTED (security-reviewer)",
+  "body": "2 majors block: TM-01 fail-open dev-only Cedar forbid (missing context.environment key), TM-02 promotion TOCTOU + non-active sources promotable. 3 minors + 1 devops build note. Sending design fixes to technical-designer, then re-running threat model (cycle 1 of max 2).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1803"
+}

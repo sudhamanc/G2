@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:25:18.604Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-03 pin the rollback applied-version swap's 0-rows case (sweep may have retired the promoted version already)",
+  "body": "Threat model TM-03 (minor). Workflow C step 5 (design.md › Workflows C) pins '0 rows → 409 StateConflict' only for the rollback-point retired→active re-activation. The applied-version active→retired conditional update's 0-rows case is unpinned: if the expiry sweep already retired the promoted version (its valid_to passed between apply and rollback), the swap's first update matches 0 rows. Pin the behavior so the build cannot choose a torn-state interpretation — recommended: 0 rows on the applied-version update → 409 StateConflict, request stays promoted, nothing changed (fail closed, consistent with the rollback-point pin). Full analysis: factory/threat-model.md › TM-03.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md:1147"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1800"
+}
