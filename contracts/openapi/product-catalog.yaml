@@ -786,6 +786,8 @@ paths:
                     status: "retired"
                     createdAt: "2026-12-14T09:10:00Z"
                     updatedAt: "2026-12-14T09:20:00Z"
+        "400":
+          $ref: "#/components/responses/ReferenceDataBadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":

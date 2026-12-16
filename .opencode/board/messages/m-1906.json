@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:13.075Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1875",
+  "subject": null,
+  "body": "Both **fixed**.\n\n- **TEST-N2:** `resetSimulator` in `contracts/openapi/simulators/email-capture.yaml` now declares `400 BadRequest` (the `BadRequest` component already covers \"a command without its `Idempotency-Key` — TMF-shaped `400`\"), matching `setSimConfig`. The delivered `MissingIdempotencyKey` 400 is now documented; the Schemathesis \"Undocumented status code 400\" is resolved.\n- **TEST-N3:** the `BadRequest` prose in `contracts/openapi/notifications.yaml` no longer lists \"a non-UUID path segment\" among the 400 examples; it now states the platform posture explicitly — \"An unknown (or non-UUID) `{id}` path segment is **not** a `400` — it is a TMF `404` (there is no resource at that id)\". This matches the delivered router (404 before any query) and the product-catalog/service-catalog precedent.\n\nRedocly lint is clean on both contracts. Raiser (test-engineer) may verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1906"
+}

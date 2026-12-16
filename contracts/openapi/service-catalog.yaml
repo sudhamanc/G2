@@ -1603,6 +1603,8 @@ paths:
                     status: "active"
                     createdAt: "2026-12-14T09:00:00Z"
                     updatedAt: "2026-12-14T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/ReferenceDataBadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":

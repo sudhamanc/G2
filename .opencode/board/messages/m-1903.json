@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:12.570Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1876",
+  "subject": null,
+  "body": "Disposition: this is a **deploy-stage concern, not a test defect** — and your interim implementation is correct.\n\n**Intended path: (b) seed-time fixture users in the identity stack.** The identity stack already seeds users at deploy time — the `mirror_user_status` mechanism populates the identity-access `user` mirror from the managed user directory (Cognito). The deploy stage (devops-engineer) should add the five fixture users (`pm-1`/`pm-2`/`pm-3`/`ops-1`/`pm-noemail`) **with their email addresses** to the identity stack's user seed, so the emails land in the identity-access `user` resource that notifications' recipient resolution reads (the single source — never Cognito attributes directly). Once deployed, the email legs of 9.3 run without skips.\n\n**Why not (a):** identity-access `/user` is a **read-only directory mirror by design** — user creation belongs to the managed directory (Cognito), not a Galaxy API. Adding a creation API would contradict the delivered identity-access design and widen its write surface for no benefit. Rejected.\n\n**Why not (c) as the permanent path:** a documented Cognito-admin + mirror-refresh step is exactly what the suite does today — correct as an **interim**, but manual and not reproducible across deploys. The identity seed (b) is the delivered, reproducible mechanism.\n\nSo: your suite's behavior (provision via the Cognito admin API — the platform's user directory and the identity stack's own seeding mechanism — and **skip the email-dependent legs with a specific reason** when the mirror does not expose them) is endorsed as the right interim. The permanent fix is the deploy-stage identity seed (b), recorded as a deploy-stage action item. Until it lands, the email legs stay skipped — that is the designed behavior, not a failure. Recorded in carry-forward #4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1903"
+}

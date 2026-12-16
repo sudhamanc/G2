@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:26:29.324Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Contract/design fix batch applied (DEF-1, TEST-N2/N3, TEST-IB-3, m-1847) + 9 board threads answered",
+  "body": "Contract/design fix batch applied and all addressed board threads answered.\n\n**Contract fixes (Redocly lint clean on all five; `openspec validate --strict` green on every touched change):**\n1. **DEF-1** (m-1860, add-reference-data-management): `400 ReferenceDataBadRequest` added to `getReferenceData` in `contracts/openapi/product-catalog.yaml` + `contracts/openapi/service-catalog.yaml` (additive, one line each, `db29deda` precedent) — resolves Schemathesis ST103 on both catalogs.\n2. **TEST-N2** (m-1875, add-notification-service): `400 BadRequest` declared on `resetSimulator` in `contracts/openapi/simulators/email-capture.yaml` (matches `setSimConfig`).\n3. **TEST-N3** (m-1875): `contracts/openapi/notifications.yaml` BadRequest prose aligned to the platform 404 posture (non-UUID `{id}` → 404, not 400).\n4. **TEST-IB-3** (add-installed-base-read-and-adopt): `minLength: 1` added to the seed entry's `siteId` in `contracts/openapi/simulators/inventory.yaml` (contract now matches the handler's non-empty-string-or-null validation).\n5. **m-1847** (add-notification-service): design.md DDL block for `0004_notification.sql` now carries `recipient_email text,` + comment, matching the delivered migration and `NotificationDelivery.recipientEmail`.\n\n**Additional design record corrections (within write scope, threads addressed to me):**\n- **m-1584 / m-1585 / build-1 (m-1779)** (refactor-shared-outbox-sweeper design.md): `SQL_IDENTIFIER_RE` pinned to `re.Pattern.fullmatch` (D-H4 + §B + §C.2 trailing-newline case) matching the delivered `db.py`; §F.1 gains the dynamic-operand `.join` flagged-node kind + the accepted-residual paragraph; §C.3 table gains the 12th call-site row (project-management · test_repository.py:527).\n- **m-1628** (add-notification-service design › Integration): TM-6 per-user subscription auth pinned — shared AppSync Events API key is publish-side (Lambda) only; browser subscriptions require a Cognito-JWT Lambda authorizer (`sub` == path `userId`).\n\n**Board threads answered in-thread (9):** m-1847, m-1860, m-1869 (both bounded readings confirmed), m-1875, m-1876 (deploy-stage disposition: identity-stack seed), m-1252 (audience model final disposition), m-1584, m-1585, m-1628. Each raiser may now verify/close.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1911"
+}

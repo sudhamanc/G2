@@ -1044,11 +1044,12 @@ components:
         The request failed validation (for example an unknown channel value,
         an event-triggered rule without `eventTypes`, a sweep rule carrying
         `eventTypes`, an empty `recipientSpecifiers`, a malformed template
-        token, an unknown `fields=` attribute, a non-UUID path segment, or a
-        command submitted without its required `Idempotency-Key` header —
-        reason `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped
-        `400` with non-empty `code` and `reason`; the message names the
-        invalid field. No state is stored.
+        token, an unknown `fields=` attribute, or a command submitted without
+        its required `Idempotency-Key` header — reason `MissingIdempotencyKey`,
+        per AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and
+        `reason`; the message names the invalid field. No state is stored. An
+        unknown (or non-UUID) `{id}` path segment is **not** a `400` — it is a
+        TMF `404` (there is no resource at that id), the platform-wide posture.
       content:
         application/json:
           schema:

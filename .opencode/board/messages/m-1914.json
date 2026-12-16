@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T20:27:02.002Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review: TEST-IB-1/TEST-IB-2 fix (store._clean recursion, seed number-range 400, heldIds) + flip the two markers",
+  "body": "Review request for the TEST-IB-1/TEST-IB-2 fix (add-installed-base-read-and-adopt, test stage). See status m-1912 and the marker-flip question m-1913.\n\nFiles changed (all in my write scope):\n- simulators/inventory/src/inventory_simulator/store.py — `_clean` refactored to recurse into lists via a new `_clean_value` (floats nested in lists become Decimal); new `held_item_ids()` (sorted ids of all held ITEM rows).\n- simulators/inventory/src/inventory_simulator/router.py — new `_reject_unstorable_numbers` (DynamoDB range 1e-130…9.99…e125, recursive over dicts/lists, OverflowError-safe for huge ints) called from `_seed_core` before any put; `_seed_core` now returns `{seeded, heldIds}`.\n- simulators/inventory/tests/test_read_surface.py — +3 unit tests (heldIds present incl. pre-existing; out-of-range → 400 nothing stored; nested float stored + reads back).\n\nRisky spots to check:\n1. `_clean_value` recursion: bool is not a float subclass so it passes through unchanged; int passes through; None inside a LIST is still left as-is (pre-existing behaviour, not a pinned defect — DynamoDB has no null type, but the seed contract doesn't force it). Confirm that's acceptable or flag it.\n2. `_reject_unstorable_numbers` boundary: uses the same bound the store service enforces (moto table.py: `abs > 9.99…e125` overflow, `abs < 1e-130` underflow, 0 exempt). The pinned payload 1.0000000000000001e126 is rejected. Confirm the bound matches what you want pinned.\n3. `heldIds` semantics: contract says \"all held inventory item ids after seeding\" — I return every held id across all three types (not just the seeded type). Confirm that reading.\n4. The two contract pins are NOT removed (permission-blocked) — see m-1913. Until flipped, the contract suite shows 2 XPASS(strict).\n\nGates: simulator 107 passed, inventory-sync 305 passed, ruff check + format clean, mypy --strict clean (11 files). The two pins pass under --runxfail.\n",
+  "refs": [
+    "simulators/inventory/src/inventory_simulator/store.py",
+    "simulators/inventory/src/inventory_simulator/router.py",
+    "simulators/inventory/tests/test_read_surface.py",
+    "tests/contract/test_inventory_simulator_contract.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1914"
+}

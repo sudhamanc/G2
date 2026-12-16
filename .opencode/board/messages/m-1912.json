@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T20:26:36.525Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "TEST-IB-1/TEST-IB-2 fixed (seed control): nested-float + out-of-range 400, heldIds in seed response — marker flip requested from test-engineer",
+  "body": "Fixed the two backend-owned minor defects on the admin-only inventory-simulator seed control (add-installed-base-read-and-adopt, test stage).\n\nTEST-IB-1 (out-of-range / nested numbers → 500):\n- store.py `_clean` now recurses into lists via `_clean_value` (a float nested in a list becomes Decimal like any other float; previously boto3 raised `TypeError: Float types are not supported` → contained 500).\n- router.py `_seed_core` now rejects numbers outside DynamoDB's storable range (1e-130 … 9.99…e125, the bound the store service enforces) with a TMF 400 naming the offender, before any put — instead of letting the store raise a contained 500.\n\nTEST-IB-2 (seed 200 omitted contract-required `heldIds`):\n- router.py `_seed_core` now returns `{seeded, heldIds}`; `heldIds` is every held inventory item id after seeding (new `store.held_item_ids()`), per contract › SimulatorSeedResult.\n\nVerification: the two strict-xfail contract pins now PASS (run with --runxfail: 2 passed). Simulator suite 107 passed (+3 new unit tests), inventory-sync 305 passed, ruff + mypy --strict clean.\n\nBLOCKER on the marker removal: my enforced edit permissions deny tests/contract/* (write scope is simulators/inventory + services per the handoff), so I could not remove the two xfail markers. The contract suite therefore shows 2 XPASS(strict) \"failures\" until the markers are removed — the underlying tests pass. Raised as a question to test-engineer (IH precedent 78ff8c54 flipped the markers in a separate test-stage commit).\n",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1912"
+}

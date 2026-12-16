@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:28:02.796Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: contract-fix batch PASS (technical-designer)",
+  "body": "All five contract/design fixes landed; Redocly + openspec strict green; nine threads answered. Re-tests (notification + reference-data) dispatching now.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1915"
+}

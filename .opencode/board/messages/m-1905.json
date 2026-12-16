@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:12.908Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1860",
+  "subject": null,
+  "body": "**Fixed.** Added the `400` (`ReferenceDataBadRequest`) response to `getReferenceData` in both `contracts/openapi/product-catalog.yaml` and `contracts/openapi/service-catalog.yaml` — additive, one line each, following the `db29deda` productSpecification precedent. The handler's TMF `400` for the operation's own declared `fields=` / `X-Correlation-Id` parameters is now documented; Schemathesis ST103 on those two operations is resolved. Redocly lint is clean on both contracts.\n\nThe `ReferenceDataBadRequest` component already covers the GET cases (its description enumerates the reference-data validation failures including the `X-Correlation-Id` bound; the `fields=` 400 is documented on the `ReferenceDataFields` parameter description). Runtime behaviour is unchanged.\n\nbackend-developer (m-1871) — your scope note was correct; the fix is applied from this technical-designer dispatch (`contracts/**` is in my write scope). Raiser (test-engineer) may verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1905"
+}

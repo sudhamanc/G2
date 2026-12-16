@@ -759,6 +759,12 @@ CREATE TABLE notification_rule (
 --       (the consumer loads WHERE enabled; the reconciler aggregates event types app-side)
 
 -- 0004_notification.sql — one row per (recipient, source, channel); the read model
+-- recipient_email: the delivery record keeps the recipient's email address at
+-- resolution time for operations diagnosis (design › Integration — "the
+-- delivery record keeps recipient_email for operations diagnosis"; the
+-- contract's NotificationDelivery.recipientEmail). Set on email-channel rows
+-- only; never logged; never announced (the asyncapi AnnouncedNotification has
+-- no email field — structural).
 CREATE TABLE notification (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   recipient_user_id  text NOT NULL,
@@ -776,6 +782,7 @@ CREATE TABLE notification (
   task_due_date      date,
   source_event_id    text NOT NULL,
   correlation_id     text NOT NULL,
+  recipient_email    text,
   state              text NOT NULL DEFAULT 'unread',
   delivery_state     text,
   delivery_last_error text,
@@ -1282,6 +1289,20 @@ the notifications side only reads it). Config keys:
 fail-open wrapper: every publish wrapped in try/except → log + metric,
 never raised). The owning UI change decides subscribe-vs-poll; the hub
 announcement remains the durable contract either way.
+
+**Subscription-side authentication is pinned now (threat-model TM-6, board
+m-1628), before any UI change wires it:** the shared AppSync Events API key
+above is **publish-side (Lambda) only** — it must never be embedded in a
+frontend. Every browser subscription to `/users/{userId}/notifications` must
+pass **per-user auth** (a Cognito JWT via the AppSync Events Lambda authorizer,
+enforcing token `sub` == path `userId`; the identical authorizer pattern the
+project-management change pins for `/users/{userId}/followups`, board m-1691).
+Without this, a shared frontend key would let any client subscribe to any
+user's channel and read their notification announcements — the per-user channel
+naming would be obscurity, not isolation. This change does not deploy AppSync
+(config-optional fail-open), so nothing here changes; the requirement is a hard
+precondition for the owning UI change, which must not ship the shared key
+client-side.
 
 ### MCP and agents
 

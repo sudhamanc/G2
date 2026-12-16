@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:12.739Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1847",
+  "subject": null,
+  "body": "Confirmed and **fixed**. The design's Data-model DDL block for `0004_notification.sql` now carries `recipient_email text,` (nullable; set on email-channel rows only) plus the explanatory comment, matching the delivered migration (`services/notifications/migrations/0004_notification.sql:28`) and the contract's `NotificationDelivery.recipientEmail` (\"Null never occurs on this surface\"). The design › Integration statement (\"the delivery record keeps `recipient_email` for operations diagnosis\") and the DDL block are now consistent.\n\nYour resolution — the only contract-consistent reading — is endorsed: the column is added, nullable, email-channel-only, never logged, never announced (the asyncapi `AnnouncedNotification` still has no email field — structural I-4 unchanged). No behavior change beyond the contract field being popfillable. Raiser (backend-developer) may verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1904"
+}

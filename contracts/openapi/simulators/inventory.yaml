@@ -7,7 +7,7 @@ info:
     conformant endpoints (the hub's call target), scripted scenarios,
     idempotent update application, retrievable inventory state and update
     history, and an admin-protected control API.
-  version: 1.0.0
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -62,7 +62,29 @@ info:
     from `(seed, scenario, update counter, attempt)` decides injected
     latencies and failure injection, so the same seed plus the same scenario
     replays the same outcome pattern (same attempts fail, same latencies,
-    same final state).
+    same final state). The selected scenario governs **read behavior** too:
+    `happy-path` serves reads from the held items; `reject` answers reads
+    with a TMF-shaped `409` naming the reason (no items returned);
+    `timeout` does not respond within the read timeout (the platform's
+    read-failure behavior applies); `late-confirm` serves reads normally (it
+    only delays write confirmation).
+
+    **Installed-base read surface (additive).** The inventory endpoints also
+    serve **reads**: `GET` on each collection returns the held items —
+    side-effect-free and idempotent (repeated reads are identical and leave
+    the state unchanged) — filterable by `customerId`, `siteId`,
+    `specificationId` and `state` (all optional and combinable), with
+    `offset`/`limit` paging and `X-Total-Count` / `X-Result-Count` headers
+    consistent with the query; `GET /{id}` (delivered for polling) reads one
+    item by id. The customer filter matches the held item's customer
+    reference (the `galaxyCustomerId` characteristic stamped at apply, or the
+    seeded item's `customerId`); the adoption creates carry
+    `galaxyAdoptionBatchId` alongside. The control API gains **seeding**
+    (`POST /_sim/inventory/seed`): pre-existing entries join the held state
+    so the migration/adopt demo (and the contract tests) can stand up a
+    populated installed base without a live system. The same contract serves
+    a live TMF-conformant system later — platform code never depends on
+    simulator-specific behavior.
 
     **Completion modes** (run configuration): `sync` — the apply response
     carries the confirmation (the item); `callback` — the apply response is
@@ -110,6 +132,92 @@ tags:
     description: Simulator lifecycle controls — reset to the seeded state.
 paths:
   /tmf-api/productInventory/v4/product:
+    get:
+      operationId: listProductInventory
+      summary: Read the held product-inventory items (filtered collection)
+      description: >
+        Returns the held product-inventory items — **side-effect-free and
+        idempotent** (repeated reads are identical and leave the inventory
+        state unchanged). Filters are optional and combinable: `customerId`
+        (the held item's customer reference — the `galaxyCustomerId`
+        characteristic stamped at apply, or a seeded item's `customerId`),
+        `siteId`, `specificationId` (matches
+        `productSpecification.id`) and `state` (matches the item's `status`).
+        `offset`/`limit` page the result and the totals headers are
+        consistent with the query. The scenario governs read behavior:
+        `happy-path` serves the held items, `reject` answers a TMF-shaped
+        `409` (nothing returned), `timeout` does not respond within the read
+        timeout. Requires the `X-Api-Key` header.
+      tags: [productInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CustomerIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/SpecificationIdFilter"
+        - $ref: "#/components/parameters/ProductStateFilter"
+      responses:
+        "200":
+          description: The page of held product-inventory items.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductInventoryItem"
+              examples:
+                list:
+                  summary: One seeded and one adopted item for cust-1
+                  value:
+                    - id: "inv-seed-cust1-0001"
+                      href: "/tmf-api/productInventory/v4/product/inv-seed-cust1-0001"
+                      "@type": "Product"
+                      status: "active"
+                      productSpecification:
+                        id: "6b1c2d3e-0000-4000-8000-000000000001"
+                        version: "1"
+                      place:
+                        - id: "site-1"
+                          role: "install"
+                      productCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-1"
+                    - id: "inv-adopt-cust1-0002"
+                      href: "/tmf-api/productInventory/v4/product/inv-adopt-cust1-0002"
+                      "@type": "Product"
+                      status: "active"
+                      productSpecification:
+                        id: "6b1c2d3e-0000-4000-8000-000000000003"
+                        version: "1"
+                      place:
+                        - id: "site-3"
+                          role: "install"
+                      productCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-1"
+                        - name: "galaxyAdoptionBatchId"
+                          valueType: "string"
+                          value: "e5f6a7b8-0000-4000-8000-000000000001"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
     post:
       operationId: applyProductUpdate
       summary: Apply a product-inventory update (create-or-update, idempotent)
@@ -301,6 +409,92 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
   /tmf-api/serviceInventory/v4/service:
+    get:
+      operationId: listServiceInventory
+      summary: Read the held service-inventory items (filtered collection)
+      description: >
+        Returns the held service-inventory items — **side-effect-free and
+        idempotent** (repeated reads are identical and leave the inventory
+        state unchanged). Filters are optional and combinable: `customerId`
+        (the held item's customer reference — the `galaxyCustomerId`
+        characteristic stamped at apply, or a seeded item's `customerId`),
+        `siteId`, `specificationId` (matches
+        `serviceSpecification.id`) and `state` (matches the item's `state`).
+        `offset`/`limit` page the result and the totals headers are
+        consistent with the query. The scenario governs read behavior:
+        `happy-path` serves the held items, `reject` answers a TMF-shaped
+        `409` (nothing returned), `timeout` does not respond within the read
+        timeout. Requires the `X-Api-Key` header.
+      tags: [serviceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CustomerIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/SpecificationIdFilter"
+        - $ref: "#/components/parameters/ServiceStateFilter"
+      responses:
+        "200":
+          description: The page of held service-inventory items.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ServiceInventoryItem"
+              examples:
+                list:
+                  summary: The seeded and adopted services for cust-2
+                  value:
+                    - id: "svc-seed-0001"
+                      href: "/tmf-api/serviceInventory/v4/service/svc-seed-0001"
+                      "@type": "Service"
+                      state: "active"
+                      serviceSpecification:
+                        id: "7d2e3f4a-0000-4000-8000-000000000001"
+                        version: "1"
+                      place:
+                        - id: "site-1"
+                          role: "install"
+                      serviceCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-2"
+                    - id: "svc-adopt-0002"
+                      href: "/tmf-api/serviceInventory/v4/service/svc-adopt-0002"
+                      "@type": "Service"
+                      state: "active"
+                      serviceSpecification:
+                        id: "7d2e3f4a-0000-4000-8000-000000000002"
+                        version: "1"
+                      place:
+                        - id: "site-7"
+                          role: "install"
+                      serviceCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-2"
+                        - name: "galaxyAdoptionBatchId"
+                          valueType: "string"
+                          value: "e5f6a7b8-0000-4000-8000-000000000001"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
     post:
       operationId: applyServiceUpdate
       summary: Apply a service-inventory update (create-or-update, idempotent)
@@ -425,6 +619,77 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
   /tmf-api/resourceInventoryManagement/v4/resource:
+    get:
+      operationId: listResourceInventory
+      summary: Read the held resource-inventory items (filtered collection)
+      description: >
+        Returns the held resource-inventory items — **side-effect-free and
+        idempotent** (repeated reads are identical and leave the inventory
+        state unchanged). Filters are optional and combinable: `customerId`
+        (the held item's customer reference — the `galaxyCustomerId`
+        characteristic stamped at apply, or a seeded item's `customerId`),
+        `siteId`, `specificationId` (matches
+        `resourceSpecification.id`) and `state` (matches the item's
+        `usageState`). `offset`/`limit` page the result and the totals
+        headers are consistent with the query. The scenario governs read
+        behavior: `happy-path` serves the held items, `reject` answers a
+        TMF-shaped `409` (nothing returned), `timeout` does not respond
+        within the read timeout. Requires the `X-Api-Key` header.
+      tags: [resourceInventory]
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CustomerIdFilter"
+        - $ref: "#/components/parameters/SiteIdFilter"
+        - $ref: "#/components/parameters/SpecificationIdFilter"
+        - $ref: "#/components/parameters/ResourceStateFilter"
+      responses:
+        "200":
+          description: The page of held resource-inventory items.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ResourceInventoryItem"
+              examples:
+                list:
+                  summary: One held resource at site-1
+                  value:
+                    - id: "res-seed-0001"
+                      href: "/tmf-api/resourceInventoryManagement/v4/resource/res-seed-0001"
+                      "@type": "Resource"
+                      administrativeState: "unlocked"
+                      operationalState: "enable"
+                      usageState: "active"
+                      resourceSpecification:
+                        id: "8e3f4a5b-0000-4000-8000-000000000001"
+                        version: "1"
+                      place:
+                        id: "site-1"
+                        role: "install"
+                      resourceCharacteristic:
+                        - name: "galaxyCustomerId"
+                          valueType: "string"
+                          value: "cust-1"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
     post:
       operationId: applyResourceUpdate
       summary: Apply a resource-inventory update (create-or-update, idempotent)
@@ -924,6 +1189,120 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalServerError"
+  /_sim/inventory/seed:
+    post:
+      operationId: seedSimulator
+      summary: Seed pre-existing inventory entries (the migration demo)
+      description: >
+        Adds **pre-existing** inventory entries to the held state, so the
+        installed-base read surface serves a populated estate without a live
+        system: the migration/adopt demo and the contract tests seed entries
+        (customer, site, specification, state) through this admin-protected
+        control. Each entry names its `inventoryType`, `customerId` and the
+        TMF637/638/639 `item` body it holds; `id` is optional (absent → the
+        simulator derives a deterministic id from `(seed, inventoryType,
+        customerId, siteId, position)`), `siteId` is optional. Seeding is
+        merge-by-id: an entry with an existing id replaces it; otherwise it
+        joins the held state. Seeded entries are side-effect-free for reads
+        (they join the filterable collections and by-id reads immediately)
+        and are **cleared by a reset** (reset restores the delivered default
+        seed only). Authentication requires the `admin` role.
+      tags: [control]
+      security:
+        - cognitoBearer: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulatorSeedRequest"
+            examples:
+              migrationSeed:
+                summary: Three pre-existing services and one product
+                value:
+                  entries:
+                    - inventoryType: "service"
+                      customerId: "cust-1"
+                      siteId: "site-1"
+                      item:
+                        "@type": "Service"
+                        state: "active"
+                        serviceSpecification:
+                          id: "7d2e3f4a-0000-4000-8000-000000000001"
+                          version: "1"
+                        place:
+                          - id: "site-1"
+                            role: "install"
+                    - inventoryType: "service"
+                      customerId: "cust-2"
+                      siteId: "site-7"
+                      item:
+                        "@type": "Service"
+                        state: "active"
+                        serviceSpecification:
+                          id: "7d2e3f4a-0000-4000-8000-000000000002"
+                          version: "1"
+                        place:
+                          - id: "site-7"
+                            role: "install"
+                    - inventoryType: "service"
+                      customerId: "cust-1"
+                      siteId: "site-2"
+                      item:
+                        "@type": "Service"
+                        state: "terminated"
+                        serviceSpecification:
+                          id: "7d2e3f4a-0000-4000-8000-000000000001"
+                          version: "1"
+                        place:
+                          - id: "site-2"
+                            role: "install"
+                    - inventoryType: "product"
+                      customerId: "cust-1"
+                      siteId: "site-1"
+                      item:
+                        "@type": "Product"
+                        status: "active"
+                        productSpecification:
+                          id: "6b1c2d3e-0000-4000-8000-000000000001"
+                          version: "1"
+                        place:
+                          - id: "site-1"
+                            role: "install"
+      responses:
+        "200":
+          description: >
+            The seeded state summary — the ids now held (the seeded entries
+            and the pre-existing ones).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - seeded
+                  - heldIds
+                properties:
+                  seeded:
+                    type: integer
+                    description: How many entries this request seeded or replaced.
+                  heldIds:
+                    type: array
+                    description: All held inventory item ids after seeding.
+                    items:
+                      type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     apiKeyAuth:
@@ -1072,6 +1451,60 @@ components:
           - product
           - service
           - resource
+    CustomerIdFilter:
+      name: customerId
+      in: query
+      required: false
+      description: >
+        Filter the held items by customer reference (exact match): the held
+        item's `galaxyCustomerId` characteristic (stamped at apply) or, for
+        seeded entries, the seed's `customerId`.
+      schema:
+        type: string
+        minLength: 1
+    SiteIdFilter:
+      name: siteId
+      in: query
+      required: false
+      description: Filter the held items by site (exact match — the item's `place` id).
+      schema:
+        type: string
+        minLength: 1
+    SpecificationIdFilter:
+      name: specificationId
+      in: query
+      required: false
+      description: >
+        Filter the held items by specification reference id (exact match) —
+        `productSpecification.id`, `serviceSpecification.id` or
+        `resourceSpecification.id` by collection.
+      schema:
+        type: string
+        minLength: 1
+    ProductStateFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter the held product items by `status` (exact match).
+      schema:
+        type: string
+        minLength: 1
+    ServiceStateFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter the held service items by `state` (exact match).
+      schema:
+        type: string
+        minLength: 1
+    ResourceStateFilter:
+      name: state
+      in: query
+      required: false
+      description: Filter the held resource items by `usageState` (exact match).
+      schema:
+        type: string
+        minLength: 1
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -1356,6 +1789,65 @@ components:
           type: string
           enum:
             - accepted
+    SimulatorSeedRequest:
+      type: object
+      description: >
+        The seeding request: pre-existing inventory entries that join the held
+        state (the migration demo / contract-test mechanism). Merge-by-id: an
+        entry with an existing `id` replaces it; absent `id`, the simulator
+        derives a deterministic id from `(seed, inventoryType, customerId,
+        siteId, position)`.
+      required:
+        - entries
+      additionalProperties: false
+      properties:
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: The entries to seed (1–500 per request).
+          items:
+            type: object
+            required:
+              - inventoryType
+              - customerId
+              - item
+            additionalProperties: false
+            properties:
+              inventoryType:
+                type: string
+                enum:
+                  - product
+                  - service
+                  - resource
+                description: The inventory family of the seeded entry.
+              customerId:
+                type: string
+                minLength: 1
+                description: The customer the entry belongs to (read filter).
+              siteId:
+                type:
+                  - string
+                  - "null"
+                minLength: 1
+                description: >
+                  The site the entry serves, when site-scoped. A non-empty
+                  string or `null`; an empty string is rejected with a TMF
+                  `400` (the handler's validation).
+              id:
+                type: string
+                minLength: 1
+                description: >
+                  The held item id; absent, the simulator derives a
+                  deterministic one.
+              item:
+                description: >
+                  The TMF637/638/639 body the entry holds — the same shape
+                  the read surface returns.
+                oneOf:
+                  - $ref: "#/components/schemas/ProductInventoryItem"
+                  - $ref: "#/components/schemas/ServiceInventoryItem"
+                  - $ref: "#/components/schemas/ResourceInventoryItem"
     ProductInventoryItem:
       type: object
       description: >

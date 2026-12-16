@@ -204,7 +204,9 @@ shared implementation every service actually calls).
 Additions to `galaxy_common/db.py` (the handoff's named home; the public surface
 lives there):
 
-- `SQL_IDENTIFIER_RE = ^[a-z_][a-z0-9_]*$` — the same identifier family already
+- `SQL_IDENTIFIER_RE = [a-z_][a-z0-9_]*` (matched with `re.Pattern.fullmatch`,
+  never a `$` anchor — SEC-TM-1/m-1584: Python's `$` also matches before a
+  trailing newline) — the same identifier family already
   used by `events._TABLE_NAME_RE` and the sweeper's `TABLE_NAME_RE`.
 - `safe_identifier(name)` — validated pass-through; **raises `ValueError` on any
   mismatch (fail closed)**.
@@ -951,17 +953,23 @@ ADR-0033). All additions are new symbols — nothing existing changes behavior.
 Stdlib only (`re` is already imported); no new dependencies.
 
 ```python
-SQL_IDENTIFIER_RE: Final = re.compile(r"^[a-z_][a-z0-9_]*$")
+SQL_IDENTIFIER_RE: Final = re.compile(r"[a-z_][a-z0-9_]*")
 # The platform's existing identifier family — the same pattern as
 # events._TABLE_NAME_RE and the sweeper's TABLE_NAME_RE (verified 2026-12-14:
-# all three are ^[a-z_][a-z0-9_]*$). Uppercase, dots, spaces, quotes, digits
-# as first char, semicolons and any non-identifier character are rejected.
+# all three are ^[a-z_][a-z0-9_]*$). SEC-TM-1 (threat model / board m-1584):
+# validation is pinned to re.Pattern.fullmatch — never re.match/re.search with
+# a $ anchor, because Python's $ also matches immediately before a trailing
+# newline ("…_outbox\n" would pass). The pattern therefore carries no $;
+# fullmatch is the strict fail-closed form. Uppercase, dots, spaces, quotes,
+# leading digits, semicolons and any non-identifier character are rejected.
 
 def safe_identifier(name: str) -> str:
-    """Validated pass-through. Raises ValueError on any mismatch — fail closed.
-    The message NEVER echoes the rejected value (a rejected value could be
-    request-derived one day; echoing it into logs would be log injection).
-    Example message: "invalid SQL identifier (must match SQL_IDENTIFIER_RE)"."""
+    """Validated pass-through. Raises ValueError unless `name` is a FULL
+    match of SQL_IDENTIFIER_RE (re.Pattern.fullmatch — SEC-TM-1/m-1584) —
+    fail closed. The message NEVER echoes the rejected value (a rejected value
+    could be request-derived one day; echoing it into logs would be log
+    injection). Example message: "invalid SQL identifier (must match
+    SQL_IDENTIFIER_RE)"."""
 
 def column_list(*columns: str) -> str:
     """Each column validated by safe_identifier; joined with ", ".
@@ -1119,7 +1127,9 @@ Error-matrix cases (one test each; all pin § A.2's properties):
 
 - `safe_identifier`: accepts the registry table names and real column names;
   rejects uppercase, leading digits, spaces, dots, quotes, `;`, `--`, empty
-  string, and the two hostile test strings; `ValueError` message does not
+  string, a **trailing newline** (`"product_ordering_outbox\n"` — the `$`
+  anchor would accept it; `re.Pattern.fullmatch` rejects it, SEC-TM-1/m-1584),
+  and the two hostile test strings; `ValueError` message does not
   contain the rejected value.
 - `column_list`: `", "` join; per-column validation (a hostile column in the
   middle rejects the whole list).
@@ -1155,6 +1165,7 @@ repository test files to `test_common_outbox.py`, retargeted at the shared
 | product-catalog · test_product_catalog_repository.py:361 | canonical |
 | service-catalog · test_service_catalog_repository.py:197 | **`EVIL`** = `"x'; DROP TABLE service_catalog_spec; --"` in the hostile-ids list |
 | service-catalog · test_guards.py:421 | combined `test_find_active_rule_and_mark_published` — the **mark portion** (`"published_at IS NULL" in sql`) relocates; the `find_active_rule` portion stays in service-catalog (its repository keeps that function) |
+| project-management · test_repository.py:527 | canonical, incl. the re-mark no-op assertion (marking an already-published row matches no row) — **record correction (build-1 / m-1779):** the 2026-12-16 re-grep confirms this 12th call site; the design's "12 call sites / 10 services" count already included it |
 
 Twelve call sites across ten services — matching the HLD's ~11 estimate. The
 canonical scenario is parameterized over all ten registry table names so the
@@ -1432,6 +1443,11 @@ never does.
      the injection-reachable one. Statically-constant concatenation of SQL
      literals is documented as outside the guard's contract (§ E.1(f)) — it is
      fixed text, reviewable, and cannot be request-influenced.
+   - `Call` to `.join` on a list whose **any operand is not statically
+     resolvable** (a `Name` outside the constant map, a `Call`, an attribute,
+     a subscript, a non-str constant) — **when SQL-shaped** (SEC-TM-2/m-1585
+     refinement: closes the bare-`"".join([...])` bypass shape; the SQL-shape
+     test keeps fixed-literal non-SQL joins unflagged).
    Nested `+` chains count once (outermost node) to avoid double-reporting.
 4. **Text approximation:** literals + constant-map-resolvable names +
    `<dyn>` holes for runtime pieces; the SQL-shape test runs on that text.
@@ -1448,6 +1464,19 @@ never does.
    ("compose via `galaxy_common.db` helpers (`select_from`/`count_from`/
    `insert_into`/`update_from`/`column_list`/`order_by_clause`), or — only with
    a rationale comment and review — add the file to `ALLOWLIST`").
+
+**Accepted residual (threat-model SEC-TM-2, board m-1585):** three construction
+shapes evade the F.1 flagged-node kinds and are deliberately outside the
+guard's regression-prevention contract: (1) lowercase SQL in f-strings (the
+heuristic is case-sensitive; a deliberately-lowercase SQL fragment is not
+flagged — the helper's runtime backstop is the mitigation), (2) a bare
+`"".join([...])` whose operands are dynamic and whose literal fragments
+individually look non-SQL (joins today appear only inside BinOps, which the
+`+` rule catches; verified no bare-join SQL site exists), (3) indirect
+construction (getattr-style). The helper is the runtime backstop for all
+three; the guard exists to prevent regressions in the common shapes, not to be
+a proof checker. Shape (2) is closed by the F.1 `.join` flagged-node kind
+above (SEC-TM-2 refinement), narrowing the residual to shapes (1) and (3).
 
 **F.2 — Allow-list (exactly two entries, explicit, commented, cannot silently
 grow):**

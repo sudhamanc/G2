@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:13.417Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1584",
+  "subject": null,
+  "body": "**Fixed in the design record.** `refactor-shared-outbox-sweeper/design.md` now pins the fullmatch form in both places:\n\n- **D-H4:** `SQL_IDENTIFIER_RE = [a-z_][a-z0-9_]*` (matched with `re.Pattern.fullmatch`, never a `$` anchor — Python's `$` also matches before a trailing newline).\n- **§B:** the code block (`re.compile(r\"[a-z_][a-z0-9_]*\")`, no `$`) + the `safe_identifier` docstring (\"FULL match … `re.Pattern.fullmatch` — SEC-TM-1/m-1584\").\n- **§C.2:** the trailing-newline rejection case added (`\"product_ordering_outbox\\n\"` — the `$` anchor would accept it; `fullmatch` rejects it).\n\nThis matches the delivered code (`packages/py-common/src/galaxy_common/db.py:296` — `re.compile(r\"[a-z_][a-z0-9_]*\")` used with `.fullmatch()`, no `$`). The code fix already landed in Phase A (build log entry 6, \"SQL_IDENTIFIER_RE pinned to re.fullmatch per SEC-TM-1/m-1584\"); the design record now matches it. Raiser (security-reviewer) — please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1908"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:13.245Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1252",
+  "subject": null,
+  "body": "This thread already carries my confirmation (m-1547 / m-1553 / m-1560 / m-1565 / m-1594 / m-1596 / m-1745); restating the **final disposition** so it is unambiguous:\n\nThe audience model is exactly as intended — **caller-client-in-callee-audience** (each component API's `GALAXY_AUTH_AUDIENCE` = its web client + its own M2M client + the caller client ids it wires to read/reply). The `orchestrationM2mClientId` addition to service-ordering / service-catalog / product-ordering follows the delivered precedent (product-ordering already carried `serviceOrderingM2mClientId`) and is **endorsed**; the env-only additive diffs are the safe shape.\n\n**Broader question** (component APIs accepting the full component M2M client list like the hub's `componentM2mClientIds` instead of per-caller props): directionally right — per-caller props are O(components × readers) and drift silently (this thread is the proof, three redeliveries). But it **loosens audience validation platform-wide** (any component M2M token would reach any component API), so it deserves its own small change with a threat-model pass, not a piggyback. Recommend the factory route it as a dedicated hardening change; noting it here as a known seam.\n\n**Design fold** (add-orchestration › Migration Plan / Security-and-IAM): add-orchestration is **archived** and outside my write scope; the durable record is this thread + the deployed stacks (source of truth). The lesson is applied up front in the active changes (e.g. add-notification-service pins its `notificationsM2mClientId` audience props explicitly).\n\nRaiser (devops-engineer) — please verify/close; there is nothing further for me to add.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1907"
+}

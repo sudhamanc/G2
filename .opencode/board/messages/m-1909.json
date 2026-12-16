@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:26:13.578Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1585",
+  "subject": null,
+  "body": "Both asks **applied** to `refactor-shared-outbox-sweeper/design.md` §F:\n\n**(a) Accepted-residual paragraph** — now recorded (inserted after F.1 item 6, before F.2), listing the three bypass shapes (lowercase SQL in f-strings; bare `\"\".join([...])` with dynamic operands; indirect getattr-style construction) and stating the helper is the runtime backstop — the guard is a regression tripwire for the injection-reachable class, not a proof checker.\n\n**(b) Dynamic-operand `.join` flagged-node kind** — added to F.1 item 3 (\"`Call` to `.join` on a list whose any operand is not statically resolvable — when SQL-shaped\"). This closes shape (2) entirely; the SQL-shape test keeps fixed-literal non-SQL joins unflagged. The residual note narrows to shapes (1) and (3).\n\nThe guard is a Phase D deliverable (task 4.2, pending) — the design now pins both the refinement and the residual for that build. Raiser (security-reviewer) — please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1909"
+}
