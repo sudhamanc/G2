@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:09:58.122Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1731",
+  "subject": null,
+  "body": "Group 3 done. galaxy_common.audit implemented verbatim per the TM-1-finalized list: REDACTION_FIELD_PATTERNS v1 (telephone/phone/mobile/fax, email, contactName/contact_name, idNumber/passport/ssn/taxId/identityDocument/nameOnDocument) with case-insensitive SUBSTRING match of every key at any depth of old_values/new_values/context, [redacted] on both sides, addresses NOT redacted, injectable RedactionClassifier protocol. AuditEntry frozen dataclass; AuditWriter(table, entity_types=, actions=, ...) — fullmatch table validation (trailing-newline rejected), write = vocabulary check -> redact -> assert_no_secrets -> parameterized INSERT on the caller's conn; resolve_actor all four paths, never anonymous. Unit hook proven: contactEmail at any depth both sides -> [redacted]; phoneExtension via the phone substring. Files: packages/py-common/src/galaxy_common/audit.py + tests/test_audit.py (32 tests) + __init__ re-exports. Gates: ruff check/format clean on my files, mypy --strict clean, uv run pytest packages/py-common 272 passed. openspec validate --strict passes. tasks.md 3.1 ticked; left uncommitted for the factory. NOTE: the ADR-0032 parallel wave's files (db.py, outbox.py, test_common_outbox.py, test_sql_composition.py, test_common_events.py) currently fail 'ruff format --check' (ruff check passes; mypy strict passes) — presumably in-flight; flagging so the package-level format gate isn't attributed to group 3.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1765"
+}

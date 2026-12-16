@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:09:02.003Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner)",
+  "body": "Threat-model PASS. Gate run: add-appointment-flowback-plan-8bed326a-28ab-4723-a2f2-e541b5d2d0f8",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1761"
+}

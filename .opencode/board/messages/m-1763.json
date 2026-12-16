@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T06:09:35.014Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-2 — fileName/name/description uncapped in the contract; pin maxLength + reject control characters",
+  "body": "Threat model TM-2 (minor). contracts/openapi/project-management.yaml:7867 (DocumentCreate.fileName) and :7918 (DocumentUploadIntentCreate.fileName) have minLength:1 but no maxLength and no control-character restriction; name/description are likewise uncapped. The server-side RFC 5987 encoding makes response-content-disposition injection safe, but unbounded strings flow into DSQL text columns, event payloads and logs. Fix: pin maxLength (suggest fileName 255, name 500, description 2000) in the contract and reject C0/C1 control characters in fileName at the Pydantic boundary. Refs: openspec/changes/add-project-documents-and-notes/factory/threat-model.md (TM-2)",
+  "refs": [
+    "contracts/openapi/project-management.yaml:7867",
+    "contracts/openapi/project-management.yaml:7918"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1763"
+}

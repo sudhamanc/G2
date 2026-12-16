@@ -13,8 +13,10 @@
   "stage": "build",
   "severity": "minor",
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1731"
+  "id": "m-1731",
+  "ackedBy": "backend-developer",
+  "ackedTs": "2026-12-16T06:09:51.942Z"
 }

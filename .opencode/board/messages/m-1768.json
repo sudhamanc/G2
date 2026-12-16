@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:10:26.582Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model PASS (security-reviewer)",
+  "body": "Presigned-upload + IDOR + checklist-gate + note immutability + version integrity all mitigated; 5 minor (TM-1/2/3 technical-designer → plan tasks, TM-4/5 informational). Threat-model run complete. Next: plan.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1768"
+}

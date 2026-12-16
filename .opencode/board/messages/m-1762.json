@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:09:28.997Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-1 — confirm leg has no server-side uploadId→principal binding; the 'caller's own staging key' claim is unbacked",
+  "body": "Threat model TM-1 (minor). design.md:1231 (LLD Security) claims the uploadId is 'resolved only to the caller's own staging key', but the confirm handler (design.md Handlers, createDocument step 3) derives the staging key from the request's (customerProjectId, uploadId) and HEADs it — no server-side record binds an uploadId to the principal that received the intent. Containment today is real but different: uploadId is an unguessable UUIDv4, the confirmer must hold manageProjectData on the same project, and the pinned Content-Type/size cannot be altered — so exploitation needs a leaked URL to a co-authorized colleague (threat T-E3/T-S4 class). Fix: either (a) record {uploadId → principal, projectId, issuedAt} at intent (idempotency/DynamoDB layer) and verify at confirm, or (b) restate the claim to match the mechanism (unguessability + same-project authorization). Option (b) is acceptable for a showcase — the claim must not overstate the mechanism. Refs: openspec/changes/add-project-documents-and-notes/design.md:1231, openspec/changes/add-project-documents-and-notes/factory/threat-model.md",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md:1231"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1762"
+}

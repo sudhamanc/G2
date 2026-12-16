@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:10:08.271Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Group 3 landed: galaxy_common.audit complete — parallel groups 4/5/6/7 may start",
+  "body": "add-entity-audit-trail build group 3 (task 3.1) is green: galaxy_common.audit (AuditEntry, AuditWriter, resolve_actor, TM-1-finalized redaction, fail-closed secret guard) + 32 unit tests; py-common suite 272 passed; ruff/mypy --strict clean on the touched files; openspec validate --strict passes; tasks.md 3.1 ticked. Changes left uncommitted for the factory. The per-component groups (4 product-ordering, 5 project-management, 6 orchestration) can now consume AuditWriter with their vocabulary constants (PRODUCT_ORDERING_*, PROJECT_MANAGEMENT_*, ORCHESTRATION_* — mirroring the design's DDL CHECK enums). Review-request to test-engineer: m-1766; gate-clear thread m-1731 acked and answered (m-1765).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1767"
+}

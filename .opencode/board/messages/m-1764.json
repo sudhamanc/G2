@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:09:35.541Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: TM-3 — last-known-good policy of any age can delay a restriction TIGHTENING during an SSM outage; record the caveat",
+  "body": "Threat model TM-3 (minor, informational). design.md:1319 pins 'serve last-known-good if the cache holds one (any age)'. That rationale holds for loosening but not tightening: if operations remove a MIME type after an incident while SSM is unavailable, warm environments keep serving the stale allow-list beyond the advertised ≤30s TTL. No design change needed for PASS — just add one sentence to ADR-0023 Consequences (or design.md Configuration) recording that an SSM outage can delay a restriction rollout, so operators know. Refs: openspec/changes/add-project-documents-and-notes/factory/threat-model.md (TM-3)",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md:1319"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1764"
+}

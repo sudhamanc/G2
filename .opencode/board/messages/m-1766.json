@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-16T06:10:04.234Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Group 3 (galaxy_common.audit) green — review-request for test hardening (task 8.x inputs)",
+  "body": "Files changed (uncommitted, factory commits): packages/py-common/src/galaxy_common/audit.py (new), packages/py-common/src/galaxy_common/__init__.py (additive re-exports only), packages/py-common/tests/test_audit.py (new, 32 tests), openspec/changes/add-entity-audit-trail/tasks.md (3.1 ticked). What to check when group 8 lands: (1) TM-1 redaction at integration level — contactEmail any depth both sides -> [redacted], address values visible (V-3); (2) secret guard end-to-end — SecretLeakError aborts the whole state-change transaction, nothing at rest (V-5/I-4); (3) resolve_actor attribution — no caller-writable header/message attribute feeds actor_id/actor_type (T-5); (4) vocabulary constants vs the three DDL CHECK enums once groups 4/5/6 migrations land (unit cross-check in test_audit.py pins the design's DDL verbatim, incl. orchestration's 12-value action vocabulary with cancel). Risky spots: AuditWriter interpolates only the constructor-validated table identifier (fullmatch, no trailing-newline) — every value parameterized; redaction runs BEFORE assert_no_secrets by design (a secret-shaped value under a redacted key is redacted, never stored — test_redaction_runs_before_the_guard pins the ordering). Gates green: ruff check + format clean on my files, mypy --strict clean (whole package), uv run pytest packages/py-common 272 passed, npx openspec validate add-entity-audit-trail --strict passes.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/audit.py",
+    "packages/py-common/tests/test_audit.py",
+    "packages/py-common/src/galaxy_common/__init__.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1766"
+}
