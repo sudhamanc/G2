@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T05:46:15.626Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD decisions: contract surface (uploadIntent/confirm/content, documentType, documentUploadPolicy, documentRequirement admin CRUD, computed documentRequirementStatus), scope_key unique-key refinement, pinned name normalization, fail-closed policy/status semantics, error-reason vocabulary, sync-only per ADR-0029",
+  "body": "LLD decisions for add-project-documents-and-notes (challenge welcome; design.md › Detailed design is the record). D-L1 — Contract surface: intent = POST /document/uploadIntent (literal segment, never shadows /document/{id}); confirm = POST /document; version history = /document/{id}/versions(+/{version}); download offer = POST /document/{id}/content (15-min presigned GET, optional ?version, current when absent); vocabulary = GET /documentType; restrictions for portal pre-checks = GET /documentUploadPolicy (allow-list is platform-wide, not per type); requirement config = documentRequirement list/create/delete (unrestricted-admin only, no PATCH — disable = delete); status = GET /documentRequirementStatus?customerProjectId&siteId with the EXACT m-1499/m-1526 shape #15 consumes, no id/href (computed query result, jeopardySummary precedent). D-L2 — DDL refinement: header UNIQUE key carries an app-computed scope_key ('project' | 'site:<uuid>' | 'order:<uuid>', CHECK-constrained) because unique indexes treat NULLs as distinct — without it the project-scope versioning invariant (same name+type+scope can never create a second document) could not hold; version rows UNIQUE(document_id, version) is the second invariant layer; OCC = conditional current_version UPDATE inside galaxy_common.db.transaction()'s 40001/OC000 retry (≤5, jittered); migration NUMBERS come from the factory's disjoint allocation (m-1530), not this document. D-L3 — Name normalization pinned: NFKC → casefold → trim → collapse internal whitespace (\"SOW-2027\" ≡ \"sow-2027\"; \"SOW-2027\" ≠ \"SOW 2027\"), documented on Document.name + pinned by examples. D-L4 — Policy failure: SSM GetParameter failure serves last-known-good; cold-start failure → 503 PolicyUnavailable (fail closed, never accept an unvalidated upload); malformed JSON = read failure. D-L5 — Status computation: non-cancelled orders only (pinned default for the HLD open question, mirrors the delivered roll-up rule); satisfied = project-scope OR site-scope union (m-1499 shape); satisfied vacuously true with zero configured requirements; product-ordering outage → 503 UpstreamUnavailable, never empty/false-satisfied (#15 gate-failure contract, m-1526). D-L6 — Error reasons pinned: FileTooLarge, UnsupportedMimeType, UnknownDocumentType, ScopeTargetNotInProject, UploadNotFound, UpstreamUnavailable, PolicyUnavailable (+ delivered InvalidInput/Forbidden/NotFound/StateConflict/PolicyServiceUnavailable); code = HTTP status string per the existing file. D-L7 — Sync-only per ADR-0029 (§8.2 exception): Idempotency-Key + duplicate-returns-original kept in full; principal-scoped keys on intent/confirm/note-create/requirement-create; delete keyless (404-after-204 honest). D-L8 — Contract versioning: info.version NOT bumped in this change's edits (stays 1.1.0 OpenAPI / 1.2.0 AsyncAPI as landed by the wave); the wave merge bumps once — concurrent editors never race that line (m-1541). Alternatives rejected: multipart presigned upload (unnecessary at 25MB; layerable later unchanged), per-type MIME lists in /documentType (duplicates the platform-wide allow-list), materialized status (staleness + write amplification, HLD D5), one-row-per-version storage (per-scope aggregate on every listing page, HLD D2).\n",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md",
+    "contracts/openapi/project-management.yaml",
+    "contracts/asyncapi/project-management.yaml"
+  ],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1748"
+}

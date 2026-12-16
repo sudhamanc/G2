@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T05:46:43.254Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer)",
+  "body": "## Detailed design + 4 contracts lint-clean, coexistence verified. LLD run complete; integration-hub contracts committed, project-management.yaml deferred to integration. lld-1 (minor traceability) noted. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1749"
+}

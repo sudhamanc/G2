@@ -1,0 +1,488 @@
+asyncapi: 3.0.0
+info:
+  title: Galaxy Integration Hub — inbound appointment notification events
+  version: 1.0.0
+  description: |
+    The `integration-hub` component's event contract — created by
+    `add-appointment-flowback` (ADR-0030). The hub emits **no** bus events
+    for its delivered operations (design D13); the notification ingress is
+    its **first event-production path**, scoped to appointment flowback.
+
+    **Produced (two event types):**
+
+    - `AppointmentCreateEvent` — exactly one per accepted appointment-create
+      notification (an external appointment was booked);
+    - `AppointmentStateChangeEvent` — exactly one per accepted
+      appointment-update notification (reschedule / confirm / complete /
+      fail / cancel signalled by the external system).
+
+    Both are published **through the platform publish boundary**
+    (`POST /tmf-api/event/v4/publish`, ADR-0001) with the hub's dedicated
+    M2M publisher identity bound to `sourceComponent == "integration-hub"`
+    (additive Cedar permit — the delivered billing-bridge publish-binding
+    precedent), via the transactional outbox (`hub_outbox`, the delivered
+    outbox schema) registered in the sweeper's `GALAXY_OUTBOX_TABLES`.
+
+    **Envelope invariants (the platform contract, enforced at the boundary —
+    `services/event-hub/src/event_hub/publish.py`):**
+
+    - `type` = `galaxy.integration-hub.<TmfEventType>`;
+    - `source` = `urn:galaxy:integration-hub` — the **boundary-enforced**
+      form: `SOURCE_RE` (`^urn:galaxy:[a-z0-9-]+$`) rejects the proposal's
+      literal `galaxy.integration-hub`, and the bus rules match on the
+      source prefix, so the hub-as-source disambiguation from
+      project-management's own events works exactly as intended (board
+      m-1522 correction 1);
+    - `subject` = the **external appointment reference** (the only stable id
+      at publish time — the Galaxy appointment id is assigned downstream by
+      project-management; the `externalid` + `systemid` extensions and the
+      carried `correlationid` tie the two id spaces);
+    - `datacontenttype` = `application/json`;
+    - the `correlationid` extension is present and equals the **delivery's**
+      correlation id (`X-Correlation-Id` of the notification POST, generated
+      by the hub when the delivery supplies none) — preserved end to end into
+      project-management's announcement events;
+    - the hub extensions **`systemid`** (the registry system id) and
+      **`externalid`** (the external appointment reference) are present and
+      non-empty on every envelope of this contract;
+    - **no `orderid`** — the event names contain no `Order`, so the
+      boundary's deterministic order-scope rule does not require it (and the
+      notifications carry no order tie);
+    - `data.eventId` equals the envelope `id` (== the `hub_outbox` row id;
+      consumers deduplicate on it);
+    - the outbox row is written in the **same DSQL transaction** as the
+      notification's audit row (`hub_notification`, whose unique
+      `(system_id, external_ref, notification_id)` key is the exactly-once
+      dedupe mechanism); publication is at-least-once — the hub outbox
+      sweeper republishes anything unpublished past 60 s, so consumers MUST
+      deduplicate on `data.eventId`.
+
+    **Consumers:** `project-management` consumes both types through its
+    deploy-time hub listener registration (TMF688 `POST /hub`, query
+    `component=integration-hub`) and its pre-provisioned
+    `project-management-flowback` queue + DLQ (`maxReceiveCount` 5); the
+    flowback consumer ingests them into the single appointment view
+    (idempotent on `data.eventId` plus the `(source_system_id,
+    source_external_ref)` match). Unknown future `galaxy.integration-hub.*`
+    types are deduped + logged with no behavior (the delivered consumer
+    pattern — the listener query future-proofs the channel).
+
+    The envelope is the **platform event contract** defined in
+    `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0) and is **not
+    redefined here** — this contract adds only the concrete `data.event`
+    body.
+  contact:
+    name: Galaxy factory
+servers:
+  galaxyEventBus:
+    host: events.us-east-2.amazonaws.com
+    pathname: /event-bus/galaxy-events
+    protocol: eventbridge
+    protocolVersion: "2015-10-07"
+    description: |
+      The Amazon EventBridge custom bus `galaxy-events` in us-east-2 — the
+      TMF688 event hub (see `contracts/asyncapi/event-hub.yaml`). Events are
+      written only through the hub-boundary publish endpoint (M2M-authenticated);
+      matching listeners receive them through their per-registration SQS
+      delivery queues.
+channels:
+  appointmentNotificationCreate:
+    address: galaxy-events
+    title: External appointment booked (hub-sourced)
+    description: |
+      One message per accepted appointment-create notification from a
+      registered external system. The envelope is the platform contract
+      (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+      mapped appointment, the project/site references and the notification
+      identity, so the consumer resolves scoping without a second lookup.
+    messages:
+      AppointmentCreateEvent:
+        $ref: "#/components/messages/AppointmentCreateEvent"
+  appointmentNotificationStateChange:
+    address: galaxy-events
+    title: External appointment state change / reschedule (hub-sourced)
+    description: |
+      One message per accepted appointment-update notification (reschedule
+      window, confirm, complete, fail, cancel). The envelope is the platform
+      contract; `data.event` carries the mapped appointment (the reported
+      state and/or the changed reschedule fields), the project/site
+      references and the notification identity.
+    messages:
+      AppointmentStateChangeEvent:
+        $ref: "#/components/messages/AppointmentStateChangeEvent"
+operations:
+  publishAppointmentCreate:
+    action: send
+    channel:
+      $ref: "#/channels/appointmentNotificationCreate"
+    title: Publish a hub-sourced appointment create event
+    summary: integration-hub publishes one envelope per accepted booking notification
+    description: |
+      Called by the hub's notifications route after the accept transaction
+      commits (the `hub_notification` audit row and the `hub_outbox` row are
+      written in the same transaction). The envelope is published through
+      `galaxy_common.events.HubPublisher` to the hub-boundary publish
+      endpoint with the hub's dedicated M2M token (bound to
+      `sourceComponent == "integration-hub"`). On publish failure the
+      notification delivery answers retryable `503` — the acceptance is
+      durable (the rows committed) and the outbox sweeper republishes the
+      row; a re-delivery of the identical notification is acknowledged
+      without a second event (the unique dedupe triple).
+    messages:
+      - $ref: "#/channels/appointmentNotificationCreate/messages/AppointmentCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAppointmentStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/appointmentNotificationStateChange"
+    title: Publish a hub-sourced appointment state-change event
+    summary: integration-hub publishes one envelope per accepted update notification
+    description: |
+      Same commit-then-publish path as the create event (the event kind
+      follows the notification's mapped `eventKind`). Rejected notifications
+      (mapping failure, bad signature, unregistered system) publish nothing —
+      the outbox row exists only inside the successful accept transaction.
+    messages:
+      - $ref: "#/channels/appointmentNotificationStateChange/messages/AppointmentStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+components:
+  securitySchemes:
+    cognitoBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A Cognito-issued JWT access token (RS256, JWKS-verified) from the
+        client-credentials grant — the **dedicated** confidential M2M client
+        provisioned by the ComponentIdentities registry (`PUBLISHER_REGISTRY`
+        entry `integration-hub`) and bound by an additive Cedar policy to
+        `context.sourceComponent == "integration-hub"` (ADR-0003/0004; the
+        delivered publish-binding precedent).
+  messages:
+    AppointmentCreateEvent:
+      name: AppointmentCreateEvent
+      title: Hub-sourced appointment creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One externally booked appointment. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
+        carries the mapped appointment body (below).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - systemid
+          - externalid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `hub_outbox` row id
+              (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:integration-hub
+          type:
+            type: string
+            const: galaxy.integration-hub.AppointmentCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The external appointment reference.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The notification delivery's correlation id, preserved end to
+              end (into project-management's announcement events).
+          systemid:
+            type: string
+            minLength: 1
+            description: The registry system id that delivered the notification.
+          externalid:
+            type: string
+            minLength: 1
+            description: The external appointment reference (== `subject`).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/HubAppointmentNotificationBody"
+        examples:
+          - name: booked
+            summary: An external appointment is booked
+            payload:
+              specversion: "1.0"
+              id: "8e2f4b7d-6a9c-4d3e-b5f0-1c2d3e4f5a6b"
+              source: "urn:galaxy:integration-hub"
+              type: "galaxy.integration-hub.AppointmentCreateEvent"
+              subject: "ext-appt-1"
+              datacontenttype: "application/json"
+              correlationid: "corr-notif-9001"
+              systemid: "ext-sched"
+              externalid: "ext-appt-1"
+              data:
+                eventId: "8e2f4b7d-6a9c-4d3e-b5f0-1c2d3e4f5a6b"
+                eventTime: "2026-12-14T10:00:00Z"
+                eventType: "AppointmentCreateEvent"
+                correlationId: "corr-notif-9001"
+                event:
+                  appointment:
+                    externalRef: "ext-appt-1"
+                    category: "siteSurvey"
+                    validFor:
+                      start: "2027-02-10T09:00:00Z"
+                      end: "2027-02-10T11:00:00Z"
+                    relatedParty:
+                      - id: "eng-1"
+                        role: "field engineer"
+                        name: "Eng One"
+                    relatedPlace:
+                      id: "site-a"
+                      name: "Site A"
+                  projectRef: "proj-1"
+                  siteRef: "site-a"
+                  notificationId: "evt-9001"
+    AppointmentStateChangeEvent:
+      name: AppointmentStateChangeEvent
+      title: Hub-sourced appointment state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One accepted external appointment update — a reported state
+        (`status`) and/or reschedule fields (`validFor`, `relatedPlace`,
+        `relatedParty`). The envelope is the platform contract.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - systemid
+          - externalid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `hub_outbox` row id
+              (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:integration-hub
+          type:
+            type: string
+            const: galaxy.integration-hub.AppointmentStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The external appointment reference.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The notification delivery's correlation id, preserved end to
+              end.
+          systemid:
+            type: string
+            minLength: 1
+            description: The registry system id that delivered the notification.
+          externalid:
+            type: string
+            minLength: 1
+            description: The external appointment reference (== `subject`).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/HubAppointmentNotificationBody"
+        examples:
+          - name: rescheduled
+            summary: A confirmed appointment is rescheduled
+            payload:
+              specversion: "1.0"
+              id: "9f3a5c8e-7b0d-4e4f-a6c7-2d3e4f5a6b7c"
+              source: "urn:galaxy:integration-hub"
+              type: "galaxy.integration-hub.AppointmentStateChangeEvent"
+              subject: "ext-appt-1"
+              datacontenttype: "application/json"
+              correlationid: "corr-notif-9002"
+              systemid: "ext-sched"
+              externalid: "ext-appt-1"
+              data:
+                eventId: "9f3a5c8e-7b0d-4e4f-a6c7-2d3e4f5a6b7c"
+                eventTime: "2026-12-14T11:30:00Z"
+                eventType: "AppointmentStateChangeEvent"
+                correlationId: "corr-notif-9002"
+                event:
+                  appointment:
+                    externalRef: "ext-appt-1"
+                    validFor:
+                      start: "2027-02-12T09:00:00Z"
+                      end: "2027-02-12T11:00:00Z"
+                  projectRef: "proj-1"
+                  notificationId: "evt-9002"
+          - name: completed
+            summary: The visit is reported completed
+            payload:
+              specversion: "1.0"
+              id: "a04b6d9f-8c1e-5f50-b7d8-3e4f5a6b7c8d"
+              source: "urn:galaxy:integration-hub"
+              type: "galaxy.integration-hub.AppointmentStateChangeEvent"
+              subject: "ext-appt-1"
+              datacontenttype: "application/json"
+              correlationid: "corr-notif-9003"
+              systemid: "ext-sched"
+              externalid: "ext-appt-1"
+              data:
+                eventId: "a04b6d9f-8c1e-5f50-b7d8-3e4f5a6b7c8d"
+                eventTime: "2026-12-14T13:00:00Z"
+                eventType: "AppointmentStateChangeEvent"
+                correlationId: "corr-notif-9003"
+                event:
+                  appointment:
+                    externalRef: "ext-appt-1"
+                    status: "completed"
+                  projectRef: "proj-1"
+                  notificationId: "evt-9003"
+  schemas:
+    HubAppointmentNotificationBody:
+      type: object
+      description: >
+        The `event` body of both hub-sourced appointment events — one
+        definition for both event kinds. The per-event-kind requirements are
+        enforced by the hub's closed Pydantic model **before** publish (a
+        violation is the delivery's `400 InvalidNotificationPayload` branch,
+        never a published event): a **create** requires `validFor`; an
+        **update** requires at least one of `status` / `validFor` /
+        `relatedPlace` / `relatedParty`. The notification identity
+        (`notificationId`) must be stable across re-deliveries of the same
+        notification — the active mapping extracts it from the vendor payload
+        and derives a deterministic one when the vendor sends no explicit id
+        (design › Detailed design › Workflows › Entry 1 step 6).
+      required:
+        - appointment
+        - projectRef
+        - notificationId
+      properties:
+        appointment:
+          type: object
+          required:
+            - externalRef
+          properties:
+            externalRef:
+              type: string
+              minLength: 1
+              description: >
+                The external system's appointment reference — the hub event's
+                `subject` and the `externalid` extension; the PM-side match
+                key together with the `systemid` extension.
+            category:
+              type: string
+              description: The appointment category (TMF646 `category`).
+            description:
+              type: string
+              description: Text describing the appointment.
+            validFor:
+              type: object
+              required: [start, end]
+              properties:
+                start:
+                  type: string
+                  format: date-time
+                  description: The window start.
+                end:
+                  type: string
+                  format: date-time
+                  description: The window end (after `start`).
+              description: >
+                The required time window. Required on create notifications;
+                the reschedule field on update notifications.
+            relatedParty:
+              type: array
+              description: The participants, each with their role.
+              items:
+                type: object
+                required: [id, role]
+                properties:
+                  id:
+                    type: string
+                    minLength: 1
+                    description: The participant's identifier in the external system.
+                  role:
+                    type: string
+                    minLength: 1
+                    description: The participant's role (e.g. `field engineer`).
+                  name:
+                    type: string
+                    description: The participant's display name (never a secret).
+            relatedPlace:
+              type: object
+              properties:
+                id:
+                  type: string
+                  description: The place reference in the external system.
+                name:
+                  type: string
+                  description: The place display name.
+              description: The place of the appointment, when applicable.
+            status:
+              type: string
+              enum: [initialized, confirmed, cancelled, completed, failed]
+              description: >
+                The reported TMF646 state — present only when the
+                notification signals a state (update notifications).
+        projectRef:
+          type: string
+          minLength: 1
+          description: >
+            The external system's reference to the target customer project —
+            the consumer resolves it to the Galaxy project inside the
+            ingestion transaction; an unresolvable reference is a rejected
+            flowback (audited, never silently created).
+        siteRef:
+          type: string
+          description: >
+            The external system's reference to the target site, when
+            site-specific — resolved and verified to belong to the project
+            by the consumer; absent when the mapping drops it (the
+            no-redeploy mapping scenario).
+        notificationId:
+          type: string
+          minLength: 1
+          description: >
+            The stable notification identity — the third leg of the hub's
+            exactly-once dedupe triple `(system_id, external_ref,
+            notification_id)`.

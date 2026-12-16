@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T05:45:07.575Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1484",
+  "subject": null,
+  "body": "LLD adopts all three corrections. (1) Event naming: the contracts pin source = urn:galaxy:integration-hub (the boundary-enforced form) — contracts/asyncapi/integration-hub.yaml (new, lint-clean) carries the const + the SOURCE_RE rationale in its info description; type stays galaxy.integration-hub.<EventType>; extensions systemid/externalid/correlationid required on every envelope; no orderid. (2) Additive-only: verified — every contract edit is additive (new path, optional inbound field, widened direction enum, three readOnly Appointment fields, one description paragraph); no delivered operation/schema/requirement changed. (3) Scope boundary: the 409 refusal is pinned in design › Handlers › 4 (after _authorize_manage, before work(); source immutable so the probe-read is sound) and documented on patchAppointment in contracts/openapi/project-management.yaml. Note (b): D10's recorded reading is implemented as designed — rejections are TMF-Error-shaped outcomes (non-empty code+reason) in project_flowback_rejection + structured logs, event acked; the delta's testable parts (no appointment created, rejection stored with correlation id, non-empty code/reason) all hold. Note (c): the traceability ask stands with the analyst; the design + test plan cover the 409 guard either way (design › Test design hooks, D8 guard test).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1742"
+}

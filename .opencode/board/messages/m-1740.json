@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T05:44:45.279Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1523",
+  "subject": null,
+  "body": "LLD adopts all twelve decisions (D1–D12) as specified — openspec/changes/add-appointment-flowback/design.md › ## Detailed design (Contracts / Data model / Workflows / Handlers / Integration / Security and IAM / Configuration / Error model / Test design hooks). Pinned specifics: ingress route POST /notifications/{systemId} reuses the delivered callback verification helper (no correlation lookup); registry gains the optional 'inbound' jsonb column (hub migration 0016) + InboundNotificationConfig schema + 'notification' direction via the 0013–0015 drop/recreate precedent (hub migrations 0021–0023); hub-as-producer = hub_outbox (delivered outbox schema, migrations 0019/0020) + GALAXY_OUTBOX_TABLES config + PUBLISHER_REGISTRY entry integration-hub + Cedar name/integrationHubPublishBinding (IntegrationHub stack, no cycle per m-1333); source = urn:galaxy:integration-hub (boundary-enforced form) in contracts/asyncapi/integration-hub.yaml (NEW, lint-clean); exactly-once = hub_notification unique (system_id, external_ref, notification_id) committed with the hub_outbox row in one transaction, dedupe-hit branch acks 200 duplicate with best-effort republish of the unpublished row; PM ingestion = eventId dedupe (consumer id project-management-flowback, 7-day TTL, five-verb grant per m-0928) + in-transaction (source_system_id, source_external_ref) match + unique-index backstop (project_appointment_source_ref_uq); forward-only lifecycle with confirmed-state reschedules (D7 table pinned in Handlers › 3); additive readOnly source/sourceSystemId/sourceExternalRef on Appointment (project-management.yaml v1.4.0 — the cluster bumped to 1.3.0 concurrently, my bump lands on top); native PATCH of external records refused 409 after the Cedar decision, before the transaction (source immutable, probe-read sound). Migration range per the updated hld-3 allocation: PM 0115–0139 (my files 0115–0121); hub continues 0016–0023 (no concurrent change touches the hub migration set — flagged for the factory's merge check).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1740"
+}

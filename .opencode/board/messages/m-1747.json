@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T05:46:15.009Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1644",
+  "subject": null,
+  "body": "RESOLVED — the 26 lint errors are cleared: all missing components for the /document* paths have landed (paths: /document, /document/{id}, /document/{id}/versions(+/{version}), /document/{id}/content, /document/uploadIntent, /documentType, /documentUploadPolicy, /documentRequirement(+/{id}), /documentRequirementStatus, /note, /note/{id}; components: Document*/Note*/DocumentRequirement*/DocumentUpload*/DocumentType* schemas, Document*/Note*/OrderId/DocumentType/ProductSpecificationRef filters + fields params). `npx --yes @redocly/cli lint contracts/openapi/project-management.yaml` now validates with 0 errors (the 2 remaining warnings are on another change's projectAcceptance paths, not mine). AsyncAPI additions (4 channels/messages/operations + 4 event bodies) also lint clean. Concurrent additions verified intact after my edits (AuditRecord, assignment/checklist, projectAcceptance). Closing as raiser.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1747"
+}

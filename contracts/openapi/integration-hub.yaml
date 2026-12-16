@@ -5,13 +5,13 @@ info:
     System registry, mappings, onboarding backend and the GALAXY_HUB_SEAM
     invoke/poll commands plus the signed callback receiver — the single
     outbound/inbound edge between Galaxy and every external system.
-  version: 1.1.0
+  version: 1.2.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
   description: |
     The `integration-hub` component's REST API (API Gateway HTTP API → Lambda),
-    served by the `Galaxy-dev-IntegrationHub` stack. It carries **three path
+    served by the `Galaxy-dev-IntegrationHub` stack. It carries **four path
     families** on one HTTP API:
 
     1. **Management API** — TMF630-conformant Galaxy-internal resources under
@@ -40,6 +40,13 @@ info:
        (`X-Galaxy-Signature` = HMAC-SHA256 over `"<X-Galaxy-Timestamp>.<raw
        body>"`, 5-minute replay window, constant-time comparison) or an OAuth
        bearer token per entry configuration — never user tokens.
+    4. **The notification ingress** (add-appointment-flowback, ADR-0030) —
+       `POST /notifications/{systemId}`, where registered systems delivering
+       unsolicited appointment scheduling notifications are authenticated with
+       the **same** per-entry callback rules (no correlation lookup — a
+       notification announces a fact, it does not complete a wait). Accepted
+       notifications are published as platform events under the hub source
+       (`contracts/asyncapi/integration-hub.yaml`).
 
     **Correlation id.** `X-Correlation-Id` must match `^[A-Za-z0-9._-]{1,64}$`;
     when absent **or not matching**, the hub generates one (a UUID) and echoes
@@ -76,10 +83,16 @@ info:
     rejected `400 InlineSecretValue`, and no secret value is ever readable
     through any API, log or event.
 
-    **Events.** The hub emits **no** bus events and consumes none (proposal
-    scope, design D13): health status, audit and completion state are served
-    through this API and the hub's correlation store. There is therefore no
-    AsyncAPI contract for this component.
+    **Events.** The hub emits no bus events for its delivered operations
+    (design D13): health status, audit and completion state are served
+    through this API and the hub's correlation store. **Scoped exception
+    (add-appointment-flowback, ADR-0030):** the notification ingress is the
+    hub's first event-production path — accepted notifications are published
+    as `galaxy.integration-hub.AppointmentCreateEvent` /
+    `AppointmentStateChangeEvent` envelopes through the platform publish
+    boundary (`source = urn:galaxy:integration-hub`), covered by
+    `contracts/asyncapi/integration-hub.yaml`. No delivered hub behavior
+    changes.
 servers:
   - url: /
     description: >
@@ -87,8 +100,9 @@ servers:
       the `galaxy-dev-integration-hub` execute-api endpoint (stack output); it
       is also the `GALAXY_HUB_URL` consumers configure. The management API
       lives under `/tmf-api/integrationHubManagement/v5`; the seam commands
-      (`/invoke`, `/poll`) and the callback receiver (`/callbacks/{systemId}`)
-      live at the API root because the delivered seam adapter posts to
+      (`/invoke`, `/poll`), the callback receiver (`/callbacks/{systemId}`)
+      and the notification ingress (`/notifications/{systemId}`) live at the
+      API root because the delivered seam adapter posts to
       `{GALAXY_HUB_URL}/invoke` and `{GALAXY_HUB_URL}/poll` directly.
 security:
   - cognitoBearer: []
@@ -116,6 +130,15 @@ tags:
       The inbound callback receiver: external systems deliver completions here,
       signed with the registry entry's callback secret (HMAC) or an OAuth
       bearer per entry configuration.
+  - name: notificationReceiver
+    description: >
+      The inbound appointment-notification ingress (add-appointment-flowback,
+      ADR-0030): registered systems deliver unsolicited appointment
+      scheduling notifications here — authenticated with the same per-entry
+      callback rules as the callback receiver, but with **no correlation
+      lookup** (a notification announces a fact; it does not complete a
+      wait). Accepted notifications are published as platform events under
+      the hub source (`contracts/asyncapi/integration-hub.yaml`).
 paths:
   /tmf-api/integrationHubManagement/v5/integrationSystem:
     get:
@@ -277,6 +300,43 @@ paths:
                   health:
                     path: /health
                     intervalMinutes: 5
+              externalScheduling:
+                summary: An external fulfillment tool with an inbound appointment-notification channel
+                value:
+                  id: ext-sched
+                  name: External Scheduling
+                  kind: fulfillment
+                  mode: simulator
+                  baseUrl: https://ext-sched-sim.test
+                  auth:
+                    type: none
+                  callback:
+                    mode: webhook
+                    verification: hmac-sha256
+                    secretArn: arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/ext-sched/callback-hmac-AbCdEf
+                  timeouts:
+                    connectMs: 3000
+                    readMs: 15000
+                  retry:
+                    maxAttempts: 5
+                    initialInterval: PT2S
+                    backoffCoefficient: 2.0
+                    maxInterval: PT5M
+                  rateLimit:
+                    requestsPerSecond: 10
+                    burst: 20
+                  operations:
+                    - name: bookAppointment
+                      method: POST
+                      path: /appointments
+                      completion: sync
+                      requestMapping: ext-sched/book-req
+                  health:
+                    path: /health
+                    intervalMinutes: 5
+                  inbound:
+                    notification:
+                      mapping: ext-sched/appointment-notification
       responses:
         "201":
           description: The created registry entry (version 1).
@@ -1446,6 +1506,21 @@ paths:
         exactly as before. This is what makes a read-by-id operation — the
         TMF651 `GET /agreement/{id}` the agreement path needs at intake —
         expressible through the seam.
+
+        **Query-parameter substitution (ADR-0025 — additive; the wire shape is
+        unchanged).** When the invoked operation declares `queryParams`, the
+        hub appends each declared pair `name=urlEncode(payload[field])` to the
+        target URL — **only when the payload field is present and non-empty**;
+        absent or empty fields are omitted, so one operation serves filtered,
+        partially filtered and unfiltered reads. Values are URL-encoded
+        (`quote(value, safe="")`), the SSRF guard then validates the
+        **fully-built URL** (host pinning unchanged — a query value can never
+        redirect the call or inject a parameter), and there is **no**
+        `missing-query-param` failure mode: unlike a path segment, an absent
+        query value simply omits the parameter. Operations without `queryParams`
+        keep the verbatim `baseUrl + path` behaviour. This is what makes a
+        filtered, paginated collection read — the TMF637/638/639 inventory
+        reads the installed-base surface needs — expressible through the seam.
       tags: [hubSeam]
       security:
         - m2mBearer: []
@@ -1479,6 +1554,23 @@ paths:
                   idempotencyKey: item-42-a1
                   correlationId: corr-10
                   callbackId: 9b2f7c1e-5a3d-4e8f-b6c7-d8e9f0a1b2c3
+              filteredRead:
+                summary: >
+                  A filtered collection read (ADR-0025) — the operation declares
+                  `queryParams` mapping customerId/siteId/state/offset/limit;
+                  the hub appends the present, non-empty fields as URL-encoded
+                  query parameters before the SSRF guard
+                value:
+                  systemId: inventory-simulator
+                  operation: listServiceInventory
+                  payload:
+                    customerId: cust-1
+                    siteId: site-1
+                    state: active
+                    offset: 0
+                    limit: 10
+                  idempotencyKey: 3a8f1c2d-9b4e-4a67-8c5d-0e2f4a6b8c10
+                  correlationId: corr-11
       responses:
         "200":
           description: >
@@ -1792,6 +1884,256 @@ paths:
                     status: "404"
         "500":
           $ref: "#/components/responses/InternalError"
+  /notifications/{systemId}:
+    post:
+      operationId: receiveNotification
+      summary: Receive an inbound appointment scheduling notification from a registered system
+      description: |
+        The inbound notification ingress (add-appointment-flowback,
+        ADR-0030). A registered system whose registry entry declares an
+        `inbound.notification` channel delivers appointment scheduling
+        notifications (booked, rescheduled, state change) here. Authentication
+        is per registry-entry configuration — **the delivered callback
+        verification rules, verbatim, and never user tokens**:
+
+        - **HMAC** (`callback.verification: hmac-sha256`):
+          `X-Galaxy-Signature` = HMAC-SHA256 over
+          `"<X-Galaxy-Timestamp>.<raw body>"` with the registry entry's
+          callback secret
+          (`galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`),
+          compared in constant time; `X-Galaxy-Timestamp` is a Unix epoch
+          seconds value and signatures older than **5 minutes** are rejected.
+        - **OAuth bearer** (`callback.verification: oauth-bearer`): a bearer
+          token verified against the entry's configured token introspection
+          endpoint (`callback.tokenUrl`), pinned to the entry's registered
+          host and fetched through the SSRF guard. Invalid token or failed
+          verification → `401`.
+
+        **There is no correlation lookup** — a notification announces a fact;
+        nothing in Galaxy waits on it, so it never enters the callback
+        correlation store. The processing order is:
+
+        1. system lookup — unknown or deleted `systemId`, or an entry with no
+           `inbound.notification` declaration → `404`, logged with the
+           correlation id, nothing mapped, nothing published;
+        2. authentication per the entry's callback config — bad or stale
+           signature / invalid bearer → `401`, logged, nothing mapped,
+           nothing published;
+        3. the raw body is size-bounded at the route (256 KB — the publish
+           boundary's bound); an oversized body → `400 InvalidInput`;
+        4. the registry entry and the **active** version of the declared
+           `notification` mapping are point-read at delivery time (**no
+           cache** — a mapping activation or registry edit takes effect
+           without redeploy); the vendor payload is evaluated through the
+           JSONata expression into the closed internal appointment shape;
+        5. a payload failing the active mapping (missing time window, unknown
+           event kind, no extractable external reference, no stable
+           notification identity, …) → `400 InvalidNotificationPayload`, an
+           audit row is stored (`outcome=rejected_mapping`), **no event is
+           published**;
+        6. otherwise one DSQL transaction inserts the audit row
+           (`hub_notification`, unique dedupe triple
+           `(system_id, external_ref, notification_id)`) **and** the
+           `hub_outbox` row, then commits;
+        7. after commit the event is published through the platform publish
+           boundary (envelope
+           `type = galaxy.integration-hub.<AppointmentCreateEvent|AppointmentStateChangeEvent>`,
+           `source = urn:galaxy:integration-hub`, `subject` = the external
+           reference, extensions `systemid` / `externalid` / `correlationid`);
+           a publish failure answers `503` (retryable — the acceptance is
+           durable via the committed rows, and the outbox sweeper republishes
+           the unpublished row).
+
+        **Re-delivery of an identical notification** (same system id,
+        external reference and notification identity) hits the unique dedupe
+        key: it is acknowledged (`result: duplicate`) **without publishing a
+        second event** — the already-committed outbox row guarantees the first
+        one publishes (immediate attempt, retry path or sweeper).
+
+        The notification identity must be stable: the active mapping extracts
+        `notificationId` from the vendor payload, and a system that sends no
+        explicit id derives a deterministic one from the notification's
+        identifying fields (design › Detailed design › Hub ingress mechanics).
+      tags: [notificationReceiver]
+      security:
+        - callbackSignature: []
+          callbackTimestamp: []
+        - callbackOAuth: []
+      parameters:
+        - name: systemId
+          in: path
+          required: true
+          description: The registry entry id the notification belongs to (must declare an `inbound.notification` channel).
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{1,62}[a-z0-9]$"
+      requestBody:
+        required: true
+        description: >
+          The system's appointment notification payload (vendor shape). The
+          active `notification` mapping extracts the internal appointment
+          shape: event kind (create|update), external reference, stable
+          notification identity, project reference, optional site reference,
+          category, time window, participants, place and (for updates) the
+          reported state.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+            examples:
+              booking:
+                summary: An appointment is booked in the external tool
+                value:
+                  eventId: "evt-9001"
+                  appointmentId: "ext-appt-1"
+                  siteCode: "site-a"
+                  projectCode: "proj-1"
+                  category: "siteSurvey"
+                  windowStart: "2027-02-10T09:00:00Z"
+                  windowEnd: "2027-02-10T11:00:00Z"
+                  crew:
+                    - userId: "eng-1"
+                      roleName: "field engineer"
+                      displayName: "Eng One"
+              reschedule:
+                summary: A confirmed appointment is rescheduled
+                value:
+                  eventId: "evt-9002"
+                  appointmentId: "ext-appt-1"
+                  projectCode: "proj-1"
+                  changeType: "reschedule"
+                  windowStart: "2027-02-12T09:00:00Z"
+                  windowEnd: "2027-02-12T11:00:00Z"
+              completion:
+                summary: The visit is reported completed
+                value:
+                  eventId: "evt-9003"
+                  appointmentId: "ext-appt-1"
+                  projectCode: "proj-1"
+                  changeType: "status"
+                  status: "completed"
+      responses:
+        "200":
+          description: >
+            The notification was authenticated, mapped and accepted: the
+            audit row and the outbox row committed, and the event was
+            published (or the immediate publish failed — the acceptance is
+            durable and the sweeper republishes; the response is still the
+            accepted status because the commit succeeded). A re-delivery of
+            an identical notification is acknowledged as `duplicate` without
+            a second event.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationResponse"
+              examples:
+                accepted:
+                  summary: First delivery accepted
+                  value:
+                    result: accepted
+                duplicate:
+                  summary: Identical re-delivery — no second event
+                  value:
+                    result: duplicate
+        "400":
+          description: >
+            TMF `Error` — the payload fails the active notification mapping
+            (`reason: InvalidNotificationPayload`), or the body exceeds the
+            route's size bound (`reason: PayloadTooLarge`). No event is
+            published; a mapping failure is stored for audit with the
+            notification and its correlation id.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                mappingFailure:
+                  summary: Payload fails the active mapping (no time window)
+                  value:
+                    code: "400"
+                    reason: InvalidNotificationPayload
+                    message: "notification payload does not satisfy the active mapping 'ext-sched/appointment-notification'"
+                    status: "400"
+        "401":
+          description: >
+            TMF `Error` — missing, malformed, mismatched or stale signature,
+            or an invalid OAuth bearer (`reason: InvalidSignature` /
+            `Unauthorized`). The notification is not processed; the rejection
+            is logged with its correlation id.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                badSignature:
+                  summary: Signature mismatch
+                  value:
+                    code: "401"
+                    reason: InvalidSignature
+                    message: "Notification signature is missing, malformed or outside the replay window"
+                    status: "401"
+        "404":
+          description: >
+            TMF `Error` — the `systemId` is not a live registry entry, or the
+            entry declares no `inbound.notification` channel. The
+            notification is not processed.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                unknownSystem:
+                  summary: Unregistered system
+                  value:
+                    code: "404"
+                    reason: NotFound
+                    message: "no live registry entry 'telepathy'"
+                    status: "404"
+                noChannel:
+                  summary: Registered, but no inbound notification channel
+                  value:
+                    code: "404"
+                    reason: NotFound
+                    message: "registry entry 'cosmos' declares no inbound notification channel"
+                    status: "404"
+        "503":
+          description: >
+            TMF `Error` — the notification was **accepted** (audit + outbox
+            rows committed) but the immediate publish attempt failed. The
+            response is retryable: an external system that retries re-delivers
+            the identical notification, which is then acknowledged as
+            `duplicate` without a second event; the committed outbox row is
+            republished by the retry path or the sweeper either way.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                publishUnavailable:
+                  summary: Publish boundary unavailable after commit
+                  value:
+                    code: "503"
+                    reason: ServiceUnavailable
+                    message: "notification accepted; the event publish boundary is unavailable (retryable)"
+                    status: "503"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   securitySchemes:
     cognitoBearer:
@@ -2000,7 +2342,7 @@ components:
       required: false
       schema:
         type: string
-        enum: [request, response]
+        enum: [request, response, notification]
   headers:
     XTotalCount:
       description: Total number of items matching the query (TMF630 paging).
@@ -2271,6 +2613,37 @@ components:
             hub verifies the bearer against. Pinned to the entry's registered
             `baseUrl` host (save-time validation; the verification call runs
             through the SSRF guard)."
+    InboundNotificationConfig:
+      type: object
+      description: >
+        The optional inbound-notification declaration (add-appointment-flowback,
+        ADR-0030). A registry entry that carries it accepts unsolicited
+        appointment scheduling notifications at
+        `POST /notifications/{systemId}`, authenticated with the entry's
+        existing callback verification configuration. One notification
+        channel per system in v1. The delivered operation vocabulary describes
+        calls the hub *makes* and cannot express an unsolicited inbound
+        channel, so this declaration is additive and strictly optional —
+        entries without it behave exactly as before. Save-time validation
+        (`400 InvalidInput` otherwise): `notification.mapping` is required and
+        must reference a mapping of this system whose `direction` is
+        `notification` (a bare mapping id or `<systemId>/<mappingId>` of this
+        entry, the delivered mapping-ref rule).
+      required: [notification]
+      additionalProperties: false
+      properties:
+        notification:
+          type: object
+          required: [mapping]
+          additionalProperties: false
+          properties:
+            mapping:
+              type: string
+              description: >
+                Mapping id or `<systemId>/<mappingId>` of this system, with
+                `direction: notification` (resolved to the **active** version
+                at delivery time — no cache; a mapping activation takes
+                effect without redeploy).
     Timeouts:
       type: object
       required: [connectMs, readMs]
@@ -2412,7 +2785,10 @@ components:
         ref from the target's invoke response — for `transport: queue` it is
         evaluated against the callback payload, which echoes the transport
         message id); `poll` operations additionally require `status`;
-        `transport: queue` requires the entry's `queue` configuration.
+        `transport: queue` requires the entry's `queue` configuration; a
+        `queryParams` entry must map to a non-empty payload field name and is
+        not allowed on an operation without a path (queue transport) —
+        violations are rejected at save time with `400 InvalidInput`.
       required: [name, completion]
       properties:
         name:
@@ -2465,6 +2841,40 @@ components:
             `pathParams` entry with no placeholder in the path is rejected `400`
             naming the offending operation. Operations without `pathParams`
             behave exactly as before (backward compatible).
+          additionalProperties:
+            type: string
+            minLength: 1
+        queryParams:
+          type: object
+          description: >
+            **Invoke query-parameter substitution (ADR-0025 — additive; the
+            invoke wire shape is unchanged).** Maps each query-parameter name to
+            the **payload field name** the hub reads the value from. At invoke
+            time — after the registry/operation lookup and **before** the SSRF
+            guard — the hub appends `name=urlEncode(payload[field])` for every
+            declared entry whose payload field is **present and non-empty**;
+            absent or empty fields are **omitted**, so one operation serves
+            filtered, partially filtered and unfiltered reads (all query
+            parameters are optional — there is no `missing-query-param` failure
+            mode). **"Present and non-empty" treats the integer `0` as
+            present** — `offset=0` is the first page and IS appended (only
+            missing, `null` or empty-string fields are omitted; the falsy-zero
+            trap is pinned by test). Values are URL-encoded (`quote(value, safe="")`), and the
+            SSRF guard validates the **fully-built URL** against the registry
+            entry's base endpoint (host pinning unchanged — a value can never
+            inject a parameter or redirect the call). Values resolve from the
+            **request payload** (pre-request-mapping; a GET carries no body).
+            Save-time validation mirrors `pathParams`: a `queryParams` entry
+            whose value is not a non-empty payload field name, whose **name**
+            does not match `^[A-Za-z0-9._-]{1,64}$` (names enter the URL raw —
+            the charset bound is defense-in-depth, threat-model SR-TM-2), or
+            that is declared on an operation with no path (queue transport),
+            is rejected `400` naming the offending operation, and no entry is
+            created or changed. Per-value length bounds at invoke time are the
+            **caller component's** responsibility (inventory-sync pins
+            `maxLength: 256` on its filter parameters so over-length values
+            never reach the query string). Operations without `queryParams` behave exactly
+            as before (backward compatible).
           additionalProperties:
             type: string
             minLength: 1
@@ -2555,6 +2965,13 @@ components:
           $ref: "#/components/schemas/HealthConfig"
         queue:
           $ref: "#/components/schemas/QueueConfig"
+        inbound:
+          allOf:
+            - $ref: "#/components/schemas/InboundNotificationConfig"
+          description: >
+            Optional inbound-notification declaration (additive; entries
+            without it are unchanged). Present ⇒ the entry accepts signed
+            appointment notifications at `POST /notifications/{systemId}`.
         version:
           type: integer
           minimum: 1
@@ -2612,6 +3029,12 @@ components:
           $ref: "#/components/schemas/HealthConfig"
         queue:
           $ref: "#/components/schemas/QueueConfig"
+        inbound:
+          allOf:
+            - $ref: "#/components/schemas/InboundNotificationConfig"
+          description: >
+            Optional inbound-notification declaration (additive; omit for
+            entries that receive no notifications).
       additionalProperties: false
     IntegrationSystemPatch:
       type: object
@@ -2649,6 +3072,14 @@ components:
           $ref: "#/components/schemas/HealthConfig"
         queue:
           $ref: "#/components/schemas/QueueConfig"
+        inbound:
+          allOf:
+            - $ref: "#/components/schemas/InboundNotificationConfig"
+          description: >
+            The inbound-notification declaration (additive to the mutable
+            allow-list). Patched like every other array/object field:
+            replaced wholesale; a subsequent delivery reads the new version
+            with no deploy.
       additionalProperties: false
     IntegrationSystemVersion:
       type: object
@@ -2701,7 +3132,15 @@ components:
           description: The registry entry this mapping belongs to.
         direction:
           type: string
-          enum: [request, response]
+          enum: [request, response, notification]
+          description: >
+            `request` / `response` map the hub's outbound call payloads;
+            `notification` maps an inbound appointment notification to the
+            internal appointment shape (add-appointment-flowback — the
+            direction CHECK is extended via the delivered 0013–0015
+            drop/recreate precedent; the proposed → active → retired
+            lifecycle is reused unchanged, so a notification mapping
+            activation takes effect without redeploy).
         version:
           type: integer
           minimum: 1
@@ -2737,7 +3176,7 @@ components:
           minLength: 1
         direction:
           type: string
-          enum: [request, response]
+          enum: [request, response, notification]
         description:
           type: string
         status:
@@ -2969,3 +3408,22 @@ components:
             `completed` — this delivery recorded and routed the completion;
             `duplicate` — the ref was already completed (no-op);
             `stored-for-audit` — unknown/late ref stored (answered `202`).
+    NotificationResponse:
+      type: object
+      description: >
+        The notification receiver's `200` body (add-appointment-flowback).
+        The notification was authenticated, mapped and accepted: its audit
+        row and outbox row committed in one transaction and the event was
+        published (or its immediate publish failed — the acceptance is
+        durable and the sweeper republishes the unpublished row).
+      required: [result]
+      properties:
+        result:
+          type: string
+          enum: [accepted, duplicate]
+          description: >
+            `accepted` — this delivery is the first for the notification
+            identity triple `(systemId, externalRef, notificationId)`; the
+            event was (or will be, via the outbox + sweeper) published.
+            `duplicate` — an identical notification was already accepted;
+            no second event is published.

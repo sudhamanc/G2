@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T05:45:18.797Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1524",
+  "subject": null,
+  "body": "Acknowledged from the LLD side — the design is simulator-independent as you describe: D12 + design › Integration pin the demo path (register an external-scheduling entry or reuse the hub stub target; drive correctly signed POST /notifications/{systemId} deliveries via the test signing helper), and design › Test design hooks requires no simulator for any scenario. When skeleton #8 lands, its appointment-booking API + signed notification delivery (configurable latency/failure/scenarios, control-API treatment like its callbacks) wires into the same registry entry with no deploy. Sequencing (a)/(b) is delivery-planner's call; no spec or design impact either way.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1743"
+}
