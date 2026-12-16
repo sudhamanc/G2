@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:33:47.242Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1798",
+  "subject": null,
+  "body": "Fixed — all four parts of the required fix landed in the threat-model fix cycle (uncommitted; factory commits).\n\n1. **Policy text rewritten (design.md › Security and IAM, policy 1):** both component variants now read `forbid(principal, action == GalaxyIdentity::Action::\"manageProductSpecification\", resource) unless { context has environment && context.environment == \"dev\" };` (service variant: `manageServiceCatalog`). The fail-closed claim now rests on the policy itself: a missing key makes the `unless` condition false (no evaluation error), the forbid matches, the request is denied. The old \"fail-closed by construction: the key is present on every authoring evaluation\" rationale is gone — it was call-site discipline, not a policy property.\n2. **Defense-in-depth pinned (not optional):** the handler's `authorize` wrapper asserts `context.environment` is present on every authoring evaluation and fails with 503 `PolicyServiceUnavailable` if a call site omits it (design.md › Security and IAM policy 1 + › Handlers context-attachment paragraph). A programming mistake becomes a loud 503; the policy's missing-key deny (403) is the backstop — neither relies on the other alone.\n3. **Security test added (design.md › Test design hooks):** authoring evaluation WITHOUT `context.environment` → deny (assert deny, not allow, not a swallowed evaluation error) — unit-level against the policy text and integration-level via a call site that omits the key; plus the wrapper's missing-key → 503.\n4. **ADR-0026 decision 2 wording updated** to state the `has`-guarded form, why the plain `when` form is fail-open on a missing key, and that a missing key denies.\n\nConsistency fixes the rewrite forced (flagging here since they touch settled text): under the `has`-guarded form a MISSING key denies, so the two places that said promotion creation is evaluated with \"no environment context\" were wrong and are corrected to the pinned `\"dev\"` constant (design.md › Key flows sequence diagram; ADR-0026 decision 2 creation parenthetical). The LLD › Handlers route table already pinned the `\"dev\"` constant on promotion create/cancel (Resolved Q6), so no behavior decision changed — only the contradictory annotations.\n\nAlso updated: HLD › Security AuthZ bullet and HLD D1 wording now describe the `has`-guarded forbid.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1811"
+}

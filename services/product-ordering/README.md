@@ -18,6 +18,13 @@ path of a submission; mis-routed orders are rejected with a reason), the
 at intake, with verification and **contracted-value validation**) — see
 [Intake routing and the agreement path](#intake-routing-and-the-agreement-path-add-intake-routing-and-agreement).
 
+Change `allow-retired-versions-for-lifecycle-orders` refines the catalog
+validation's version-state check into the **action-aware version-state rule**:
+a `retired` product-specification version is accepted for `modify`/`delete`
+lifecycle items (the installed base keeps running retired products) and
+rejected with a reason-naming TMF 400 for `add`/`noChange` new-sales items —
+see [The action-aware version-state rule](#the-action-aware-version-state-rule-allow-retired-versions-for-lifecycle-orders).
+
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
 1.1.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
 (the four event types). Spec deltas:
@@ -97,16 +104,20 @@ payload is closed against `{productOrder, cancellationReason, requestedCancellat
   validation** → one DSQL transaction (order `acknowledged` + items + item
   relationships + `product_spec_usage` rows + revision row + outbox) →
   post-commit publish → `201` + `Location`.
-- **Catalog validation** (design › D4): every item's referenced product
-  specification version must exist and be `active`, the reference's version
-  string must match, and characteristics must satisfy the version's typed
-  constraints (required, valueType, cardinality, allowedValues, min/max) —
-  each violation is a 400 naming the item and reason, nothing stored. The
-  catalog is read over REST with the component's own M2M token (one GET per
-  distinct referenced version, 60 s per-environment cache keyed by version id,
-  negative results never cached, no in-path retries); catalog unreachable/5xx
-  → `503` `CatalogUnavailable`, nothing stored (the sender retries with the
-  same key); a catalog 404 means the version does not exist → 400.
+- **Catalog validation** (design › D4; the version-state check is
+  **action-aware** — `allow-retired-versions-for-lifecycle-orders`): every
+  item's referenced product specification version must exist, its state must
+  pass the [action-aware version-state rule](#the-action-aware-version-state-rule-allow-retired-versions-for-lifecycle-orders)
+  (`active` for any action; `retired` only for `modify`/`delete`), the
+  reference's version string must match, and characteristics must satisfy the
+  version's typed constraints (required, valueType, cardinality, allowedValues,
+  min/max) — each violation is a 400 naming the item and reason, nothing
+  stored. The catalog is read over REST with the component's own M2M token (one
+  GET per distinct referenced version, 60 s per-environment cache keyed by
+  version id, negative results never cached, no in-path retries); catalog
+  unreachable/5xx → `503` `CatalogUnavailable`, nothing stored (the sender
+  retries with the same key); a catalog 404 means the version does not exist →
+  400.
 - **Status reports** (design › D6, the Galaxy-extension endpoint): a closed
   payload `{signal, pastPONR?, pastPonrDetails?}` mapped to order states in
   the domain layer (`firstActivity` → `inProgress`; `workComplete`/`workFailed`/
@@ -140,6 +151,48 @@ payload is closed against `{productOrder, cancellationReason, requestedCancellat
   marked Galaxy-extension sub-resource. Both items must exist **in the same
   order** (else 400 naming the item); a duplicate pair + type → 409
   `AlreadyProcessed`; the list filter matches from either side.
+
+## The action-aware version-state rule (allow-retired-versions-for-lifecycle-orders)
+
+Enterprise orders stay open for months — and can exceed 12 months — while
+product-specification versions are retired as products evolve. The version-state
+check in catalog validation (`domain.validate_item_version`, the single
+version-state gate in the platform) is therefore **action-aware**: it keys on
+the item's already-validated closed TMF622 `action` (`add | modify | delete |
+noChange`).
+
+| `lifecycleStatus` | item `action` | outcome |
+|---|---|---|
+| `active` | any | state check passes → the version-string check still applies (unchanged) |
+| `retired` | `modify`, `delete` | state check passes → the version-string check still applies (**lifecycle action against the installed base**) |
+| `retired` | `add`, `noChange` | **400** `InvalidInput` — message names the item, the version id, the state `retired` and the reason: *"retired versions are not available for new sales (item action '…')"* |
+| `draft`, `test` | any | **400** `InvalidInput` — message **byte-identical to the delivered rejection** (the contract's `nonActiveVersion` example pins it) |
+
+- **One rule, inherited everywhere:** the predicate runs inside the accept
+  loop's all-items-before-any-write step, which the sync REST entry, the async
+  SQS consumer and revision creates all share — all three legs inherit the rule
+  with zero additional code. **All-or-nothing is preserved:** one offending
+  item rejects the whole order and nothing is stored (no order, no usage row,
+  no outbox row, no event).
+- **Characteristics of a retired version are still validated** against its
+  stored typed constraints (retired versions are immutable and their
+  definitions remain readable); a version-string mismatch on a retired
+  reference is still a 400.
+- **Revisions:** a revision `modify`-ing an item onto a retired version is
+  accepted (the original unchanged apart from the revision relationship); a
+  revision `add`-ing a new-sale item onto a retired version is rejected with
+  the original untouched — structural (rejection precedes any write), not a
+  special case.
+- **Async:** the rejection is a 400 ∈ permanent statuses — the consumer logs
+  `outcome=rejected-permanent` and acks (never redelivered, DLQ untouched); a
+  re-submission of the identical payload is deterministically re-rejected with
+  the same body. No new metric, dimension or log field.
+- **No new surface:** no new error code (the reason rides the TMF `Error`
+  message), no new event type (accepted lifecycle orders publish exactly the
+  existing `ProductOrderCreateEvent`), no schema change, no feature flag.
+- Demo:
+  [`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md);
+  dev e2e: `tests/integration/test_retired_versions_dev.py`.
 
 ## Intake routing and the agreement path (add-intake-routing-and-agreement)
 
@@ -352,6 +405,7 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | VP unavailable on a command | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
 | Unknown order / cancellation id | 404 | `NotFound` |
 | Invalid payload (closed-payload key, missing required field, bad `action`, `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, non-`supplements` `orderRelationship`, async message missing the `externalId` attribute or attribute/body mismatch, catalog-validation violation — each names the offending field/item/characteristic) | 400 | `InvalidInput` |
+| Retired new-sales reference — an `add`/`noChange` item cites a `retired` version; the message names the item, the version id, the state `retired` and the reason *"retired versions are not available for new sales"* (the action-aware rule accepts `retired` for `modify`/`delete` items only) | 400 | `InvalidInput` |
 | Rule save-time validation (unknown condition field, `op` outside the operator set, value type mismatched to field/operator, `targetPath` outside `{transactional, agreement}`, invalid validation-rule selector/pairing/`comparison`, closed-payload key on a rule) — each names the field; the rule set is unchanged | 400 | `InvalidInput` |
 | Command without `Idempotency-Key` (create, report, cancel, relationship, rule create) | 400 | `MissingIdempotencyKey` |
 | Invalid state transition (final state, disallowed report, any state-changing report while `held`, patch outside `acknowledged`/`inProgress`), cancellation on a final-state order or with an active cancellation, revision of a final-state original, `pastPONR` without an active cancellation | 409 | `StateConflict` — state unchanged, no event |
@@ -421,10 +475,11 @@ uv run mypy --strict src
 Or from the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces). The contract suite (Schemathesis against
 `contracts/openapi/product-ordering.yaml`), the security suite and the
-real-AWS integration suite (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
+real-AWS integration suites (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
 `tests/integration/test_product_ordering_dev.py`, incl. the routing /
-agreement-path scenarios) live under `tests/contract/`, `tests/security/` and
-`tests/integration/` at the repo root.
+agreement-path scenarios, and `tests/integration/test_retired_versions_dev.py`,
+the action-aware retired-version rule) live under `tests/contract/`,
+`tests/security/` and `tests/integration/` at the repo root.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3i, §5).
 Rule-configuration / agreement-system runbook:
@@ -459,10 +514,13 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 - Contracts: `contracts/openapi/product-ordering.yaml` (1.1.0),
   `contracts/asyncapi/product-ordering.yaml`
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
-  `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`
+  `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
+  `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/add-intake-routing-and-agreement/` (proposal, design, tasks,
-  `factory/threat-model.md`)
+  `factory/threat-model.md`),
+  `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
+  action-aware version-state rule)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
@@ -477,4 +535,5 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 - Rule-configuration / agreement-system runbook:
   `docs/runbooks/intake-routing-and-agreement.md`
 - Demo notes: `docs/demo/add-product-ordering.md`,
-  `docs/demo/add-intake-routing-and-agreement.md`
+  `docs/demo/add-intake-routing-and-agreement.md`,
+  `docs/demo/allow-retired-versions-for-lifecycle-orders.md`

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:33:47.798Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: docs PASS (tech-writer)",
+  "body": "Demo script + 3 READMEs written; validate green; one deviation flagged (Studio app absent -> catalog API). Docs run complete. Assessing deploy mixed-state risk before dispatching.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1812"
+}

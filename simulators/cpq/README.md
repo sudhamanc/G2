@@ -10,7 +10,10 @@ TMF651-conformant Agreement **read surface** (seeded agreements with
 contracted values, state-changeable and registry-repointable without
 redeployment) plus agreement-aware order templates (agreement-path,
 mis-routed, over-quantity) so the intake routing and agreement paths are
-demoable and testable.
+demoable and testable. Change `allow-retired-versions-for-lifecycle-orders`
+adds the five `retired-*` templates and scenario scripts (lifecycle-demo legs
+of the action-aware retired-version rule — see
+[The `retired-*` lifecycle-demo legs](#the-retired--lifecycle-demo-legs-allow-retired-versions-for-lifecycle-orders)).
 
 Position in the roadmap: change 3 of 9 in `order-walking-skeleton`. The
 simulator is an **external system** — it deploys with its own API endpoint so a
@@ -25,7 +28,7 @@ Key properties:
   Recorded request bodies validate against the published TMF622 v5 schema.
   Its **server** surface is the TMF651 Agreement read API (the agreement
   system stand-in) and the admin control API.
-- **Scripted, deterministic scenarios.** Seven seeded, data-defined scripts;
+- **Scripted, deterministic scenarios.** Twelve seeded, data-defined scripts;
   a seeded RNG decides failures and latencies, so the same seed replays the
   same outcome pattern.
 - **Configurable without redeployment.** Scenario, seed, latency, failure
@@ -44,7 +47,7 @@ Stack `Galaxy-dev-CpqSimulator` (design §6b):
 | `CpqSimulatorApiFunction` | Python 3.13 Lambda, handler `cpq_simulator.router.handler`, **timeout 300 s** |
 | `cpq-simulator-state` | DynamoDB on-demand, PK `pk` / SK `sk`, GSI `gsi1`, TTL on `ttl` |
 | `galaxy/dev/cpq-simulator/api-key` | Secrets Manager — the agreement read surface's `X-Api-Key` value (the registration script mirrors it into the hub-managed registry namespace; least-privilege `GetSecretValue` scoped to this ARN only) |
-| `SeedFunction` + `Custom::GalaxyCpqSimulatorSeed` | get-or-create of config + 7 scenarios + 6 templates + 3 demo agreements at deploy time (never overwrites an existing item, so a redeploy cannot wipe operator config) |
+| `SeedFunction` + `Custom::GalaxyCpqSimulatorSeed` | get-or-create of config + 12 scenarios + 11 templates + 3 demo agreements at deploy time (never overwrites an existing item, so a redeploy cannot wipe operator config) |
 
 Deploy order: `Foundation → Identity → ComponentIdentities → CpqSimulator →
 OrderIntakeStub` (`docs/runbooks/deploy-dev.md` §3h).
@@ -63,7 +66,7 @@ without rework.
 | `getConfig` | `GET /config` | current run configuration |
 | `putConfig` | `PUT /config` | closed payload; invalid → 400, previous config kept; gains `agreementReads` (failure injection for the agreement surface) |
 | `selectScenario` | `PUT /scenario` | `{scenario}`; unknown → 400 |
-| `listScenarios` | `GET /scenarios` | the seven seeded scenario scripts |
+| `listScenarios` | `GET /scenarios` | the twelve seeded scenario scripts |
 | `listOrderTemplate` | `GET /templates` | paging + `fields=` |
 | `getOrderTemplate` | `GET /templates/{id}` | unknown → 404 |
 | `createSubmission` | `POST /submissions` → `201` + `Location` | the submission trigger; **`Idempotency-Key` required**; optional `templateId` override |
@@ -99,7 +102,7 @@ trigger's explicit `externalId`/`idempotencyKey`; else derived deterministically
 as `cpq-<templateId>-<counter>` / `cpq-key-<templateId>-<counter>` from the
 atomic `submissionCounter`.
 
-## Scenarios — seven seeded scripts
+## Scenarios — twelve seeded scripts
 
 Each scenario is a data-defined script (a `SCENARIO#<name>` item), stored like
 templates. One trigger produces exactly one submission record.
@@ -113,6 +116,18 @@ templates. One trigger produces exactly one submission record.
 | `cancellation` | *(none — built in code)* | **cancellation** (requires `relatedOrderId`) | new | 0 / 0 |
 | `slow` | `tpl-ott-dia-3site` | order | new | **2000 ms** / 0 |
 | `downstream-error` | `tpl-ott-dia-3site` | order | new | 0 / **100 %** |
+| `retired-disconnect` | `tpl-retired-disconnect` | order | new | 0 / 0 |
+| `retired-change` | `tpl-retired-change` | order | new | 0 / 0 |
+| `retired-new-sales` | `tpl-retired-new-sales` | order | new | 0 / 0 |
+| `retired-revision` | `tpl-retired-revision-modify` | order | new (requires `relatedOrderId`) | 0 / 0 |
+| `retired-revision-rejected` | `tpl-retired-revision-add` | order | new (requires `relatedOrderId`) | 0 / 0 |
+
+The five `retired-*` legs (`allow-retired-versions-for-lifecycle-orders`)
+exercise the **action-aware retired-version rule** end to end — see
+[The `retired-*` lifecycle-demo legs](#the-retired--lifecycle-demo-legs-allow-retired-versions-for-lifecycle-orders)
+below. All five are deterministic (no injection); the rejected legs follow the
+`invalid-payload` precedent — the target's TMF 400 is recorded
+(`status: rejected`), never retried.
 
 **Injection resolution:** the effective per-attempt latency / failure rate is
 the config override (`latencyMs` / `failureRate` non-null) when set, else the
@@ -134,7 +149,7 @@ never wall-clock).
 - **Injected latency:** the attempt sleeps the planned latency, then makes the
   real call.
 
-## Order templates — six seeded rows
+## Order templates — eleven seeded rows
 
 Seeded at deploy time (CFN Provider onEvent, get-or-create); **data, not
 code** — new order shapes are new template rows (design §4).
@@ -147,6 +162,11 @@ code** — new order shapes are new template rows (design §4).
 | `tpl-agreement-5site` | **agreement-path** (`add-intake-routing-and-agreement`): carries `agreementReference` → `agr-1`, quantity 3 within the contracted 5, requested completion inside the agreement term → accepted with the reference + validation results recorded |
 | `tpl-misrouted-12site` | 12 sites, **no** agreement reference — fires the site-count routing rule (`siteCount gt 10`) → recorded `rejected` with the target's `400 IntakeRoutingRejected`, never retried |
 | `tpl-agreement-overqty` | agreement-path, quantity 8 > the contracted 5 → recorded `rejected` with the target's `400 ContractedValueViolation` (both values enumerated), never retried |
+| `tpl-retired-disconnect` | **lifecycle-demo** (`allow-retired-versions-for-lifecycle-orders`): one item, `action: delete`, citing the lifecycle-demo spec (retired by the demo runbook) → accepted lifecycle (disconnect) order |
+| `tpl-retired-change` | same shape, `action: modify` → accepted lifecycle (change) order |
+| `tpl-retired-new-sales` | same shape, `action: add` → recorded `rejected` with the target's TMF 400 naming item/version/state/reason, never retried |
+| `tpl-retired-revision-modify` | same shape, `action: modify` + an `orderRelationship` carrying `{{relatedOrderId}}` (`supplements`) → accepted revision leg |
+| `tpl-retired-revision-add` | same shape, `action: add` + the same supplements relationship → rejected revision leg (the original order untouched) |
 
 The agreement-path templates carry the `agreementReference` extension on the
 simulator's TMF622 `ProductOrder` subset, name the demo customer `cust-1` (a
@@ -159,6 +179,34 @@ them (board m-0280 / m-0283). Cancellation needs no template —
 `build_cancel_product_order(related_order_id)` builds the fixed
 `CancelProductOrder` shape in code. A submission can override the scenario's
 template with an explicit `templateId` on `POST /submissions`.
+
+### The `retired-*` lifecycle-demo legs (allow-retired-versions-for-lifecycle-orders)
+
+The five `retired-*` templates exercise the platform's **action-aware
+retired-version rule** at order intake: a `retired` catalog version is
+accepted for lifecycle items (`modify`/`delete`) and rejected for new-sales
+items (`add`/`noChange`).
+
+- All five cite the **lifecycle-demo product specification** —
+  `LIFECYCLE_DEMO_PRODUCT_SPEC_ID` = `ee2ff0aa-fe4d-5c52-a316-25bac14436df`
+  (hard-coded literal + keep-in-sync comment with
+  `product_catalog.seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID`, the
+  `AGREEMENT_DEMO_PRODUCT_SPEC_ID` pattern) — seeded **active** at version 1
+  by `Galaxy-dev-ProductCatalog`'s ContentSeed, with the single required
+  characteristic `bandwidthMbps` (integer, 10–1000). The templates submit
+  `bandwidthMbps: 1000` (valid).
+- Each template is the delivered template shape: `{{externalId}}`, Site A /
+  `site-a`, customer `customer-a` "Acme Enterprises", `ba-acme`, requested
+  dates — with one item under the leg's `action`; the two revision templates
+  carry the `supplements` `orderRelationship` with `{{relatedOrderId}}`.
+- **The demo runbook retires the spec through the delivered TMF620 transition
+  before the `retired-*` legs run** (retirement is terminal — a re-run finds
+  it already `retired`, the PATCH 409 is skipped). The lifecycle legs are safe
+  in either state; the new-sales leg only demonstrates the rejection **after**
+  retirement — the runbook sequences the steps
+  ([`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md)).
+- The dedicated spec keeps the demo's retirement from breaking the
+  `happy`/agreement scenarios, which reference the existing seed specs.
 
 ## TMF651 agreement read surface (the agreement-system stand-in)
 
@@ -365,11 +413,14 @@ workspaces.
   `openspec/changes/add-intake-routing-and-agreement/specs/simulators/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-cpq-simulator/`,
   `openspec/changes/add-intake-routing-and-agreement/` (agreement surface,
-  seeding/state control, agreement-aware templates)
+  seeding/state control, agreement-aware templates),
+  `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
+  `retired-*` templates/scenarios)
 - ADR: [`docs/adr/0008-simulator-deployment-and-run-state.md`](../../docs/adr/0008-simulator-deployment-and-run-state.md)
 - Order-intake stub (the target until change 4): [`tests/stubs/order-intake/README.md`](../../tests/stubs/order-intake/README.md)
 - Agreement-system registration script: [`scripts/register-agreement-simulator.py`](../../scripts/register-agreement-simulator.py)
 - Runbook (rule configuration, registry repoint-to-live): [`docs/runbooks/intake-routing-and-agreement.md`](../../docs/runbooks/intake-routing-and-agreement.md)
 - Demo scripts: [`docs/demo/add-cpq-simulator.md`](../../docs/demo/add-cpq-simulator.md),
-  [`docs/demo/add-intake-routing-and-agreement.md`](../../docs/demo/add-intake-routing-and-agreement.md)
+  [`docs/demo/add-intake-routing-and-agreement.md`](../../docs/demo/add-intake-routing-and-agreement.md),
+  [`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3h, §5)

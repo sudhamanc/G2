@@ -6,8 +6,10 @@ specifications with an enforced lifecycle, typed characteristic definitions,
 service-specification links and transactional-outbox state-change events.
 The catalog is the anchor of the ordering chain — change 2 (service-catalog)
 links service specs **from** product spec versions, and change 4
-(product-ordering) validates orders **against** active versions and their
-characteristic constraints.
+(product-ordering) validates orders **against** published versions (a
+`retired` version only for `modify`/`delete` lifecycle items — see
+[Seeded demo content](#seeded-demo-content)) and their characteristic
+constraints.
 
 Contracts: [`contracts/openapi/product-catalog.yaml`](../../contracts/openapi/product-catalog.yaml)
 (the API) and [`contracts/asyncapi/product-catalog.yaml`](../../contracts/asyncapi/product-catalog.yaml)
@@ -154,6 +156,38 @@ test; `schema_migrations` ledger — re-deploys are no-ops). No new DynamoDB
 tables: idempotency uses the shared `galaxy-idempotency` table
 (principal-scoped keys; failed commands do not consume their key).
 
+## Seeded demo content
+
+The ContentSeed custom resource (`Galaxy-dev-ProductCatalog` stack) seeds two
+demo product specifications at deploy time — deterministic UUIDv5 ids,
+`ON CONFLICT DO NOTHING`, idempotent re-seed (a re-deploy is a no-op):
+
+| Spec | Id | Content | Purpose |
+|---|---|---|---|
+| Agreement Demo Bundle (`product-spec:agreement-demo-bundle`) | `2649e528-4c24-5fdf-a6b7-995c8d204650` | `active` v1; `bandwidthMbps` (integer, required, 10–1000) + `ottSecurity` (boolean) | the catalog-validation seed the agreement-path templates reference (`add-intake-routing-and-agreement`) |
+| **Lifecycle Demo DIA** (`product-spec:lifecycle-demo-connectivity`) — *Enterprise DIA circuit (legacy)* | `ee2ff0aa-fe4d-5c52-a316-25bac14436df` | `active` v1; one required characteristic `bandwidthMbps` (integer, 10–1000) | the dedicated spec the CPQ simulator's `retired-*` templates cite (`allow-retired-versions-for-lifecycle-orders`) |
+
+The lifecycle-demo spec is the retired-version demo fixture:
+
+- **Seeded `active` — never seeded retired.** The demo/smoke retires it
+  through the delivered TMF620 transition (`PATCH {"lifecycleStatus":
+  "retired"}`; retirement is terminal — a re-run finds it already `retired`
+  and the PATCH 409 is skipped).
+- A **retired version remains readable** with its full content unchanged, its
+  `lifecycleStatus` exposed and its constraints still enforced — the signal
+  order intake uses for the action-aware reference rule (`retired` accepted
+  for `modify`/`delete` lifecycle items, rejected for `add`/`noChange` new
+  sales; spec scenario PC-1, pinned by
+  `services/product-catalog/tests/test_pc1_retired_version_readable.py`).
+- The id derivation `uuid5(SEED_NAMESPACE,
+  "product-spec:lifecycle-demo-connectivity")` is **kept in sync** with
+  `simulators/cpq/src/cpq_simulator/seed.py`
+  (`LIFECYCLE_DEMO_PRODUCT_SPEC_ID`) — the `AGREEMENT_DEMO_PRODUCT_SPEC_ID`
+  pattern. The dedicated spec keeps the demo's retirement from breaking the
+  `happy`/agreement scenarios, which reference the other seed spec.
+- Demo script:
+  [`docs/demo/allow-retired-versions-for-lifecycle-orders.md`](../../docs/demo/allow-retired-versions-for-lifecycle-orders.md).
+
 ## Error model
 
 | Failure | Status | `reason` |
@@ -205,7 +239,10 @@ recovered by the sweeper.
   rows (mechanism — internal API or event consumer — is change 4's design
   choice; the table is the fixed seam) and order-side validation of order-item
   values against the exposed characteristic constraints and `lifecycleStatus`
-  (only `active` versions are order-referenceable).
+  (the action-aware reference rule — a `retired` version is order-referenceable
+  only by `modify`/`delete` lifecycle items; `add`/`noChange` and `draft`/`test`
+  references are rejected — change
+  `allow-retired-versions-for-lifecycle-orders`).
 - **Future MCP/agents/UI:** the OpenAPI contract doubles as the future
   AgentCore Gateway tool surface for the `catalog-design` agent and the
   generated-client source for the Studio catalog designer (change 9 of the
@@ -254,10 +291,13 @@ Demo notes: `docs/demo/add-product-catalog.md`.
   `contracts/asyncapi/product-catalog.yaml`
 - Spec: `openspec/changes/add-product-catalog/specs/product-catalog/spec.md`
 - Change: `openspec/changes/add-product-catalog/` (proposal, design, tasks,
-  `factory/threat-model.md`)
+  `factory/threat-model.md`);
+  `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
+  lifecycle-demo seed spec + the per-state reference rule, spec text only)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0001-hub-boundary-publish-api.md` (the
   publish boundary this component calls)
 - Architecture page: `docs/architecture/product-catalog.md`
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
-- Demo notes: `docs/demo/add-product-catalog.md`
+- Demo notes: `docs/demo/add-product-catalog.md`,
+  `docs/demo/allow-retired-versions-for-lifecycle-orders.md`

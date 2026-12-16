@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:27:36.764Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: docs (tech-writer)",
+  "body": "Both reviews PASS. Gate run: allow-retired-versions-for-lifecycle-orders-docs-b9d138bd-83b9-4160-b762-e3e79d819a9b",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1809"
+}
