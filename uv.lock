@@ -15,6 +15,7 @@ members = [
     "galaxy-common",
     "galaxy-cosmos-simulator",
     "galaxy-cpq-simulator",
+    "galaxy-email-capture-simulator",
     "galaxy-event-hub",
     "galaxy-fulfillment-core",
     "galaxy-fulfillment-dsl",
@@ -877,6 +878,17 @@ requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
 dev = [{ name = "moto", specifier = ">=5,<6" }]
 
 [[package]]
+name = "galaxy-email-capture-simulator"
+version = "0.1.0"
+source = { editable = "simulators/email-capture" }
+dependencies = [
+    { name = "galaxy-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "galaxy-common", editable = "packages/py-common" }]
+
+[[package]]
 name = "galaxy-event-hub"
 version = "0.1.0"
 source = { editable = "services/event-hub" }
@@ -1281,11 +1293,13 @@ dev = [
     { name = "galaxy-billing-bridge" },
     { name = "galaxy-common" },
     { name = "galaxy-cpq-simulator" },
+    { name = "galaxy-email-capture-simulator" },
     { name = "galaxy-event-hub" },
     { name = "galaxy-fulfillment-core" },
     { name = "galaxy-fulfillment-dsl" },
     { name = "galaxy-health" },
     { name = "galaxy-identity-access" },
+    { name = "galaxy-notifications" },
     { name = "galaxy-nrm-simulator" },
     { name = "galaxy-product-catalog" },
     { name = "galaxy-product-ordering" },
@@ -1310,11 +1324,13 @@ dev = [
     { name = "galaxy-billing-bridge", editable = "services/billing-bridge" },
     { name = "galaxy-common", editable = "packages/py-common" },
     { name = "galaxy-cpq-simulator", editable = "simulators/cpq" },
+    { name = "galaxy-email-capture-simulator", editable = "simulators/email-capture" },
     { name = "galaxy-event-hub", editable = "services/event-hub" },
     { name = "galaxy-fulfillment-core", editable = "packages/fulfillment-core" },
     { name = "galaxy-fulfillment-dsl", editable = "packages/fulfillment-dsl" },
     { name = "galaxy-health", editable = "services/health" },
     { name = "galaxy-identity-access", editable = "services/identity-access" },
+    { name = "galaxy-notifications", editable = "services/notifications" },
     { name = "galaxy-nrm-simulator", editable = "simulators/nrm" },
     { name = "galaxy-product-catalog", editable = "services/product-catalog" },
     { name = "galaxy-product-ordering", editable = "services/product-ordering" },

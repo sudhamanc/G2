@@ -43,11 +43,13 @@ dev = [
   "galaxy-event-hub",
   "galaxy-health",
   "galaxy-identity-access",
+  "galaxy-notifications",
   "galaxy-product-catalog",
   "galaxy-product-ordering",
   "galaxy-sample-handler",
   "galaxy-service-catalog",
   "galaxy-billing-bridge",
+  "galaxy-email-capture-simulator",
   "galaxy-nrm-simulator",
   "galaxy-cpq-simulator",
   "galaxy-stub-order-intake",
@@ -68,11 +70,13 @@ galaxy-fulfillment-dsl = { workspace = true }
 galaxy-event-hub = { workspace = true }
 galaxy-health = { workspace = true }
 galaxy-identity-access = { workspace = true }
+galaxy-notifications = { workspace = true }
 galaxy-product-catalog = { workspace = true }
 galaxy-product-ordering = { workspace = true }
 galaxy-sample-handler = { workspace = true }
 galaxy-service-catalog = { workspace = true }
 galaxy-billing-bridge = { workspace = true }
+galaxy-email-capture-simulator = { workspace = true }
 galaxy-nrm-simulator = { workspace = true }
 galaxy-cpq-simulator = { workspace = true }
 galaxy-stub-order-intake = { workspace = true }

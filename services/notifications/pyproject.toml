@@ -1,0 +1,36 @@
+[project]
+name = "galaxy-notifications"
+version = "0.1.0"
+description = "Notifications component: rules-as-data hub-event consumer + checkpointed deadline sweep producing per-recipient in-app and email notifications (TMF630-styled rules/notifications/ops API, transactional-outbox announcements, bounded-retry email transport) (add-notification-service, ADR-0026/0027/0028)"
+requires-python = ">=3.13"
+# psycopg is declared explicitly: repository.py catches psycopg.errors.UniqueViolation
+# to convert the authoritative dedup unique-key conflict (source_event_id,
+# recipient_user_id, channel) into skip-row semantics (same reason as
+# project-management's declaration).
+dependencies = ["galaxy-common", "psycopg>=3.3,<4"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/notifications"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0385 pattern): from the
+# repo root ruff's src detection does not see src/notifications.
+[tool.ruff.lint.isort]
+known-first-party = ["notifications"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols.
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = ["moto>=5,<6"]

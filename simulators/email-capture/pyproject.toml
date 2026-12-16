@@ -1,0 +1,29 @@
+[project]
+name = "galaxy-email-capture-simulator"
+version = "0.1.0"
+description = "Email capture simulator: records the notifications component's capture-transport sends for tests/demos (vendor-style capture API, API-key authenticated per TM-1) with a scriptable scenario control API (happy/reject-all/slow + latency, mid-run switchable) — the bounded-retries demo and the tests' assertion surface (add-notification-service, ADR-0008 shape)"
+requires-python = ">=3.13"
+dependencies = ["galaxy-common"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+galaxy-common = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/email_capture_simulator"]
+
+[tool.mypy]
+strict = true
+
+# Pin the isort first-party classification (board m-0190 pattern — see the
+# inventory simulator's pyproject for the rationale).
+[tool.ruff.lint.isort]
+known-first-party = ["email_capture_simulator"]
+
+# These ship no py.typed markers; the library wraps them behind small protocols.
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true

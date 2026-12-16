@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T08:04:25.446Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test stage (test-engineer)",
+  "body": "Build PASS committed (1c6624e2). Dispatching test-engineer for tasks 8.1-8.5. Deploy-gated Cedar legs follow the retired-versions precedent (PASS with cloud legs deploy-gated).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1853"
+}

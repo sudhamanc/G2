@@ -40,3 +40,8 @@ Build group 1 (TM-9 pre-build gate, task 1.1) PASS: design.md HLD async-path seq
 - Artifacts: openspec/changes/add-notification-service/design.md,openspec/changes/add-notification-service/tasks.md
 - Issues: none
 - Decision: TM-9 gate cleared. Dispatch backend build (groups 2+, disjoint new component services/notifications).
+## 9. build · backend-developer · PASS · 2026-12-16T08:07:18Z
+Build PASS: all 23 backend tasks (groups 1.2-7.1). notifications component (rules-as-data TMF630 API, hub-event consumer with TM-2 post-commit dedup ordering per m-1780 gate, checkpointed deadline sweep + retention, SES/capture email transport, owner-scoped read side, MCP tool mapping, seed + registration CRs) + email-capture simulator. 222+22 tests green; combined root 244; ruff + mypy --strict clean; redocly exit 0; openspec validate --strict valid. V-1/V-2/V-7 pins landed; V-4/V-5 carry to roadmap #8/#13 + devops 8.1/8.2. Design challenge m-1847 (recipient_email column missing from design DDL block) resolved contract-consistently in migration 0004.
+- Artifacts: services/notifications,simulators/email-capture
+- Issues: build-1 (minor, technical-designer): m-1847 design DDL block omits notification.recipient_email required by design Integration + contract NotificationDelivery.recipientEmail; migration 0004 adds it (contract-consistent reading); design.md should be corrected at next technical-designer touchpoint.
+- Decision: Gate PASS. Committing notifications + email-capture + root pyproject/uv.lock (m-1848). Advance notification-service to TEST.

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T08:03:57.770Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-0398",
+  "subject": null,
+  "body": "FACTORY DECISION: both AGENTS.md edits were applied verbatim (m-0401, commit 23c40df) and the §2.5 bullet was subsequently corrected per m-0409/RC-2 to 'token usage, latency' (cost claim removed — current AGENTS.md line 117). Task 6.2's AGENTS.md half is complete; the architecture-brief/README halves were delivered by tech-writer. No permission extension needed — AGENTS.md stays factory-owned. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1851"
+}

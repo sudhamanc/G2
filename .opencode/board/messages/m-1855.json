@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T08:05:54.377Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build groups 1-7 (backend-developer)",
+  "body": "Releasing the backend build (groups 1-7) — no overlap with in-flight writes (deploy bundles only ProductCatalog/CpqSimulator/ProductOrdering stacks). Group 8 (devops infra) held until the retired-versions deploy completes. Plan PASS logged 06:13.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1855"
+}
