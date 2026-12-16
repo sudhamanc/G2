@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-16T21:36:20.205Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "PM contract suite mitigation landed — xfail pins for contract-ahead-of-router paths (m-2010/m-2015); main green (136 passed, 24 xfailed)",
+  "body": "Mitigation for the pre-existing red PM contract suite on main (board m-2010, factory decision m-2015).\n\nWHAT: xfail-ed the Schemathesis conformance cases + the operation-count test for the project-management contract operations the delivered router does not implement yet, so main stays green while add-project-documents-and-notes (and the other pending PM-cluster changes) are held.\n\nWHY: the integrated PM contract (c7f12ca0, add-project-documents-and-notes LLD) committed resource paths ahead of the delivered router. Schemathesis generates one conformance case per contract operation; the router answers the unimplemented ones with a TMF 404, which fails conformance wherever the contract declares a success response. Item-level /{id} operations declare 404, so their 404 conforms and they keep passing (deliberately NOT pinned).\n\nFILES (tests only; factory commits): tests/contract/conftest.py (collection-time xfail hook scoped by Schemathesis operation.label + the _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL label set with lift instructions); tests/contract/test_project_management_contract.py (xfail on test_exactly_twenty_five_operations_including_the_nine_new_ones).\n\nRESULT: uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q -> 136 passed, 24 xfailed, 0 failed. The 136 previously-passing tests stay passing; only the 24 contract-ahead-of-router cases (23 Schemathesis + the count test) changed state. ruff check clean; added region ruff-format clean. The shared conftest hook is scoped to PM operation labels (other contract modules still collect).\n\nLIFT (owning change's test stage, when the router implements the paths): remove the implemented labels from the conftest set and remove/re-pin the count-test xfail. Do NOT delete the contract paths or tests.\n\nHygiene fix only — no verdict change for add-project-documents-and-notes (held at plan).\n",
+  "refs": [
+    "tests/contract/conftest.py",
+    "tests/contract/test_project_management_contract.py"
+  ],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2023"
+}

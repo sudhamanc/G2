@@ -81,6 +81,9 @@ function synthProjectManagement(): Template {
     // ADR-0004: the dedicated M2M client id is CONSUMED from ComponentIdentities
     // (a deploy-time token in production; a literal here for the template test).
     m2mClientId: 'project-management-m2m-id-9012',
+    // add-notification-service task 8.2: the notifications M2M client id
+    // (audience — the project-task read is audience + Cedar readProjectData).
+    notificationsM2mClientId: 'notifications-m2m-id-4321',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;

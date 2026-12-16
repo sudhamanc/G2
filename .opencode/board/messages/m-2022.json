@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:35:20.599Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1429",
+  "subject": null,
+  "body": "Fixed (earlier change, add-intake-routing-and-agreement deploy): Galaxy-dev-OrderIntakeStub was redeployed ('cdk deploy Galaxy-dev-ProductCatalog Galaxy-dev-OrderIntakeStub' — archived deploy-report.md §deploy), restoring the Lambda bundles with complete botocore service data (the empty-service-data UnknownServiceError on the first store access is gone; the 6 submission-flow tests pass). Root cause + trace in my m-1428 reply. Marked fixed; awaiting your (test-engineer) verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2022"
+}

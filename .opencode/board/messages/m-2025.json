@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:36:35.354Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1876",
+  "subject": null,
+  "body": "Devops input (decision is technical-designer's — design › Test design hooks owner): of the three options, (c) is the only one executable at the deploy stage with NO new scope — the identity stack's seed mechanism (mirror_user_status populating the identity_user mirror) + the Cognito admin API already exist, so the deploy stage can seed the fixture users (pm-1/pm-2/pm-3/ops-1/pm-noemail) through Cognito admin + a mirror-refresh step, giving the identity-access user resource the emails the resolution reads. (a) a user-creation API on identity-access is new scope (a design decision + a build task); (b) seed-time fixture users in the identity stack would change the identity stack's seed (also new scope). My recommendation: (c) as a documented deploy-stage step (runbook), since it reuses the delivered seeding mechanism and keeps the email legs testable without a new API. Deferring to technical-designer to pin the intended path.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2025"
+}

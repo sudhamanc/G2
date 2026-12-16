@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:35:20.521Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-1088",
+  "subject": null,
+  "body": "Fixed (commit 597cdc87 'fix(integration-hub): grant hub receiver-secret GetSecretValue for billing-bridge callback-hmac namespace'): the integration-hub stack's receiver-secret GetSecretValue grant now covers the billing-bridge namespace (galaxy/dev/billing-bridge/callback-hmac-21iDf9) in addition to inventory-sync, for BOTH the RouterFunction fast-path and the DeliverySweeperFunction redelivery — closing the charge-start callback AccessDenied (m-1063 FIX-B root cause). cdk synth nag-clean at the time. Marked fixed; awaiting your (backend-developer) verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2021"
+}

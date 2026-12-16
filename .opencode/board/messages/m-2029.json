@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T21:37:50.415Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "task 8.2's identity-access audience entry cannot be wired without closing a CFN stack cycle (Identity deploys before ComponentIdentities)",
+  "body": "Task 8.2 says 'notificationsM2mClientId audience props on the product-ordering / project-management / identity-access stacks.' I wired product-ordering + project-management (both deploy AFTER ComponentIdentities — no cycle). The identity-access one CANNOT be wired as stated: Galaxy-dev-Identity deploys BEFORE Galaxy-dev-ComponentIdentities (ComponentIdentities consumes Identity's userPoolId/userPoolArn), so referencing the ComponentIdentities notifications client-id token from the Identity stack would make Identity depend on ComponentIdentities — closing a CFN cycle (the m-1143 lesson: client-id-pinned references live in the consuming component's stack, never in Identity). Consequence until resolved: the notifications M2M client's identity-access reads (user/userRole/role/customerAssignment — the role:/user:/projectPm resolution legs) 401 InvalidAudience, so the event-driven notification categories that resolve through identity-access do not deliver. I added an OPTIONAL notificationsM2mClientId prop to IdentityStackProps (documented, UNWIRED in bin/galaxy.ts) so the wiring is a one-liner once the order is fixed. Options: (1) move the user pool to a pre-ComponentIdentities stack (big refactor); (2) have ComponentIdentities not depend on Identity (impossible — it needs the pool); (3) accept the gap for this change and wire it when the deploy order changes. Recommend the factory/technical-designer arbitrate. The Cedar half (notificationsIdentityRead named-Client permit for manageIdentity) IS delivered in the Notifications stack (no cycle there). Not a build blocker — a deploy-correctness blocker for the identity-access resolution legs.",
+  "refs": [
+    "openspec/changes/add-notification-service/tasks.md",
+    "infra/lib/identity-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "technical-designer",
+    "factory"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2029"
+}

@@ -6,6 +6,7 @@ import { BaselineStack } from '../lib/baseline-stack';
 import { BillingBridgeStack } from '../lib/billing-bridge-stack';
 import { ComponentIdentitiesStack } from '../lib/component-identities-stack';
 import { CpqSimulatorStack } from '../lib/cpq-simulator-stack';
+import { EmailCaptureSimulatorStack } from '../lib/email-capture-simulator-stack';
 import { EventHubStack } from '../lib/event-hub-stack';
 import { FoundationStack } from '../lib/foundation-stack';
 import { HubSeedStack } from '../lib/hub-seed-stack';
@@ -15,6 +16,7 @@ import { IntegrationHubStubStack } from '../lib/integration-hub-stub-stack';
 import { InventorySimulatorStack } from '../lib/inventory-simulator-stack';
 import { InventorySyncStack } from '../lib/inventory-sync-stack';
 import { ModelRegistryStack } from '../lib/model-registry-stack';
+import { NotificationsStack } from '../lib/notifications-stack';
 import { NrmSimulatorStack } from '../lib/nrm-simulator-stack';
 import { OrchestrationStack } from '../lib/orchestration-stack';
 import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
@@ -358,6 +360,13 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
   // hub `/invoke` seam base; one-way edge ProductOrdering → IntegrationHub,
   // board m-1333). The billing-bridge precedent.
   hubApiUrl: integrationHub.apiEndpoint,
+  // add-notification-service task 8.2 (design › Integration › audience wiring,
+  // the m-1252 lesson): the notifications M2M client id joins the audience —
+  // the notifications consumer's product-order READ (the projectPm resolution
+  // chain) uses its OWN dedicated M2M token, so its client id must pass
+  // audience validation. The product-order read is auth-only (no Cedar — D12).
+  // Additive.
+  notificationsM2mClientId: componentIdentities.notificationsClientId,
 });
 // add-intake-routing-and-agreement task 7.2 (board m-1333): the product-ordering
 // `hub_caller` seed (in this stack, the billing-bridge pattern) inserts into the
@@ -477,7 +486,10 @@ const partyAccount = new PartyAccountStack(app, 'Galaxy-dev-PartyAccount', {
 // CONSUMED from ComponentIdentities (ADR-0004); PRODUCT_ORDERING_BASE_URL is
 // the ProductOrdering API endpoint (fixed — no SSRF). Deploy order:
 // Foundation → Identity → ComponentIdentities → EventHub → ProjectManagement.
-new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
+// assigned to a variable: add-notification-service task 8.2 consumes its
+// apiEndpoint (the Notifications stack's GALAXY_PROJECT_MANAGEMENT_API_URL —
+// the deadline sweep's paged project-task reads).
+const projectManagement = new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -507,6 +519,15 @@ new ProjectManagementStack(app, 'Galaxy-dev-ProjectManagement', {
   // the projectManagementPublishBinding / projectManagementRegisterHub
   // interpolations — T8).
   m2mClientId: componentIdentities.projectManagementClientId,
+  // add-notification-service task 8.2 (design › Integration › audience wiring,
+  // the m-1252 lesson): the notifications M2M client id joins the audience —
+  // the notifications sweep's project-task READ (the deadline sweep's paged
+  // GET /projectTask) uses its OWN dedicated M2M token, so its client id must
+  // pass audience validation. The project-task/customerProject read is
+  // audience + Cedar (readProjectData) — the Notifications stack's
+  // notificationsProjectRead named-Client permit is the Cedar half (board
+  // m-1143). Additive.
+  notificationsM2mClientId: componentIdentities.notificationsClientId,
 });
 
 // 4l. The model-registry stack (add-model-registry task 6.2; design › §10/§11):
@@ -762,6 +783,69 @@ new OrchestrationStack(app, 'Galaxy-dev-Orchestration', {
   // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the four
   // Cedar policy interpolations — board m-1143).
   m2mClientId: componentIdentities.orchestrationClientId,
+});
+
+// 4j-septies. The email-capture simulator stack (add-notification-service
+// task 8.2; design › Contracts + Integration › Email transport, ADR-0028
+// shape): the `capture` email transport's target — its own HTTP API + router
+// Lambda, the capture API-key secret (TM-1/V-7: the capture surface is
+// API-key authenticated — the endpoint is public, no VPC per §7). The inbox is
+// in-memory (no DynamoDB table). NO M2M client (a target, not a client), NO
+// hub events. Independent of Notifications (the Notifications consumer reads
+// this stack's API endpoint as its fixed capture URL — one-way edge). Deploy
+// order: Foundation → Identity → ComponentIdentities → EventHub →
+// **EmailCaptureSimulator** → Notifications.
+const emailCaptureSimulator = new EmailCaptureSimulatorStack(app, 'Galaxy-dev-EmailCaptureSimulator', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+});
+
+// 4j-octies. The notifications stack (add-notification-service task 8.1;
+// design › Security and IAM + Configuration + Stack layout): the rules-as-data
+// hub-event consumer + checkpointed deadline sweep — its own DEDICATED DSQL
+// cluster + database + migrations CR (TM-7(b): the migrations CR is the sole
+// DbConnectAdmin holder and bootstraps the custom `galaxy` role; every runtime
+// role holds plain DbConnect), the two DynamoDB tables (consumed-event dedup +
+// sweep run lock), the three hub delivery queues + DLQs (pre-provisioned, the
+// orchestration m-1253/m-1259 pattern) + the rule-command queue + DLQ, the four
+// runtime Lambdas + the seed/listener-registration/migrations CRs, the HTTP API
+// (authorizer seam unset — handler-side auth), the EventBridge Scheduler rules
+// (rate(1 hour) sweep, rate(1 day) retention) and the client-id-pinned Cedar
+// policies (board m-1143). The M2M publisher client is CONSUMED from
+// ComponentIdentities (ADR-0004); the capture transport URL is the
+// EmailCaptureSimulator API endpoint (fixed — no SSRF surface). Deploy order:
+// Foundation → Identity → ComponentIdentities → EventHub → EmailCaptureSimulator
+// → **Notifications**.
+new NotificationsStack(app, 'Galaxy-dev-Notifications', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus; the
+  // hub API endpoint is the deploy-time listener registration's target + the
+  // API's listener reconcile.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  hubApiUrl: eventHub.apiEndpoint,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // The fixed upstream read URLs (the recipient resolution + the sweep task
+  // reads — never caller-supplied; no SSRF surface).
+  productOrderingApiUrl: productOrdering.apiEndpoint,
+  projectManagementApiUrl: projectManagement.apiEndpoint,
+  identityAccessApiUrl: identity.apiEndpoint,
+  // ADR-0004: the dedicated notifications M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the four
+  // client-id-pinned Cedar interpolations — board m-1143).
+  m2mClientId: componentIdentities.notificationsClientId,
+  // The shared idempotency table (Foundation) — the API + command-consumer's
+  // shared IdempotencyGateway.
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  // The email-capture simulator API endpoint (the capture transport's fixed
+  // target — no SSRF surface, ADR-0028).
+  emailCaptureApiUrl: emailCaptureSimulator.apiEndpoint,
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

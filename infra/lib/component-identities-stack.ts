@@ -199,6 +199,21 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-integration-hub-m2m',
     secretName: 'galaxy/dev/integration-hub/m2m-client-secret',
   },
+  // add-notification-service (task 8.2; design › Stack layout + Migration
+  // Plan): one additive registry entry. Its client id joins the hub's
+  // GALAXY_AUTH_AUDIENCE automatically (componentM2mClientIdList is derived
+  // from the whole registry — ADR-0004; the m-1252 lesson is handled by that
+  // derivation, so the hub's publish tokens pass the event-hub audience check
+  // with NO event-hub prop change) and is CONSUMED by Galaxy-dev-Notifications
+  // (GALAXY_M2M_CLIENT_ID + the notificationsPublishBinding /
+  // notificationsRegisterHub / notificationsIdentityRead /
+  // notificationsProjectRead interpolations — the client-id-pinned Cedar
+  // policies live in the Notifications stack, board m-1143).
+  {
+    component: 'notifications',
+    clientName: 'galaxy-dev-notifications-m2m',
+    secretName: 'galaxy/dev/notifications/m2m-client-secret',
+  },
 ];
 
 /**
@@ -324,6 +339,17 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * change).
    */
   public readonly integrationHubClientId: string;
+  /**
+   * The notifications publisher client id (add-notification-service task
+   * 8.2; design › Stack layout + Migration Plan — consumed by Notifications:
+   * GALAXY_M2M_CLIENT_ID + the notificationsPublishBinding /
+   * notificationsRegisterHub / notificationsIdentityRead /
+   * notificationsProjectRead interpolations). Part of the hub audience
+   * (PUBLISHER_REGISTRY entry — the client id joins the event-hub's
+   * GALAXY_AUTH_AUDIENCE via the whole-registry derivation, no event-hub prop
+   * change).
+   */
+  public readonly notificationsClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -409,6 +435,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.modelRegistryClientId = this.clientIds['model-registry'];
     this.orchestrationClientId = this.clientIds['orchestration'];
     this.integrationHubClientId = this.clientIds['integration-hub'];
+    this.notificationsClientId = this.clientIds['notifications'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

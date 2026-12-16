@@ -324,8 +324,15 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // IntegrationHub stack's migration CR creates the table — migration
     // 0019; the sweeper's per-table fault containment tolerates the table
     // pre-deploy, so the deploy order is safe in either direction).
+    // add-notification-service task 8.2: notification_outbox joins it
+    // (additive; the Notifications stack's migration CR creates the table —
+    // migration 0017. Recorded caveat: the Notifications stack owns a
+    // DEDICATED DSQL cluster while this sweeper connects to the SHARED
+    // Foundation cluster, so the entry finds no table here until the cluster
+    // question is arbitrated — board challenge; the per-table containment
+    // logs a TableSweepFailures each run in the meantime).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox,notification_outbox',
     );
   });
 

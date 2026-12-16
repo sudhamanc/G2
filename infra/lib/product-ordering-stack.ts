@@ -147,6 +147,17 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
    * read pattern as the other caller client ids here.
    */
   readonly orchestrationM2mClientId: string;
+  /**
+   * The notifications M2M client id (add-notification-service task 8.2;
+   * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — part of
+   * `GALAXY_AUTH_AUDIENCE` so the notifications consumer's product-order READ
+   * tokens (the projectPm resolution chain: `orderid` → `GET /productOrder/{id}`;
+   * its own dedicated M2M identity, the m-1252 pattern) pass audience
+   * validation. The product-order READ path is auth-only (no Cedar — the
+   * delivered D12 read handlers), so this audience entry is the whole gate.
+   * Additive.
+   */
+  readonly notificationsM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF622 v5). */
@@ -425,7 +436,7 @@ export class ProductOrderingStack extends cdk.Stack {
         // (add-project-management-core; PM-DEFECT-2 / board m-0913 — the PM
         // event-fed consumer reads product orders with its OWN dedicated M2M
         // token, the service-ordering precedent). Additive.
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId},${props.projectManagementM2mClientId},${props.orchestrationM2mClientId}`,
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.cpqSimulatorClientId},${props.serviceOrderingM2mClientId},${props.projectManagementM2mClientId},${props.orchestrationM2mClientId},${props.notificationsM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,

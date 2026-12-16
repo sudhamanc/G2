@@ -119,6 +119,18 @@ export interface ProjectManagementStackProps extends cdk.StackProps {
    * `projectManagementRegisterHub` interpolations (T8).
    */
   readonly m2mClientId: string;
+  /**
+   * The notifications M2M client id (add-notification-service task 8.2;
+   * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — part of
+   * `GALAXY_AUTH_AUDIENCE` so the notifications sweep's project-task READ
+   * tokens (the deadline sweep's paged `GET /projectTask` reads; its own
+   * dedicated M2M identity, the m-1252 pattern) pass audience validation. The
+   * project-task/customerProject READ path is audience + Cedar
+   * (`readProjectData`) — the notifications stack's `notificationsProjectRead`
+   * named-Client permit is the Cedar half (board m-1143: it lives there, not
+   * in Identity). Additive.
+   */
+  readonly notificationsM2mClientId: string;
 }
 
 /** The contract base path (contracts/openapi/project-management.yaml). */
@@ -172,6 +184,14 @@ const DOCUMENTS_BUCKET = 'galaxy-dev-project-management-documents';
 const REPORT_DOWNLOAD_TTL_SECONDS = '900';
 
 export class ProjectManagementStack extends cdk.Stack {
+  /**
+   * The project-management HTTP API endpoint (add-notification-service task
+   * 8.2: the Notifications stack's `GALAXY_PROJECT_MANAGEMENT_API_URL` base —
+   * the deadline sweep's paged project-task reads + the projectId enrichment
+   * read here; fixed — no SSRF surface).
+   */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: ProjectManagementStackProps) {
     super(scope, id, props);
 
@@ -443,7 +463,7 @@ export class ProjectManagementStack extends cdk.Stack {
         // project-management M2M client id (design › §8 — the two accepted
         // caller kinds; both are Identity/ComponentIdentities tokens resolved
         // at deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId}`,
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.m2mClientId},${props.notificationsM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
@@ -994,6 +1014,7 @@ export class ProjectManagementStack extends cdk.Stack {
     });
 
     // ---------------------------------------------------------------- outputs
+    this.apiEndpoint = projectApi.api.apiEndpoint;
     new CfnOutput(this, 'ApiEndpoint', {
       value: projectApi.api.apiEndpoint,
       description: 'Project-management HTTP API endpoint',

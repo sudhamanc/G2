@@ -28,6 +28,22 @@ export interface IdentityStackProps extends cdk.StackProps {
   readonly dsqlClusterArn: string;
   /** Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME`. */
   readonly idempotencyTableName: string;
+  /**
+   * The notifications M2M client id (add-notification-service task 8.2;
+   * ComponentIdentities PUBLISHER_REGISTRY, ADR-0004) — would join
+   * `GALAXY_AUTH_AUDIENCE` so the notifications consumer's identity-access
+   * READ tokens (user/userRole/role/customerAssignment) pass audience
+   * validation. **OPTIONAL and deliberately UNWIRED (board red-flag):**
+   * Identity deploys BEFORE ComponentIdentities (ComponentIdentities consumes
+   * Identity's user pool), so referencing the ComponentIdentities client-id
+   * token here would close a CFN stack cycle (the m-1143 lesson). The prop is
+   * the ready wiring — once the deploy order is resolved (e.g. the user pool
+   * moves to a pre-ComponentIdentities stack), bin/galaxy.ts passes
+   * `componentIdentities.notificationsClientId` and the audience entry lands.
+   * Until then the notifications M2M client's identity-access reads 401
+   * (InvalidAudience) — recorded for the factory.
+   */
+  readonly notificationsM2mClientId?: string;
 }
 
 /** The Cognito hosted-UI domain prefix (must be globally unique; dev value).
@@ -79,6 +95,13 @@ export class IdentityStack extends cdk.Stack {
    * also part of the hub API's `GALAXY_AUTH_AUDIENCE`).
    */
   public readonly m2mClientId: string;
+  /**
+   * The identity-access HTTP API endpoint (add-notification-service task 8.2:
+   * the Notifications stack's `GALAXY_IDENTITY_ACCESS_API_URL` base — the
+   * recipient resolution reads role holders / user emails / customerAssignment
+   * here; fixed — no SSRF surface).
+   */
+  public readonly apiEndpoint: string;
 
   constructor(scope: Construct, id: string, props: IdentityStackProps) {
     super(scope, id, props);
@@ -324,6 +347,23 @@ export class IdentityStack extends cdk.Stack {
         'permit(principal, action == GalaxyIdentity::Action::"viewOrchestrationData", resource) ' +
         'when { principal is User && (principal.roles.contains("orderOperations") ' +
         '|| principal.roles.contains("integrationEngineer")) };',
+      // add-notification-service (task 8.2; design › Security and IAM): the
+      // notification-operations grant — `operateNotifications` for the
+      // order-operations role (admin rides the delivered adminFullAccess
+      // blanket). `manageNotificationRules` is admin-ONLY and gets NO explicit
+      // policy here (the delivered admin-only precedent — e.g. manageModelProfile:
+      // admins traverse the blanket, no other principal is granted the action).
+      // Fail closed: no other principal is granted the action (VP outage → 503,
+      // never access; unauthorized → 403 TMF-shaped, no state change). Same
+      // ICA-08 principal-type guard as the other role-keyed policies. The
+      // client-id-pinned M2M read grants (notificationsIdentityRead /
+      // notificationsProjectRead) live in the Galaxy-dev-Notifications stack,
+      // NOT here: they interpolate the ComponentIdentities client id, which
+      // ComponentIdentities provisions AFTER Identity — a reference here would
+      // close a CFN cycle (board m-1143).
+      operateNotificationsAccess:
+        'permit(principal, action == GalaxyIdentity::Action::"operateNotifications", resource) ' +
+        'when { principal is User && principal.roles.contains("orderOperations") };',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -569,8 +609,13 @@ export class IdentityStack extends cdk.Stack {
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${userPool.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE client id + the M2M client id (the
-        // latter is the custom resource's returned ClientId, resolved at deploy).
-        GALAXY_AUTH_AUDIENCE: `${webClient.userPoolClientId},${m2mClient.getAttString('ClientId')}`,
+        // latter is the custom resource's returned ClientId, resolved at deploy)
+        // + the notifications M2M client id when wired (add-notification-service
+        // task 8.2 — OPTIONAL/UNWIRED: the CFN-cycle constraint, see the prop
+        // doc; board red-flag).
+        GALAXY_AUTH_AUDIENCE: props.notificationsM2mClientId
+          ? `${webClient.userPoolClientId},${m2mClient.getAttString('ClientId')},${props.notificationsM2mClientId}`
+          : `${webClient.userPoolClientId},${m2mClient.getAttString('ClientId')}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle, TM-20).
       },
@@ -654,6 +699,7 @@ export class IdentityStack extends cdk.Stack {
     }
 
     // ---------------------------------------------------------------- outputs
+    this.apiEndpoint = identityApi.api.apiEndpoint;
     new CfnOutput(this, 'IdentityApiUrl', {
       value: identityApi.api.apiEndpoint,
       description: 'Identity HTTP API endpoint',
@@ -774,8 +820,15 @@ function buildCedarSchema(): Record<string, unknown> {
         readDemoRecord: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['DemoRecord'] },
         },
+        // **add-notification-service (task 8.2):** principalTypes gains
+        // 'Client' — the identity-access READ paths (user/userRole/role/
+        // customerAssignment) are gated by `manageIdentity` (the delivered
+        // read handlers authorize it), and the notifications M2M client reads
+        // them, pinned by the Notifications stack's `notificationsIdentityRead`
+        // named-Client permit (board m-1143: the permit lives there, not here).
+        // Reference-only (validation is OFF).
         manageIdentity: {
-          appliesTo: { principalTypes: ['User'], resourceTypes: ['IdentityResource'] },
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['IdentityResource'] },
         },
         readAudit: {
           appliesTo: { principalTypes: ['User'], resourceTypes: ['AuditEntry'] },
@@ -931,11 +984,16 @@ function buildCedarSchema(): Record<string, unknown> {
         // / projectManagementReadAssignedRecord permits, admins via the
         // delivered blanket permit. The project-management M2M client is
         // deliberately NOT granted this action (it publishes, it does not
-        // read). Reference-only (validation is OFF). Resource types match the
+        // read). **add-notification-service (task 8.2):** principalTypes gains
+        // 'Client' — the notifications M2M client reads project-task/
+        // customerProject data (the deadline sweep + the projectId enrichment),
+        // pinned by the Notifications stack's `notificationsProjectRead`
+        // named-Client permit (board m-1143: the permit lives there, not here).
+        // Reference-only (validation is OFF). Resource types match the
         // delivered service's `resource="ProjectCollection"` /
         // `"ProjectRecord"` decisions (design › §5).
         readProjectData: {
-          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProjectCollection', 'ProjectRecord'] },
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProjectCollection', 'ProjectRecord'] },
         },
         // add-project-management-core (task 7.1; design › §5): the project-data
         // write action — PM and order-operations, scoped to assigned customers
@@ -1021,6 +1079,34 @@ function buildCedarSchema(): Record<string, unknown> {
           appliesTo: {
             principalTypes: ['User'],
             resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus'],
+          },
+        },
+        // add-notification-service (task 8.2; design › Security and IAM): the
+        // notification-rule management action — admin ONLY (rule create/patch/
+        // read; admins traverse the delivered adminFullAccess blanket, so no
+        // explicit role policy is added — the delivered admin-only precedent,
+        // e.g. manageModelProfile). User principals only: the async
+        // rule-command path rebuilds the acting context from the envelope's
+        // `principal` (the original human caller — a User), so no Client
+        // principal ever exercises this action. Reference-only (validation is
+        // OFF); the resource types match the delivered service's authorize()
+        // resource= strings (NotificationRule).
+        manageNotificationRules: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['NotificationRule'] },
+        },
+        // add-notification-service (task 8.2; design › Security and IAM): the
+        // notification-operations action — delivery list, resend, unresolved
+        // list, sweep trigger. Granted to the order-operations role by the
+        // `operateNotificationsAccess` permit below (admin traverses the
+        // delivered blanket). User principals only (the same envelope-
+        // principal reasoning as manageNotificationRules). Reference-only
+        // (validation is OFF); the resource types match the delivered
+        // service's authorize() resource= strings (NotificationDelivery,
+        // NotificationUnresolvedResolution, DeadlineSweep).
+        operateNotifications: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['NotificationDelivery', 'NotificationUnresolvedResolution', 'DeadlineSweep'],
           },
         },
       },

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T21:37:53.567Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "pre-existing: service-catalog migrations 0022-0024 (reference-data) are in the service but NOT in the infra bundle — jest parity test fails (not from add-notification-service)",
+  "body": "Found while running the infra jest suite for add-notification-service group 8 — NOT caused by my change (I did not touch service-catalog). The reference-data change (commit 0893e33d) added services/service-catalog/migrations/0022_service_reference_data.sql + 0023_idx_sc_reference_data_type.sql + 0024_idx_sc_reference_data_status.sql, but the infra migration bundle (infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/) was last synced before that (4adda49c) and is missing all three — so test/service-catalog-stack.test.ts 'bundled sql is byte-identical' fails (1 failed / 555 passed in the full infra suite). Fix is trivial (copy the three files into the bundle + re-run the parity test), but it belongs to the reference-data change's scope and that change may be mid-flight, so I did NOT touch it (avoid a conflicting edit). Flagging so the factory routes it to the reference-data owner (or to me if the factory prefers — it is infra/). This is the ONLY failing infra test; everything else (including my new notifications + email-capture suites) is green.",
+  "refs": [
+    "infra/lambda/service-catalog-migrations/",
+    "services/service-catalog/migrations/",
+    "infra/test/service-catalog-stack.test.ts"
+  ],
+  "to": [
+    "factory",
+    "devops-engineer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2030"
+}

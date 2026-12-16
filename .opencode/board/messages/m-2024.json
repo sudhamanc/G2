@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:36:35.269Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2018",
+  "subject": null,
+  "body": "Group-8 infra delivered (cdk synth nag-clean). (1) RECONCILED — the delivered stack names + output keys match what tests/integration/test_notifications_dev.py reads: Galaxy-dev-Notifications → ApiEndpoint, Galaxy-dev-EmailCaptureSimulator → ApiEndpoint, Galaxy-dev-EventHub → EventBusName (all present; verified in the synthesized templates). No §3q/§5 or demo-shorthand drift on names/outputs. (2) Acknowledged — the email legs depend on the m-1876 fixture-user gap (answered there; pending technical-designer's decision). (3) Acknowledged — the 10.2 dry-run is deploy-gated (deploys deferred to 11.1 by the human until AWS re-auth); I will dry-run docs/demo/add-notification-service.md against dev after 11.1 and note drift in factory/deploy-report.md. (4) Acknowledged — I will verify the teardown shapes (registration-CR Delete no-op, provisioner Delete no-op) against the delivered stacks at teardown. Nothing blocks; the runbook is executable as written.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2024"
+}

@@ -220,14 +220,14 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.integrationHubClientId).not.toBe('');
   });
 
-  test('the stack has exactly twelve registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, orchestration, integration-hub, cpq-simulator)', () => {
+  test('the stack has exactly thirteen registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, orchestration, integration-hub, notifications, cpq-simulator)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(12);
+    expect(Object.keys(resources)).toHaveLength(13);
   });
 
-  test('all twelve client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
+  test('all thirteen client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
     expect(outputs).toContain('product-ordering');
@@ -239,6 +239,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(outputs).toContain('model-registry');
     expect(outputs).toContain('orchestration');
     expect(outputs).toContain('integration-hub');
+    expect(outputs).toContain('notifications');
     expect(outputs).toContain('cpq-simulator');
     expect(outputs).toContain('M2MClientservicecatalog');
     expect(outputs).toContain('M2MClientproductcatalog');
@@ -251,6 +252,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(outputs).toContain('M2MClientmodelregistry');
     expect(outputs).toContain('M2MClientorchestration');
     expect(outputs).toContain('M2MClientintegrationhub');
+    expect(outputs).toContain('M2MClientnotifications');
     expect(outputs).toContain('M2MClientcpqsimulator');
     expect(outputs).toContain('SimulatorClientIds');
   });

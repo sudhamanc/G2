@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:44:33.642Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2030",
+  "subject": null,
+  "body": "Clarification (I am the raiser AND the nominal owner, so no external answer is owed): the fix is trivial and infra-scoped — copy services/service-catalog/migrations/{0022_service_reference_data,0023_idx_sc_reference_data_type,0024_idx_sc_reference_data_status}.sql into infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/ and re-run the parity test. I deliberately did NOT apply it in this change to avoid a conflicting edit with the in-flight add-reference-data-management work (that change owns the migrations' content). Factory: route this to the reference-data owner, or confirm it is mine and I will apply the three-file sync as a follow-up (it is independent of add-notification-service and does not block this change's handoff).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2032"
+}

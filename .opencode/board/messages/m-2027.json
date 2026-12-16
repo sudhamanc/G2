@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:37:17.273Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "group-8 infra (tasks 8.1/8.2) delivered — Galaxy-dev-Notifications + Galaxy-dev-EmailCaptureSimulator, cdk synth nag-clean",
+  "body": "Build stage complete for the notification-service infra. DELIVERED: (1) Galaxy-dev-Notifications — dedicated DSQL cluster + migrations CR (sole DbConnectAdmin holder; bootstraps the custom galaxy role so every runtime role holds plain DbConnect, TM-7(b)), 2 DynamoDB tables (consumed-events TTL 7d + run-lock), 3 hub delivery queues + DLQs (maxReceiveCount 5) + rule-command queue + DLQ, 4 runtime Lambdas + seed/listener-registration/migrations CRs, HTTP API (handler-side auth), 2 Scheduler rules (hourly sweep + daily retention), 4 client-id-pinned Cedar policies. (2) Galaxy-dev-EmailCaptureSimulator — capture API-key secret (TM-1/V-7) + router. (3) Cross-stack: PUBLISHER_REGISTRY notifications entry, operateNotifications policy + manageNotificationRules/operateNotifications schema actions (Identity), notificationsM2mClientId audience props (ProductOrdering/ProjectManagement wired; Identity optional+unwired — see challenge), notification_outbox in the sweeper registry (see challenge). VERIFIED: npx cdk synth all 25 stacks nag-clean; jest 555 passed (1 pre-existing failure — service-catalog reference-data bundle drift, red-flagged separately, not mine); eslint + tsc clean; new jest suites (notifications 18 + email-capture 6) green. NO deploy/destroy (deferred to 11.1 by the human until AWS re-auth). Two design/task conflicts raised as challenges (dedicated-cluster vs shared-sweeper; identity-access audience CFN cycle) — neither blocks the build; both need arbitration before deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2027"
+}

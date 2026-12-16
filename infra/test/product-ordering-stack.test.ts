@@ -78,6 +78,9 @@ function synthProductOrdering(): Template {
     // consumer reads product orders with its own dedicated M2M token.
     projectManagementM2mClientId: 'project-management-m2m-id-5678',
     orchestrationM2mClientId: 'orchestration-m2m-id-9999',
+    // add-notification-service task 8.2: the notifications M2M client id
+    // (audience — the product-order read is auth-only, D12).
+    notificationsM2mClientId: 'notifications-m2m-id-4321',
     // add-intake-routing-and-agreement task 7.1: the IntegrationHub ApiUrl
     // output (GALAXY_HUB_URL — the agreement client's hub /invoke seam).
     hubApiUrl: 'https://hub-api.example.com',

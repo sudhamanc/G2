@@ -100,10 +100,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the eight Cedar policies are created', () => {
+  test('the nine Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(8);
+    expect(Object.keys(policies)).toHaveLength(9);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -117,7 +117,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
-    expect(roleKeyed.length).toBe(6);
+    expect(roleKeyed.length).toBe(7);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -130,7 +130,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
       expect(name).toBe(`name/${id}`);
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
-    expect(actionStatements.length).toBe(6);
+    expect(actionStatements.length).toBe(7);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
@@ -525,7 +525,11 @@ describe('IdentityStack — Cedar reference schema (add-service-catalog 6.3, TM-
     };
     const action = schema.GalaxyIdentity.actions.readProjectData;
     expect(action).toBeDefined();
-    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    // add-notification-service task 8.2: principalTypes gains 'Client' — the
+    // notifications M2M client reads project-task/customerProject data (the
+    // deadline sweep), pinned by the Notifications stack's
+    // notificationsProjectRead named-Client permit (board m-1143).
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
     expect(action.appliesTo.resourceTypes).toEqual(['ProjectCollection', 'ProjectRecord']);
     for (const r of action.appliesTo.resourceTypes) {
       expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);

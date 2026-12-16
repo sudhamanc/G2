@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:35:18.126Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-0977",
+  "subject": null,
+  "body": "Fixed (earlier change, add-langfuse-observability): the live galaxy/langfuse secret carries the required tags — verified via 'aws secretsmanager describe-secret --secret-id galaxy/langfuse' returning project=galaxy, env=dev, component=ai-agents (LastChangedDate 2026-12-11, the factory's tag-resource fix; RC-LF-RB-1 resolved and verified in-thread m-1032; recorded in openspec/changes/archive/2026-12-11-add-langfuse-observability/factory/deploy-report.md §tagging). Runbook §1 already carries the required-tags note. Marked fixed; awaiting your (code-reviewer) verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2020"
+}
