@@ -3,6 +3,60 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-notification-service (2026-12-16)
+
+### Added
+
+- **notifications** (new capability — the shared event-driven notification
+  service; ADR-0026/0027/0028): a pure hub-event consumer + scheduled
+  deadline sweep turning **rules-as-data** into per-recipient in-app and
+  email notifications for internal users within the OM-NFR-14 propagation
+  bound (p95 ≤ 30 s).
+  - **TMF630-style API** (`/tmf-api/notificationManagement/v1`): rule
+    management (`notificationRule` list/create/read/patch — enable/disable is
+    a PATCH of `enabled`, rules are never deleted), the **owner-scoped** user
+    surface (`notification` list/get/unreadCount/mark-read — the recipient is
+    always the verified token subject; foreign ids are indistinguishable
+    404s) and the operations surface (`notificationDelivery` failed worklist
+    + **audited resend**, `notificationUnresolvedResolution`, on-demand
+    `deadlineSweep` trigger). Cedar fail closed (`manageNotificationRules`
+    admin / `operateNotifications` ops; VP outage → 503, never open); async
+    rule-command queue entry sharing the same handlers + idempotency + Cedar
+    decisions as REST.
+  - **Six seeded rules** (jeopardy, milestone-reached, PO-sent, task-due,
+    overdue, at-risk **disabled** until `add-four-date-model`), seeded
+    idempotently by a deploy-time CR; rule edits take effect on the next
+    event with **no deploy**.
+  - **Hub-event consumption** as three component-scoped TMF688 listeners
+    (product-ordering / orchestration / project-management) with the
+    **two-layer dedup** — a post-commit DynamoDB skip-cache marker (TM-2
+    ordering) over the authoritative DSQL unique key
+    `(source_event_id, recipient_user_id, channel)` — the TM-7
+    component-prefix check, the closed-task freshness leg, and the bounded
+    **stranded-pending recovery sender** on all three stranding paths.
+  - **Checkpointed deadline sweep** (hourly + on-demand + daily retention):
+    once per category per due date (UTC day boundary), checkpoints exempt
+    from age-based retention (TM-3); 180-day retention loops over
+    notifications / delivery attempts / unresolved records.
+  - **Email delivery** via the configured transport (`ses` execution-role or
+    `capture` simulator; fixed stack config — no SSRF surface), plain-text
+    only with CR/LF stripping (TM-5), bounded 3 in-invocation retries →
+    `failed` + last error → audited operations resend; delivery outcomes
+    mirror to the in-app sibling (`emailDelivery` summary).
+  - **Events:** consumes six existing types; announces
+    `NotificationCreateEvent` / `NotificationStateChangeEvent` through the
+    transactional outbox (never carrying email addresses — structural) plus
+    a best-effort per-user AppSync Events publish (fail-open, D7).
+  - **Scoped MCP tool mapping:** `list_my_notifications` → `GET
+    /notification` (structural scoping; gateway registration + eval cases
+    carry to roadmap #8/#13).
+- **simulators** (modified capability): the **email-capture simulator** —
+  records sent messages for tests/demos (`POST/GET /v1/emails`, API-key
+  authenticated, constant-time comparison, key only in Secrets Manager) with
+  an admin-protected control API (`/_sim/email/config` scenarios
+  `happy`/`reject-all`/`slow` + latency, `/_sim/email/reset`), mid-run
+  switchable.
+
 ## add-intake-routing-and-agreement (2026-12-13)
 
 ### Added

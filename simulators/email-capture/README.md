@@ -49,8 +49,45 @@ In-memory per warm environment (ephemeral run state — nobody else reads it;
 a cold start begins empty, so tests/demos reset first). The simulator
 publishes **no** hub events.
 
-## Full documentation
+## Configuration
 
-The component README (`services/notifications/README.md`) and the demo doc
-(`docs/demo/add-notification-service.md`) carry the full story (tech-writer,
-task 10.1).
+| Variable | Purpose |
+|---|---|
+| `SIM_API_KEY_SECRET_ARN` | the API-key secret to read (default `galaxy/dev/email-capture-simulator/api-key`; CDK-provisioned — the value is generated, stored in Secrets Manager only, never in code, the repo or logs, V-7). Read at run time, cached per warm environment (rotation picked up within the 5-minute cache TTL), compared in constant time, never logged or echoed. |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | the control API's Cognito JWT verification (platform standard) |
+
+No SSM parameters, no other secrets.
+
+## Run and test locally
+
+From the repo root (installs every workspace member + the dev tooling):
+
+```bash
+uv sync --all-packages
+```
+
+From this directory:
+
+```bash
+uv run pytest -q                          # unit tests (no AWS: fakes) — 22
+uv run ruff check . && uv run ruff format --check .
+uv run mypy --strict src
+```
+
+The contract suite (Schemathesis against
+`contracts/openapi/simulators/email-capture.yaml`, including the 401 on
+missing/wrong key on all three capture ops and the control-API auth) lives
+at the repo root:
+
+```bash
+uv run --with schemathesis pytest \
+  tests/contract/test_notifications_email_capture_contract.py -q
+```
+
+## Links
+
+- Contract: [`contracts/openapi/simulators/email-capture.yaml`](../../contracts/openapi/simulators/email-capture.yaml)
+- Consumer component (the `capture` transport): [`services/notifications/README.md`](../../services/notifications/README.md)
+- Spec: [`specs/notifications`](../../openspec/changes/add-notification-service/specs/notifications/spec.md)
+- Demo (the bounded-retries leg scripts `reject-all` → `happy` here): [`docs/demo/add-notification-service.md`](../../docs/demo/add-notification-service.md)
+- Deploy/teardown: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3q, §5)

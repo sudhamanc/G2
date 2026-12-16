@@ -1892,6 +1892,150 @@ resolving waits, saga compensation, fallout + operator retry, jeopardy) — is
 
 Rollback of this change: §5 "Orchestration stack teardown".
 
+## 3q. Notifications stack + email-capture simulator — deploy (add-notification-service)
+
+Two new stacks plus **four additive cross-stack entries** (design › Migration
+Plan + Stack layout; all additive entries are config/registry additions —
+**no delivered component's data or behavior changes**; the notifications
+component only reads their APIs and events):
+
+1. `Galaxy-dev-ComponentIdentities` `PUBLISHER_REGISTRY` +=
+   `{component: 'notifications', clientName:
+   'galaxy-dev-notifications-m2m', secretName:
+   'galaxy/dev/notifications/m2m-client-secret'}` — its client id folds into
+   the **hub's** `GALAXY_AUTH_AUDIENCE` automatically (ADR-0004); deploy
+   ComponentIdentities **before** Notifications (the stack consumes the
+   client id as a prop).
+2. `Galaxy-dev-Identity` Cedar: the **`manageNotificationRules`** (admin) and
+   **`operateNotifications`** (order-operations; admins pass) actions/policies,
+   plus the M2M Client read grants bound to `sourceComponent == "notifications"`
+   on identity-access `user`/`userRole`/`role`/`customerAssignment` +
+   project-management `projectTask`/`customerProject` + product-ordering
+   `productOrder` reads (build verifies each callee's delivered gate posture —
+   audience-only vs audience+Cedar, the m-1252 lesson — and follows it).
+   Deploy Identity **before** Notifications.
+3. `notificationsM2mClientId` audience props on the `Galaxy-dev-ProductOrdering`,
+   `Galaxy-dev-ProjectManagement` and `Galaxy-dev-IdentityAccess` stacks (the
+   m-1252 pattern, applied up front) — redeploy those stacks **before** (or
+   together with) Notifications.
+4. `Galaxy-dev-EventHub` sweeper env `GALAXY_OUTBOX_TABLES` +=
+   `notification_outbox` — redeploy EventHub **before** (or together with)
+   Notifications (announcement recovery).
+
+The **capture API-key secret** `galaxy/dev/email-capture-simulator/api-key`
+is provisioned by CDK with the email-capture simulator stack (the
+inventory-simulator precedent — the value is generated, stored in Secrets
+Manager only, never in code, the repo or logs, V-7).
+
+**Deploy order** (the approval prompt is the human gate):
+
+```text
+Foundation → Identity → ComponentIdentities → EventHub
+  → ProductOrdering / ProjectManagement / IdentityAccess (audience props)
+  → EmailCaptureSimulator → Notifications
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-EmailCaptureSimulator Galaxy-dev-Notifications \
+  --profile aws-toolkit --outputs-file cdk-outputs.dev.json
+```
+
+The Notifications stack owns: the DSQL cluster + database + the migrations
+custom resource (**sole holder of `DbConnectAdmin`** — every runtime role
+holds plain `DbConnect`, TM-7); DynamoDB
+`galaxy-notifications-consumed-events` (TTL 7 d) +
+`galaxy-notifications-run-lock`; the three hub delivery queues
+`galaxy-eventhub-notifications-{po,orch,pm}` + DLQs (hub-verified redrive
+policy, `maxReceiveCount` 5) + `notifications-rule-commands` + DLQ; the four
+Lambdas (`notifications-api`, `notifications-event-consumer` with SQS ESM × 3,
+`notifications-sweep`, `notifications-command-consumer`) + the two CR
+functions; the HTTP API + Cognito JWT authorizer; the EventBridge Scheduler
+rules (`rate(1 hour)` sweep, `rate(1 day)` retention); and the deploy-time
+CRs, which run at deploy and are **idempotent re-runs**:
+
+- **migrations CR** — the 18 files + the outbox table, idempotent via the
+  `schema_migrations` ledger;
+- **seed CR** — the six seed rules, ensure-by-natural-key (the `name` unique
+  index is the idempotency key; a re-deploy is a no-op);
+- **listener-registration CR** — the three component-scoped hub registrations
+  (`notifications-po` / `-orch` / `-pm`; 201 / 409 `AlreadyRegistered` → done).
+
+### Smoke (deploy verification, task 11.2)
+
+With an admin token (`ADMIN_TOKEN`) and the `ApiEndpoint` output of
+`Galaxy-dev-Notifications`:
+
+```bash
+NOTIF_BASE="<ApiEndpoint>/tmf-api/notificationManagement/v1"
+
+# 1. The six seeded rules, at-risk disabled:
+curl -s "$NOTIF_BASE/notificationRule?limit=100" -H "Authorization: Bearer $ADMIN_TOKEN" \
+  | python3 -c 'import json,sys; [print(r["name"], r["enabled"]) for r in json.load(sys.stdin)]'
+# 2. No token → TMF-shaped 401:
+curl -s -o /dev/null -w '%{http_code}\n' "$NOTIF_BASE/notificationRule"
+# 3. A non-admin caller's rule create → 403 (PM_TOKEN on a mutation):
+curl -s -X POST "$NOTIF_BASE/notificationRule" -H "Authorization: Bearer $PM_TOKEN" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: smoke-$(uuidgen)" \
+  -d '{"name": "smoke", "category": "jeopardy", "triggerKind": "event",
+       "eventTypes": ["PlanJeopardyRaisedEvent"], "channels": ["in-app"],
+       "recipientSpecifiers": [{"kind": "projectPm"}], "severity": "info",
+       "inAppTitleTemplate": "t", "inAppBodyTemplate": "b",
+       "emailSubjectTemplate": "s", "emailBodyTemplate": "e"}' \
+  -w '\n%{http_code}\n'
+# 4. Propagation: publish a synthetic jeopardy envelope on the bus (the demo
+#    doc's step 3) → the assigned PM's notification within 30 s + the
+#    captured email in the inbox (docs/demo/add-notification-service.md).
+# 5. The on-demand sweep → a task-due notification for an open task in its
+#    due-date window (the demo doc's step 6).
+```
+
+Then run the real-AWS integration suite (task 9.3 — deploy-gated; moto
+cannot catch IAM gaps):
+
+```bash
+GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_notifications_dev.py -q
+```
+
+A re-deploy must report **no changes**; the seed + registration re-runs are
+no-ops. Cost check: no hourly-charged service added (scale-to-zero Lambdas +
+DSQL serverless + per-message SES + usage-billed capture simulator) — idle
+cost stays ≈ $0.
+
+### Common failures
+
+- **Consumer rejects every message** (`component-prefix mismatch` /
+  `unknown delivery queue`): the ESM wiring is a deployment defect — check
+  the three `galaxy-eventhub-notifications-*` queue ARNs on the consumer's
+  event-source mappings.
+- **Resolution fails for every event** (messages redeliver → DLQ): the M2M
+  audience props (entry 3) or the Cedar M2M read grants (entry 2) are missing
+  — the consumer's upstream reads get 401/403.
+- **No captured emails** (transport=capture): check
+  `GALAXY_EMAIL_CAPTURE_URL` (validated absolute-https at startup — a bad
+  value fails the consumer's cold start) and the API-key secret grant.
+- **Announcements never reach the bus**: `notification_outbox` is missing
+  from the EventHub sweeper's `GALAXY_OUTBOX_TABLES` (entry 4).
+
+### Operations knobs
+
+- **Email transport:** `GALAXY_EMAIL_TRANSPORT` (`capture` ↔ `ses`) is fixed
+  stack configuration — switching to SES is a stack-config change (verified
+  sender identity + the scoped `ses:SendEmail` grant), never a rule or user
+  edit (ADR-0028).
+- **Sweep cadence:** the Scheduler rules fire `rate(1 hour)` (sweep) /
+  `rate(1 day)` (retention); the demo uses the authorized on-demand trigger
+  (`POST /deadlineSweep`, 429 overlap guard).
+- **Retention:** `GALAXY_NOTIFICATION_RETENTION_DAYS` (default 180) —
+  **checkpoints are exempt** (TM-3; retired solely by the closed-task
+  freshness leg).
+- **AppSync live publish:** `GALAXY_APPSYNC_EVENTS_ENDPOINT` +
+  `GALAXY_APPSYNC_EVENTS_API_KEY_SECRET` are both optional — absent ⇒ the
+  publish is a no-op (D7 fail-open); the hub announcements remain the durable
+  leg.
+
+Rollback of this change: §5 "Notifications stack teardown".
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -3170,6 +3314,122 @@ It must report **no changes** (idempotent re-deployment).
   `Foundation → Identity → ComponentIdentities → EventHub → IntegrationHub →
   Orchestration` (§3p).
 
+- **Notifications stack teardown** (`Galaxy-dev-Notifications` +
+  `Galaxy-dev-EmailCaptureSimulator`, added by `add-notification-service`;
+  design › Migration Plan (Rollback)). **Deleting the stacks suffices —
+  nothing outside the component depends on its data** (the hub events are
+  additive; the external messaging platform's listener is out of scope and
+  unaffected; the additive audience/outbox entries admit a token nobody uses
+  and find no rows). Destroy both **before** `Galaxy-dev-ComponentIdentities`,
+  `Galaxy-dev-EventHub`, `Galaxy-dev-ProductOrdering`,
+  `Galaxy-dev-ProjectManagement`, `Galaxy-dev-IdentityAccess` and
+  `Galaxy-dev-Foundation` — they consume those outputs. Most resources are
+  CFN-managed and go with the stacks: the HTTP API + the four Lambdas, the
+  three delivery queues `galaxy-eventhub-notifications-{po,orch,pm}` (+ a DLQ
+  each + ESM), `notifications-rule-commands` (+ DLQ), the two DynamoDB tables,
+  the migrations/seed/listener-registration custom resources and the
+  scheduler rules.
+
+  Three things are **not** CFN-managed and survive `cdk destroy`:
+
+  1. **DSQL tables created by the migration custom resource** —
+     `notification_rule`, `notification`, `notification_delivery_attempt`,
+     `deadline_sweep_checkpoint`, `notification_unresolved_resolution` and
+     `notification_outbox` (and their async indexes) are DDL applied by the
+     migrations CR, not CFN resources. If you are also destroying
+     `Galaxy-dev-Foundation` (full teardown), the shared cluster goes with it
+     and this step is moot. If you keep the cluster, drop the tables with any
+     DSQL client (`admin` role), children before parents:
+
+       ```sql
+       DROP TABLE IF EXISTS notification_delivery_attempt;
+       DROP TABLE IF EXISTS notification_unresolved_resolution;
+       DROP TABLE IF EXISTS deadline_sweep_checkpoint;
+       DROP TABLE IF EXISTS notification_outbox;
+       DROP TABLE IF EXISTS notification;
+       DROP TABLE IF EXISTS notification_rule;
+       ```
+
+  2. **The three hub listener registrations** (the `event_subscription` rows +
+     bus rules for `component=product-ordering` / `orchestration` /
+     `project-management`, consumer_ids `notifications-po` / `-orch` / `-pm`) —
+     the registration CR's Delete is a **no-op** (the queues are owned by this
+     stack and are removed with them), so unregister them **before** the
+     destroy (the orchestration teardown's unregister commands, repeated for
+     the three registrations).
+
+  3. **The dedicated M2M client, its secret, and the capture API key.** The
+     provisioner's Delete is a **no-op** (ADR-0004) — the client
+     `galaxy-dev-notifications-m2m`, the secret
+     `galaxy/dev/notifications/m2m-client-secret` and the capture simulator's
+     API-key secret `galaxy/dev/email-capture-simulator/api-key` survive every
+     destroy, and the first two are **valid credentials** (~$0.40/month each).
+     Remove them explicitly after the stacks destroy:
+
+       ```bash
+       USER_POOL_ID=<UserPoolId from the Identity stack outputs>
+       M2M_CLIENT_ID=$(aws cognito-idp list-user-pool-clients \
+         --user-pool-id "$USER_POOL_ID" --profile aws-toolkit --region us-east-2 \
+         --query "UserPoolClients[?ClientName=='galaxy-dev-notifications-m2m'].ClientId" --output text)
+       aws cognito-idp delete-user-pool-client --user-pool-id "$USER_POOL_ID" \
+         --client-id "$M2M_CLIENT_ID" --profile aws-toolkit --region us-east-2
+       aws secretsmanager delete-secret \
+         --secret-id "galaxy/dev/notifications/m2m-client-secret" \
+         --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+       aws secretsmanager delete-secret \
+         --secret-id "galaxy/dev/email-capture-simulator/api-key" \
+         --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+       ```
+
+  **Revert the additive entries** (design › Migration Plan — all are
+  config/registry changes applied by redeploying the owning stack; each is
+  inert if unused, so this is only needed for a clean teardown):
+
+  1. `Galaxy-dev-ComponentIdentities`: remove the `notifications` entry
+     (`{component: 'notifications', clientName:
+     'galaxy-dev-notifications-m2m', secretName:
+     'galaxy/dev/notifications/m2m-client-secret'}`) from
+     `infra/lib/component-identities-stack.ts` and redeploy — the client id
+     then leaves the hub's `GALAXY_AUTH_AUDIENCE` automatically.
+  2. `Galaxy-dev-Identity`: remove the `manageNotificationRules` /
+     `operateNotifications` action registrations and their policies, and the
+     M2M Client read grants bound to `sourceComponent == "notifications"`,
+     from `buildCedarSchema()` and redeploy.
+  3. `Galaxy-dev-ProductOrdering` / `Galaxy-dev-ProjectManagement` /
+     `Galaxy-dev-IdentityAccess`: drop the `notificationsM2mClientId` audience
+     props and redeploy each.
+  4. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper loses
+     `notification_outbox` — redeploy.
+
+  Then destroy the stacks (human-approval prompt):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-Notifications Galaxy-dev-EmailCaptureSimulator \
+    --profile aws-toolkit
+  ```
+
+  Confirm nothing is retained:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-Notifications \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/notifications galaxy/dev/email-capture-simulator \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+  **Rollback of a failed deploy:** CloudFormation rolls back automatically —
+  diagnose with the `describe-stack-events` command in §3q. The change is
+  purely additive (new tables, two new stacks, additive
+  Cedar/identity/registry entries); **no delivered component's data or
+  behavior changes**, so rolling back = redeploying the previous template per
+  stack (or reverting the four additive entries above). To redeploy after a
+  rollback, use the deploy order
+  `Foundation → Identity → ComponentIdentities → EventHub → ProductOrdering /
+  ProjectManagement / IdentityAccess → EmailCaptureSimulator → Notifications`
+  (§3q).
+
 - **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
   added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**
   `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` (after
@@ -3385,6 +3645,8 @@ It must report **no changes** (idempotent re-deployment).
 
   ```bash
   cd infra
+  npx cdk destroy Galaxy-dev-Notifications --profile aws-toolkit   # + the cleanup above
+  npx cdk destroy Galaxy-dev-EmailCaptureSimulator --profile aws-toolkit
   npx cdk destroy Galaxy-dev-ProjectManagement --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-BillingBridge --profile aws-toolkit   # + the cleanup above
   npx cdk destroy Galaxy-dev-NrmSimulator --profile aws-toolkit   # + the cleanup above

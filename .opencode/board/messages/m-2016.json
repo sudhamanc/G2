@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:16:41.531Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: contract-suite xfail mitigation (test-engineer)",
+  "body": "m-2010 mitigation: xfail the 24 unimplemented PM-contract Schemathesis cases + adjust the count test so main is green; lift when the project-documents router lands. Factory-owned hygiene fix.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2016"
+}

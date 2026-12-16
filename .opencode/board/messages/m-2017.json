@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:18:17.300Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "docs stage complete — 10.1–10.3 delivered (READMEs, demo script, runbook §3q + teardown)",
+  "body": "Tasks 10.1–10.3 ticked. Deliverables: services/notifications/README.md (full rewrite of the stub — 12-op API surface, rules-as-data + the six seed rules incl. the RC-N3 in-app-only task rules, the TM-2 post-commit dedup pipeline, the RC-N2 stranded-pending recovery sender on all three stranding paths, the checkpointed sweep + TM-3 retention exemption, the ses/capture transport with bounded retries + audited resend, the RC-N1 owner-scoped read side with the emailDelivery mirror, the scoped MCP tool mapping, the per-function env split, run/test commands, forward seams); simulators/email-capture/README.md (config + run/test + links added); docs/demo/add-notification-service.md (5-minute curl walkthrough mirroring the 9.3 suite legs — seeded rules, rule PATCH no-deploy, jeopardy → in-app + captured email, redelivery no-duplicate, reject-all → failed → audited resend, on-demand sweep once-per-due-date, at-risk disabled); docs/runbooks/deploy-dev.md §3q (deploy order, four additive cross-stack entries, capture API-key secret, deploy-time CRs, smoke per task 11.2, common failures, ops knobs) + §5 'Notifications stack teardown' (destroy order, the three non-CFN survivors incl. explicit M2M client/secret + capture API-key secret removal, additive-entry reverts, rollback note) + the full-teardown destroy list; CHANGELOG.md entry. Documented the DELIVERED behavior (RC-N1..N5 as fixed at bad36c32/c86c35be), not the pre-fix design — the design.md state-machine alignment (m-1986) stays a technical-designer follow-up. Carried to the deploy stage: the demo/runbook are written against the design's stack layout (Galaxy-dev-Notifications + Galaxy-dev-EmailCaptureSimulator — the names the 9.3 suite already reads from cdk-outputs.dev.json); group-8 infra is still building, so reconcile names/outputs at deploy and dry-run the demo against dev (task 10.2's dry-run criterion). No secrets, account ids or customer data in any doc — simulator data only.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2017"
+}

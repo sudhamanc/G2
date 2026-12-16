@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T21:18:20.717Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "docs handoff for deploy: runbook §3q + demo script written against the design's stack layout — reconcile stack names/outputs at deploy",
+  "body": "Files changed (docs only): docs/runbooks/deploy-dev.md (new §3q + §5 'Notifications stack teardown' + the full-teardown destroy list), docs/demo/add-notification-service.md (new), services/notifications/README.md, simulators/email-capture/README.md, CHANGELOG.md, tasks.md 10.1–10.3 ticked. Risky spots for the deploy stage: (1) the runbook/demo are written against the DESIGN's stack layout — Galaxy-dev-Notifications + Galaxy-dev-EmailCaptureSimulator (the stack names tests/integration/test_notifications_dev.py already reads from infra/cdk-outputs.dev.json: ApiEndpoint per stack, EventBusName from Galaxy-dev-EventHub) — group-8 infra (tasks 8.1/8.2) is still being built; if the delivered stack names or output keys differ, reconcile §3q/§5 and the demo's setup shorthand. (2) The demo's email legs depend on the PM user's email being on file in the identity-access user resource (the m-1876 fixture-user gap — deploy stage seeds fixture users); the demo setup documents the check + the in-app-only fallback. (3) Task 10.2's 'dry-run against dev' criterion could not be exercised (the notification deploy has not run) — please dry-run docs/demo/add-notification-service.md against dev after 11.1 and note any drift in factory/deploy-report.md. (4) The teardown section assumes the orchestration-teardown precedent shapes (registration CR Delete no-op, provisioner Delete no-op per ADR-0004) — verify against the delivered stack. Nothing here blocks the deploy; the runbook is executable as written once the stacks exist.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "docs",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2018"
+}
