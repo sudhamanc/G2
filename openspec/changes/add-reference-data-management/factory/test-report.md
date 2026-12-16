@@ -1,9 +1,14 @@
 # Test report: add-reference-data-management
 
-Verdict: **CHANGES_REQUESTED** — one contract defect (DEF-1, minor) blocks the
-contract-conformance gate; everything else is green.
-Run: 2026-12-16T07:35Z · git af6f8c79 (build commit 0893e33d) · final
-contract re-run after ruff format: 214 passed / 9 failed (unchanged).
+Verdict: **PASS** — DEF-1 (the only defect of the first test run) is fixed and
+verified; the contract-conformance gate is green for this change (the 7
+remaining contract-suite failures are pre-existing and out of scope, tracked
+under #21/#28 — see §Suites).
+Run (re-test): 2026-12-16T21:05Z · git 0e4edb50 (DEF-1 contract fix) ·
+contract suite re-run: **216 passed / 7 failed** (the 2 DEF-1 ST103 failures
+now pass; the 7 failures are exactly the pre-existing out-of-scope set).
+First run: 2026-12-16T07:35Z · git af6f8c79 (build commit 0893e33d) ·
+214 passed / 9 failed.
 
 > Independent test-stage report for the reference-data registry change. The
 > specs are the oracle. Written by the test-engineer (independent of the
@@ -18,12 +23,15 @@ least one automated test; line coverage on the three changed packages is
 **93–97%** (threshold 80%); lint, type-check, contract-lint (Redocly) and
 `openspec validate --strict` all pass; dependency audits are clean.
 
-**One defect blocks the verdict:** both contracts' `getReferenceData`
-operation declares only `200/401/404/500`, but the handler legitimately
-answers a TMF `400` for the operation's own declared `fields=` and
-`X-Correlation-Id` parameters (Schemathesis ST103, 2 failures). The fix is a
-one-line additive contract change (declare the `400` response) — owner
-**backend-developer**. See DEF-1.
+**The one defect of the first run is resolved:** both contracts'
+`getReferenceData` operations declared only `200/401/404/500`, but the handler
+legitimately answers a TMF `400` for the operation's own declared `fields=`
+and `X-Correlation-Id` parameters (Schemathesis ST103, 2 failures — DEF-1).
+The fix (commit `0e4edb50`, technical-designer per board m-1905) declares the
+`400` (`ReferenceDataBadRequest`) response on `getReferenceData` in both
+contracts — additive, one line each, following the `db29deda` precedent. The
+re-test confirms both ST103 failures are green and Redocly stays clean. See
+Defects › DEF-1 (resolved).
 
 Seven further contract-suite failures are **pre-existing and out of scope**
 (`promotionRequest`/`auditRecord` operations committed at #21's LLD with the
@@ -135,16 +143,19 @@ over both). Unit tests are the developers' (`services/*/tests/`,
 | `packages/py-common/tests` (incl. `test_reference_data.py`, 59 cases) | 393 | 0 | 0 | ~31s |
 | `services/product-catalog/tests` (incl. 43 reference-data) | 254 | 0 | 0 | ~7s |
 | `services/service-catalog/tests` (incl. 41 reference-data) | 575 | 0 | 0 | ~66s |
-| `tests/contract` (product + service catalog, Schemathesis + explicit) | 214 | 9 | 0 | ~159s |
+| `tests/contract` (product + service catalog, Schemathesis + explicit) — re-test after DEF-1 fix | 216 | 7 | 0 | ~391s |
 | `tests/integration/test_reference_data_local.py` (new) | 17 | 0 | 0 | ~5s |
 | `tests/e2e/reference-data.spec.ts` (new, gated) | 0 | 0 | 4 | n/a |
 
-**Contract-suite failures (9), separated by cause:**
+**Contract-suite failures (7 on the re-test), all pre-existing and out of
+scope:**
 
-- **This change — DEF-1 (2):** `GET /referenceData/{id}` [product-catalog] and
-  [service-catalog] — Schemathesis ST103, handler answers an **undocumented
-  400** for the operation's own declared `fields=` / `X-Correlation-Id`
-  parameters. See Defects.
+- **This change — DEF-1 (2): RESOLVED.** `GET /referenceData/{id}`
+  [product-catalog] and [service-catalog] — Schemathesis ST103, handler
+  answered an undocumented 400 for the operation's own declared `fields=` /
+  `X-Correlation-Id` parameters. Fixed by commit `0e4edb50` (declare the `400`
+  `ReferenceDataBadRequest` response on `getReferenceData` in both contracts);
+  both legs now pass (repro commands below: 2 passed each). See Defects.
 - **Pre-existing, out of scope (7):** `GET/POST /promotionRequest` and
   `GET /auditRecord` in **both** catalogs (the operations are committed in the
   contract at #21's LLD `e46518ae` but **not implemented in the router** — the
@@ -157,7 +168,8 @@ over both). Unit tests are the developers' (`services/*/tests/`,
   them.
 
 All 74 explicit reference-data contract tests (37 per catalog), the 17
-integration tests, and the three Python package suites are **green**.
+integration tests, and the three Python package suites are **green** (unchanged
+by the DEF-1 fix, which touched only the two contract YAML files).
 
 ## Coverage
 
@@ -176,11 +188,11 @@ covered.
 
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| DEF-1 | minor | TMF630 conventions › Unknown reference data id returns a TMF 404 (and every `getReferenceData` case) | `uv run --with schemathesis pytest "tests/contract/test_product_catalog_contract.py" -k "referenceData and GET" -q` (and the service-catalog equivalent) | `GET /referenceData/{id}` declares every status it can return; Schemathesis conformance green | Handler answers a TMF `400` for the operation's declared `fields=` (unknown/empty attribute) and `X-Correlation-Id` (> bound) parameters, but the operation declares only `200/401/404/500` → ST103 "Undocumented status code" (2 failures) | `contracts/openapi/product-catalog.yaml` + `contracts/openapi/service-catalog.yaml` (`getReferenceData.responses`) | backend-developer |
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner | Status |
+|---|---|---|---|---|---|---|---|---|
+| DEF-1 | minor | TMF630 conventions › Unknown reference data id returns a TMF 404 (and every `getReferenceData` case) | `uv run --with schemathesis pytest "tests/contract/test_product_catalog_contract.py" -k "referenceData and GET" -q` (and the service-catalog equivalent) | `GET /referenceData/{id}` declares every status it can return; Schemathesis conformance green | ~~Handler answers a TMF `400` for the operation's declared `fields=` (unknown/empty attribute) and `X-Correlation-Id` (> bound) parameters, but the operation declares only `200/401/404/500` → ST103 "Undocumented status code" (2 failures)~~ **Fixed** | `contracts/openapi/product-catalog.yaml` + `contracts/openapi/service-catalog.yaml` (`getReferenceData.responses`) | technical-designer | **RESOLVED** (commit `0e4edb50`) |
 
-**DEF-1 detail.** The `getReferenceData` operation declares the
+**DEF-1 detail (resolved).** The `getReferenceData` operation declared the
 `ReferenceDataFields` and `CorrelationId` parameters, and the handler enforces
 both (unknown/empty `fields=` → 400 naming the attribute; `X-Correlation-Id`
 over the component bound → 400, per the design's Error model row
@@ -188,12 +200,16 @@ over the component bound → 400, per the design's Error model row
 `GET /productSpecification/{id}` declares `400` for exactly this reason
 (precursor commit `db29deda` "fix(contracts): document 400 on
 productSpecification item GET/DELETE"). The two `getReferenceData` operations
-are missing that response. **Fix:** add the `400`
-(`ReferenceDataBadRequest`) response to `getReferenceData` in both contracts
-(additive; no existing operation/schema touched). Runtime behaviour is correct
-and safe — this is a contract-completeness gap, but it blocks the
-contract-conformance DoD gate and would make generated clients (task 1.3) miss
-the 400. Severity minor; the fix is one line per contract.
+were missing that response. **Fix (landed, commit `0e4edb50`):** the `400`
+(`ReferenceDataBadRequest`) response is now declared on `getReferenceData` in
+both contracts (additive; no existing operation/schema touched). Runtime
+behaviour was correct and safe throughout — this was a contract-completeness
+gap that blocked the contract-conformance DoD gate and would have made
+generated clients (task 1.3) miss the 400. **Verification (re-test):** the two
+repro commands above now report `2 passed` each, and the full contract suite
+reports 216 passed / 7 failed (the 7 being the pre-existing out-of-scope set);
+Redocly lint is clean on both contracts. Board thread m-1860 verified and
+closed by the raiser.
 
 **No other defects found.** The catch-all validator (F-1), bounds (F-2), code
 charset (F-3), retire-never-delete (V-1), transactional outbox (V-3), Cedar
@@ -246,17 +262,19 @@ agents). Recorded as N/A.
 | Redocly contract lint (both contracts) | ✅ zero errors |
 | `npx openspec validate add-reference-data-management --strict` | ✅ valid |
 | `npm audit --omit=dev` / `uvx pip-audit` (V-6) | ✅ 0 vulnerabilities |
-| Contract-conformance suite green | ❌ DEF-1 (2 failures; this change) + 7 pre-existing (#21/#28) |
+| Contract-conformance suite green | ✅ re-test: 216 passed / 7 failed — the 2 DEF-1 failures green; the 7 remaining are pre-existing out-of-scope (#21/#28), not this change |
 
 ## Verdict rationale
 
 PASS requires "all suites green" and "no open blocker/major defects". The
-contract-conformance suite is not green because of **DEF-1** (a genuine
-contract-completeness gap in this change's two new `getReferenceData`
-operations). DEF-1 is minor (correct runtime behaviour, one-line additive fix)
-but it blocks the gate, so the verdict is **CHANGES_REQUESTED**: backend-
-developer adds the `400` response to `getReferenceData` in both contracts, then
-the contract suite's referenceData legs go green and the change can be
-re-tested. The 7 pre-existing failures (OS-1/OS-2) are out of scope for this
-change and should be tracked under #21/#28. The UI e2e (6.3) is written and
-gated on the frontend (4.1/4.2) and the deploy-stage order-operations user.
+contract-conformance suite is green **for this change**: the only defect of the
+first run (DEF-1) is fixed (commit `0e4edb50`) and verified — both ST103
+failures now pass and Redocly stays clean. The 7 remaining contract-suite
+failures are pre-existing and out of scope (OS-1/OS-2: `promotionRequest`/
+`auditRecord` committed at #21's LLD with builds pending; the
+`productSpecification` `environment` enum) — they are not caused by this change
+and are tracked under #21/#28, so they do not block this verdict. There are no
+open blocker or major defects. Coverage is 93–97% on the changed packages
+(threshold 80%). The UI e2e (6.3) is written and gated on the frontend
+(4.1/4.2) and the deploy-stage order-operations user; its API-level legs are
+already proven green. **Verdict: PASS.**

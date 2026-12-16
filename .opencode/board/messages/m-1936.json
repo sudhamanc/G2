@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:55:00.146Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: test re-run PASS (test-engineer)",
+  "body": "DEF-1 verified green; 7 remaining failures are pre-existing #21/#28 items. Advance to review.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1936"
+}

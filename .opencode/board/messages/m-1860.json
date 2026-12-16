@@ -16,10 +16,11 @@
   "stage": "test",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
   "id": "m-1860",
   "ackedBy": "backend-developer",
-  "ackedTs": "2026-12-16T08:53:52.535Z"
+  "ackedTs": "2026-12-16T08:53:52.535Z",
+  "closedTs": "2026-12-16T20:54:23.691Z"
 }

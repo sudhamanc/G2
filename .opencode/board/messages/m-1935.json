@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:54:27.859Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management re-test PASS — DEF-1 verified fixed, contract gate green",
+  "body": "Re-test of the 6.1 contract verification after the DEF-1 fix (commit 0e4edb50, technical-designer per m-1905). Results: contract suite 216 passed / 7 failed — both ST103 getReferenceData failures green (repro commands: 2 passed each); the 7 remaining failures are exactly the pre-existing out-of-scope set (promotionRequest/auditRecord x2 catalogs + productSpecification environment enum, #21/#28). Redocly lint clean on both contracts; npx openspec validate add-reference-data-management --strict valid. Verdict: PASS — test-report.md updated (DEF-1 resolved, no open defects). m-1860 verified and closed by the raiser. UI e2e (6.3) unchanged: written but gated on apps/studio.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1935"
+}
