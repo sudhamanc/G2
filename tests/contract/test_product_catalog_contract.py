@@ -950,3 +950,715 @@ def test_product_catalog__fields__projection_and_unknown_attribute_400() -> None
     refused = call("GET", f"{COLLECTION}?fields=bogusAttribute")
     _assert_tmf_error(refused, 400)
     assert "bogusAttribute" in refused.body["message"]
+
+
+# ===========================================================================
+# Reference data (add-reference-data-management) — the pinned deterministic
+# cases from design › Test design hooks and the threat-model verification
+# items (V-1/V-2/V-3, F-1/F-2/F-3). Each maps to a spec-delta scenario of
+# product-catalog › the ten reference-data requirements (see
+# factory/test-report.md traceability).
+# ===========================================================================
+
+RD = f"{BASE}/referenceData"
+
+
+def _rd(id_: str) -> str:
+    return f"{RD}/{id_}"
+
+
+def _create_rd(
+    code: str = "ACME-FIBER",
+    type_: str = "vendor",
+    name: str = "Acme Fiber Co",
+    key: str | None = None,
+    **extra: object,
+):
+    """A create call with a per-test idempotency key (the contract requires one)."""
+    body: dict[str, object] = {"type": type_, "code": code, "name": name, **extra}
+    return call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": key or f"key-rd-{type_}-{code}"},
+        json_body=body,
+    )
+
+
+def _rd_count() -> int:
+    result = call("GET", RD)
+    assert result.status == 200
+    return int(result.headers["x-total-count"])
+
+
+def _outbox_rows() -> list[dict]:
+    return dsql().tables.get("product_catalog_outbox", [])
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data entries follow TMF630 conventions
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__create_and_retrieve__201_location_and_read_back() -> (
+    None
+):
+    """Scenario: Create and retrieve a reference data entry."""
+    created = _create_rd()
+    assert created.status == 201, created.body
+    assert created.headers.get("location", "").endswith(created.body["id"])
+    body = created.body
+    assert body["id"] and body["href"] and body["@type"] == "ReferenceData"
+    assert body["type"] == "vendor" and body["code"] == "ACME-FIBER"
+    assert body["status"] == "active", "status omitted on create → starts active"
+    read_back = call("GET", _rd(body["id"]))
+    assert read_back.status == 200
+    assert read_back.body["id"] == body["id"]
+    assert read_back.body["code"] == "ACME-FIBER"
+
+
+def test_product_catalog__reference_data__collection_filterable_by_type_and_status() -> (
+    None
+):
+    """Scenario: Collection is filterable by type and status."""
+    _create_rd(type_="vendor", code="ACME-FIBER", name="Acme Fiber Co")
+    _create_rd(type_="accessProvider", code="FIBRA-LINK", name="Fibra Link")
+    retired = _create_rd(
+        type_="reasonCode", code="SITE_ACCESS_DENIED", name="Site access denied"
+    )
+    assert retired.status == 201
+    patch = call(
+        "PATCH",
+        _rd(retired.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert patch.status == 200
+
+    vendors = call("GET", f"{RD}?type=vendor")
+    assert vendors.status == 200
+    assert vendors.body, "the vendor entry is returned"
+    assert all(item["type"] == "vendor" for item in vendors.body)
+    assert vendors.headers["x-total-count"] == "1", (
+        "X-Total-Count is the FILTERED total"
+    )
+
+    retired_view = call("GET", f"{RD}?status=retired")
+    assert retired_view.status == 200
+    assert [item["code"] for item in retired_view.body] == ["SITE_ACCESS_DENIED"]
+
+    combined = call("GET", f"{RD}?type=reasonCode&status=active")
+    assert combined.status == 200
+    assert combined.body == [], "AND-combined filters exclude the retired reason code"
+
+
+def test_product_catalog__reference_data__unknown_id_returns_tmf_404() -> None:
+    """Scenario: Unknown reference data id returns a TMF 404."""
+    _assert_tmf_error(call("GET", _rd("rd-does-not-exist")), 404)
+    # A malformed (non-UUID) id is also a 404 — no information leak (I-2).
+    _assert_tmf_error(call("GET", _rd("not-a-uuid")), 404)
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data entry shape and patchable fields
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__attributes_stored_and_readable() -> None:
+    """Scenario: Attributes are stored and readable (value shapes preserved)."""
+    created = _create_rd(attributes={"country": "US", "tier": 2})
+    assert created.status == 201
+    read_back = call("GET", _rd(created.body["id"]))
+    assert read_back.status == 200
+    assert read_back.body["attributes"] == {"country": "US", "tier": 2}
+    assert isinstance(read_back.body["attributes"]["tier"], int), (
+        "integer stays integer"
+    )
+    assert isinstance(read_back.body["attributes"]["country"], str)
+
+
+def test_product_catalog__reference_data__patching_code_or_type_refused() -> None:
+    """Scenario: Patching code or type is refused (400, stored value unchanged)."""
+    created = _create_rd()
+    assert created.status == 201
+    for key, value in (("code", "ACME2"), ("type", "accessProvider")):
+        refused = call(
+            "PATCH",
+            _rd(created.body["id"]),
+            json_body={key: value},
+            content_type="application/merge-patch+json",
+        )
+        _assert_tmf_error(refused, 400)
+        assert key in refused.body["message"], "the 400 names the immutable key"
+    stored = call("GET", _rd(created.body["id"])).body
+    assert stored["code"] == "ACME-FIBER" and stored["type"] == "vendor"
+
+
+def test_product_catalog__reference_data__create_with_status_or_id_rejected_400() -> (
+    None
+):
+    """Mass assignment (T-2): a create carrying status/id/href is a 400 naming the key."""
+    for key in ("status", "id", "href", "createdAt"):
+        refused = _create_rd(**{key: "active" if key == "status" else "smuggled"})
+        _assert_tmf_error(refused, 400)
+        assert key in refused.body["message"], f"the 400 names '{key}'"
+    assert _rd_count() == 0, "nothing is stored"
+
+
+def test_product_catalog__reference_data__patch_null_value_400() -> None:
+    """An explicit null patch value is a 400 naming the key (no partial-delete)."""
+    created = _create_rd()
+    assert created.status == 201
+    refused = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"description": None},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert "description" in refused.body["message"]
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data types are fixed and validated
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__unknown_type_rejected() -> None:
+    """Scenario: Unknown type is rejected (400 naming carrierPigeon, nothing stored)."""
+    refused = _create_rd(type_="carrierPigeon", code="ACME-FIBER", name="Acme Fiber Co")
+    _assert_tmf_error(refused, 400)
+    assert "carrierPigeon" in refused.body["message"]
+    assert _rd_count() == 0
+
+
+def test_product_catalog__reference_data__missing_type_rejected() -> None:
+    """Scenario: Missing type is rejected (400, nothing stored)."""
+    refused = call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": "key-rd-no-type"},
+        json_body={"code": "ACME-FIBER", "name": "Acme Fiber Co"},
+    )
+    _assert_tmf_error(refused, 400)
+    assert _rd_count() == 0
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Catch-all reference values are not permitted (OM-CAT-19)
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__generic_code_rejected() -> None:
+    """Scenario: A generic code is rejected (400 naming GENERIC, nothing stored)."""
+    refused = _create_rd(
+        type_="reasonCode", code="GENERIC", name="Generic cancellation reason"
+    )
+    _assert_tmf_error(refused, 400)
+    assert "GENERIC" in refused.body["message"]
+    assert _rd_count() == 0
+    assert _outbox_rows() == [], "a rejected create publishes nothing"
+
+
+def test_product_catalog__reference_data__unknown_name_rejected() -> None:
+    """Scenario: An unknown name is rejected (400 naming Unknown, nothing stored)."""
+    refused = _create_rd(code="ACME-FIBER", name="Unknown")
+    _assert_tmf_error(refused, 400)
+    assert "Unknown" in refused.body["message"]
+    assert _rd_count() == 0
+
+
+def test_product_catalog__reference_data__patch_catchall_name_refused() -> None:
+    """Scenario: A patch introducing a catch-all name is refused (stored name unchanged)."""
+    created = _create_rd(name="Acme Fiber Co")
+    assert created.status == 201
+    rows_before = len(_outbox_rows())  # the create's own event row
+    refused = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"name": "Misc"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert "Misc" in refused.body["message"]
+    stored = call("GET", _rd(created.body["id"])).body
+    assert stored["name"] == "Acme Fiber Co", "the stored name is unchanged"
+    assert len(_outbox_rows()) == rows_before, "a refused patch publishes nothing"
+
+
+def test_product_catalog__reference_data__catchall_unicode_variants_rejected() -> None:
+    """F-1 (V-2): the comparison normalizes — fullwidth, zero-width and padded
+    variants of reserved tokens are rejected; stored values stay untouched."""
+    variants = [
+        ("reasonCode", "Ｕｎｋｎｏｗｎ", "Fullwidth Unknown code"),  # fullwidth
+        ("vendor", "ACME-FIBER", "Gen\u200beric"),  # zero-width space in the name
+        ("vendor", "FIBRA-LINK", " Generic "),  # padded
+        ("vendor", "ACME2", "n/a"),  # case variant of a reserved token
+    ]
+    for type_, code, name in variants:
+        refused = _create_rd(type_=type_, code=code, name=name, key=f"key-rd-f1-{code}")
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+    assert _rd_count() == 0, "nothing is stored"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data codes are unique within a type
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__duplicate_code_within_type_conflict() -> None:
+    """Scenario: Duplicate code within a type is a conflict (409 naming the entry)."""
+    first = _create_rd(
+        type_="reasonCode", code="SITE_ACCESS_DENIED", name="Site access denied"
+    )
+    assert first.status == 201
+    duplicate = _create_rd(
+        type_="reasonCode",
+        code="SITE_ACCESS_DENIED",
+        name="Another name",
+        key="key-rd-dup",
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert duplicate.body["reason"] == "StateConflict"
+    assert first.body["id"] in duplicate.body["message"], "names the existing entry"
+    assert _rd_count() == 1, "no second entry is created"
+
+
+def test_product_catalog__reference_data__same_code_under_another_type_accepted() -> (
+    None
+):
+    """Scenario: The same code under another type is accepted (201, both exist)."""
+    first = _create_rd(
+        type_="reasonCode", code="SITE_ACCESS_DENIED", name="Site access denied"
+    )
+    assert first.status == 201
+    second = _create_rd(
+        type_="vendor", code="SITE_ACCESS_DENIED", name="Site Access Denied Inc"
+    )
+    assert second.status == 201, second.body
+    assert _rd_count() == 2
+
+
+def test_product_catalog__reference_data__case_sensitive_uniqueness_pair() -> None:
+    """Design › Test design hooks: uniqueness is case-SENSITIVE — ACME + acme both 201."""
+    upper = _create_rd(
+        type_="vendor", code="ACME", name="Acme Upper", key="key-rd-acme-u"
+    )
+    lower = _create_rd(
+        type_="vendor", code="acme", name="Acme Lower", key="key-rd-acme-l"
+    )
+    assert upper.status == 201 and lower.status == 201, (
+        "both stored — case-sensitive UNIQUE"
+    )
+    assert _rd_count() == 2
+    # The F-1 normalization is comparison-only: a case variant of a RESERVED
+    # token is still rejected (covered above), but distinct-case codes coexist.
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data entries are retired, never deleted
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__retirement_succeeds_and_stays_readable() -> (
+    None
+):
+    """Scenario: Retirement succeeds and the entry stays readable."""
+    created = _create_rd(type_="accessProvider", code="FIBRA-LINK", name="Fibra Link")
+    assert created.status == 201
+    retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert retired.status == 200
+    assert retired.body["status"] == "retired"
+    read_back = call("GET", _rd(created.body["id"]))
+    assert read_back.status == 200 and read_back.body["status"] == "retired"
+    unfiltered = call("GET", RD)
+    assert created.body["id"] in [item["id"] for item in unfiltered.body]
+    active_only = call("GET", f"{RD}?status=active")
+    assert created.body["id"] not in [item["id"] for item in active_only.body]
+
+
+def test_product_catalog__reference_data__reactivating_a_retired_entry_is_refused() -> (
+    None
+):
+    """Scenario: Reactivating a retired entry is refused (409, state unchanged)."""
+    created = _create_rd()
+    assert created.status == 201
+    retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert retired.status == 200
+    events_before = len(published_envelopes())
+    reactivated = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "active"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(reactivated, 409)
+    assert reactivated.body["reason"] == "StateConflict"
+    assert call("GET", _rd(created.body["id"])).body["status"] == "retired"
+    assert len(published_envelopes()) == events_before, "no event for the refusal"
+
+
+def test_product_catalog__reference_data__no_op_status_reapply_200_no_event() -> None:
+    """Design › State machine: re-applying the current status is a 200 no-op, no event."""
+    created = _create_rd()
+    assert created.status == 201
+    events_after_create = len(published_envelopes())
+
+    noop_active = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "active"},
+        content_type="application/merge-patch+json",
+    )
+    assert noop_active.status == 200
+    assert noop_active.body["status"] == "active"
+
+    call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    events_after_retire = len(published_envelopes())
+    assert events_after_retire == events_after_create + 1
+
+    noop_retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert noop_retired.status == 200
+    assert noop_retired.body["status"] == "retired"
+    assert len(published_envelopes()) == events_after_retire, "no second event"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data changes are published as events
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__creation_publishes_event() -> None:
+    """Scenario: Creation publishes an event (exactly one, subject = entry id)."""
+    created = _create_rd(
+        type_="reasonCode", code="PERMIT_PENDING", name="Permit pending"
+    )
+    assert created.status == 201
+    envelopes = published_envelopes()
+    assert len(envelopes) == 1, "exactly one event per accepted create"
+    envelope = envelopes[0]
+    assert envelope["type"] == "galaxy.product-catalog.ReferenceDataStateChangeEvent"
+    assert envelope["subject"] == created.body["id"]
+    assert envelope["correlationid"], "the correlationid extension is carried"
+    assert "orderid" not in envelope, "a non-order event carries no orderid"
+    payload = envelope["data"]["event"]["referenceData"]
+    assert payload["type"] == "reasonCode"
+    assert payload["code"] == "PERMIT_PENDING"
+    assert payload["status"] == "active"
+    # The outbox row was written in the same transaction as the INSERT.
+    rows = _outbox_rows()
+    assert len(rows) == 1
+    assert rows[0]["id"] == envelope["id"]
+
+
+def test_product_catalog__reference_data__retirement_publishes_event() -> None:
+    """Scenario: Retirement publishes an event (payload reports the new status)."""
+    created = _create_rd()
+    assert created.status == 201
+    retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert retired.status == 200
+    envelopes = published_envelopes()
+    retire_events = [
+        e
+        for e in envelopes
+        if e["data"]["event"]["referenceData"]["status"] == "retired"
+    ]
+    assert len(retire_events) == 1
+    payload = retire_events[0]["data"]["event"]["referenceData"]
+    assert payload["type"] == "vendor" and payload["code"] == "ACME-FIBER"
+
+
+def test_product_catalog__reference_data__rejected_create_publishes_no_event() -> None:
+    """Scenario: A rejected create publishes no event."""
+    first = _create_rd(
+        type_="reasonCode", code="SITE_ACCESS_DENIED", name="Site access denied"
+    )
+    assert first.status == 201
+    envelopes_before = len(published_envelopes())
+    rows_before = len(_outbox_rows())
+    duplicate = _create_rd(
+        type_="reasonCode",
+        code="SITE_ACCESS_DENIED",
+        name="Site access denied at the premises",
+        key="key-rd-rej",
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert len(published_envelopes()) == envelopes_before
+    assert len(_outbox_rows()) == rows_before, "no outbox row for the rejection"
+
+
+def test_product_catalog__reference_data__content_only_patch_publishes_nothing() -> (
+    None
+):
+    """A content edit (name/description/attributes) publishes no event."""
+    created = _create_rd(name="Acme Fiber Co")
+    assert created.status == 201
+    envelopes_before = len(published_envelopes())
+    rows_before = len(_outbox_rows())
+    edited = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"name": "Acme Fiber Company", "description": "Renamed."},
+        content_type="application/merge-patch+json",
+    )
+    assert edited.status == 200
+    assert edited.body["name"] == "Acme Fiber Company"
+    assert len(published_envelopes()) == envelopes_before
+    assert len(_outbox_rows()) == rows_before
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data mutations require the order-operations or admin role
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__caller_without_role_forbidden_403() -> None:
+    """Scenario: A caller without the role is forbidden (Cedar deny → 403)."""
+    before = _rd_count()
+    set_policy(decision="EXPLICIT_DENY")
+    _assert_tmf_error(_create_rd(key="key-rd-denied"), 403)
+    _assert_tmf_error(
+        call(
+            "PATCH",
+            _rd("7c3d4e5f-0000-4000-8000-000000000001"),
+            json_body={"status": "retired"},
+            content_type="application/merge-patch+json",
+        ),
+        403,
+    )
+    assert _rd_count() == before, "a denied mutation changes nothing"
+    assert published_envelopes() == [], "a denied mutation publishes nothing"
+
+
+def test_product_catalog__reference_data__unauthenticated_caller_401_every_route() -> (
+    None
+):
+    """Scenario: An unauthenticated caller is unauthorized (401 on every route)."""
+    before = _rd_count()
+    _assert_tmf_error(
+        call(
+            "POST",
+            RD,
+            headers={"Authorization": None, "Idempotency-Key": "key-rd-noauth"},
+            json_body={"type": "vendor", "code": "ACME-FIBER", "name": "Acme Fiber Co"},
+        ),
+        401,
+    )
+    _assert_tmf_error(call("GET", RD, headers={"Authorization": None}), 401)
+    _assert_tmf_error(
+        call(
+            "GET",
+            _rd("7c3d4e5f-0000-4000-8000-000000000001"),
+            headers={"Authorization": None},
+        ),
+        401,
+    )
+    _assert_tmf_error(
+        call(
+            "PATCH",
+            _rd("7c3d4e5f-0000-4000-8000-000000000001"),
+            headers={"Authorization": None},
+            json_body={"status": "retired"},
+            content_type="application/merge-patch+json",
+        ),
+        401,
+    )
+    assert _rd_count() == before, "nothing is created"
+
+
+def test_product_catalog__reference_data__order_operations_authorized_201() -> None:
+    """Scenario: Order operations is authorized (the harness policy fake allows)."""
+    created = _create_rd(key="key-rd-authorized")
+    assert created.status == 201
+    assert created.body["status"] == "active"
+
+
+def test_product_catalog__reference_data__any_authenticated_caller_can_read() -> None:
+    """Scenario: Any authenticated caller can read (the default caller lacks the role)."""
+    _create_rd()
+    listed = call("GET", RD)
+    assert listed.status == 200, "reads need a valid token only (no Cedar call)"
+    assert listed.body
+
+
+def test_product_catalog__reference_data__policy_unavailable_fails_closed_503() -> None:
+    """E-2/D-3: a VP outage on a mutation fails closed (503, nothing stored)."""
+    before = _rd_count()
+    set_policy(raises=RuntimeError("VP timeout"))
+    _assert_tmf_error(_create_rd(key="key-rd-vp-outage"), 503)
+    assert _rd_count() == before, "fail closed — nothing is created"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data creation is idempotent
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__idempotency_replay_returns_original_result() -> (
+    None
+):
+    """Scenario: Re-submission with the same key returns the original result."""
+    payload = {"type": "vendor", "code": "ACME-FIBER", "name": "Acme Fiber Co"}
+    first = call(
+        "POST", RD, headers={"Idempotency-Key": "key-rd-idem"}, json_body=payload
+    )
+    assert first.status == 201
+    replay = call(
+        "POST", RD, headers={"Idempotency-Key": "key-rd-idem"}, json_body=payload
+    )
+    assert replay.status == 201, "the original result is returned"
+    assert replay.body["id"] == first.body["id"], "the same resource id"
+    assert _rd_count() == 1, "exactly one entry exists for that request"
+    assert len(published_envelopes()) == 1, "the replay publishes no second event"
+
+
+def test_product_catalog__reference_data__different_keys_conflicting_codes_conflict() -> (
+    None
+):
+    """Scenario: Different keys with conflicting codes conflict (409)."""
+    first = call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": "key-rd-k1"},
+        json_body={"type": "vendor", "code": "ACME-FIBER", "name": "Acme Fiber Co"},
+    )
+    assert first.status == 201
+    second = call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": "key-rd-k2"},
+        json_body={"type": "vendor", "code": "ACME-FIBER", "name": "Acme Fiber Co"},
+    )
+    _assert_tmf_error(second, 409)
+    assert _rd_count() == 1, "no second entry is created"
+
+
+def test_product_catalog__reference_data__missing_idempotency_key_400() -> None:
+    """§8.2: a create without an Idempotency-Key is a 400 MissingIdempotencyKey."""
+    refused = call(
+        "POST",
+        RD,
+        json_body={"type": "vendor", "code": "ACME-FIBER", "name": "Acme Fiber Co"},
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "MissingIdempotencyKey"
+    assert _rd_count() == 0
+
+
+# ---------------------------------------------------------------------------
+# V-1 (T-4): retire-never-delete is structural — no DELETE route exists
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__delete_and_put_answer_404() -> None:
+    """V-1: DELETE/PUT and any other method on /referenceData[/{id}] → TMF 404."""
+    created = _create_rd()
+    assert created.status == 201
+    _assert_tmf_error(call("DELETE", RD), 404)
+    _assert_tmf_error(call("DELETE", _rd(created.body["id"])), 404)
+    _assert_tmf_error(call("PUT", _rd(created.body["id"])), 404)
+    _assert_tmf_error(call("PUT", RD), 404)
+    # The entry is still there — retire-never-delete.
+    assert call("GET", _rd(created.body["id"])).status == 200
+
+
+# ---------------------------------------------------------------------------
+# F-2 / F-3 pins: bounds and code charset
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__description_over_2000_400() -> None:
+    """F-2: a description longer than 2000 characters is a 400."""
+    refused = _create_rd(description="d" * 2001)
+    _assert_tmf_error(refused, 400)
+    assert "description" in refused.body["message"]
+    assert _rd_count() == 0
+    # At the bound it is accepted.
+    accepted = _create_rd(description="d" * 2000, key="key-rd-desc-bound")
+    assert accepted.status == 201
+
+
+def test_product_catalog__reference_data__attributes_over_16kb_400() -> None:
+    """F-2: serialized attributes beyond 16384 bytes are a 400 naming the field."""
+    big = {"blob": "x" * 16384}
+    refused = _create_rd(attributes=big)
+    _assert_tmf_error(refused, 400)
+    assert "attributes" in refused.body["message"]
+    assert _rd_count() == 0
+
+
+def test_product_catalog__reference_data__code_charset_violation_400() -> None:
+    """F-3: a code outside ^[A-Za-z0-9._-]{1,128}$ is a 400."""
+    for index, bad in enumerate(("<script>", "ACME FIBER", "ACME;DROP", "a" * 129)):
+        refused = _create_rd(code=bad, key=f"key-rd-charset-bad-{index}")
+        _assert_tmf_error(refused, 400)
+    assert _rd_count() == 0
+    # The pinned charset accepts the spec-scenario codes.
+    for good in ("ACME-FIBER", "SITE_ACCESS_DENIED", "M.42", "underlay-slip_1"):
+        accepted = _create_rd(code=good, key=f"key-rd-charset-ok-{good}")
+        assert accepted.status == 201, accepted.body
+
+
+# ---------------------------------------------------------------------------
+# TMF630 conventions on the referenceData surface: paging + fields=
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__reference_data__paging_headers_under_filters() -> None:
+    """X-Total-Count is the FILTERED total; X-Result-Count is the page size."""
+    _create_rd(type_="vendor", code="V1", name="Vendor One")
+    _create_rd(type_="vendor", code="V2", name="Vendor Two")
+    _create_rd(type_="accessProvider", code="A1", name="Provider One")
+
+    page = call("GET", f"{RD}?type=vendor&limit=1&offset=0")
+    assert page.status == 200
+    assert page.headers["x-total-count"] == "2", (
+        "the filtered total, not the whole collection"
+    )
+    assert page.headers["x-result-count"] == "1"
+    assert len(page.body) == 1
+
+    second = call("GET", f"{RD}?type=vendor&limit=1&offset=1")
+    assert second.status == 200
+    assert second.headers["x-total-count"] == "2"
+    assert second.body[0]["code"] == "V2"
+
+
+def test_product_catalog__reference_data__fields_unknown_attribute_400() -> None:
+    """An unknown fields= attribute is a 400; a valid selection projects."""
+    _create_rd()
+    refused = call("GET", f"{RD}?fields=bogusAttribute")
+    _assert_tmf_error(refused, 400)
+    assert "bogusAttribute" in refused.body["message"]
+
+    projected = call("GET", f"{RD}?fields=name")
+    assert projected.status == 200
+    for item in projected.body:
+        # Identity + required fields always survive the projection.
+        assert {"id", "href", "@type", "type", "code", "name", "status"} <= set(item)
+        assert "description" not in item

@@ -75,6 +75,7 @@ from service_catalog_wsgi import (
     ACT1_SHA256,
     PATTERN_DRAFT_ID,
     PATTERN_PUBLISHED_ID,
+    PM_CALLER,
     PSV_ID,
     RULE_ACTIVE_ID,
     SPEC_CFS_ACTIVE_ID,
@@ -85,6 +86,7 @@ from service_catalog_wsgi import (
     call,
     catalog_calls,
     published_envelopes,
+    reference_dsql,
     reset_harness,
     set_caller,
     set_policy,
@@ -525,14 +527,20 @@ def test_service_catalog__save_valid_rule__stored_draft_v1_retrievable() -> None
         json_body={
             "productSpecificationVersionId": str(PSV_ID),
             "condition": [
-                {"characteristic": "bandwidthMbps", "op": "between", "value": {"min": 100, "max": 1000}}
+                {
+                    "characteristic": "bandwidthMbps",
+                    "op": "between",
+                    "value": {"min": 100, "max": 1000},
+                }
             ],
             "targets": [
                 {
                     "serviceSpecificationId": str(SPEC_CFS_ACTIVE_ID),
                     "serviceRole": "CFS",
                     "multiplicity": "perSite",
-                    "characteristicMappings": [{"from": "bandwidthMbps", "to": "bandwidthMbps"}],
+                    "characteristicMappings": [
+                        {"from": "bandwidthMbps", "to": "bandwidthMbps"}
+                    ],
                 },
                 {
                     "serviceSpecificationId": str(SPEC_RFS_ACTIVE_ID),
@@ -546,9 +554,7 @@ def test_service_catalog__save_valid_rule__stored_draft_v1_retrievable() -> None
     assert created.headers.get("location")
     assert created.body["versionNumber"] == 2  # the seeded rule is v1
     assert created.body["lifecycleStatus"] == "draft"
-    listed = call(
-        "GET", f"{RULES}?productSpecificationVersionId={PSV_ID}"
-    )
+    listed = call("GET", f"{RULES}?productSpecificationVersionId={PSV_ID}")
     assert listed.status == 200
     assert any(item["id"] == created.body["id"] for item in listed.body)
 
@@ -624,9 +630,7 @@ def test_service_catalog__rule_undeclared_characteristic__rejected_400() -> None
         headers={"Idempotency-Key": "key-rule-colour"},
         json_body={
             "productSpecificationVersionId": str(PSV_ID),
-            "condition": [
-                {"characteristic": "colour", "op": "eq", "value": "red"}
-            ],
+            "condition": [{"characteristic": "colour", "op": "eq", "value": "red"}],
             "targets": [
                 {
                     "serviceSpecificationId": str(SPEC_CFS_ACTIVE_ID),
@@ -664,9 +668,7 @@ def test_service_catalog__same_input__decomposes_identically() -> None:
     assert first.body["ruleVersionNumber"] == 1
 
 
-def test_service_catalog__activation_retires_predecessor__exactly_one_active() -> (
-    None
-):
+def test_service_catalog__activation_retires_predecessor__exactly_one_active() -> None:
     """Scenario: Activating a new version retires the previous one."""
     created = call(
         "POST",
@@ -675,14 +677,20 @@ def test_service_catalog__activation_retires_predecessor__exactly_one_active() -
         json_body={
             "productSpecificationVersionId": str(PSV_ID),
             "condition": [
-                {"characteristic": "bandwidthMbps", "op": "between", "value": {"min": 100, "max": 1000}}
+                {
+                    "characteristic": "bandwidthMbps",
+                    "op": "between",
+                    "value": {"min": 100, "max": 1000},
+                }
             ],
             "targets": [
                 {
                     "serviceSpecificationId": str(SPEC_CFS_ACTIVE_ID),
                     "serviceRole": "CFS",
                     "multiplicity": "perSite",
-                    "characteristicMappings": [{"from": "bandwidthMbps", "to": "bandwidthMbps"}],
+                    "characteristicMappings": [
+                        {"from": "bandwidthMbps", "to": "bandwidthMbps"}
+                    ],
                 }
             ],
         },
@@ -713,9 +721,7 @@ def test_service_catalog__editing_active_rule__refused_409() -> None:
         "PATCH",
         _rule(str(RULE_ACTIVE_ID)),
         json_body={
-            "condition": [
-                {"characteristic": "bandwidthMbps", "op": "eq", "value": 500}
-            ]
+            "condition": [{"characteristic": "bandwidthMbps", "op": "eq", "value": 500}]
         },
         content_type="application/merge-patch+json",
     )
@@ -771,9 +777,7 @@ def test_service_catalog__attach_unpublished_pattern__rejected_400() -> None:
 def test_service_catalog__attach_published_pattern__fulfillable_true() -> None:
     """Scenario: Attaching a published pattern makes the specification fulfillable."""
     # Detach the seeded reference, then re-attach the published pattern.
-    detached = call(
-        "DELETE", f"{_spec(str(SPEC_CFS_ACTIVE_ID))}/fulfillmentPatternRef"
-    )
+    detached = call("DELETE", f"{_spec(str(SPEC_CFS_ACTIVE_ID))}/fulfillmentPatternRef")
     assert detached.status == 200
     assert detached.body["fulfillable"] is False
     attached = call(
@@ -856,8 +860,7 @@ def test_service_catalog__spec_activation__publishes_one_envelope() -> None:
     assert "orderid" not in envelope, "a non-order event carries no orderid"
     assert envelope["data"]["eventId"] == envelope["id"]
     assert (
-        envelope["data"]["event"]["serviceSpecification"]["lifecycleStatus"]
-        == "active"
+        envelope["data"]["event"]["serviceSpecification"]["lifecycleStatus"] == "active"
     )
 
 
@@ -874,7 +877,9 @@ def test_service_catalog__rule_activation__publishes_event() -> None:
                     "serviceSpecificationId": str(SPEC_CFS_ACTIVE_ID),
                     "serviceRole": "CFS",
                     "multiplicity": "perSite",
-                    "characteristicMappings": [{"from": "bandwidthMbps", "to": "bandwidthMbps"}],
+                    "characteristicMappings": [
+                        {"from": "bandwidthMbps", "to": "bandwidthMbps"}
+                    ],
                 }
             ],
         },
@@ -892,12 +897,18 @@ def test_service_catalog__rule_activation__publishes_event() -> None:
     assert len(envelopes) == 2, "activation + predecessor retirement"
     by_subject = {e["subject"]: e for e in envelopes}
     new_event = by_subject[created.body["id"]]
-    assert new_event["type"] == "galaxy.service-catalog.DecompositionRuleStateChangeEvent"
+    assert (
+        new_event["type"] == "galaxy.service-catalog.DecompositionRuleStateChangeEvent"
+    )
     assert new_event["correlationid"] == "corr-rule"
     assert "orderid" not in new_event
-    assert new_event["data"]["event"]["decompositionRule"]["lifecycleStatus"] == "active"
+    assert (
+        new_event["data"]["event"]["decompositionRule"]["lifecycleStatus"] == "active"
+    )
     old_event = by_subject[str(RULE_ACTIVE_ID)]
-    assert old_event["data"]["event"]["decompositionRule"]["lifecycleStatus"] == "retired"
+    assert (
+        old_event["data"]["event"]["decompositionRule"]["lifecycleStatus"] == "retired"
+    )
 
 
 def test_service_catalog__rejected_transition__publishes_nothing() -> None:
@@ -937,7 +948,14 @@ def test_service_catalog__new_version__does_not_mutate_old() -> None:
     assert v2["version"] == 2
     assert v2["lifecycleStatus"] == "draft"
     after = call("GET", _spec(str(SPEC_CFS_ACTIVE_ID))).body
-    for key in ("id", "name", "description", "lifecycleStatus", "version", "familyName"):
+    for key in (
+        "id",
+        "name",
+        "description",
+        "lifecycleStatus",
+        "version",
+        "familyName",
+    ):
         assert after[key] == v1[key], f"version 1 must be unchanged ({key})"
 
 
@@ -1301,9 +1319,7 @@ def test_service_catalog__dry_run_fan_out__one_item_per_site() -> None:
         },
     )
     assert dry.status == 200
-    design_items = [
-        item for item in dry.body["items"] if item["stepId"] == "design"
-    ]
+    design_items = [item for item in dry.body["items"] if item["stepId"] == "design"]
     assert len(design_items) == 3, "one design item per site"
     assert {item["siteId"] for item in design_items} == {"site-A", "site-B", "site-C"}
 
@@ -1499,8 +1515,7 @@ def test_service_catalog__publication__publishes_event() -> None:
     assert len(envelopes) == 1
     envelope = envelopes[0]
     assert (
-        envelope["type"]
-        == "galaxy.service-catalog.FulfillmentPatternStateChangeEvent"
+        envelope["type"] == "galaxy.service-catalog.FulfillmentPatternStateChangeEvent"
     )
     assert envelope["subject"] == pid
     assert envelope["correlationid"] == "corr-2"
@@ -1716,7 +1731,9 @@ def test_service_catalog__idempotency__same_key_returns_original_result() -> Non
     first = call("POST", SPECS, headers={"Idempotency-Key": "key-1"}, json_body=payload)
     assert first.status == 201
     original_id = first.body["id"]
-    replay = call("POST", SPECS, headers={"Idempotency-Key": "key-1"}, json_body=payload)
+    replay = call(
+        "POST", SPECS, headers={"Idempotency-Key": "key-1"}, json_body=payload
+    )
     assert replay.status == 201, "the original result is returned"
     assert replay.body["id"] == original_id, "the same resource id"
     matches = [
@@ -1731,7 +1748,9 @@ def test_service_catalog__idempotency__different_keys_create_separate() -> None:
     """Scenario: Different keys create separate resources."""
     payload = {"name": "Twin Spec", "serviceRole": "CFS"}
     first = call("POST", SPECS, headers={"Idempotency-Key": "key-a"}, json_body=payload)
-    second = call("POST", SPECS, headers={"Idempotency-Key": "key-b"}, json_body=payload)
+    second = call(
+        "POST", SPECS, headers={"Idempotency-Key": "key-b"}, json_body=payload
+    )
     assert first.status == 201
     assert second.status == 201
     assert first.body["id"] != second.body["id"]
@@ -1745,16 +1764,25 @@ def test_service_catalog__idempotency__pattern_same_key() -> None:
         "steps": _act1_steps(),
     }
     first = call(
-        "POST", PATTERNS, headers={"Idempotency-Key": "key-pattern-1"}, json_body=payload
+        "POST",
+        PATTERNS,
+        headers={"Idempotency-Key": "key-pattern-1"},
+        json_body=payload,
     )
     assert first.status == 201
     replay = call(
-        "POST", PATTERNS, headers={"Idempotency-Key": "key-pattern-1"}, json_body=payload
+        "POST",
+        PATTERNS,
+        headers={"Idempotency-Key": "key-pattern-1"},
+        json_body=payload,
     )
     assert replay.status == 201
     assert replay.body["id"] == first.body["id"]
     second = call(
-        "POST", PATTERNS, headers={"Idempotency-Key": "key-pattern-2"}, json_body=payload
+        "POST",
+        PATTERNS,
+        headers={"Idempotency-Key": "key-pattern-2"},
+        json_body=payload,
     )
     assert second.status == 201
     assert second.body["id"] != first.body["id"]
@@ -1763,7 +1791,9 @@ def test_service_catalog__idempotency__pattern_same_key() -> None:
 
 def test_service_catalog__idempotency__missing_key_on_create_400() -> None:
     """A creation command without its required Idempotency-Key is a 400."""
-    result = call("POST", SPECS, json_body={"name": "No Key Spec", "serviceRole": "CFS"})
+    result = call(
+        "POST", SPECS, json_body={"name": "No Key Spec", "serviceRole": "CFS"}
+    )
     _assert_tmf_error(result, 400)
     assert result.body["reason"] == "MissingIdempotencyKey"
     result = call(
@@ -1814,7 +1844,11 @@ def test_service_catalog__merge_patch_allowlist__unknown_key_400() -> None:
         "POST",
         SPECS,
         headers={"Idempotency-Key": "key-create-lifecycle"},
-        json_body={"name": "Closed Payload", "serviceRole": "CFS", "lifecycleStatus": "draft"},
+        json_body={
+            "name": "Closed Payload",
+            "serviceRole": "CFS",
+            "lifecycleStatus": "draft",
+        },
     )
     _assert_tmf_error(refused, 400)
     assert "lifecycleStatus" in refused.body["message"]
@@ -1982,3 +2016,731 @@ def test_service_catalog__correlation_id__invalid_replaced_not_echoed() -> None:
 
     assert re.fullmatch(r"[A-Za-z0-9._-]{1,64}", echoed)
     assert echoed != "bad id with spaces!"
+
+
+# ===========================================================================
+# Reference data (add-reference-data-management) — the pinned deterministic
+# cases from design › Test design hooks and the threat-model verification
+# items (V-1/V-2/V-3, F-1/F-2/F-3). Each maps to a spec-delta scenario of
+# service-catalog › the ten reference-data requirements (see
+# factory/test-report.md traceability). This is the exact mirror of the
+# product-catalog section under the service-catalog API (fixed types
+# milestoneCode/jeopardyCode).
+# ===========================================================================
+
+RD = f"{BASE}/referenceData"
+
+
+def _rd(id_: str) -> str:
+    return f"{RD}/{id_}"
+
+
+def _create_rd(
+    code: str = "UNDERLAY_SLIP",
+    type_: str = "jeopardyCode",
+    name: str = "Underlay connectivity slipping past committed date",
+    key: str | None = None,
+    **extra: object,
+):
+    """A create call with a per-test idempotency key (the contract requires one)."""
+    body: dict[str, object] = {"type": type_, "code": code, "name": name, **extra}
+    return call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": key or f"key-rd-{type_}-{code}"},
+        json_body=body,
+    )
+
+
+def _rd_count() -> int:
+    result = call("GET", RD)
+    assert result.status == 200
+    return int(result.headers["x-total-count"])
+
+
+def _outbox_rows() -> list[dict]:
+    return reference_dsql().outbox
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data entries follow TMF630 conventions
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__create_and_retrieve__201_location_and_read_back() -> (
+    None
+):
+    """Scenario: Create and retrieve a jeopardy code."""
+    created = _create_rd()
+    assert created.status == 201, created.body
+    assert created.headers.get("location", "").endswith(created.body["id"])
+    body = created.body
+    assert body["id"] and body["href"] and body["@type"] == "ReferenceData"
+    assert body["type"] == "jeopardyCode" and body["code"] == "UNDERLAY_SLIP"
+    assert body["status"] == "active", "status omitted on create → starts active"
+    read_back = call("GET", _rd(body["id"]))
+    assert read_back.status == 200
+    assert read_back.body["id"] == body["id"]
+    assert read_back.body["code"] == "UNDERLAY_SLIP"
+
+
+def test_service_catalog__reference_data__collection_filterable_by_type_and_status() -> (
+    None
+):
+    """Scenario: Collection is filterable by type and status."""
+    _create_rd(type_="milestoneCode", code="DESIGN_APPROVED", name="Design approved")
+    retired = _create_rd(
+        type_="jeopardyCode", code="UNDERLAY_SLIP", name="Underlay slip"
+    )
+    assert retired.status == 201
+    patch = call(
+        "PATCH",
+        _rd(retired.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert patch.status == 200
+
+    jeopardy = call("GET", f"{RD}?type=jeopardyCode")
+    assert jeopardy.status == 200
+    assert jeopardy.body, "the jeopardyCode entry is returned"
+    assert all(item["type"] == "jeopardyCode" for item in jeopardy.body)
+    assert jeopardy.headers["x-total-count"] == "1", (
+        "X-Total-Count is the FILTERED total"
+    )
+
+    retired_view = call("GET", f"{RD}?status=retired")
+    assert retired_view.status == 200
+    assert [item["code"] for item in retired_view.body] == ["UNDERLAY_SLIP"]
+
+    combined = call("GET", f"{RD}?type=jeopardyCode&status=active")
+    assert combined.status == 200
+    assert combined.body == [], "AND-combined filters exclude the retired jeopardy code"
+
+
+def test_service_catalog__reference_data__unknown_id_returns_tmf_404() -> None:
+    """Scenario: Unknown reference data id returns a TMF 404."""
+    _assert_tmf_error(call("GET", _rd("rd-does-not-exist")), 404)
+    # A malformed (non-UUID) id is also a 404 — no information leak (I-2).
+    _assert_tmf_error(call("GET", _rd("not-a-uuid")), 404)
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data entry shape and patchable fields
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__attributes_stored_and_readable() -> None:
+    """Scenario: Attributes are stored and readable (value shapes preserved)."""
+    created = _create_rd(attributes={"severity": "high", "autoNotify": True})
+    assert created.status == 201
+    read_back = call("GET", _rd(created.body["id"]))
+    assert read_back.status == 200
+    assert read_back.body["attributes"] == {"severity": "high", "autoNotify": True}
+    assert read_back.body["attributes"]["autoNotify"] is True, "boolean stays boolean"
+    assert isinstance(read_back.body["attributes"]["severity"], str)
+
+
+def test_service_catalog__reference_data__patching_code_or_type_refused() -> None:
+    """Scenario: Patching code or type is refused (400, stored value unchanged)."""
+    created = _create_rd(
+        type_="milestoneCode", code="DESIGN_APPROVED", name="Design approved"
+    )
+    assert created.status == 201
+    for key, value in (("code", "DESIGN_OK"), ("type", "jeopardyCode")):
+        refused = call(
+            "PATCH",
+            _rd(created.body["id"]),
+            json_body={key: value},
+            content_type="application/merge-patch+json",
+        )
+        _assert_tmf_error(refused, 400)
+        assert key in refused.body["message"], "the 400 names the immutable key"
+    stored = call("GET", _rd(created.body["id"])).body
+    assert stored["code"] == "DESIGN_APPROVED" and stored["type"] == "milestoneCode"
+
+
+def test_service_catalog__reference_data__create_with_status_or_id_rejected_400() -> (
+    None
+):
+    """Mass assignment (T-2): a create carrying status/id/href is a 400 naming the key."""
+    for key in ("status", "id", "href", "createdAt"):
+        refused = _create_rd(**{key: "active" if key == "status" else "smuggled"})
+        _assert_tmf_error(refused, 400)
+        assert key in refused.body["message"], f"the 400 names '{key}'"
+    assert _rd_count() == 0, "nothing is stored"
+
+
+def test_service_catalog__reference_data__patch_null_value_400() -> None:
+    """An explicit null patch value is a 400 naming the key (no partial-delete)."""
+    created = _create_rd()
+    assert created.status == 201
+    refused = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"description": None},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert "description" in refused.body["message"]
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data types are fixed and validated
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__unknown_type_rejected() -> None:
+    """Scenario: Unknown type is rejected (400 naming reasonCode, nothing stored)."""
+    refused = _create_rd(type_="reasonCode", code="UNDERLAY_SLIP", name="Underlay slip")
+    _assert_tmf_error(refused, 400)
+    assert "reasonCode" in refused.body["message"]
+    assert _rd_count() == 0
+
+
+def test_service_catalog__reference_data__missing_type_rejected() -> None:
+    """Scenario: Missing type is rejected (400, nothing stored)."""
+    refused = call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": "key-rd-no-type"},
+        json_body={"code": "UNDERLAY_SLIP", "name": "Underlay slip"},
+    )
+    _assert_tmf_error(refused, 400)
+    assert _rd_count() == 0
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Catch-all reference values are not permitted (OM-CAT-19)
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__generic_jeopardy_code_rejected() -> None:
+    """Scenario: A generic jeopardy code is rejected (400 naming UNKNOWN)."""
+    refused = _create_rd(type_="jeopardyCode", code="UNKNOWN", name="Unknown delay")
+    _assert_tmf_error(refused, 400)
+    assert "UNKNOWN" in refused.body["message"]
+    assert _rd_count() == 0
+    assert _outbox_rows() == [], "a rejected create publishes nothing"
+
+
+def test_service_catalog__reference_data__catchall_milestone_name_rejected() -> None:
+    """Scenario: A catch-all milestone name is rejected (400 naming Other)."""
+    refused = _create_rd(type_="milestoneCode", code="M-42", name="Other")
+    _assert_tmf_error(refused, 400)
+    assert "Other" in refused.body["message"]
+    assert _rd_count() == 0
+
+
+def test_service_catalog__reference_data__patch_catchall_name_refused() -> None:
+    """Scenario: A patch introducing a catch-all name is refused (stored name unchanged)."""
+    created = _create_rd(name="Underlay Slip")
+    assert created.status == 201
+    rows_before = len(_outbox_rows())  # the create's own event row
+    refused = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"name": "Various"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert "Various" in refused.body["message"]
+    stored = call("GET", _rd(created.body["id"])).body
+    assert stored["name"] == "Underlay Slip", "the stored name is unchanged"
+    assert len(_outbox_rows()) == rows_before, "a refused patch publishes nothing"
+
+
+def test_service_catalog__reference_data__catchall_unicode_variants_rejected() -> None:
+    """F-1 (V-2): the comparison normalizes — fullwidth, zero-width and padded
+    variants of reserved tokens are rejected; stored values stay untouched."""
+    variants = [
+        ("jeopardyCode", "Ｕｎｋｎｏｗｎ", "Fullwidth Unknown code"),  # fullwidth
+        ("milestoneCode", "M-42", "Gen\u200beric"),  # zero-width space in the name
+        ("milestoneCode", "M-43", " Generic "),  # padded
+        ("milestoneCode", "M-44", "n/a"),  # case variant of a reserved token
+    ]
+    for type_, code, name in variants:
+        refused = _create_rd(type_=type_, code=code, name=name, key=f"key-rd-f1-{code}")
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+    assert _rd_count() == 0, "nothing is stored"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data codes are unique within a type
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__duplicate_code_within_type_conflict() -> None:
+    """Scenario: Duplicate code within a type is a conflict (409 naming the entry)."""
+    first = _create_rd(
+        type_="milestoneCode", code="CONSTRUCTION_START", name="Construction start"
+    )
+    assert first.status == 201
+    duplicate = _create_rd(
+        type_="milestoneCode",
+        code="CONSTRUCTION_START",
+        name="Another name",
+        key="key-rd-dup",
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert duplicate.body["reason"] == "StateConflict"
+    assert first.body["id"] in duplicate.body["message"], "names the existing entry"
+    assert _rd_count() == 1, "no second entry is created"
+
+
+def test_service_catalog__reference_data__same_code_under_another_type_accepted() -> (
+    None
+):
+    """Scenario: The same code under another type is accepted (201, both exist)."""
+    first = _create_rd(
+        type_="milestoneCode", code="CONSTRUCTION_START", name="Construction start"
+    )
+    assert first.status == 201
+    second = _create_rd(
+        type_="jeopardyCode", code="CONSTRUCTION_START", name="Construction slip"
+    )
+    assert second.status == 201, second.body
+    assert _rd_count() == 2
+
+
+def test_service_catalog__reference_data__case_sensitive_uniqueness_pair() -> None:
+    """Design › Test design hooks: uniqueness is case-SENSITIVE — ACME + acme both 201."""
+    upper = _create_rd(
+        type_="jeopardyCode", code="ACME", name="Acme Upper", key="key-rd-acme-u"
+    )
+    lower = _create_rd(
+        type_="jeopardyCode", code="acme", name="Acme Lower", key="key-rd-acme-l"
+    )
+    assert upper.status == 201 and lower.status == 201, (
+        "both stored — case-sensitive UNIQUE"
+    )
+    assert _rd_count() == 2
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data entries are retired, never deleted
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__retirement_succeeds_and_stays_readable() -> (
+    None
+):
+    """Scenario: Retirement succeeds and the entry stays readable."""
+    created = _create_rd(
+        type_="jeopardyCode", code="UNDERLAY_SLIP", name="Underlay slip"
+    )
+    assert created.status == 201
+    retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert retired.status == 200
+    assert retired.body["status"] == "retired"
+    read_back = call("GET", _rd(created.body["id"]))
+    assert read_back.status == 200 and read_back.body["status"] == "retired"
+    unfiltered = call("GET", RD)
+    assert created.body["id"] in [item["id"] for item in unfiltered.body]
+    active_only = call("GET", f"{RD}?status=active")
+    assert created.body["id"] not in [item["id"] for item in active_only.body]
+
+
+def test_service_catalog__reference_data__reactivating_a_retired_entry_is_refused() -> (
+    None
+):
+    """Scenario: Reactivating a retired entry is refused (409, state unchanged)."""
+    created = _create_rd()
+    assert created.status == 201
+    retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert retired.status == 200
+    events_before = len(published_envelopes())
+    reactivated = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "active"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(reactivated, 409)
+    assert reactivated.body["reason"] == "StateConflict"
+    assert call("GET", _rd(created.body["id"])).body["status"] == "retired"
+    assert len(published_envelopes()) == events_before, "no event for the refusal"
+
+
+def test_service_catalog__reference_data__no_op_status_reapply_200_no_event() -> None:
+    """Design › State machine: re-applying the current status is a 200 no-op, no event."""
+    created = _create_rd()
+    assert created.status == 201
+    events_after_create = len(published_envelopes())
+
+    noop_active = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "active"},
+        content_type="application/merge-patch+json",
+    )
+    assert noop_active.status == 200
+    assert noop_active.body["status"] == "active"
+
+    call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    events_after_retire = len(published_envelopes())
+    assert events_after_retire == events_after_create + 1
+
+    noop_retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert noop_retired.status == 200
+    assert noop_retired.body["status"] == "retired"
+    assert len(published_envelopes()) == events_after_retire, "no second event"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data changes are published as events
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__creation_publishes_event() -> None:
+    """Scenario: Creation publishes an event (exactly one, subject = entry id)."""
+    created = _create_rd(type_="jeopardyCode", code="PERMIT_DELAY", name="Permit delay")
+    assert created.status == 201
+    envelopes = published_envelopes()
+    assert len(envelopes) == 1, "exactly one event per accepted create"
+    envelope = envelopes[0]
+    assert envelope["type"] == "galaxy.service-catalog.ReferenceDataStateChangeEvent"
+    assert envelope["subject"] == created.body["id"]
+    assert envelope["correlationid"], "the correlationid extension is carried"
+    assert "orderid" not in envelope, "a non-order event carries no orderid"
+    payload = envelope["data"]["event"]["referenceData"]
+    assert payload["type"] == "jeopardyCode"
+    assert payload["code"] == "PERMIT_DELAY"
+    assert payload["status"] == "active"
+    # The outbox row was written in the same transaction as the INSERT.
+    rows = _outbox_rows()
+    assert len(rows) == 1
+    assert rows[0]["id"] == envelope["id"]
+
+
+def test_service_catalog__reference_data__retirement_publishes_event() -> None:
+    """Scenario: Retirement publishes an event (payload reports the new status)."""
+    created = _create_rd()
+    assert created.status == 201
+    retired = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"status": "retired"},
+        content_type="application/merge-patch+json",
+    )
+    assert retired.status == 200
+    envelopes = published_envelopes()
+    retire_events = [
+        e
+        for e in envelopes
+        if e["data"]["event"]["referenceData"]["status"] == "retired"
+    ]
+    assert len(retire_events) == 1
+    payload = retire_events[0]["data"]["event"]["referenceData"]
+    assert payload["type"] == "jeopardyCode" and payload["code"] == "UNDERLAY_SLIP"
+
+
+def test_service_catalog__reference_data__rejected_create_publishes_no_event() -> None:
+    """Scenario: A rejected create publishes no event."""
+    first = _create_rd(
+        type_="milestoneCode", code="CONSTRUCTION_START", name="Construction start"
+    )
+    assert first.status == 201
+    envelopes_before = len(published_envelopes())
+    rows_before = len(_outbox_rows())
+    duplicate = _create_rd(
+        type_="milestoneCode",
+        code="CONSTRUCTION_START",
+        name="Construction start at the site",
+        key="key-rd-rej",
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert len(published_envelopes()) == envelopes_before
+    assert len(_outbox_rows()) == rows_before, "no outbox row for the rejection"
+
+
+def test_service_catalog__reference_data__content_only_patch_publishes_nothing() -> (
+    None
+):
+    """A content edit (name/description/attributes) publishes no event."""
+    created = _create_rd(name="Underlay Slip")
+    assert created.status == 201
+    envelopes_before = len(published_envelopes())
+    rows_before = len(_outbox_rows())
+    edited = call(
+        "PATCH",
+        _rd(created.body["id"]),
+        json_body={"name": "Underlay Slip (revised)", "description": "Renamed."},
+        content_type="application/merge-patch+json",
+    )
+    assert edited.status == 200
+    assert edited.body["name"] == "Underlay Slip (revised)"
+    assert len(published_envelopes()) == envelopes_before
+    assert len(_outbox_rows()) == rows_before
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data mutations require the order-operations or admin role
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__caller_without_role_forbidden_403() -> None:
+    """Scenario: A caller without the role is forbidden (Cedar deny → 403)."""
+    before = _rd_count()
+    set_policy(decision="EXPLICIT_DENY")
+    _assert_tmf_error(_create_rd(key="key-rd-denied"), 403)
+    _assert_tmf_error(
+        call(
+            "PATCH",
+            _rd("5a1c2d3e-0000-4000-8000-000000000001"),
+            json_body={"status": "retired"},
+            content_type="application/merge-patch+json",
+        ),
+        403,
+    )
+    assert _rd_count() == before, "a denied mutation changes nothing"
+    assert published_envelopes() == [], "a denied mutation publishes nothing"
+
+
+def test_service_catalog__reference_data__unauthenticated_caller_401_every_route() -> (
+    None
+):
+    """Scenario: An unauthenticated caller is unauthorized (401 on every route)."""
+    before = _rd_count()
+    _assert_tmf_error(
+        call(
+            "POST",
+            RD,
+            headers={"Authorization": None, "Idempotency-Key": "key-rd-noauth"},
+            json_body={
+                "type": "jeopardyCode",
+                "code": "UNDERLAY_SLIP",
+                "name": "Underlay slip",
+            },
+        ),
+        401,
+    )
+    _assert_tmf_error(call("GET", RD, headers={"Authorization": None}), 401)
+    _assert_tmf_error(
+        call(
+            "GET",
+            _rd("5a1c2d3e-0000-4000-8000-000000000001"),
+            headers={"Authorization": None},
+        ),
+        401,
+    )
+    _assert_tmf_error(
+        call(
+            "PATCH",
+            _rd("5a1c2d3e-0000-4000-8000-000000000001"),
+            headers={"Authorization": None},
+            json_body={"status": "retired"},
+            content_type="application/merge-patch+json",
+        ),
+        401,
+    )
+    assert _rd_count() == before, "nothing is created"
+
+
+def test_service_catalog__reference_data__order_operations_authorized_201() -> None:
+    """Scenario: Order operations is authorized (the harness policy fake allows)."""
+    created = _create_rd(key="key-rd-authorized")
+    assert created.status == 201
+    assert created.body["status"] == "active"
+
+
+def test_service_catalog__reference_data__any_authenticated_caller_can_read() -> None:
+    """Scenario: Any authenticated caller can read (a PM caller, no Cedar call)."""
+    _create_rd()
+    set_caller(PM_CALLER)
+    listed = call("GET", RD)
+    assert listed.status == 200, "reads need a valid token only (no Cedar call)"
+    assert listed.body
+
+
+def test_service_catalog__reference_data__policy_unavailable_fails_closed_503() -> None:
+    """E-2/D-3: a VP outage on a mutation fails closed (503, nothing stored)."""
+    before = _rd_count()
+    set_policy(raises=RuntimeError("VP timeout"))
+    _assert_tmf_error(_create_rd(key="key-rd-vp-outage"), 503)
+    assert _rd_count() == before, "fail closed — nothing is created"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Reference data creation is idempotent
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__idempotency_replay_returns_original_result() -> (
+    None
+):
+    """Scenario: Re-submission with the same key returns the original result."""
+    payload = {"type": "jeopardyCode", "code": "UNDERLAY_SLIP", "name": "Underlay slip"}
+    first = call(
+        "POST", RD, headers={"Idempotency-Key": "key-rd-idem"}, json_body=payload
+    )
+    assert first.status == 201
+    replay = call(
+        "POST", RD, headers={"Idempotency-Key": "key-rd-idem"}, json_body=payload
+    )
+    assert replay.status == 201, "the original result is returned"
+    assert replay.body["id"] == first.body["id"], "the same resource id"
+    assert _rd_count() == 1, "exactly one entry exists for that request"
+    assert len(published_envelopes()) == 1, "the replay publishes no second event"
+
+
+def test_service_catalog__reference_data__different_keys_conflicting_codes_conflict() -> (
+    None
+):
+    """Scenario: Different keys with conflicting codes conflict (409)."""
+    first = call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": "key-rd-k1"},
+        json_body={
+            "type": "milestoneCode",
+            "code": "DESIGN_APPROVED",
+            "name": "Design approved",
+        },
+    )
+    assert first.status == 201
+    second = call(
+        "POST",
+        RD,
+        headers={"Idempotency-Key": "key-rd-k2"},
+        json_body={
+            "type": "milestoneCode",
+            "code": "DESIGN_APPROVED",
+            "name": "Design approved",
+        },
+    )
+    _assert_tmf_error(second, 409)
+    assert _rd_count() == 1, "no second entry is created"
+
+
+def test_service_catalog__reference_data__missing_idempotency_key_400() -> None:
+    """§8.2: a create without an Idempotency-Key is a 400 MissingIdempotencyKey."""
+    refused = call(
+        "POST",
+        RD,
+        json_body={
+            "type": "jeopardyCode",
+            "code": "UNDERLAY_SLIP",
+            "name": "Underlay slip",
+        },
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "MissingIdempotencyKey"
+    assert _rd_count() == 0
+
+
+# ---------------------------------------------------------------------------
+# V-1 (T-4): retire-never-delete is structural — no DELETE route exists
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__delete_and_put_answer_404() -> None:
+    """V-1: DELETE/PUT and any other method on /referenceData[/{id}] → TMF 404."""
+    created = _create_rd()
+    assert created.status == 201
+    _assert_tmf_error(call("DELETE", RD), 404)
+    _assert_tmf_error(call("DELETE", _rd(created.body["id"])), 404)
+    _assert_tmf_error(call("PUT", _rd(created.body["id"])), 404)
+    _assert_tmf_error(call("PUT", RD), 404)
+    # The entry is still there — retire-never-delete.
+    assert call("GET", _rd(created.body["id"])).status == 200
+
+
+# ---------------------------------------------------------------------------
+# F-2 / F-3 pins: bounds and code charset
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__description_over_2000_400() -> None:
+    """F-2: a description longer than 2000 characters is a 400."""
+    refused = _create_rd(description="d" * 2001)
+    _assert_tmf_error(refused, 400)
+    assert "description" in refused.body["message"]
+    assert _rd_count() == 0
+    # At the bound it is accepted.
+    accepted = _create_rd(description="d" * 2000, key="key-rd-desc-bound")
+    assert accepted.status == 201
+
+
+def test_service_catalog__reference_data__attributes_over_16kb_400() -> None:
+    """F-2: serialized attributes beyond 16384 bytes are a 400 naming the field."""
+    big = {"blob": "x" * 16384}
+    refused = _create_rd(attributes=big)
+    _assert_tmf_error(refused, 400)
+    assert "attributes" in refused.body["message"]
+    assert _rd_count() == 0
+
+
+def test_service_catalog__reference_data__code_charset_violation_400() -> None:
+    """F-3: a code outside ^[A-Za-z0-9._-]{1,128}$ is a 400."""
+    for index, bad in enumerate(
+        ("<script>", "UNDERLAY SLIP", "UNDERLAY;DROP", "a" * 129)
+    ):
+        refused = _create_rd(code=bad, key=f"key-rd-charset-bad-{index}")
+        _assert_tmf_error(refused, 400)
+    assert _rd_count() == 0
+    # The pinned charset accepts the spec-scenario codes.
+    for good in ("UNDERLAY_SLIP", "CONSTRUCTION_START", "M.42", "design-approved_1"):
+        accepted = _create_rd(code=good, key=f"key-rd-charset-ok-{good}")
+        assert accepted.status == 201, accepted.body
+
+
+# ---------------------------------------------------------------------------
+# TMF630 conventions on the referenceData surface: paging + fields=
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__reference_data__paging_headers_under_filters() -> None:
+    """X-Total-Count is the FILTERED total; X-Result-Count is the page size."""
+    _create_rd(type_="milestoneCode", code="M1", name="Milestone One")
+    _create_rd(type_="milestoneCode", code="M2", name="Milestone Two")
+    _create_rd(type_="jeopardyCode", code="J1", name="Jeopardy One")
+
+    page = call("GET", f"{RD}?type=milestoneCode&limit=1&offset=0")
+    assert page.status == 200
+    assert page.headers["x-total-count"] == "2", (
+        "the filtered total, not the whole collection"
+    )
+    assert page.headers["x-result-count"] == "1"
+    assert len(page.body) == 1
+
+    second = call("GET", f"{RD}?type=milestoneCode&limit=1&offset=1")
+    assert second.status == 200
+    assert second.headers["x-total-count"] == "2"
+    assert second.body[0]["code"] == "M2"
+
+
+def test_service_catalog__reference_data__fields_unknown_attribute_400() -> None:
+    """An unknown fields= attribute is a 400; a valid selection projects."""
+    _create_rd()
+    refused = call("GET", f"{RD}?fields=bogusAttribute")
+    _assert_tmf_error(refused, 400)
+    assert "bogusAttribute" in refused.body["message"]
+
+    projected = call("GET", f"{RD}?fields=name")
+    assert projected.status == 200
+    for item in projected.body:
+        # Identity + required fields always survive the projection.
+        assert {"id", "href", "@type", "type", "code", "name", "status"} <= set(item)
+        assert "description" not in item

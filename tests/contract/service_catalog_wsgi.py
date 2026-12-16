@@ -37,7 +37,14 @@ The harness runs a *healthy service-designer* configuration by default:
   ``services/service-catalog/tests/test_m2m.py``);
 - the idempotency table is a moto-backed DynamoDB created by the contract
   test module's module-scoped fixture (its own table name, isolated from the
-  other harnesses').
+  other harnesses');
+- the reference-data registry (add-reference-data-management) runs on the
+  stub DB's reference-data fake (``_HarnessDB`` routes the
+  ``service_catalog_reference_data`` / ``service_catalog_outbox`` SQL to
+  ``sc_reference_data_fakedb.ReferenceDSQL``), so the four ``referenceData``
+  routes are exercised with real read-your-write semantics, the
+  ``UNIQUE (type, code)`` 23505 → 409 path and transactional outbox rows
+  (assert via ``reference_dsql()``).
 """
 
 from __future__ import annotations
@@ -50,7 +57,7 @@ import json
 import os
 import sys
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -71,9 +78,7 @@ os.environ.setdefault("GALAXY_ALLOW_TESTING_IMPORT", "1")
 os.environ.setdefault(
     "GALAXY_AUTH_ISSUER", "https://cognito-idp.us-east-2.amazonaws.com/pool-contract"
 )
-os.environ.setdefault(
-    "GALAXY_AUTH_AUDIENCE", "client-web,client-service-catalog-m2m"
-)
+os.environ.setdefault("GALAXY_AUTH_AUDIENCE", "client-web,client-service-catalog-m2m")
 os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-contract")
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
@@ -81,16 +86,16 @@ os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
 os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-service-catalog-contract")
 # Powertools serializes the metric set once it reaches MAX_METRICS (100) and
 # REQUIRES a namespace (SchemaValidationError otherwise -> a 500).
-os.environ.setdefault(
-    "POWERTOOLS_METRICS_NAMESPACE", "galaxy-service-catalog-contract"
-)
+os.environ.setdefault("POWERTOOLS_METRICS_NAMESPACE", "galaxy-service-catalog-contract")
 # The fail-closed toggle must never be set in a healthy configuration.
 os.environ.pop("GALAXY_POLICY_FORCE_FAIL", None)
 
 # Load the service's in-memory DSQL fake and work-function store under unique
 # module names (see the comment above — a plain ``import fakedb`` collides
 # with event-hub's, which an earlier harness may already have cached).
-_fakedb_path = ROOT / "services" / "service-catalog" / "tests" / "service_catalog_fakedb.py"
+_fakedb_path = (
+    ROOT / "services" / "service-catalog" / "tests" / "service_catalog_fakedb.py"
+)
 _fakedb_spec = importlib.util.spec_from_file_location(
     "service_catalog_contract_fakedb", _fakedb_path
 )
@@ -98,6 +103,23 @@ assert _fakedb_spec is not None and _fakedb_spec.loader is not None
 _fakedb = importlib.util.module_from_spec(_fakedb_spec)
 sys.modules["service_catalog_contract_fakedb"] = _fakedb
 _fakedb_spec.loader.exec_module(_fakedb)
+
+# The reference-data SQL fake (add-reference-data-management): the service's
+# own ``sc_reference_data_fakedb.ReferenceDSQL``, loaded under a unique module
+# name like the fakes above. The harness's stub DB routes the
+# ``service_catalog_reference_data`` / ``service_catalog_outbox`` vocabulary
+# to it (see :class:`_HarnessDB`) — without it the reference-data handlers'
+# raw SQL hit the vacuous ScriptedDB answers and POST /referenceData 500'd
+# (the post-INSERT reload found no row).
+_ref_fakedb_path = (
+    ROOT / "services" / "service-catalog" / "tests" / "sc_reference_data_fakedb.py"
+)
+_ref_fakedb_spec = importlib.util.spec_from_file_location(
+    "service_catalog_contract_ref_fakedb", _ref_fakedb_path
+)
+assert _ref_fakedb_spec is not None and _ref_fakedb_spec.loader is not None
+_ref_fakedb = importlib.util.module_from_spec(_ref_fakedb_spec)
+_ref_fakedb_spec.loader.exec_module(_ref_fakedb)
 
 _memstore_path = ROOT / "services" / "service-catalog" / "tests" / "memstore.py"
 _memstore_spec = importlib.util.spec_from_file_location(
@@ -136,7 +158,9 @@ SERVICE_DESIGNER_CALLER = Caller(
 )
 
 #: A customer project manager (reads are authentication-only).
-PM_CALLER = Caller(kind="user", subject="pm-contract-sub", roles=("customerProjectManager",))
+PM_CALLER = Caller(
+    kind="user", subject="pm-contract-sub", roles=("customerProjectManager",)
+)
 
 # Fixed seed ids (stable across runs; the contract never asserts specific ids).
 SPEC_CFS_ACTIVE_ID = uuid.UUID("5a1c2d3e-0000-4000-8000-000000000001")
@@ -301,6 +325,41 @@ class _FakeCatalog:
 
 class _FakeSecrets:
     """Sentinel Secrets Manager client (never reached — the publisher is faked)."""
+
+
+class _HarnessDB(_fakedb.ScriptedDB):
+    """The harness stub DB with reference-data/outbox SQL support.
+
+    The reference-data handlers (add-reference-data-management) issue raw SQL
+    against ``service_catalog_reference_data`` and the component outbox table
+    through ``galaxy_common.db.transaction`` — they are NOT patched onto the
+    MemStore like the spec/pattern/rule work functions. The base
+    :class:`~service_catalog_fakedb.ScriptedDB` answers unknown SQL vacuously
+    (``Result((), 1)``), which made ``POST /referenceData`` answer a contained
+    500 (the post-INSERT reload found no row → ``KeyError`` in the resource
+    mapper). This composite keeps every ScriptedDB behaviour (statement log,
+    ``sql()``/``index_of()``/``writes()`` inspection, scripted handlers) and
+    routes the reference-data vocabulary — entry table and outbox table — to
+    the service's own :class:`sc_reference_data_fakedb.ReferenceDSQL` (the
+    same fake the service's unit tests use), so the registry runs with real
+    read-your-write semantics, ``UNIQUE (type, code)`` → 23505 and the
+    transactional outbox rows are all exercised end to end.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reference = _ref_fakedb.ReferenceDSQL()
+
+    def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
+        if "service_catalog_reference_data" in sql or "service_catalog_outbox" in sql:
+            # Record in the ScriptedDB log (``executed_sql()`` inspection)
+            # with the same transaction bookkeeping, then delegate.
+            p = tuple(params) if params is not None else ()
+            self.executed.append((sql, p))
+            if self._in_tx:
+                self._pending.append((sql, p))
+            return self.reference.execute(sql, params)
+        return super().execute(sql, params)
 
 
 class _Patcher:
@@ -488,12 +547,14 @@ def _install_fakes() -> None:
     # patching the service's own test suite does), and give the Repository a
     # stub DB for ``galaxy_common.db.transaction``.
     _memstore.install(patcher, _store)
-    stub_db = _fakedb.ScriptedDB()
+    stub_db = _HarnessDB()
     deps.set_provider(_fakedb.Provider(stub_db))
     deps.set_vp_client(_policy)
     deps.set_publisher(_publisher)
     deps.set_catalog(_catalog)
-    deps.set_known_systems(ConfigKnownSystems(frozenset({"cosmos", "oso", "nrm", "cpq"})))
+    deps.set_known_systems(
+        ConfigKnownSystems(frozenset({"cosmos", "oso", "nrm", "cpq"}))
+    )
     # No sink injection: ``deps._sink_for`` then builds the REAL OutboxSink per
     # request and registers it as the unit-of-work listener, so the event leg
     # (one envelope per transition, published after commit) is exercised end to
@@ -564,6 +625,20 @@ def executed_sql() -> list[str]:
     db = provider.db  # type: ignore[attr-defined]
     assert isinstance(db, _fakedb.ScriptedDB)
     return db.sql()
+
+
+def reference_dsql() -> Any:
+    """The reference-data fake behind the stub DB (entry + outbox rows).
+
+    The outbox rows of ``ReferenceDataStateChangeEvent`` are asserted here
+    (exactly one per accepted create/retirement, zero on every rejection);
+    the published envelopes are asserted via :func:`published_envelopes`.
+    """
+    provider = deps.get_provider()
+    assert provider is not None
+    db = provider.db  # type: ignore[attr-defined]
+    assert isinstance(db, _HarnessDB)
+    return db.reference
 
 
 def _inject_caller() -> None:

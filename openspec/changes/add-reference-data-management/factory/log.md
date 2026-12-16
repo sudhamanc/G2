@@ -30,3 +30,8 @@ Build PASS: all six backend tasks (1.1, 1.2, 2.1, 2.2, 3.1, 3.2) implemented + t
 - Artifacts: packages/py-common/src/galaxy_common/reference_data.py,services/product-catalog/src/product_catalog/reference_data.py,services/service-catalog/src/service_catalog/reference_data.py
 - Issues: none
 - Decision: Gate PASS. Advance to TEST (test-engineer). Catalog-cluster #22; archive order #28 -> #22 -> #21. The #21 catalog build is HELD until #22 clears test->review->docs->deploy->archive (both touch product-catalog/service-catalog shared files).
+## 7. test · test-engineer · CHANGES_REQUESTED · 2026-12-16T20:18:44Z
+Test stage delivered: 54/54 scenarios traced, coverage 93-97%, contract suite 214 pass / 9 fail (2 from DEF-1, 7 pre-existing out-of-scope #21/#28). One defect blocks the conformance gate: DEF-1 (minor) — getReferenceData in both catalog contracts declares [200,401,404,500] but the handler returns TMF 400 for its declared fields=/X-Correlation-Id params (Schemathesis ST103). One-line additive contract fix (declare 400), precedent db29deda. UI e2e written but gated on apps/studio.
+- Artifacts: openspec/changes/add-reference-data-management/factory/test-report.md,tests/contract/test_product_catalog_contract.py,tests/contract/test_service_catalog_contract.py,tests/integration/test_reference_data_local.py
+- Issues: test-1 (minor, backend-developer per report but contracts/** is technical-designer scope): DEF-1 m-1860 — declare the 400 (ReferenceDataBadRequest) on getReferenceData in both contracts.
+- Decision: Cycle 1 of 3. Route DEF-1 to technical-designer (contracts scope), batched with other contract items. Re-run test-engineer after the fix.
