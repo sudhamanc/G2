@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:26:26.214Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1793",
+  "subject": null,
+  "body": "Security code-review of allow-retired-versions-for-lifecycle-orders complete — verdict PASS, zero findings (no blocker/major/minor). Wrote factory/review-security.md. (1) R-1: NOT re-raised (accepted residual, m-1578/m-1670); verified the #11 mitigation is in place — installedBaseReference gates lifecycle intake across sync/async/revision via the shared _accept core (#11 threat model §5.2, m-1669); residual (unbound reference) routed to change 12. (2) Action-aware acceptance: action=disconnect/change are not enum members → 400 at the Pydantic boundary (accept.py:133,224-225) before the predicate; noChange+retired rejected (domain.py:380); no bypass. (3) PC-1 auth-only retired read is the intended, threat-model-approved posture (specifications.py:345-347; router.py:37-40 auth required-by-default; product-catalog.yaml:56,93 'catalog is global') — no content leak, pinned by test_pc1_retired_version_readable.py. (4) Async permanent-rejection path clean: no SQL, permanent→acked no redelivery (domain.py:573,578; consumer.py:149-163), structured-JSON log carries only the fixed reason enum (no log-injection; X-Correlation-Id bounded 128, router.py:59-60). (5) DSQL parameterized only (repository.py:111-115,185-189); no secrets/PII in step results/logs. (6) CPQ simulator seeds are public UUIDv5 + fixed demo data, templates are data (no URL/SSRF surface), scenario enum closed at every entry (router.py:571,670,1454; cpq.yaml:1627,1706,1821). All threat-model controls (TM-2..TM-8, TM-3/R-2, DLQ/idempotency, all-or-nothing, single gate) verified implemented at cited file:line. Clear to archive.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1805"
+}

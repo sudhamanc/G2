@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:27:01.712Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: review-code PASS (code-reviewer)",
+  "body": "No blockers/majors/minors; 3 non-gating test-side nits (RC-RV-1..3, deferred). R-1 accepted, #11 mitigation verified. Review-code run complete. Holding docs until review-security PASSes (gate = both).",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1807"
+}

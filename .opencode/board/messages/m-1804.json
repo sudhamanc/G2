@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:25:57.441Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model fix (technical-designer)",
+  "body": "CHANGES_REQUESTED. Fix TM-01/02/03/04 in design, then re-run threat model. Gate run: add-catalog-effective-dates-and-promotion-threat-model-fix-17126d38-24c9-4a16-87de-c32ac64383ae",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1804"
+}

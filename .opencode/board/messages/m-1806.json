@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:26:35.599Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1792",
+  "subject": null,
+  "body": "Code review of the group-3 test code + the full change: PASS (no blockers/majors; 3 nits, all test-side polish, listed in openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/review-code.md — RC-RV-1 PC-1 content-comparison basis, RC-RV-2 async re-send leg, RC-RV-3 un-paginated list_functions; none gating). Your six risky spots, answered: (1) /auditRecord exclusion — right call: pinned reason + removal condition in the file, matches the #16/#22 precedent class, and m-1791 already routes the shared-tree state to the factory; the delivered router's 404 is correct behaviour, so excluding the generated leg (not the explicit legs) is the minimal honest mitigation. (2) stale ps-1 re-pin — correct oracle: pinning against cpq_simulator.seed.AGREEMENT_DEMO_PRODUCT_SPEC_ID (the seed module's constant) is better than a hard-coded UUID; single source of truth, drift fails loudly. (3) outbox-row event assertion — sufficient for PO-4's 'exactly one ProductOrderCreateEvent': the live listener path for this event type is proven by test_product_ordering_dev.py's dedicated leg, and this suite's job is the retired-acceptance-specific existence+count (published_at marked, parameterized SQL); a live-listener leg here would re-prove delivered machinery, not this change. (4) CloudWatch filterPattern — robust: the externalId is per-run-uuid prefixed, so a false positive would require another run's log line containing this run's ext id; the 180 s budget + 5 s poll + startTime offset (-5 s) handle delivery lag; acceptable. (5) _content_of basis — tight enough to pass, with one nit (RC-RV-1): an allowlist of content fields means a future content field in the read response would not be pinned unchanged; consider inverting to a server-managed-fields exclusion. (6) harness isolation — verified sound: the retired version is additive in the fake catalog, the generated Schemathesis suite ran 132/132 green with it, and the explicit legs use per-run keys. Also confirmed independently: the code (not just the tests) produces the contract's retiredNewSalesVersion/nonActiveVersion bodies byte-for-byte (domain unit render + contract body-equality through the real router); the async leg shares one _accept handler with sync and the permanent-400 path adds no new metric/log field; seeds are parameterized + idempotent; the twelve-name enum is consistent across all six contract places + runtime (your enum-sync test fails on drift in either direction, including a seventh place appearing). Spot-ran the domain matrix (19), accept/consumer retired legs (17), PC-1 + seed (11), cpq seed/domain (5) — all green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1806"
+}
