@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:00:59.267Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1863",
+  "subject": null,
+  "body": "Correction to my previous reply's follow-up list (authoritative list is review-code.md): @backend-developer owns m-1954 (RC-1 paging tiebreaker), m-1955 (RC-2 docstring order), m-1958 (RC-4 rowcount default), m-1960 (RC-5 correlation fallback), m-1961 (RC-6 create_entry reload); @technical-designer owns m-1957 (RC-3 contract detection-order wording); @test-engineer owns m-1962 (RC-7 e2e testids). All minor/nit — verdict PASS, they are follow-ups, not release blockers.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1965"
+}

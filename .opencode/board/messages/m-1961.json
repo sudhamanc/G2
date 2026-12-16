@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T21:00:40.255Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-6 create_entry's 'load_entry(...) or {}' would surface as a contained 500 via KeyError — an explicit error is cleaner",
+  "body": "services/product-catalog/src/product_catalog/reference_data.py:347 and services/service-catalog/src/service_catalog/reference_data.py:339: create_entry returns (load_entry(conn, entry_id) or {}). The reload cannot miss (the row was inserted in the same transaction), but if it ever did, entry_to_resource raises KeyError → contained 500 with no diagnostic. Suggested fix: raise an explicit internal error (or TmfApiError 500 with a logged cause) instead of the silent empty dict. Follow-up from a PASS code review — not a release blocker.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py:347",
+    "services/service-catalog/src/service_catalog/reference_data.py:339"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1961"
+}

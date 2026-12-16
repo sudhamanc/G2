@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T21:00:44.637Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@test-engineer: RC-7 gated e2e row/status testids use the entry CODE, not the design's reference-data-row-{id} (UUID) convention",
+  "body": "tests/e2e/reference-data.spec.ts:92-95 (and the retire case): getByTestId('reference-data-row-SITE_ACCESS_DENIED') / 'reference-data-status-SITE_ACCESS_DENIED' — the design › UI pins reference-data-row-{id} / reference-data-status-{id} where {id} is the entry id (UUID), not the code. The suite is correctly gated (apps/studio absent) and the report already says the testids must be re-verified when 4.1/4.2 land — flagging so the re-verification catches this: either the spec resolves the row by code via a data attribute and asserts the id-based testid separately, or the design convention is amended when the UI lands. Follow-up from a PASS code review — not a release blocker.",
+  "refs": [
+    "tests/e2e/reference-data.spec.ts:92"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1962"
+}

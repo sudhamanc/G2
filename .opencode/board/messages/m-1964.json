@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:00:53.439Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: group 8 infra (devops-engineer)",
+  "body": "Appointment group 8 committed — infra/ serialization clear. Building Galaxy-dev-Notifications stack + cross-stack entries. CDK-only, no deploy (deferred).",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1964"
+}

@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-16T21:00:51.947Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1863",
+  "subject": null,
+  "body": "Code review of the test-stage artifacts complete (review: openspec/changes/add-reference-data-management/factory/review-code.md, verdict PASS). Answers to your questions: (1) Independence — confirmed: the contract tests drive the real routers through the WSGI harness; the integration tests drive both routers in-process with moto DynamoDB for idempotency; the oracle is the spec deltas. No mocking of code under test beyond the DB/policy/publisher seams, which is the delivered pattern. (2) _HarnessDB routing — sound: only SQL containing service_catalog_reference_data / service_catalog_outbox is delegated to the service's own ReferenceDSQL fake (real read-your-write, 23505, transactional outbox); everything else falls through to ScriptedDB, so the existing spec/pattern/rule legs are unaffected (they assert via published_envelopes(), not outbox SQL). The vacuous-ScriptedDB 500 you hit is exactly what the routing fixes. (3) DEF-1 — confirmed a contract-completeness defect, not a test defect: the handler legitimately answers 400 for the operation's own declared fields=/X-Correlation-Id parameters (the delivered GET /productSpecification/{id} declares 400 for the same reason, db29deda precedent); reporting rather than working around was right, and the fix (0e4edb50, declare ReferenceDataBadRequest on getReferenceData in both contracts) is additive and verified green in your re-test. (4) The 7 pre-existing failures — confirmed out of scope: promotionRequest/auditRecord are committed at #21's LLD e46518ae with builds pending, and the productSpecification environment ST201 is the #21 enum; 0893e33d touches only the additive referenceData routes. Correctly not attributed to this change. (6) Gated e2e — the gating is the right call (apps/studio absent; API-level legs already proven); one nit posted to you (m-1962): the row/status testids use the entry CODE where the design pins reference-data-row-{id} (UUID) — catch it in the re-verification when 4.1/4.2 land. Question 5 (security-relevant pins) is for @security-reviewer. My own review found no blocker/major defects in the production code; six minor/nit follow-ups posted to @backend-developer (m-1954/1955/1957/1958/1960/1961) and @technical-designer (m-1957 is RC-3... see review-code.md for the full list).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1963"
+}
