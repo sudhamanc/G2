@@ -28,8 +28,10 @@ The harness runs a *healthy order-operations* configuration by default:
 - the hub publisher is a fake that collects envelopes (the event-leg
   assertions are made from the collected envelopes and the outbox rows);
 - the catalog client is a **scriptable** fake (``set_catalog``): an active
-  version (the contract's running example) and a draft version by default,
-  with a raises mode for the 503 ``CatalogUnavailable`` leg;
+  version (the contract's running example), a draft version and a retired
+  version (the lifecycle-demo seed id — the action-aware retired-version
+  legs) by default, with a raises mode for the 503 ``CatalogUnavailable``
+  leg;
 - the Secrets Manager seam is a sentinel fake (never reached — the publisher
   and catalog are faked, so the M2M token path is not exercised here; it is
   covered by ``services/product-ordering/tests/test_m2m.py`` and
@@ -133,6 +135,11 @@ PM_CALLER = Caller(
 ACTIVE_VERSION_ID = "6b1c2d3e-0000-4000-8000-000000000001"
 #: A draft version (the non-active rejection leg).
 DRAFT_VERSION_ID = "6b1c2d3e-0000-4000-8000-000000000002"
+#: A retired version — the lifecycle-demo seed spec id
+#: (``product_catalog.seed.LIFECYCLE_DEMO_PRODUCT_SPEC_ID``), which the
+#: contract's ``retiredNewSalesVersion`` example renders against
+#: (change allow-retired-versions-for-lifecycle-orders, LLD §1/§6.1).
+RETIRED_VERSION_ID = "ee2ff0aa-fe4d-5c52-a316-25bac14436df"
 
 
 def active_version() -> catalog_client.ProductSpecVersion:
@@ -160,6 +167,26 @@ def draft_version() -> catalog_client.ProductSpecVersion:
         version="1",
         lifecycle_status="draft",
         characteristics=(),
+    )
+
+
+def retired_version() -> catalog_client.ProductSpecVersion:
+    """A retired version with the lifecycle-demo spec's constraint shape
+    (bandwidthMbps 10–1000, LLD §6.1) — the accepted ``modify``/``delete``
+    legs and the rejected ``add``/``noChange`` leg."""
+    return catalog_client.ProductSpecVersion(
+        id=RETIRED_VERSION_ID,
+        version="1",
+        lifecycle_status="retired",
+        characteristics=(
+            {
+                "name": "bandwidthMbps",
+                "valueType": "integer",
+                "required": True,
+                "cardinality": {"min": 1, "max": 1},
+                "constraints": {"minValue": 10, "maxValue": 1000},
+            },
+        ),
     )
 
 
@@ -224,6 +251,7 @@ class _FakeCatalog:
         self.versions: dict[str, Any] = {
             ACTIVE_VERSION_ID: active_version(),
             DRAFT_VERSION_ID: draft_version(),
+            RETIRED_VERSION_ID: retired_version(),
         }
         self.raises: Exception | None = None
         self.calls: list[str] = []

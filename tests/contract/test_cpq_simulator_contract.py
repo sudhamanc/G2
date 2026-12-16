@@ -395,6 +395,146 @@ def test_cpq_simulator__fields_selection__templates_keep_identity_fields() -> No
 
 
 # ===========================================================================
+# allow-retired-versions-for-lifecycle-orders (task 3.1) — the twelve-name
+# scenario enum: ``GET /scenarios`` lists the twelve seeded scripts, the
+# runtime scenario selection accepts all twelve (and only those), and the
+# contract's six scenario enums stay in sync with the code's closed set.
+# ===========================================================================
+
+from cpq_simulator.domain import SCENARIO_NAMES
+
+#: The five scenario names this change added (LLD §6.3).
+_RETIRED_SCENARIOS = (
+    "retired-disconnect",
+    "retired-change",
+    "retired-new-sales",
+    "retired-revision",
+    "retired-revision-rejected",
+)
+
+
+def test_cpq_simulator__scenario_catalog__lists_the_twelve_seeded_scripts() -> None:
+    """Change allow-retired-versions-for-lifecycle-orders (task 3.1):
+    ``GET /scenarios`` returns the twelve scenario names — the delivered
+    closed set — each descriptor carrying the contract's required fields, and
+    the five ``retired-*`` scripts carry their LLD §6.3 flags (the revision
+    pair requires a related order id; the injection stays deterministic)."""
+    from cpq_simulator.domain import SCENARIO_SCRIPTS
+
+    status, scenarios = _call("GET", "/_sim/cpq/scenarios")
+    assert status == 200, scenarios
+    assert isinstance(scenarios, list)
+    names = [s["name"] for s in scenarios]
+    assert len(names) == 12, f"the catalog must list twelve scenarios, got {names}"
+    assert set(names) == set(SCENARIO_NAMES), (
+        f"GET /scenarios must list exactly the code's closed set: {names}"
+    )
+    assert set(_RETIRED_SCENARIOS) <= set(names), (
+        f"the five retired-* scenarios must be seeded: {names}"
+    )
+    for descriptor in scenarios:
+        assert {
+            "name",
+            "templateId",
+            "kind",
+            "identity",
+            "requiresRelatedOrderId",
+            "injection",
+        } <= set(descriptor.keys()), (
+            f"ScenarioDescriptor is missing a required field: {descriptor!r}"
+        )
+    by_name = {s["name"]: s for s in scenarios}
+    # LLD §6.3 table: the revision pair requires a related order id; the
+    # standalone legs do not.
+    for name in _RETIRED_SCENARIOS:
+        expected = name.startswith("retired-revision")
+        assert by_name[name]["requiresRelatedOrderId"] is expected, (
+            f"{name}: requiresRelatedOrderId must be {expected}: {by_name[name]!r}"
+        )
+        script = SCENARIO_SCRIPTS[name]
+        assert by_name[name]["templateId"] == script.template_id, (
+            f"{name}: the descriptor must carry the scenario's template"
+        )
+        # Deterministic legs: no injection (LLD §6.3).
+        assert by_name[name]["injection"] == {"latencyMs": 0, "failureRate": 0}, (
+            f"{name}: the retired legs are deterministic: {by_name[name]!r}"
+        )
+
+
+def test_cpq_simulator__scenario_selection__all_twelve_names_accepted() -> None:
+    """Change allow-retired-versions-for-lifecycle-orders (task 3.1): the
+    runtime scenario selection accepts **all twelve** names (the enum grew
+    from seven) and still rejects anything else — the closed set did not
+    widen past the twelve."""
+    for name in SCENARIO_NAMES:
+        status, config = _call("PUT", "/_sim/cpq/scenario", body={"scenario": name})
+        assert status == 200, (
+            f"PUT /scenario {name!r} returned HTTP {status}: {config!r}"
+        )
+        assert isinstance(config, dict) and config.get("scenario") == name, (
+            f"the selection must take effect: {config!r}"
+        )
+        # The config-update surface accepts the same twelve names.
+        status, config = _call("PUT", "/_sim/cpq/config", body={"scenario": name})
+        assert status == 200, (
+            f"PUT /config scenario={name!r} returned HTTP {status}: {config!r}"
+        )
+    status, err = _call("PUT", "/_sim/cpq/scenario", body={"scenario": "retired-x"})
+    assert status == 400, f"an unknown scenario must be rejected: {status} {err!r}"
+
+
+def test_cpq_simulator__contract_scenario_enums__in_sync_with_the_code() -> None:
+    """Change allow-retired-versions-for-lifecycle-orders (task 3.1): every
+    scenario enum in ``contracts/openapi/simulators/cpq.yaml`` — the six
+    places the §2 enum edits landed (the ``ScenarioFilter`` query parameter,
+    ``SimulatorConfig.scenario``, ``SimulatorConfigUpdate.scenario``,
+    ``ScenarioSelection.scenario``, ``ScenarioDescriptor.name`` and
+    ``SubmissionRecord.scenario``) — carries exactly the code's twelve-name
+    closed set. A drift in either direction fails here."""
+    from pathlib import Path
+
+    import yaml
+
+    contract = (
+        Path(__file__).resolve().parents[2]
+        / "contracts"
+        / "openapi"
+        / "simulators"
+        / "cpq.yaml"
+    )
+    spec = yaml.safe_load(contract.read_text())
+    found: dict[str, list] = {}
+
+    def collect(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            if "enum" in node and isinstance(node["enum"], list):
+                values = node["enum"]
+                if any(str(v).startswith("retired-") for v in values) or (
+                    "happy" in values and "invalid-payload" in values
+                ):
+                    found[path] = values
+            for key, value in node.items():
+                collect(value, f"{path}/{key}")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                collect(value, f"{path}[{index}]")
+
+    collect(spec, "")
+    assert len(found) == 6, (
+        "the scenario enum must appear in exactly six places (the §2 enum "
+        f"edits); found {len(found)}: {sorted(found)}"
+    )
+    for path, values in sorted(found.items()):
+        assert set(values) == set(SCENARIO_NAMES), (
+            f"the scenario enum at {path} drifted from the code's closed set: "
+            f"{sorted(values)} != {sorted(SCENARIO_NAMES)}"
+        )
+        assert len(values) == len(SCENARIO_NAMES), (
+            f"duplicate scenario names at {path}: {values}"
+        )
+
+
+# ===========================================================================
 # add-intake-routing-and-agreement (task 8.1) — the TMF651 agreement read
 # surface (the simulator standing in for the agreement system), its api-key
 # auth (independent of the control API's admin JWT — build-verification
@@ -455,7 +595,14 @@ def test_cpq_simulator__agreement_surface__seeded_read_with_contracted_values() 
     items = agreement["agreementItem"]
     assert items, "the agreement carries agreement items"
     assert items[0]["quantity"] == 5, "agr-1 contracts quantity 5"
-    assert items[0]["productSpecification"]["id"] == "ps-1"
+    # The seeded agreement references the agreement-demo catalog spec by its
+    # deterministic UUID (commit 17f389ce replaced the old 'ps-1' slug — the
+    # platform's catalog client resolves product-spec ids as UUIDs). This
+    # assertion was stale since that commit; re-pinned here (test-stage
+    # 2026-12-15) against the seed module's constant (keep-in-sync).
+    from cpq_simulator.seed import AGREEMENT_DEMO_PRODUCT_SPEC_ID
+
+    assert items[0]["productSpecification"]["id"] == AGREEMENT_DEMO_PRODUCT_SPEC_ID
 
 
 def test_cpq_simulator__agreement_surface__collection_paginated_with_totals() -> None:
