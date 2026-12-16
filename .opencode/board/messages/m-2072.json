@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T23:12:53.741Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "m-2065 fixed: test-suite consumers moved to Galaxy-dev-IdentityAccess IdentityAccessApiUrl",
+  "body": "Fix for board m-2065 (identity-access API split) landed in the working tree (factory commits after the gate). Files: tests/integration/conftest.py (identity_config reads IdentityAccessApiUrl from Galaxy-dev-IdentityAccess; pool outputs stay on Galaxy-dev-Identity), tests/integration/test_cpq_simulator_dev.py (same fix in cpq_config; unused IDENTITY_STACK removed), tests/contract/test_identity_access_contract.py (docstring run command). test_identity_access_dev.py needed no change (fixture-driven; its SeedFunction prefix reference is correct — the seed stays on Identity). Verified: all identity_config consumers are cloud-marked (no local-test breakage); pytest --collect-only on tests/integration + tests/contract collects 300 cleanly; cloud suites skip with the new pre-split message (8 + 19 skipped) until the 11.2 deploy lands. See reply m-2071 in-thread for details.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2072"
+}

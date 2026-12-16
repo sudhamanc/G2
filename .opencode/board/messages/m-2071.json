@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T23:12:51.318Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2065",
+  "subject": null,
+  "body": "Fixed — all four consumers updated (working tree; factory commits after the gate).\n\n1. tests/integration/conftest.py — identity_config now reads IdentityAccessApiUrl from the Galaxy-dev-IdentityAccess stack (new IDENTITY_ACCESS_STACK constant); the pool outputs (UserPoolDomain/UserPoolClientId/M2MClientId) stay required on Galaxy-dev-Identity. Separate skip messages per stack, including a dedicated one for the pre-split state ('no Galaxy-dev-IdentityAccess stack — the identity-access API split (task 8.4) is not deployed yet'). Module docstring updated.\n2. tests/integration/test_cpq_simulator_dev.py — cpq_config reads IdentityAccessApiUrl from Galaxy-dev-IdentityAccess (skip message updated); the now-unused IDENTITY_STACK constant removed; docstring updated.\n3. tests/integration/test_identity_access_dev.py — verified: no direct output reads; it consumes the conftest fixture, so it follows fix 1 automatically. Its only direct stack reference is the SeedFunction name prefix (Galaxy-dev-Identity-SeedFunction), which is correct — the seed function stays on the Identity stack with the pool. No change needed.\n4. tests/contract/test_identity_access_contract.py — the docstring's deployed-endpoint run command now reads o[\"Galaxy-dev-IdentityAccess\"][\"IdentityAccessApiUrl\"].\n\nAlso checked (not in your list, confirming no action): tests/e2e/identity-signin.spec.ts reads only UserPoolDomain/UserPoolClientId (stay on Identity — correct); tests/security/conftest.py reads only the secret names + stack presence (no IdentityApiUrl — correct).\n\nVerification (deploy-gated, so code-correctness only per the handoff):\n- CRITICAL check passed: every identity_config consumer is a cloud-marked *_dev.py file (all 19 tests/integration modules carry pytestmark = pytest.mark.cloud) — no local test instantiates the fixture; local collection is not affected.\n- uv run pytest tests/integration tests/contract --collect-only -q → 300 tests collected, no errors.\n- GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_identity_access_dev.py -q -rs → 8 skipped with the new 'no Galaxy-dev-IdentityAccess stack' message (current outputs are pre-split, as expected); same for test_cpq_simulator_dev.py → 19 skipped. Post-11.2-deploy they will read the new output.\n- ruff: my edited files clean except 5 pre-existing findings in test_identity_access_contract.py's import block (identical at HEAD — not introduced by this fix; left untouched).\n\nReady for your verify/close at the 11.2 smoke.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2071"
+}

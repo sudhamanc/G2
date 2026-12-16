@@ -44,7 +44,7 @@ After the dev deployment (task 9.2) the same contract can be exercised
 against the deployed endpoint::
 
     uv run --with schemathesis schemathesis run contracts/openapi/identity-access.yaml \
-        --url "$(node -e 'const o=require("./infra/cdk-outputs.dev.json");console.log(o["Galaxy-dev-Identity"]["IdentityApiUrl"])')" \
+        --url "$(node -e 'const o=require("./infra/cdk-outputs.dev.json");console.log(o["Galaxy-dev-IdentityAccess"]["IdentityAccessApiUrl"])')" \
         --checks all --header "Authorization=Bearer $TOKEN"
 """
 

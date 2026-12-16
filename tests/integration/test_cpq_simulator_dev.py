@@ -54,8 +54,9 @@ They are marked ``@pytest.mark.cloud`` and **skip by default** — set
 
 Configuration is resolved from ``infra/cdk-outputs.dev.json`` (the
 ``Galaxy-dev-CpqSimulator`` and ``Galaxy-dev-OrderIntakeStub`` stack outputs
-plus ``Galaxy-dev-Identity`` via the shared ``identity_config`` fixture),
-exactly like ``scripts/demo-cpq-simulator.py``. The seeded users' passwords
+plus ``Galaxy-dev-Identity``/``Galaxy-dev-IdentityAccess`` via the shared
+``identity_config`` fixture), exactly like ``scripts/demo-cpq-simulator.py``.
+The seeded users' passwords
 are read from **Secrets Manager at run time** and never hard-coded (threat
 model TM-06); the suite never reads the simulator's own M2M secret — the
 deployed simulator exchanges it internally.
@@ -90,7 +91,9 @@ ROOT = Path(__file__).resolve().parents[2]
 OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
 CPQ_STACK = "Galaxy-dev-CpqSimulator"
 STUB_STACK = "Galaxy-dev-OrderIntakeStub"
-IDENTITY_STACK = "Galaxy-dev-Identity"
+#: The identity HTTP API moved to Galaxy-dev-IdentityAccess in the task 8.4
+#: split (board m-2065); the pool outputs stay on Galaxy-dev-Identity.
+IDENTITY_ACCESS_STACK = "Galaxy-dev-IdentityAccess"
 
 #: The control-API base path (contract › servers; ADR-0008 decision 1).
 API_BASE = "/_sim/cpq"
@@ -158,16 +161,16 @@ def cpq_config(identity_config: dict[str, str]) -> dict[str, str]:
             f"{OUTPUTS_FILE} has no '{STUB_STACK}' ApiEndpoint/QueueUrl — the "
             "stub stack is not deployed yet (task 9.1)"
         )
-    identity = data.get(IDENTITY_STACK) or {}
-    if not identity.get("IdentityApiUrl"):
+    identity = data.get(IDENTITY_ACCESS_STACK) or {}
+    if not identity.get("IdentityAccessApiUrl"):
         pytest.skip(
-            f"{IDENTITY_STACK} outputs missing IdentityApiUrl — the repoint "
-            "check's second target is unavailable"
+            f"{IDENTITY_ACCESS_STACK} outputs missing IdentityAccessApiUrl — the "
+            "repoint check's second target is unavailable"
         )
 
     api_url = str(cpq["ApiEndpoint"]).rstrip("/")
     stub_url = str(stub["ApiEndpoint"]).rstrip("/")
-    identity_url = str(identity["IdentityApiUrl"]).rstrip("/")
+    identity_url = str(identity["IdentityAccessApiUrl"]).rstrip("/")
     for url in (api_url, stub_url, identity_url):
         parsed = urllib.parse.urlparse(url)
         host = parsed.hostname or ""

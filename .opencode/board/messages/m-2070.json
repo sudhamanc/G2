@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T23:10:06.283Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: m-2065 test-consumer fix (test-engineer)",
+  "body": "The 8.4 identity-access split moved IdentityApiUrl → IdentityAccessApiUrl on the new Galaxy-dev-IdentityAccess stack. Update the four test consumers. Deploy-gated, so code-correct now + verified at the 11.2 smoke. Runbook/demo resync stays a deploy-stage note.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2070"
+}

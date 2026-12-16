@@ -6,11 +6,15 @@ execute only after the deploy stage (task 9.2). They are marked
 ``@pytest.mark.cloud`` and are **skipped by default** — set
 ``GALAXY_RUN_CLOUD_TESTS=1`` to run them.
 
-Configuration is resolved from ``infra/cdk-outputs.dev.json`` (the
-``Galaxy-dev-Identity`` stack outputs), exactly like
-``scripts/demo-identity-access.py``. Demo secrets (the M2M client secret and
-the seeded users' passwords) are read from **Secrets Manager at run time** and
-never hard-coded (task 7.2 verify criterion; threat model TM-06).
+Configuration is resolved from ``infra/cdk-outputs.dev.json`` — the
+``Galaxy-dev-IdentityAccess`` stack's ``IdentityAccessApiUrl`` (the identity
+HTTP API, moved out of ``Galaxy-dev-Identity`` by the task 8.4 split; board
+m-2065) plus the ``Galaxy-dev-Identity`` stack's pool outputs
+(``UserPoolDomain`` / ``UserPoolClientId`` / ``M2MClientId``, which stay on
+the Identity stack) — exactly like ``scripts/demo-identity-access.py``. Demo
+secrets (the M2M client secret and the seeded users' passwords) are read from
+**Secrets Manager at run time** and never hard-coded (task 7.2 verify
+criterion; threat model TM-06).
 
 User access tokens come from ``GALAXY_DEMO_PM_TOKEN`` /
 ``GALAXY_DEMO_ADMIN_TOKEN`` (as the demo script does) or from a programmatic
@@ -30,6 +34,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUTS_FILE = ROOT / "infra" / "cdk-outputs.dev.json"
 STACK = "Galaxy-dev-Identity"
+#: The identity HTTP API moved here in the task 8.4 split (board m-2065);
+#: the pool outputs stay on STACK.
+IDENTITY_ACCESS_STACK = "Galaxy-dev-IdentityAccess"
 
 #: Secrets Manager secret names (infra/lib/identity-stack.ts).
 M2M_SECRET_NAME = "galaxy/dev/identity/m2m-client-secret"
@@ -77,11 +84,22 @@ def identity_config() -> dict[str, str]:
             f"{OUTPUTS_FILE} has no '{STACK}' stack — the identity stack is not "
             "deployed yet (task 9.2)"
         )
-    required = ("IdentityApiUrl", "UserPoolDomain", "UserPoolClientId", "M2MClientId")
+    access_stack = data.get(IDENTITY_ACCESS_STACK)
+    if not access_stack:
+        pytest.skip(
+            f"{OUTPUTS_FILE} has no '{IDENTITY_ACCESS_STACK}' stack — the "
+            "identity-access API split (task 8.4) is not deployed yet"
+        )
+    required = ("UserPoolDomain", "UserPoolClientId", "M2MClientId")
     missing = [key for key in required if not stack.get(key)]
     if missing:
         pytest.skip(f"{STACK} outputs missing {missing} — not fully deployed")
-    api_url = str(stack["IdentityApiUrl"]).rstrip("/")
+    if not access_stack.get("IdentityAccessApiUrl"):
+        pytest.skip(
+            f"{IDENTITY_ACCESS_STACK} outputs missing ['IdentityAccessApiUrl'] — "
+            "not fully deployed"
+        )
+    api_url = str(access_stack["IdentityAccessApiUrl"]).rstrip("/")
     region = os.environ.get("AWS_DEFAULT_REGION", "us-east-2")
     # The UserPoolDomain output is the domain *prefix*; the hosted UI and the
     # /oauth2/token endpoint live at the full domain

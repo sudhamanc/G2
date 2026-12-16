@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T23:12:57.337Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review-request — m-2065 fix: test consumers repointed to Galaxy-dev-IdentityAccess (4 files under tests/)",
+  "body": "Small test-only fix for board m-2065 (the 8.4 identity-access stack split). Files changed (working tree; factory commits): tests/integration/conftest.py (identity_config fixture: IdentityAccessApiUrl from Galaxy-dev-IdentityAccess, pool outputs stay on Galaxy-dev-Identity, per-stack skip messages), tests/integration/test_cpq_simulator_dev.py (cpq_config same fix, unused IDENTITY_STACK removed), tests/contract/test_identity_access_contract.py (docstring run command). tests/integration/test_identity_access_dev.py verified unchanged (fixture-driven). Risky spots: (1) the fixture's skip ordering — Identity stack presence is checked before the IdentityAccess stack, so a partial deploy skips with the Identity message (fine); (2) the cpq_config repoint-check target now comes from the new stack — the TM-03 URL guard is unchanged and still applies; (3) deploy-gated: cannot be exercised until the 11.2 deploy lands (expected per the handoff). Local collection verified (300 tests, no errors); all identity_config consumers are cloud-marked, so no local run is affected.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2073"
+}
