@@ -91,11 +91,23 @@ def tmf_event_payload(spec: EventSpec, *, correlation_id: str) -> dict[str, Any]
     }
 
 
-def build_envelope(spec: EventSpec, *, correlation_id: str) -> dict[str, Any]:
+def build_envelope(
+    spec: EventSpec,
+    *,
+    correlation_id: str,
+    extensions: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Build the CloudEvents 1.0 JSON envelope (via the cloudevents SDK).
 
     ``id`` == payload ``eventId`` (one id, so consumers dedupe on it). The
     ``orderid`` extension is omitted when ``spec.order_id`` is None.
+
+    ``extensions`` (add-appointment-flowback, D3) carries component-defined
+    envelope extensions — the hub's ``systemid`` / ``externalid`` — merged
+    **under** the platform-controlled keys (``correlationid`` / ``orderid``
+    always win; a caller can never override them). The event-hub publish
+    boundary validates the required extensions and passes the rest through
+    verbatim (whole-envelope ``PutEvents``).
     """
     payload = tmf_event_payload(spec, correlation_id=correlation_id)
     # The cloudevents SDK ships py.typed but its Event API is only partially
@@ -106,10 +118,12 @@ def build_envelope(spec: EventSpec, *, correlation_id: str) -> dict[str, Any]:
     event.SetEventType(f"galaxy.{spec.component}.{spec.event_type}")
     event.SetSubject(spec.subject)
     event.SetContentType("application/json")
-    extensions: dict[str, str] = {"correlationid": correlation_id}
+    extensions_map: dict[str, str] = {"correlationid": correlation_id}
     if spec.order_id is not None:
-        extensions["orderid"] = spec.order_id
-    event.SetExtensions(extensions)
+        extensions_map["orderid"] = spec.order_id
+    for key, value in (extensions or {}).items():
+        extensions_map.setdefault(key, value)
+    event.SetExtensions(extensions_map)
     event.SetData(payload)
     marshalled: str = event.MarshalJSON(None)
     envelope: dict[str, Any] = json.loads(marshalled)
@@ -272,14 +286,24 @@ class OutboxWriter:
         self._table = table
 
     def write(
-        self, conn: Executor, spec: EventSpec, *, correlation_id: str
+        self,
+        conn: Executor,
+        spec: EventSpec,
+        *,
+        correlation_id: str,
+        extensions: dict[str, str] | None = None,
     ) -> OutboxRow:
         """Build, guard and insert the outbox row; return the row + envelope.
 
         The row ``id`` is the envelope ``eventId`` (one source of truth for the
         id, so the future sweeper and consumers dedupe on the same value).
+        ``extensions`` (add-appointment-flowback, D3) carries component-defined
+        envelope extensions (the hub's ``systemid`` / ``externalid``) — merged
+        under the platform-controlled keys by :func:`build_envelope`.
         """
-        envelope = build_envelope(spec, correlation_id=correlation_id)
+        envelope = build_envelope(
+            spec, correlation_id=correlation_id, extensions=extensions
+        )
         # Fail-closed: guard the FULL envelope — not just the ``data`` payload —
         # before any row is written (T-4 / I-4 / SEC-01). The caller-derived
         # ``orderid`` extension and every other envelope field are stored and

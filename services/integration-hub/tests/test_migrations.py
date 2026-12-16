@@ -27,18 +27,22 @@ from galaxy_common.testing import FakeExecutor
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
-#: The five hub tables the design's data model defines (design §2.1).
+#: The hub tables the design's data model defines (design §2.1 + the
+#: add-appointment-flowback data model: hub_notification, hub_outbox).
 EXPECTED_TABLES = {
     "hub_system",
     "hub_system_version",
     "hub_mapping",
     "hub_openapi",
     "hub_caller",
+    "hub_notification",
+    "hub_outbox",
 }
 
-#: The seven async index statements (design §2.1's six + the hub_caller
-#: client_id index task 2.2's seam gate point read requires).
-EXPECTED_ASYNC_INDEXES = 7
+#: The async index statements (design §2.1's six + the hub_caller client_id
+#: index + the add-appointment-flowback two: the dedupe unique key and the
+#: hub_outbox published_at index — the latter derives from OUTBOX_DDL).
+EXPECTED_ASYNC_INDEXES = 9
 
 #: The CHECK enums the typed filter columns must carry (design §2.1).
 EXPECTED_CHECKS = {
@@ -125,8 +129,11 @@ def test_all_design_tables_are_created() -> None:
     created: set[str] = set()
     for stmt in _statements():
         if stmt.lower().startswith("create table "):
-            name = stmt.split("(", 1)[0].split()[2].strip()
-            created.add(name)
+            head = stmt.split("(", 1)[0].split()
+            # ``CREATE TABLE IF NOT EXISTS <name>`` (the outbox DDL form) —
+            # skip the IF NOT EXISTS words.
+            name = head[2] if head[2].lower() != "if" else head[5]
+            created.add(name.strip())
     assert created == EXPECTED_TABLES
 
 
@@ -211,7 +218,10 @@ def test_every_index_is_async() -> None:
     ]
     assert len(index_statements) == EXPECTED_ASYNC_INDEXES
     for stmt in index_statements:
-        assert " ".join(stmt.lower().split()).startswith("create index async"), stmt
+        lowered = " ".join(stmt.lower().split())
+        assert lowered.startswith(
+            ("create index async", "create unique index async")
+        ), stmt
 
 
 def test_dsql_unsupported_syntax_absent() -> None:
@@ -351,3 +361,105 @@ def test_kind_widening_keeps_the_original_enum_values() -> None:
             if part.strip()
         )
     assert original <= values, f"widened enum dropped values: {original - values}"
+
+
+# ---------------------------------------------------------------------------
+# add-appointment-flowback (tasks 2.1–2.3): hub_notification, hub_outbox and
+# the hub_mapping.direction CHECK widening.
+# ---------------------------------------------------------------------------
+
+
+def test_hub_notification_schema_guarantees() -> None:
+    """Task 2.1: the audit + dedupe table carries the closed outcome/event_type
+    CHECKs and the non-null payload_hash (design › Data model › 1)."""
+    stmt = " ".join(_table_statement("hub_notification").lower().split())
+    assert "check (outcome in ('accepted', 'rejected_mapping'))" in stmt
+    assert (
+        "check (event_type in ('appointmentcreateevent', "
+        "'appointmentstatechangeevent'))" in stmt
+    )
+    assert (
+        "payload_hash    text not null" in stmt or "payload_hash text not null" in stmt
+    )
+    assert "event_id        uuid" in stmt or "event_id uuid" in stmt
+
+
+def test_dedupe_unique_index_covers_the_triple() -> None:
+    """Task 2.1: the unique key is exactly (system_id, external_ref,
+    notification_id) — the dedupe triple (D4)."""
+    stmts = [
+        " ".join(s.lower().split())
+        for s in _statements()
+        if s.lower().startswith("create unique index")
+    ]
+    assert any(
+        "hub_notification_dedupe_uq on hub_notification (system_id, external_ref, notification_id)"
+        in s
+        for s in stmts
+    ), stmts
+
+
+def test_outbox_files_derived_from_outbox_ddl() -> None:
+    """Task 2.2: hub_outbox is derived statement-for-statement from
+    py-common's OUTBOX_DDL with the table renamed outbox -> hub_outbox (the
+    project_outbox / service_catalog_outbox parity pattern), so the event-hub
+    sweeper's eligibility query covers it with zero code change."""
+    from galaxy_common.events import OUTBOX_DDL
+
+    outbox_statements = [
+        _strip_comments(path.read_text(encoding="utf-8"))
+        for path in _migration_files()
+        if "hub_outbox" in path.name
+    ]
+    assert len(outbox_statements) == len(OUTBOX_DDL) == 2
+    for stmt, ddl in zip(outbox_statements, OUTBOX_DDL, strict=True):
+        assert stmt == ddl.replace("outbox", "hub_outbox")
+
+
+def test_mapping_direction_check_is_widened_to_notification() -> None:
+    """Task 2.3: the direction CHECK is widened via the delivered 0013–0015
+    drop/recreate/async-validate precedent — one DDL statement per file, the
+    widened enum a superset of the original."""
+    alters = [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("alter table") and "hub_mapping" in stmt.lower()
+    ]
+    lowered = [" ".join(s.lower().split()) for s in alters]
+    assert len(alters) == 3, alters
+    assert any("drop constraint hub_mapping_direction_check" in s for s in lowered)
+    assert any(
+        "add constraint ck_hub_mapping_direction" in s
+        and "not valid" in s
+        and "'notification'" in s
+        for s in lowered
+    ), lowered
+    assert any(
+        "alter table async hub_mapping validate constraint ck_hub_mapping_direction"
+        in s
+        for s in lowered
+    ), lowered
+    # The widened enum keeps every original value (backward compatibility).
+    add = next(s for s in lowered if "add constraint" in s)
+    match = re.search(r"direction in \(([^)]*)\)", add)
+    assert match
+    values = {part.strip().strip("'") for part in match.group(1).split(",")}
+    assert {"request", "response", "notification"} == values
+
+
+def test_mapping_direction_widening_keeps_existing_rows_valid() -> None:
+    """Task 2.3 verify: existing ``request``/``response`` rows validate against
+    the widened CHECK (the async validation always succeeds) — asserted at the
+    DSQL level by the subset property above and exercised through the fake in
+    the notifications suite (a ``notification``-direction row inserts)."""
+    add = next(
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("alter table")
+        and "hub_mapping" in stmt.lower()
+        and "add constraint" in stmt.lower()
+    )
+    match = re.search(r"direction in \(([^)]*)\)", " ".join(add.lower().split()))
+    assert match
+    values = {part.strip().strip("'") for part in match.group(1).split(",")}
+    assert {"request", "response"} <= values

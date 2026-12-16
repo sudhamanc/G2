@@ -232,8 +232,8 @@ def create_mapping(payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
         raise _mapping_invalid(field, first.get("msg", "invalid value")) from exc
     if not _MAPPING_ID_RE.match(body.id):
         raise _mapping_invalid("id", "must be kebab-case")
-    if body.direction not in ("request", "response"):
-        raise _mapping_invalid("direction", "must be request or response")
+    if body.direction not in ("request", "response", "notification"):
+        raise _mapping_invalid("direction", "must be request, response or notification")
     if body.status not in ("proposed", "active"):
         raise _mapping_invalid("status", "must be proposed or active")
     # Compile validation at save time (D7): invalid → nothing stored.

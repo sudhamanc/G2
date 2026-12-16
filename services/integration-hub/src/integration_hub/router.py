@@ -49,6 +49,7 @@ from galaxy_common.tmf import tmf_error_response
 from integration_hub import (
     deps,
     invoke,
+    notifications,
     onboarding,
     poll,
     receiver,
@@ -91,7 +92,7 @@ _KIND_FILTER_VALUES = frozenset(
 )
 _MODE_FILTER_VALUES = frozenset({"simulator", "live"})
 _MAPPING_STATUS_FILTER_VALUES = frozenset({"proposed", "active", "retired"})
-_MAPPING_DIRECTION_FILTER_VALUES = frozenset({"request", "response"})
+_MAPPING_DIRECTION_FILTER_VALUES = frozenset({"request", "response", "notification"})
 _LIMIT_MAX = 1000
 
 
@@ -547,6 +548,32 @@ def _callback_system_id(path: str) -> str:
 
 
 # --------------------------------------------------------------------------
+# Notification ingress (add-appointment-flowback — POST /notifications/{systemId};
+# per-entry HMAC/OAuth, never user tokens; the tmf_handler correlation step
+# runs, then the ordered pipeline in integration_hub.notifications)
+# --------------------------------------------------------------------------
+
+
+def _notification_core(request: TmfRequest) -> TmfResponse:
+    system_id = _notification_system_id(request.path)
+    outcome = notifications.receive_notification(
+        system_id=system_id,
+        headers=request.headers,
+        raw_body=request.raw_body or "",
+    )
+    return TmfResponse(status=outcome.status, body={"result": outcome.result})
+
+
+def _notification_system_id(path: str) -> str:
+    segments = [segment for segment in path.split("/") if segment]
+    if "notifications" in segments:
+        index = segments.index("notifications")
+        if index + 1 < len(segments):
+            return segments[index + 1]
+    raise TmfApiError(TmfErrorKind.NOT_FOUND, reason="NotFound")
+
+
+# --------------------------------------------------------------------------
 # Path-parameter extraction (the {id} legs) — defined before the wrappers
 # that reference them
 # --------------------------------------------------------------------------
@@ -769,6 +796,13 @@ poll_handler = tmf_handler(_poll_core, auth=_AUTH, handler_name="hub.poll")
 # OAuth bearer, inside the core).
 callback_handler = tmf_handler(_callback_core, exempt=True, handler_name="hub.callback")
 
+# The notification ingress authenticates the same way (the shared
+# verify_inbound helper — one implementation, two routes; add-appointment-
+# flowback D1/TM-IH-03): exempt for the same reviewed reason.
+notification_handler = tmf_handler(
+    _notification_core, exempt=True, handler_name="hub.notification"
+)
+
 
 # --------------------------------------------------------------------------
 # Dispatch
@@ -809,6 +843,13 @@ def _match_handler(path: str, method: str) -> _Handler | None:
         and len(segments) == 2
     ):
         return callback_handler
+    if (
+        segments
+        and segments[0] == "notifications"
+        and method == "POST"
+        and len(segments) == 2
+    ):
+        return notification_handler
 
     # The management families (robust to the API base path).
     family_index = next(

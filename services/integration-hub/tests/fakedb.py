@@ -78,6 +78,10 @@ _PK: dict[str, tuple[str, ...]] = {
     "hub_mapping": ("id", "version"),
     "hub_openapi": ("id",),
     "hub_caller": ("component",),
+    # add-appointment-flowback (design › Data model › 1): the notification
+    # audit + dedupe table and the component-prefixed outbox.
+    "hub_notification": ("id",),
+    "hub_outbox": ("id",),
     # The identity-access tables the delivered policy helper writes/reads
     # (Cedar deny/503 audit + the caller's assigned customers) — the hub's
     # management routes authorize through galaxy_common.policy.
@@ -88,6 +92,15 @@ _PK: dict[str, tuple[str, ...]] = {
 #: Unique constraints beyond the PK (enforced at commit).
 _UNIQUE: dict[str, tuple[tuple[str, ...], ...]] = {
     "hub_openapi": (("system_id", "version"),),
+}
+
+#: Unique constraints whose violation is a **23505 unique violation** (not a
+#: retryable conflict) — and whose columns follow Postgres/DSQL NULL semantics
+#: (a row with any NULL in the key columns never collides: every rejected
+#: delivery appends its own audit row, design › Data model › 1). The dedupe
+#: triple is the hub_notification case (D4).
+_UNIQUE_23505: dict[str, tuple[tuple[str, ...], ...]] = {
+    "hub_notification": (("system_id", "external_ref", "notification_id"),),
 }
 
 #: The jsonb columns (the repository binds ``json.dumps`` strings; the fake
@@ -103,9 +116,12 @@ _JSONB: dict[str, frozenset[str]] = {
             "operations",
             "health",
             "queue",
+            "inbound",
         }
     ),
     "hub_system_version": frozenset({"snapshot", "changed_fields"}),
+    # add-appointment-flowback: the outbox envelope (the sweeper reads it).
+    "hub_outbox": frozenset({"payload"}),
 }
 
 #: Column defaults from the DDL (``DEFAULT`` clauses), applied on insert —
@@ -123,6 +139,9 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "hub_mapping": {"created_at": _now, "activated_at": None, "retired_at": None},
     "hub_openapi": {"id": lambda: str(uuid.uuid4()), "created_at": _now},
     "hub_caller": {"enabled": True, "created_at": _now, "updated_at": _now},
+    # add-appointment-flowback (design › Data model › 1 DDL defaults).
+    "hub_notification": {"id": lambda: str(uuid.uuid4()), "received_at": _now},
+    "hub_outbox": {"created_at": _now, "published_at": None},
 }
 
 _INSERT_RE = re.compile(
@@ -278,6 +297,19 @@ class FakeDSQL:
             if key in self.tables[table]:
                 self.conflicts += 1
                 raise SerializationError(f"concurrent insert on {table}/{key}")
+            # 23505 unique constraints with Postgres NULL semantics (the
+            # dedupe triple): a collision with a COMMITTED row is a unique
+            # violation (non-retryable — the service takes the dedupe-hit
+            # branch); rows carrying NULL in a key column never collide.
+            for columns in _UNIQUE_23505.get(table, ()):
+                if any(row.get(col) is None for col in columns):
+                    continue
+                for other in self.tables[table].values():
+                    if all(other.get(col) == row.get(col) for col in columns):
+                        raise UniqueViolationError(
+                            f"duplicate key value violates unique constraint "
+                            f"{table}{columns}"
+                        )
             for columns in _UNIQUE.get(table, ()):
                 for other in self.tables[table].values():
                     if _key(table, other) == key:

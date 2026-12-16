@@ -41,7 +41,7 @@ from integration_hub import deps, mappings, repository, ssrf
 from integration_hub.correlation import CompletionOutcome, CorrelationStore
 from integration_hub.ssrf import PinnedHttpClient
 
-__all__ = ["REPLAY_WINDOW_S", "receive_callback"]
+__all__ = ["REPLAY_WINDOW_S", "receive_callback", "verify_inbound"]
 
 _logger = logging.getLogger(__name__)
 
@@ -64,12 +64,42 @@ def _lowered(headers: dict[str, str]) -> dict[str, str]:
     return {str(key).lower(): value for key, value in headers.items()}
 
 
+def verify_inbound(
+    *, entry: dict[str, Any], headers: dict[str, str], raw_body: str
+) -> None:
+    """The **shared** per-entry inbound verification (add-appointment-flowback,
+    design › LLD Entry 1 step 3; threat-model S-1/S-5/T-1) — one
+    implementation, two routes (the callback receiver and the notifications
+    ingress), no second auth implementation.
+
+    Dispatches on the entry's ``callback.verification`` config:
+
+    - ``hmac-sha256``: HMAC-SHA256 over the canonical string
+      ``"<X-Galaxy-Timestamp>.<raw body>"``, constant-time compare, 5-minute
+      absolute replay window;
+    - ``oauth-bearer``: bearer verification pinned to the entry's registered
+      host through the SSRF guard (F-04).
+
+    Raises the delivered ``401`` TMF errors on any rejection (missing/
+    malformed headers, mismatch, stale timestamp, invalid bearer)."""
+    verification = (entry.get("callback") or {}).get("verification")
+    if verification == "hmac-sha256":
+        _verify_hmac(entry=entry, headers=headers, raw_body=raw_body)
+    elif verification == "oauth-bearer":
+        _verify_oauth_bearer(entry=entry, headers=headers)
+    else:
+        raise TmfApiError(
+            TmfErrorKind.AUTHENTICATION,
+            reason="Unauthorized",
+            message="no callback verification configured",
+        )
+
+
 def _verify_hmac(
     *,
     entry: dict[str, Any],
     headers: dict[str, str],
     raw_body: str,
-    system_id: str,
 ) -> None:
     """HMAC leg: constant-time compare over ``"<timestamp>.<raw body>"`` with
     the 5-minute replay window. Raises ``401 InvalidSignature`` on any
@@ -181,20 +211,10 @@ def receive_callback(
             message=f"no live registry entry '{system_id}'",
         )
 
-    # -- Step 2: authentication (never user tokens — TM-IH-03). ------------
-    verification = (entry.get("callback") or {}).get("verification")
-    if verification == "hmac-sha256":
-        _verify_hmac(
-            entry=entry, headers=headers, raw_body=raw_body, system_id=system_id
-        )
-    elif verification == "oauth-bearer":
-        _verify_oauth_bearer(entry=entry, headers=headers)
-    else:
-        raise TmfApiError(
-            TmfErrorKind.AUTHENTICATION,
-            reason="Unauthorized",
-            message="no callback verification configured",
-        )
+    # -- Step 2: authentication (never user tokens — TM-IH-03). The shared
+    # per-entry helper (add-appointment-flowback task 4.1 — one
+    # implementation, two routes). ----------------------------------------
+    verify_inbound(entry=entry, headers=headers, raw_body=raw_body)
 
     # -- Step 3: operation match + external ref extraction. ----------------
     try:

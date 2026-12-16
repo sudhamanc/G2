@@ -25,3 +25,8 @@ Plan PASS: tasks.md — 28 owner-tagged verifiable tasks in 11 dependency-ordere
 - Artifacts: openspec/changes/add-appointment-flowback/tasks.md
 - Issues: none
 - Decision: Gate PASS. Build held for serialization (integration-hub + project-management). Dispatched notification-service TM-9 gate (disjoint) into the freed slot.
+## 6. build · backend-developer · PASS · 2026-12-16T20:18:44Z
+Build PASS: groups 1-7 (16 tasks) — hub notification ingress (shared verify_inbound, closed mapped model, dedupe+audit+outbox accept transaction, full response table, hub event production), PM flowback (pure transition policy, D8 409 guard + tm-3 proof, additive read fields, idempotent consumer with exactly-once announcements carrying the inbound correlation id), 15 migrations both services, tm-2 documented-posture. pytest 362/498/393, ruff + mypy --strict clean, contracts lint valid, openspec strict valid. PM migration numbers verified drift-free (m-1868); two bounded design readings for technical-designer (m-1869).
+- Artifacts: services/integration-hub/src/integration_hub/notifications.py,services/project-management/src/project_management/flowback.py,packages/py-common/src/galaxy_common/events.py
+- Issues: none blocking
+- Decision: Groups 1-7 gate PASS. Committing. Group 8 (devops infra) released now that no deploy is in flight; test stage (group 9) dispatched in parallel.

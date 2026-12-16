@@ -28,10 +28,10 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The ten ``project_``-prefixed tables the design's data model defines
-#: (#6 design §2 + this change's design §2: ``project_appointment`` and
-#: ``project_status_report``); the eleventh (``project_outbox``) lives in
-#: ``outbox/``.
+#: The ``project_``-prefixed tables the design's data model defines
+#: (#6 design §2 + add-project-reporting-and-appointments: ``project_appointment``
+#: and ``project_status_report`` + add-appointment-flowback:
+#: ``project_flowback_rejection``); ``project_outbox`` lives in ``outbox/``.
 EXPECTED_TABLES = {
     "project_customer_project",
     "project_site",
@@ -43,12 +43,15 @@ EXPECTED_TABLES = {
     "project_task",
     "project_appointment",
     "project_status_report",
+    "project_flowback_rejection",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
-#: unique index + the eighteen filter/sort indexes — #6's twelve plus this
-#: change's four appointment + two report indexes).
-EXPECTED_ASYNC_INDEXES = 18
+#: unique index + the filter/sort indexes — #6's twelve plus the reporting
+#: change's four appointment + two report indexes plus
+#: add-appointment-flowback's three: the source-ref backstop, the rejection
+#: event_id unique key and the created_at browse index).
+EXPECTED_ASYNC_INDEXES = 21
 
 
 def _migration_files() -> list[Path]:
@@ -138,7 +141,10 @@ def test_partial_unique_index_enforces_one_active_orderfeed_project_per_customer
     """D2: the partial unique index ``WHERE source='orderFeed' AND
     state='active'`` exists (DSQL ≥ 2026-10)."""
     indexes = [
-        s for s in _statements() if s.lower().startswith("create unique index async")
+        s
+        for s in _statements()
+        if s.lower().startswith("create unique index async")
+        and "uq_project_customer_project_orderfeed" in s.lower()
     ]
     assert len(indexes) == 1
     stmt = " ".join(indexes[0].lower().split())
@@ -269,7 +275,7 @@ def test_jsonb_columns_are_never_indexed() -> None:
             assert "snapshot" not in lowered
 
 
-def test_the_eighteen_async_indexes_exist() -> None:
+def test_the_twenty_one_async_indexes_exist() -> None:
     indexes = [
         s
         for s in _statements()
@@ -296,6 +302,10 @@ def test_the_eighteen_async_indexes_exist() -> None:
         "project_appointment (valid_for_start)",
         "project_status_report (customer_project_id)",
         "project_status_report (customer_project_id, generated_at)",
+        # add-appointment-flowback (design › Data model › 2):
+        "project_appointment (source_system_id, source_external_ref)",
+        "project_flowback_rejection (event_id)",
+        "project_flowback_rejection (created_at)",
     ):
         assert column in indexed, f"missing async index on {column}"
 
@@ -366,3 +376,81 @@ def test_outbox_files_are_one_statement_each() -> None:
     for path in sorted(OUTBOX_DIR.glob("*.sql")):
         body = _strip_comments(path.read_text(encoding="utf-8"))
         assert body.count(";") == 1, f"{path.name}: expected one statement"
+
+
+# ---------------------------------------------------------------------------
+# add-appointment-flowback (task 3.1): the source-attribution columns, the
+# source CHECK widening and the project_flowback_rejection audit table.
+# ---------------------------------------------------------------------------
+
+
+def test_flowback_migrations_apply_in_order() -> None:
+    """Task 3.1 verify: the seven files apply through the delivered runner in
+    version order (the allocated range 0115–0121; the next free number is
+    verified at merge — any drift renumbers the block, a board item)."""
+    files = sorted(p.name for p in MIGRATIONS_DIR.glob("01*.sql"))
+    assert files == [
+        "0115_project_appointment_source_columns.sql",
+        "0116_add_project_appointment_source_check.sql",
+        "0117_validate_project_appointment_source_check.sql",
+        "0118_idx_project_appointment_source_ref_uq.sql",
+        "0119_project_flowback_rejection.sql",
+        "0120_idx_project_flowback_rejection_event_uq.sql",
+        "0121_idx_project_flowback_rejection_created.sql",
+    ]
+
+
+def test_appointment_source_columns_exist() -> None:
+    """Task 3.1: the additive typed columns with the DEFAULT 'native'
+    backfill (no data migration)."""
+    alters = [
+        s
+        for s in _statements()
+        if s.lower().startswith("alter table project_appointment")
+        and "add column" in s.lower()
+    ]
+    assert len(alters) == 1
+    flat = " ".join(alters[0].lower().split())
+    assert "add column source text not null default 'native'" in flat
+    assert "add column source_system_id text" in flat
+    assert "add column source_external_ref text" in flat
+
+
+def test_source_check_follows_the_not_valid_pattern() -> None:
+    """Task 3.1: the source CHECK is added NOT VALID then validated
+    asynchronously (the delivered 0013–0015 precedent)."""
+    alters = [
+        " ".join(s.lower().split())
+        for s in _statements()
+        if s.lower().startswith("alter table")
+        and "project_appointment" in s.lower()
+        and ("add constraint" in s.lower() or "validate constraint" in s.lower())
+    ]
+    assert any(
+        "add constraint ck_project_appointment_source" in s
+        and "check (source in ('native','external'))" in s
+        and "not valid" in s
+        for s in alters
+    ), alters
+    assert any(
+        "alter table async project_appointment validate constraint "
+        "ck_project_appointment_source" in s
+        for s in alters
+    ), alters
+
+
+def test_flowback_rejection_schema_guarantees_exist() -> None:
+    """Task 3.1 / D10: the rejection audit table — typed columns, the non-empty
+    reason code + message, the nullable customer_project_id (an unresolvable
+    project has none) and the event_id dedupe layer."""
+    rejection = _table_statement("project_flowback_rejection")
+    flat = " ".join(rejection.lower().split())
+    assert "source_system_id text not null" in flat
+    assert "source_external_ref text" in flat
+    assert "customer_project_id uuid" in flat
+    assert "event_id uuid not null" in flat
+    assert "reason_code text not null" in flat
+    assert "reason_message text not null" in flat
+    assert "correlation_id text not null" in flat
+    assert "error_code text not null default '400'" in flat
+    assert "created_at timestamptz not null default now()" in flat

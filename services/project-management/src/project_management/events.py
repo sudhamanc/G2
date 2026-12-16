@@ -244,7 +244,13 @@ def appointment_to_resource(row: dict[str, Any], base_path: str) -> dict[str, An
     shape). Shared by the read handlers and the ``AppointmentCreateEvent``
     body (one definition, no drift — D8). The TMF646 opaque parts
     (``related_party`` / ``related_place`` / ``related_entity``) and the
-    ``transitions`` log ride as jsonb (deserialized by the connector)."""
+    ``transitions`` log ride as jsonb (deserialized by the connector).
+
+    The additive readOnly source-attribution fields (add-appointment-flowback,
+    D6): ``source`` (``native`` for a row without attribution — the delivered
+    DEFAULT), ``sourceSystemId`` / ``sourceExternalRef`` (null for native rows
+    — omitted by the platform convention). They flow automatically into every
+    ``fields=`` selection and into the create/get/list responses."""
     resource_id = str(row["id"])
     return domain.without_none(
         {
@@ -264,6 +270,9 @@ def appointment_to_resource(row: dict[str, Any], base_path: str) -> dict[str, An
             "relatedPlace": row.get("related_place") or None,
             "relatedEntity": row.get("related_entity") or [],
             "transitions": row.get("transitions") or [],
+            "source": row.get("source") or "native",
+            "sourceSystemId": row.get("source_system_id"),
+            "sourceExternalRef": row.get("source_external_ref"),
             "createdDate": domain.iso(row.get("created_at")),
             "lastUpdated": domain.iso(row.get("updated_at")),
         }

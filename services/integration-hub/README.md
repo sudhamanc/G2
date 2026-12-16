@@ -289,6 +289,24 @@ registered host and fetched through the same guard (F-04).
   `HubSystemUnhealthy` metric + warning log. Status is served through the
   registry API; an unhealthy system **never blocks calls**. Interval changes
   take effect on the next tick — no deploy.
+- **Inbound notification ingress — accepted rate-limit posture (tm-2,
+  add-appointment-flowback):** `POST /notifications/{systemId}` carries **no
+  application-level per-route rate limit** — deliberate parity with the
+  delivered callback receiver (which the per-system token bucket above does
+  not guard either; the bucket guards the hub's *outbound* calls). The
+  contract's response table for the route has no `429`, and the design's
+  error model maps every failure to a status it declares (404/401/400/503/
+  500) — an app-level bucket would have to invent an off-contract status.
+  The backstop is **API Gateway stage/route throttling** on the hub HTTP API
+  (the gateway's default account-level limits apply; a stage throttle is a
+  stack-level option, `infra/` — no code). Floods are **observable**: every
+  delivery that passes authentication is audited in `hub_notification`
+  (accepted or rejected-mapping, with `payload_hash` and correlation id), so
+  a flooding system is visible in the audit table and in the structured logs
+  (each rejection logs with its correlation id). Re-deliveries of an
+  identical notification are effect-free (the dedupe triple, D4) — a flood
+  of identical deliveries cannot amplify into duplicate events. Recorded as
+  the 6.3 outcome; the factory's commit message carries the choice.
 
 ## The `hub_caller` registry (deploy-time only)
 

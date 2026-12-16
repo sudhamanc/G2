@@ -65,6 +65,7 @@ PATCH_ALLOW_LIST: frozenset[str] = frozenset(
         "operations",
         "health",
         "queue",
+        "inbound",
     }
 )
 
@@ -155,6 +156,25 @@ class QueueConfig(BaseModel):
     detailType: str | None = None
 
 
+class InboundNotificationChannel(BaseModel):
+    """Contract › InboundNotificationConfig.notification — the one
+    notification channel per system in v1 (add-appointment-flowback, D2)."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    mapping: str = Field(min_length=1)
+
+
+class InboundNotificationConfig(BaseModel):
+    """Contract › InboundNotificationConfig — the optional inbound
+    notification declaration (ADR-0030). Entries without it behave exactly as
+    before."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    notification: InboundNotificationChannel
+
+
 class HealthConfig(BaseModel):
     """Contract › HealthConfig."""
 
@@ -222,6 +242,10 @@ class SystemCreate(BaseModel):
     operations: list[Operation] = Field(min_length=1)
     health: HealthConfig
     queue: QueueConfig | None = None
+    #: The optional inbound-notification declaration (add-appointment-flowback,
+    #: D2) — patchable like every other object field (replaced wholesale; a
+    #: subsequent delivery reads the new registry version with no deploy).
+    inbound: InboundNotificationConfig | None = None
 
 
 # --------------------------------------------------------------------------
@@ -577,7 +601,43 @@ def validate_entry_payload(
             system_id=system_id,
             where=f"operations.{operation.name}.responseMapping",
         )
+    # The inbound declaration's mapping ref (add-appointment-flowback, D2):
+    # the delivered ref-format rule; the direction/existence check runs in the
+    # mutation transaction (:func:`_check_inbound_mapping` — it needs the
+    # mapping row).
+    if entry.inbound is not None:
+        _check_mapping_ref(
+            entry.inbound.notification.mapping,
+            system_id=system_id,
+            where="inbound.notification.mapping",
+        )
     return entry
+
+
+def _check_inbound_mapping(conn: Any, *, system_id: str, ref: str) -> None:
+    """The inbound declaration's save-time direction check (contract ›
+    InboundNotificationConfig): when the referenced mapping **exists**, it
+    must be a mapping of this system whose ``direction`` is ``notification`` —
+    else ``400 InvalidInput``.
+
+    A mapping that does not exist yet is accepted: a mapping can only be
+    created **after** its system exists (``create_mapping`` requires a live
+    registry entry), so a create/patch carrying the declaration necessarily
+    precedes the mapping's creation — the contract's own create example
+    (``ext-sched``) declares ``ext-sched/appointment-notification`` before it
+    exists. Delivery-time resolution (``resolve_active_mapping``) is the
+    enforcement point for a missing or non-active mapping (400
+    ``InvalidNotificationPayload`` + audit)."""
+    mapping_id = ref.split("/", 1)[1] if "/" in ref else ref
+    rows = repository.list_mappings(conn, mapping_id=mapping_id, limit=1)
+    if not rows:
+        return
+    row = rows[0]
+    if row["system_id"] != system_id or row["direction"] != "notification":
+        raise _invalid(
+            "inbound.notification.mapping",
+            "must reference a mapping of this system whose direction is notification",
+        )
 
 
 def _entry_row(entry: SystemCreate) -> dict[str, Any]:
@@ -597,6 +657,9 @@ def _entry_row(entry: SystemCreate) -> dict[str, Any]:
         "operations": [op.model_dump(exclude_none=True) for op in entry.operations],
         "health": entry.health.model_dump(exclude_none=True),
         "queue": entry.queue.model_dump(exclude_none=True) if entry.queue else None,
+        "inbound": (
+            entry.inbound.model_dump(exclude_none=True) if entry.inbound else None
+        ),
     }
 
 
@@ -631,6 +694,8 @@ def to_resource(row: dict[str, Any]) -> dict[str, Any]:
         resource["description"] = row["description"]
     if row.get("queue") is not None:
         resource["queue"] = row["queue"]
+    if row.get("inbound") is not None:
+        resource["inbound"] = row["inbound"]
     if row.get("health_checked_at") is not None:
         resource["healthCheckedAt"] = row["health_checked_at"]
     return resource
@@ -673,6 +738,10 @@ def create_system(payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
     row = _entry_row(entry)
 
     def work(conn: Any) -> dict[str, Any] | None:
+        if entry.inbound is not None:
+            _check_inbound_mapping(
+                conn, system_id=entry.id, ref=entry.inbound.notification.mapping
+            )
         repository.create_system(conn, entry=row, actor=actor)
         return repository.load_system(conn, entry.id)
 
@@ -741,11 +810,18 @@ def patch_system(
             "operations": current["operations"],
             "health": current["health"],
             "queue": current.get("queue"),
+            "inbound": current.get("inbound"),
         }
         merged.update(patch)
         entry = validate_entry_payload(merged)
         row = _entry_row(entry)
         fields = {key: row[_column_for(key)] for key in patch}
+        if entry.inbound is not None:
+            _check_inbound_mapping(
+                conn,
+                system_id=system_id,
+                ref=entry.inbound.notification.mapping,
+            )
         if not repository.update_system(
             conn, system_id=system_id, fields=fields, actor=actor
         ):
@@ -777,6 +853,7 @@ def _column_for(field: str) -> str:
         "operations": "operations",
         "health": "health",
         "queue": "queue",
+        "inbound": "inbound",
     }[field]
 
 

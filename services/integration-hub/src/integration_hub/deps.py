@@ -28,6 +28,7 @@ __all__ = [
     "get_lambda_client",
     "get_poster",
     "get_provider",
+    "get_publisher",
     "get_rate_limit_table",
     "get_resolver",
     "get_s3_client",
@@ -42,6 +43,7 @@ __all__ = [
     "set_lambda_client",
     "set_poster",
     "set_provider",
+    "set_publisher",
     "set_rate_limit_table",
     "set_resolver",
     "set_s3_client",
@@ -62,6 +64,7 @@ _rate_limit_table: Any | None = None
 _resolver: Resolver | None = None
 _poster: Callable[[str, bytes, dict[str, str]], tuple[int, bytes]] | None = None
 _config: HubConfig | None = None
+_publisher: Any | None = None
 
 
 def now() -> float:
@@ -239,6 +242,30 @@ def set_poster(
     _poster = poster
 
 
+def get_publisher() -> Any:
+    """The hub event publisher (add-appointment-flowback D3 — the hub's first
+    publish path; lazy :class:`~galaxy_common.events.HubPublisher` with the
+    dedicated M2M token in production; tests inject a fake)."""
+    global _publisher
+    if _publisher is None:
+        import os
+
+        from galaxy_common.events import HubPublisher
+
+        from integration_hub import m2m
+
+        _publisher = HubPublisher(
+            token_provider=m2m.m2m_token_provider(),
+            url=os.environ.get("GALAXY_HUB_PUBLISH_URL", ""),
+        )
+    return _publisher
+
+
+def set_publisher(publisher: Any | None) -> None:
+    global _publisher
+    _publisher = publisher
+
+
 def _default_poster(
     url: str, body: bytes, headers: dict[str, str]
 ) -> tuple[int, bytes]:
@@ -286,7 +313,7 @@ def reset() -> None:
     """Drop every seam (test isolation)."""
     global _provider, _vp_client, _secrets_client, _s3_client, _sqs_client
     global _events_client, _lambda_client, _correlation_table, _rate_limit_table
-    global _resolver, _poster, _config
+    global _resolver, _poster, _config, _publisher
     _provider = None
     _vp_client = None
     _secrets_client = None
@@ -299,3 +326,4 @@ def reset() -> None:
     _resolver = None
     _poster = None
     _config = None
+    _publisher = None

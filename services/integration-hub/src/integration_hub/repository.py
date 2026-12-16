@@ -42,6 +42,7 @@ __all__ = [
     "create_system",
     "insert_mapping",
     "insert_mapping_version",
+    "insert_notification",
     "insert_openapi",
     "insert_system",
     "list_health_due",
@@ -53,7 +54,9 @@ __all__ = [
     "load_caller_by_client_id",
     "load_caller_by_component",
     "load_mapping",
+    "load_notification_by_triple",
     "load_openapi",
+    "load_outbox_row",
     "load_system",
     "retire_mapping",
     "soft_delete_system",
@@ -68,15 +71,15 @@ __all__ = [
 
 _SYSTEM_COLUMNS = (
     "id, name, description, kind, mode, base_url, auth, callback, timeouts, "
-    "retry, rate_limit, operations, health, queue, health_status, "
+    "retry, rate_limit, operations, health, queue, inbound, health_status, "
     "health_checked_at, current_version, created_at, updated_at, deleted_at"
 )
 
 _INSERT_SYSTEM = (
     "INSERT INTO hub_system "
     "(id, name, description, kind, mode, base_url, auth, callback, timeouts, "
-    "retry, rate_limit, operations, health, queue) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "retry, rate_limit, operations, health, queue, inbound) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 _INSERT_SYSTEM_VERSION = (
@@ -114,6 +117,7 @@ _PATCHABLE_COLUMNS: dict[str, str] = {
     "operations": "operations = %s",
     "health": "health = %s",
     "queue": "queue = %s",
+    "inbound": "inbound = %s",
 }
 _PATCHABLE_ORDER: tuple[str, ...] = (
     "name",
@@ -128,6 +132,7 @@ _PATCHABLE_ORDER: tuple[str, ...] = (
     "operations",
     "health",
     "queue",
+    "inbound",
 )
 #: The jsonb-resident patchable fields (serialized with ``json.dumps``).
 _JSONB_PATCH_FIELDS: frozenset[str] = frozenset(
@@ -140,6 +145,7 @@ _JSONB_PATCH_FIELDS: frozenset[str] = frozenset(
         "operations",
         "health",
         "queue",
+        "inbound",
     }
 )
 
@@ -163,7 +169,7 @@ _SOFT_DELETE_SYSTEM = (
 _REVIVE_SYSTEM = (
     "UPDATE hub_system SET name = %s, description = %s, kind = %s, mode = %s, "
     "base_url = %s, auth = %s, callback = %s, timeouts = %s, retry = %s, "
-    "rate_limit = %s, operations = %s, health = %s, queue = %s, "
+    "rate_limit = %s, operations = %s, health = %s, queue = %s, inbound = %s, "
     "health_status = %s, health_checked_at = NULL, deleted_at = NULL, "
     "current_version = current_version + 1, updated_at = now() "
     "WHERE id = %s AND deleted_at IS NOT NULL"
@@ -292,6 +298,113 @@ _UPDATE_HEALTH_STATUS = (
     "UPDATE hub_system SET health_status = %s, health_checked_at = %s WHERE id = %s"
 )
 
+# --------------------------------------------------------------------------
+# Notification audit + dedupe, and the component outbox (add-appointment-
+# flowback, design › Data model › 1; D4). Fixed literals; values are always
+# parameters. The notification row is append-only — no UPDATE/DELETE path.
+# --------------------------------------------------------------------------
+
+_INSERT_NOTIFICATION = (
+    "INSERT INTO hub_notification "
+    "(system_id, external_ref, notification_id, outcome, event_type, event_id, "
+    "payload_hash, correlation_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+_NOTIFICATION_COLUMNS = (
+    "id, system_id, external_ref, notification_id, outcome, event_type, "
+    "event_id, payload_hash, correlation_id, received_at"
+)
+
+#: The dedupe-hit branch's point read: the winning row for the triple (D4).
+_SELECT_NOTIFICATION_BY_TRIPLE = (
+    f"SELECT {_NOTIFICATION_COLUMNS} FROM hub_notification "
+    "WHERE system_id = %s AND external_ref = %s AND notification_id = %s"
+)
+
+_OUTBOX_COLUMNS = "id, aggregate_id, event_type, payload, created_at, published_at"
+
+_SELECT_OUTBOX_BY_ID = f"SELECT {_OUTBOX_COLUMNS} FROM hub_outbox WHERE id = %s"
+
+
+def _notification_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "system_id": str(row[1]),
+        "external_ref": row[2],
+        "notification_id": row[3],
+        "outcome": str(row[4]),
+        "event_type": row[5],
+        "event_id": str(row[6]) if row[6] is not None else None,
+        "payload_hash": str(row[7]),
+        "correlation_id": str(row[8]),
+        "received_at": _iso(row[9]),
+    }
+
+
+def _outbox_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "aggregate_id": str(row[1]),
+        "event_type": str(row[2]),
+        "payload": row[3] if isinstance(row[3], dict) else {},
+        "created_at": _iso(row[4]),
+        "published_at": _iso(row[5]),
+    }
+
+
+def insert_notification(
+    conn: Executor,
+    *,
+    system_id: str,
+    external_ref: str | None,
+    notification_id: str | None,
+    outcome: str,
+    event_type: str | None,
+    event_id: str | None,
+    payload_hash: str,
+    correlation_id: str,
+) -> None:
+    """Append one notification audit row (the delivered pattern: the row id
+    comes from the DDL ``gen_random_uuid()`` default — the INSERT omits it).
+    ``outcome`` is ``accepted`` (all three dedupe columns non-null, the closed
+    model guarantees it) or ``rejected_mapping`` (the two reference columns may
+    be null — the mapping may fail before either is extracted). The unique
+    dedupe triple raises the connector's 23505 on a re-delivery (D4)."""
+    conn.execute(
+        _INSERT_NOTIFICATION,
+        (
+            system_id,
+            external_ref,
+            notification_id,
+            outcome,
+            event_type,
+            event_id,
+            payload_hash,
+            correlation_id,
+        ),
+    )
+
+
+def load_notification_by_triple(
+    conn: Executor, *, system_id: str, external_ref: str, notification_id: str
+) -> dict[str, Any] | None:
+    """The dedupe-hit branch's point read: the winning row for the triple
+    (None when the winner is not yet visible — a concurrent insert in flight)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_NOTIFICATION_BY_TRIPLE, (system_id, external_ref, notification_id)
+        )
+    )
+    return _notification_from_row(rows[0]) if rows else None
+
+
+def load_outbox_row(conn: Executor, row_id: str) -> dict[str, Any] | None:
+    """One ``hub_outbox`` row by id (the dedupe-hit branch follows the audit
+    row's ``event_id`` to the outbox row and its ``published_at``)."""
+    rows = _rows_of(conn.execute(_SELECT_OUTBOX_BY_ID, (row_id,)))
+    return _outbox_from_row(rows[0]) if rows else None
+
 
 # --------------------------------------------------------------------------
 # Row helpers
@@ -343,12 +456,13 @@ def _system_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "operations": row[11] if isinstance(row[11], list) else [],
         "health": row[12] if isinstance(row[12], dict) else {},
         "queue": row[13] if isinstance(row[13], dict) else None,
-        "health_status": str(row[14]),
-        "health_checked_at": _iso(row[15]),
-        "current_version": int(row[16]),
-        "created_at": _iso(row[17]),
-        "updated_at": _iso(row[18]),
-        "deleted_at": _iso(row[19]),
+        "inbound": row[14] if isinstance(row[14], dict) else None,
+        "health_status": str(row[15]),
+        "health_checked_at": _iso(row[16]),
+        "current_version": int(row[17]),
+        "created_at": _iso(row[18]),
+        "updated_at": _iso(row[19]),
+        "deleted_at": _iso(row[20]),
     }
 
 
@@ -457,6 +571,7 @@ def insert_system(
             _jsonb(entry["operations"]),
             _jsonb(entry["health"]),
             _jsonb(entry["queue"]) if entry.get("queue") is not None else None,
+            _jsonb(entry["inbound"]) if entry.get("inbound") is not None else None,
         ),
     )
     snapshot = {
@@ -499,7 +614,7 @@ def create_system(
     version the entry now carries.
     """
     rows = _rows_of(conn.execute(_SELECT_SYSTEM_ANY_BY_ID, (str(entry["id"]),)))
-    if rows and rows[0][19] is not None:  # deleted_at set — revive, not insert
+    if rows and rows[0][20] is not None:  # deleted_at set — revive, not insert
         result = conn.execute(
             _REVIVE_SYSTEM,
             (
@@ -516,6 +631,7 @@ def create_system(
                 _jsonb(entry["operations"]),
                 _jsonb(entry["health"]),
                 _jsonb(entry["queue"]) if entry.get("queue") is not None else None,
+                _jsonb(entry["inbound"]) if entry.get("inbound") is not None else None,
                 "unknown",  # health_status reset — the new content is unverified
                 str(entry["id"]),
             ),
@@ -526,7 +642,7 @@ def create_system(
             # the service maps the unique violation to 409 (a concurrent
             # duplicate create). No further write here.
             pass
-        new_version = int(rows[0][16]) + 1
+        new_version = int(rows[0][17]) + 1
         snapshot = {
             key: value
             for key, value in entry.items()

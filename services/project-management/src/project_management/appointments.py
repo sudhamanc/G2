@@ -59,6 +59,7 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
+from galaxy_common.observability import setup_observability
 from galaxy_common.policy import authorize
 from pydantic import ValidationError
 
@@ -85,6 +86,9 @@ __all__ = [
     "validate_site_for_project",
     "validate_window",
 ]
+
+_observability = setup_observability()
+_logger = _observability.logger
 
 #: The TMF646 lifecycle statuses (contract › Appointment.status).
 APPOINTMENT_STATUSES: tuple[str, ...] = (
@@ -465,6 +469,30 @@ def patch_appointment(request: TmfRequest) -> TmfResponse:
     _authorize_manage(
         appointment_id, _project_customer(str(row["customer_project_id"]))
     )
+    # D8 (add-appointment-flowback): native-side mutation of an externally
+    # sourced appointment is refused — the external system is authoritative
+    # for its own appointments (accepting native edits would create two
+    # writers on one record with divergent truth). The guard sits AFTER the
+    # Cedar decision and BEFORE any transaction opens: the probe read is the
+    # committed state and ``source`` is immutable for the row's lifetime
+    # (created native or external, never flipped), so the probe-time check is
+    # sound. Commits nothing, publishes no event; the native path is
+    # bit-for-bit unchanged (every delivered scenario's row is ``native``).
+    if str(row.get("source") or "native") == "external":
+        _logger.warning(
+            "native mutation of an externally sourced appointment refused",
+            extra={
+                "appointment_id": appointment_id,
+                "source_system_id": row.get("source_system_id"),
+                "source_external_ref": row.get("source_external_ref"),
+            },
+        )
+        raise domain.state_conflict(
+            "appointment is externally sourced (system "
+            f"'{row.get('source_system_id')}', external reference "
+            f"'{row.get('source_external_ref')}'); the external system is "
+            "authoritative"
+        )
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
         current = repository.get_appointment_by_id(conn, appointment_id)

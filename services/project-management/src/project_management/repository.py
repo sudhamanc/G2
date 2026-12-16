@@ -33,6 +33,7 @@ from typing import Any
 from galaxy_common.db import Executor, _rows_of
 
 __all__ = [
+    "find_appointment_by_source",
     "find_or_create_milestone",
     "find_or_create_order",
     "find_or_create_order_item",
@@ -48,11 +49,14 @@ __all__ = [
     "get_project_by_id",
     "get_project_ids_by_customer",
     "get_ra_item_by_id",
+    "get_site_by_code",
     "get_site_by_id",
     "get_status_report_by_id",
     "get_task_by_id",
     "guarded_status_update",
     "insert_appointment",
+    "insert_flowback_appointment",
+    "insert_flowback_rejection",
     "insert_manual_project",
     "insert_ra_item",
     "insert_status_report",
@@ -431,6 +435,21 @@ def find_or_create_site(
 
 def get_site_by_id(conn: Executor, site_id: str) -> dict[str, Any] | None:
     rows = _rows_of(conn.execute(_SELECT_SITE + " WHERE id = %s", (site_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_SITE_COLUMNS, rows[0])
+
+
+def get_site_by_code(
+    conn: Executor, *, customer_project_id: str, site_code: str
+) -> dict[str, Any] | None:
+    """The (project, site_code) site read (add-appointment-flowback — the
+    flowback ingestion resolves the notification's ``siteRef`` and verifies
+    it belongs to the project; the delivered ``validate_site_for_project``
+    rule)."""
+    rows = _rows_of(
+        conn.execute(_SELECT_SITE_BY_CODE, (customer_project_id, site_code))
+    )
     if not rows:
         return None
     return _row_to_dict(_SITE_COLUMNS, rows[0])
@@ -1157,12 +1176,19 @@ _APPOINTMENT_COLUMNS = (
     "created_by",
     "created_at",
     "updated_at",
+    # add-appointment-flowback (design › Data model › 2; D6): the additive
+    # source-attribution columns (typed — the ingestion path matches on the
+    # pair; native rows carry ('native', NULL, NULL)).
+    "source",
+    "source_system_id",
+    "source_external_ref",
 )
 _SELECT_APPOINTMENT = (
     "SELECT id, customer_project_id, site_id, category, description, status, "
     "valid_for_start, valid_for_end, related_party, related_place, "
     "related_entity, transitions, confirmed_at, completed_at, failed_at, "
-    "cancelled_at, created_by, created_at, updated_at FROM project_appointment"
+    "cancelled_at, created_by, created_at, updated_at, source, "
+    "source_system_id, source_external_ref FROM project_appointment"
 )
 
 _INSERT_APPOINTMENT = (
@@ -1330,6 +1356,134 @@ def transition_appointment(
     # transition applied iff the row now carries the target status.
     row = get_appointment_by_id(conn, appointment_id)
     return row is not None and row["status"] == to_status
+
+
+# --------------------------------------------------------------------------
+# Flowback ingestion (add-appointment-flowback, design › Data model › 2; D6)
+# --------------------------------------------------------------------------
+
+_INSERT_FLOWBACK_APPOINTMENT = (
+    "INSERT INTO project_appointment "
+    "(id, customer_project_id, site_id, category, description, status, "
+    "valid_for_start, valid_for_end, related_party, related_place, "
+    "related_entity, transitions, created_by, source, source_system_id, "
+    "source_external_ref) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def insert_flowback_appointment(
+    conn: Executor,
+    *,
+    appointment_id: str,
+    project_id: str,
+    site_id: str | None,
+    category: str | None,
+    description: str | None,
+    status: str,
+    valid_for_start: datetime,
+    valid_for_end: datetime,
+    related_party: list[Any],
+    related_place: dict[str, Any],
+    related_entity: list[Any],
+    transitions: list[Any],
+    created_by: str,
+    source_system_id: str,
+    source_external_ref: str,
+) -> dict[str, Any]:
+    """Insert an externally sourced appointment (the flowback ingestion path).
+
+    Unlike :func:`insert_appointment` the status is **not** pinned to
+    ``initialized`` — the flowback policy decides the initial state
+    (``initialized`` by default; ``confirmed`` when signalled — D7's create
+    rule). The source attribution rides the additive columns (D6);
+    ``created_by`` carries the ``'system:' || source_system_id`` marker (the
+    consumer path is system-initiated, D11)."""
+    conn.execute(
+        _INSERT_FLOWBACK_APPOINTMENT,
+        (
+            appointment_id,
+            project_id,
+            site_id,
+            category,
+            description,
+            status,
+            valid_for_start,
+            valid_for_end,
+            json.dumps(related_party),
+            json.dumps(related_place),
+            json.dumps(related_entity),
+            json.dumps(transitions),
+            created_by,
+            "external",
+            source_system_id,
+            source_external_ref,
+        ),
+    )
+    rows = _rows_of(
+        conn.execute(_SELECT_APPOINTMENT + " WHERE id = %s", (appointment_id,))
+    )
+    return _row_to_dict(_APPOINTMENT_COLUMNS, rows[0])
+
+
+_SELECT_APPOINTMENT_BY_SOURCE = (
+    _SELECT_APPOINTMENT + " WHERE source_system_id = %s AND source_external_ref = %s"
+)
+
+
+def find_appointment_by_source(
+    conn: Executor, *, source_system_id: str, source_external_ref: str
+) -> dict[str, Any] | None:
+    """The in-transaction match (D6 — the primary duplication guard): the
+    external appointment for the (system id, external reference) pair. The
+    unique index (0118) is the backstop, not the mechanism (async-build lag)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_APPOINTMENT_BY_SOURCE, (source_system_id, source_external_ref)
+        )
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_APPOINTMENT_COLUMNS, rows[0])
+
+
+_INSERT_FLOWBACK_REJECTION = (
+    "INSERT INTO project_flowback_rejection "
+    "(source_system_id, source_external_ref, customer_project_id, event_id, "
+    "reason_code, reason_message, correlation_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def insert_flowback_rejection(
+    conn: Executor,
+    *,
+    source_system_id: str,
+    source_external_ref: str | None,
+    customer_project_id: str | None,
+    event_id: str,
+    reason_code: str,
+    reason_message: str,
+    correlation_id: str,
+) -> None:
+    """Append one rejected-flowback audit row (D10) — in the **same
+    transaction** as the (non-)change (the ADR-0021 pattern). The TMF-
+    ``Error``-shaped outcome: non-empty ``reason_code`` + ``reason_message``
+    (``error_code`` keeps the delivered '400' default). The unique
+    ``event_id`` index (0120) is the second dedupe layer — a redrive past the
+    claim TTL collides here and the caller treats it as the duplicate ack."""
+    conn.execute(
+        _INSERT_FLOWBACK_REJECTION,
+        (
+            source_system_id,
+            source_external_ref,
+            customer_project_id,
+            event_id,
+            reason_code,
+            reason_message,
+            correlation_id,
+        ),
+    )
 
 
 def upcoming_appointments(
