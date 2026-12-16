@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-16T06:14:50.930Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Phase A (py-common core) green — review request: shared outbox tail + validated SQL composition",
+  "body": "Phase A (tasks 1.1–1.7) is implemented and green; handing to test-engineer for independent verification per the tasks.md verify lines.\n\nFILES (all under packages/py-common/; zero service files touched — verified via git status):\n- src/galaxy_common/db.py — NEW validated SQL-composition helpers: SQL_IDENTIFIER_RE (pinned to re.fullmatch, no $ anchor — SEC-TM-1/m-1584), safe_identifier, column_list, order_by_clause, select_from, count_from, insert_into, update_from; fragment rejection of ';'/--'/*' inside the composers; non-echoing ValueErrors; §8.4 docstring paragraph.\n- src/galaxy_common/outbox.py — NEW: OutboxBinding (frozen dataclass; fail-closed table validation at construction; write() pass-through; publish() = the §A.2 canonical per-row-absorb tail verbatim) + shared mark_outbox_published composed through update_from (SQL byte-identical to the ten deleted copies) + §A.4 re-exports.\n- src/galaxy_common/events.py — OutboxWriter INSERT migrated to insert_into (internal composition only; public surface unchanged).\n- src/galaxy_common/__init__.py — re-exports: OutboxBinding, mark_outbox_published + the seven helper names.\n- tests/test_sql_composition.py — §C.2 matrix incl. the SEC-TM-1 trailing-newline rejection ('product_ordering_outbox\\n'), the order_by case-folding golden (terms emitted AS PASSED — pins the threat-model §5.1 open question; preserves byte-identity with migrated literals like 'generated_at DESC'), and the three byte-shape goldens (orchestration plan SELECT, outbox mark UPDATE, outbox INSERT).\n- tests/test_common_outbox.py — the 12-case §C.1 error matrix + the §C.3 relocations (canonical scenario parameterized over all ten registry tables; EVIL + hostile injection-style cases; the test_guards mark portion; model-registry return-None line; inventory-sync/billing-bridge double-call shapes; party-account WHERE-clause assertion; project-management untouched-row assertion).\n- tests/test_common_events.py — task 1.3 golden: INSERT text byte-identical to the legacy f-string form.\n\nRESULTS: uv run pytest packages/py-common/tests -q → 392 passed; ruff check + ruff format --check + mypy --strict src clean; coverage: galaxy_common/outbox.py 100%, db.py 90% overall (all NEW symbols covered; misses are pre-existing migration-runner paths).\n\nRISKY SPOTS to check: (1) publish() resolves the publisher factory PER ROW (§A.2) while today's canonical tails resolve once — pinned by test_publisher_factory_resolved_per_row; (2) the per-row mark transaction shape (one db.transaction per row — no batching); (3) the _MarkFake in test_common_outbox.py simulates the conditional UPDATE for the relocated scenarios (the SQL text itself is pinned by the test_sql_composition goldens); (4) order_by_clause emits terms as-passed after case-insensitive validation — golden pins it.\n\nINVENTORY NOTE (for the §C.3 record): the 2026-12-16 re-grep confirms 12 call sites across 10 services, but the set includes project-management/tests/test_repository.py:527, which the §C.3 TABLE omits (the table lists 11 rows; the design's '12 call sites / 10 services' count is correct). I relocated the superset — project-management's canonical scenario now lives in py-common, so Phase B group 7 can delete its repository copy + test as planned.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/outbox.py",
+    "packages/py-common/src/galaxy_common/db.py",
+    "packages/py-common/tests/test_common_outbox.py",
+    "packages/py-common/tests/test_sql_composition.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1779"
+}

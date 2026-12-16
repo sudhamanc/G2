@@ -339,10 +339,10 @@ sequenceDiagram
 
   O->>B: "PlanJeopardyRaisedEvent (outbox, correlationid + orderid)"
   B->>Q: "delivery rule match → queue message"
-  C->>K: "conditional write on eventId (fast-path skip)"
-  alt "already consumed"
+  C->>K: "read dedup marker for eventId (skip cache)"
+  alt "marker present"
     C-->>Q: "ack, no effect"
-  else "new event"
+  else "marker absent"
     C->>D: "load enabled rules (per batch)"
     alt "no enabled rule matches"
       C-->>Q: "ack, no effect"
@@ -351,6 +351,7 @@ sequenceDiagram
       P-->>C: "current recipients + emails; gaps recorded"
       C->>D: "1 tx: notification rows (unique event+recipient+channel)<br/>+ unresolved records + outbox rows"
       D-->>C: "committed"
+      C->>K: "write dedup marker (post-commit, best-effort)"
       C-->>Q: "ack"
       par "after commit, best-effort"
         C->>S: "live per-user announcement (fail-open)"
@@ -470,7 +471,7 @@ acked without effect (spec scenario).
 | `deadline_sweep_checkpoint` | `(task_id, category, due_date)` → notified-at; unique constraint is the once-per-due-date guarantee | point lookup by task; expiry/retirement for closed tasks |
 | `notification_unresolved_resolution` | operations-visible record of specifier-resolution gaps (rule, task/event ref, specifier) | list for ops diagnosis |
 | outbox rows | announcement events in the same transaction as state changes | shared outbox sweeper |
-| DynamoDB consumed-event table (TTL) | fast-path dedup marker per `eventId` | conditional write by event id |
+| DynamoDB consumed-event table (TTL) | post-commit skip-cache dedup marker per `eventId` | read-first lookup by event id (present → ack); marker written **after** the DSQL commit succeeds, conditional `attribute_not_exists`, best-effort (TM-2 ordering) |
 
 **Read but not owned (live M2M reads, no projection — D4):** tasks (owner,
 due date, status), projects and order→project links (project-management);

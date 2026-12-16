@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:13:14.555Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build group 1 / TM-9 gate (technical-designer)",
+  "body": "Plan PASS; disjoint from running builds. Gate run: add-notification-service-build-245fe7ad-b7a8-43d1-b2fb-a88e96c90ada",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1775"
+}

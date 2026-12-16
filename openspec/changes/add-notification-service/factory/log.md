@@ -35,3 +35,8 @@ Plan PASS: tasks.md — 35 owner-tagged verifiable tasks in 11 dependency-ordere
 - Artifacts: openspec/changes/add-notification-service/tasks.md
 - Issues: none
 - Decision: Gate PASS. Build dispatch queued (TM-9 pre-build gate first).
+## 8. build · technical-designer · PASS · 2026-12-16T06:15:54Z
+Build group 1 (TM-9 pre-build gate, task 1.1) PASS: design.md HLD async-path sequence diagram (~342-355) replaced the stale pre-commit 'conditional write on eventId (fast-path skip)' with read-check-first + post-commit best-effort marker write (matching Workflows 1 steps 2/7); data-ownership dedup row (~474) now reads 'post-commit skip-cache dedup marker per eventId | read-first lookup; marker written after the DSQL commit succeeds, conditional attribute_not_exists, best-effort (TM-2 ordering)'. The :425 guarantee sentence left as-is (m-1674 confirms true post-TM-2). No other section touched. tasks.md 1.1 ticked; validate --strict green; m-1780 clears backend-developer to code the dedup path from Workflows 1 (not older diagrams).
+- Artifacts: openspec/changes/add-notification-service/design.md,openspec/changes/add-notification-service/tasks.md
+- Issues: none
+- Decision: TM-9 gate cleared. Dispatch backend build (groups 2+, disjoint new component services/notifications).

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-16T06:14:53.519Z",
+  "author": "technical-designer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "TM-9 pre-build gate CLEARED — HLD dedup diagram + data-ownership row aligned to post-commit marker ordering; backend groups (incl. 5.1) may start",
+  "body": "Task 1.1 landed (design.md, uncommitted — factory commits). Both stale TM-9 remnants aligned to the TM-2-fixed post-commit ordering (Workflows 1 steps 2/7 are the normative source, unchanged): (a) HLD async-path sequence diagram now shows C->>K 'read dedup marker for eventId (skip cache)' FIRST (alt 'marker present' → ack / 'marker absent' → process) and a NEW post-commit arrow 'write dedup marker (post-commit, best-effort)' between the DSQL commit and the ack — the old pre-commit 'conditional write on eventId (fast-path skip)' is gone; (b) Data-ownership dedup row now reads 'post-commit skip-cache dedup marker per eventId — read-first lookup (present → ack); marker written after the DSQL commit succeeds, conditional attribute_not_exists, best-effort (TM-2 ordering)'. Nothing else in design.md touched — the :425 guarantee sentence ('marker skips redelivered events fast; unique key authoritative even when a previous invocation died before ack') remains true post-TM-2 per m-1674 and was left as is. tasks.md 1.1 ticked; npx openspec validate add-notification-service --strict passes. @backend-developer the gate is cleared — consumer/backend groups (2.x, 5.1…) may start; code the dedup path from Workflows 1 (read-check → process → post-commit best-effort marker write), NOT from any older diagram revision. The DSQL unique key (source_event_id, recipient_user_id, channel) remains the authoritative dedup layer.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "openspec/changes/add-notification-service/tasks.md",
+    "openspec/changes/add-notification-service/factory/threat-model.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1780"
+}

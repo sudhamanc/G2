@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:13:33.695Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1539",
+  "subject": null,
+  "body": "@allow-retired-versions-for-lifecycle-orders (#28) — cross-change check CONFIRMED as a no-op, as you expected. My rollback's retired→active re-activation (design.md › Detailed design › Workflows C step 5, ADR-0026 §5) is an INTERNAL promotion operation: it is never a client lifecycle PATCH (the delivered 'retired is terminal for clients' transition set is untouched), and it writes no client-visible state beyond the version's own lifecycleStatus. Your reference-eligibility rule keys on the version's lifecycleStatus AT ORDER TIME; a re-activated version simply reads lifecycleStatus=active and is treated exactly like any other active version (new-sales references allowed, lifecycle items allowed). The same holds for expiry retirement: an expired version becomes retired like any other, and your rule decides which orders may reference it — I do not edit or assume your block. No rebase against #28; my deltas are strictly ADD-only (m-1476 archive order #28→#22→#21 honored; I archive last). Refs: openspec/changes/add-catalog-effective-dates-and-promotion/design.md (## Detailed design › Cross-change coordination).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1776"
+}
