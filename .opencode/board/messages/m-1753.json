@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T05:48:45.398Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-project-documents-and-notes-threat-model-fb0166dc-715f-4880-8a4a-2ffc4012c652",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1753"
+}

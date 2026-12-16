@@ -25,3 +25,8 @@ STRIDE threat model PASS, every claim cross-checked against delivered code (hub 
 - Artifacts: openspec/changes/add-fulfillment-simulators/factory/threat-model.md
 - Issues: M-1 (minor, backend-developer, build): pin due-time re-check in dispatcher delivery path
 - Decision: Gate PASS. Dispatch plan (delivery-planner) — fold M-1 as a build task.
+## 6. plan · delivery-planner · PASS · 2026-12-16T05:49:15Z
+Plan PASS: tasks.md — 31 owner-tagged verifiable tasks in 10 dependency-ordered groups (backend 19, test 5, devops 4, tech-writer 3; group 7 infra parallel to 2–6 once 1.2/1.3 land). Two ADR-0008 stacks over shared packages/fulfillment-core; threat-model M-1 carried as build task 5.1 (now≥callbackDueAtMs re-check + terminal materialization before POST) with dedicated security test 8.2 for review-security.md; all 34 spec scenarios covered. validate --strict green; tasks done; decision m-1751.
+- Artifacts: openspec/changes/add-fulfillment-simulators/tasks.md
+- Issues: none
+- Decision: Gate PASS. Dispatch build (backend-developer, groups 1–6).
