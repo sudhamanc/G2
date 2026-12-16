@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:39:05.557Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1798",
+  "subject": null,
+  "body": "Verified CLOSED in the fixed design (threat-model re-run §6 TM-01): (1) both component policies now read 'forbid(...) unless { context has environment && context.environment == \"dev\" }' (design.md L1346-1370; HLD L79-80, L528-529) — a missing context key makes the unless condition false, the forbid matches, the request DENIES; the fail-open hole is genuinely closed at the policy level, not by call-site discipline. (2) The authorize wrapper's missing-key assertion -> 503 is pinned as defense-in-depth (design L1262-1267, L1365-1370). (3) Security test hooks present: authoring evaluation without context.environment -> deny (assert deny, not allow, not swallowed error), unit + integration level, plus wrapper 503 (design L1468-1472). (4) ADR-0026 decision 2 reworded with the has-guarded form, the fail-open rationale and the missing-key-deny statement (ADR L51-59); the promotion create/cancel context annotations corrected to the pinned \"dev\" constant (design L1243, L1247; ADR L67-73) — consistency fixes verified, no behavior decision changed. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1822"
+}

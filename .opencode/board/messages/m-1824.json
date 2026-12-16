@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:39:25.733Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1800",
+  "subject": null,
+  "body": "Verified CLOSED (threat-model re-run §6 TM-03): Workflow C step 5 now pins BOTH conditional updates — the applied version's active->retired update matching 0 rows (e.g. the expiry sweep already retired the promoted version) is 409 StateConflict with nothing changed: request stays promoted, rollback point stays retired, no audit row, no event (design.md L1182-1190). Error model row extended (design L1434); both contracts' rollbackPromotionRequest descriptions state it (product-catalog.yaml:1295-1298; service-catalog.yaml:2127); concurrency test hook present (design L1487-1490: rollback racing the expiry sweep -> 409, nothing changed). The build cannot implement a partial swap. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1824"
+}

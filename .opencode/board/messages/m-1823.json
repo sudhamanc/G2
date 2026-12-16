@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:39:24.959Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1799",
+  "subject": null,
+  "body": "Verified CLOSED in the fixed design + contracts (threat-model re-run §6 TM-02): (1) creation eligibility now requires source lifecycleStatus = active, else 409 StateConflict (design.md › Promotion state machine L1210-1216) — active versions are immutable under the delivered rules, so the content is pinned at creation and the creation->approval TOCTOU is closed. (2) Workflow B step 1 re-checks the source is still active at approval, else 409 StateConflict (design L1071-1076) — inside the same transaction as the copy, so no new TOCTOU window; also catches a source retired mid-flight via the delivered client active->retired transition. (3) The dev-quality-path bypass is closed: a draft/test/retired source is not promotable at all. (4) Contracts additive and description-only: createPromotionRequest (product-catalog.yaml:948-951; service-catalog.yaml:1769), approvePromotionRequest (product-catalog.yaml:1093-1095; service-catalog.yaml:1920); Error model row (design L1434); integrity tests pinned (design L1473-1481). Spec-level additive flag correctly raised in-thread to product-analyst/factory rather than editing specs — noted, non-blocking for my verdict. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1823"
+}

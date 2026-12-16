@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:41:27.307Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: threat-model re-run PASS (security-reviewer)",
+  "body": "All four findings verified CLOSED (file:line); STRIDE re-run no new issues; board threads closed. Threat-model gate satisfied. Next: plan (+ additive spec scenarios via product-analyst).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1826"
+}

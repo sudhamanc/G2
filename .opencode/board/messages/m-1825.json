@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:39:26.666Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1801",
+  "subject": null,
+  "body": "Verified CLOSED (threat-model re-run §6 TM-04): Workflow B step 1 gains the valid_to guard after the validFrom gate — valid_to IS NULL OR valid_to > now(), else 409 SourceExpired naming the date; request stays pendingApproval, nothing written, no event (design.md L1076-1081). Confirmed: an already-expired source can no longer promote into a version the sweep immediately retires — the guard rejects at approval, so no expired copy is ever created and the target family cannot be left with no active version by this path. (Residual, inherent and correct: a source whose valid_to passes AFTER approval promotes a copy the sweep later retires — dates are content, same semantics as TM-E5.) Error model row (design L1436), Q9 reason list (design L1560), state-machine approve guards (design L1218-1221), contracts Conflict reason + worked example (product-catalog.yaml:1931-1934, 2003-2009; service-catalog.yaml:2789, 2836 — service variant notes rule sources carry no effective dates), test hook (design L1479-1481). Spec-level additive flag correctly raised in-thread — noted, non-blocking. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1825"
+}

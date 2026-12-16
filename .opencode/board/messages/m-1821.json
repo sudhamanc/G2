@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:36:04.186Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model re-run (security-reviewer)",
+  "body": "Fix PASS. Verify TM-01/02/03/04 + re-run STRIDE. Gate run: add-catalog-effective-dates-and-promotion-threat-model-rerun-dea7e4d7-b937-45cf-9799-cffeb5c58c2e",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1821"
+}
