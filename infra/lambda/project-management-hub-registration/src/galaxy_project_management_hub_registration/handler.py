@@ -11,6 +11,16 @@ Secrets Manager — ``GALAXY_M2M_SECRET_NAME`` — at run time, never an env var
 The additive Cedar policy ``name/projectManagementRegisterHub`` grants this
 client ``registerHub``.
 
+add-appointment-flowback task 8.4 (design › Integration › deploy-time listener
+registration): the SAME function serves a SECOND registration CR instance
+(``{callback: "sqs:project-management-flowback", query:
+"component=integration-hub"}`` — the flowback consumer's channel). The
+Idempotency-Key is derived per callback (``_idempotency_key``): the hub's
+idempotency gateway keys stored results by handler + principal + key hash, and
+both registrations share the handler and the M2M principal, so the delivered
+fixed key would replay the first registration's stored result for the second.
+The delivered first registration keeps its fixed key bit-for-bit.
+
 **Ensure-idempotent semantics (design › §6):** ``201`` → done; ``409
 AlreadyRegistered`` → done (the consumer already has an active registration —
 log and succeed, so a re-deploy or a CFN retry converges); any other error →
@@ -49,15 +59,34 @@ __all__ = ["lambda_handler"]
 #: The hub API base path (the delivered event-hub API_BASE).
 _HUB_API_BASE = "/tmf-api/event/v4"
 
-#: The fixed idempotency key for the registration POST (the hub's POST /hub
-#: requires Idempotency-Key; a fixed natural key makes CFN retries converge —
-#: the gateway replays the original result).
+#: The fixed idempotency key for the delivered first registration (the hub's
+#: POST /hub requires Idempotency-Key; a fixed natural key makes CFN retries
+#: converge — the gateway replays the original result).
 _IDEMPOTENCY_KEY = "galaxy-project-management-hub-registration"
 
 #: Fallback registration parameters (the stack passes them as ResourceProperties;
 #: these match the design › §6 constants).
 _DEFAULT_CALLBACK = "sqs:project-management"
 _DEFAULT_QUERY = "component=product-ordering"
+
+
+def _idempotency_key(callback: str) -> str:
+    """The registration POST's Idempotency-Key, scoped per registration.
+
+    The hub's idempotency gateway keys stored results by
+    ``{handler}#{principal}#{hash(key)}`` (py-common idempotency.py) — the
+    SAME handler and the SAME M2M principal serve every project-management
+    registration, so a SECOND registration CR (add-appointment-flowback
+    task 8.4 — ``sqs:project-management-flowback``) carrying the delivered
+    fixed key would REPLAY the first registration's stored result instead of
+    registering. The delivered first registration keeps its fixed key
+    bit-for-bit (no behavior change on re-deploy: a fresh key would also
+    converge via 409 AlreadyRegistered); any other callback derives a
+    per-callback key so each registration converges on its own.
+    """
+    if callback == _DEFAULT_CALLBACK:
+        return _IDEMPOTENCY_KEY
+    return f"{_IDEMPOTENCY_KEY}#{callback}"
 
 
 def _get_secrets() -> Any:
@@ -134,7 +163,7 @@ def _register(token: str, callback: str, query: str) -> str:
         {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {token}",
-            "Idempotency-Key": _IDEMPOTENCY_KEY,
+            "Idempotency-Key": _idempotency_key(callback),
         },
         body,
     )

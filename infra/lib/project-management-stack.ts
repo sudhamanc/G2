@@ -61,6 +61,18 @@ import type { Construct } from 'constructs';
  * the router role's ONLY new grant is PutObject/GetObject on that prefix)
  * and the router env additions (`DOCUMENTS_BUCKET_NAME`,
  * `REPORT_DOWNLOAD_TTL_SECONDS`). No new stack, no new secret.
+ *
+ * **add-appointment-flowback (task 8.4) — additive:** the pre-provisioned
+ * flowback queue + DLQ (`galaxy-eventhub-project-management-flowback`,
+ * maxReceiveCount 5, NO `owner=event-hub` tag), the flowback consumer Lambda
+ * (`project_management.flowback_consumer.handler` — least privilege per the
+ * design list: DSQL connect, the dedupe table's FIVE verbs (m-0928), the
+ * flowback queue + DLQ consume verbs, the PM publisher-secret scope, NO
+ * Cedar/VP grant — D11), the ESM (batch 10, ReportBatchItemFailures) and the
+ * SECOND deploy-time hub-registration CR (`sqs:project-management-flowback`
+ * / `component=integration-hub`, reusing the delivered registration function
+ * + provider; the delivered product-ordering registration is untouched — D5).
+ * No new stack, no new secret, no new Cedar policy.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -129,6 +141,20 @@ const DELIVERY_QUEUE_NAME = 'galaxy-eventhub-project-management';
  * `detail.type`. */
 const HUB_CALLBACK = 'sqs:project-management';
 const HUB_QUERY = 'component=product-ordering';
+/** The flowback listener registration (add-appointment-flowback task 8.4;
+ * design › Integration › deploy-time listener registration — the delivered #6
+ * pattern, a SECOND CR instance beside the delivered one): the queue name is
+ * the hub's derived `galaxy-eventhub-<consumerId>` for the registration
+ * callback `sqs:project-management-flowback`; the query `component=
+ * integration-hub` derives the bus rule's source-prefix pattern
+ * (`urn:galaxy:integration-hub` — the hub's boundary-enforced publish source,
+ * D3). The queue carries NO `owner=event-hub` tag, so the hub never deletes
+ * it on unregister. The delivered registration (component=product-ordering),
+ * its queue and its rule are UNTOUCHED (D5 — parallel-wave safety + failure
+ * isolation). */
+const FLOWBACK_QUEUE_NAME = 'galaxy-eventhub-project-management-flowback';
+const HUB_CALLBACK_FLOWBACK = 'sqs:project-management-flowback';
+const HUB_QUERY_FLOWBACK = 'component=integration-hub';
 /** The async command channel (add-project-reporting-and-appointments D6):
  * the standard queue carrying the closed command envelopes
  * (`command`/`payload`/`idempotencyKey`/`correlationId`/`principal`) to the
@@ -320,6 +346,38 @@ export class ProjectManagementStack extends cdk.Stack {
       properties: {
         Callback: HUB_CALLBACK,
         Query: HUB_QUERY,
+      },
+    });
+
+    // --------------------------------- flowback hub listener registration (CR)
+    // add-appointment-flowback task 8.4 (design › Integration › deploy-time
+    // listener registration — the delivered #6 pattern): the SECOND
+    // registration CR, reusing the delivered `HubRegistrationFunction` +
+    // provider (the design's "same function with a second CR instance"
+    // option). It registers the flowback consumer as a TMF688 listener with
+    // `{callback: "sqs:project-management-flowback", query:
+    // "component=integration-hub"}` — the hub derives the queue name
+    // (`galaxy-eventhub-project-management-flowback`, pre-provisioned below)
+    // and the bus rule's source-prefix pattern (`urn:galaxy:integration-hub`
+    // — the hub's boundary-enforced publish source, D3). Same M2M client +
+    // secret scope; the `projectManagementRegisterHub` Cedar grant already
+    // covers `registerHub` for this client — NO new Cedar policy. The handler
+    // derives a per-callback Idempotency-Key (the delivered fixed key would
+    // make the hub's idempotency gateway replay the FIRST registration's
+    // stored result for the second — same handler + principal). Ensure-
+    // idempotent (201 / 409 AlreadyRegistered → success). The delivered
+    // registration above (component=product-ordering), its queue and its rule
+    // are UNTOUCHED (D5). The CR is ordered AFTER the pre-provisioned flowback
+    // queue below (the hub verifies the queue's dead-letter policy at
+    // registration time; an explicit dependency makes the ordering a
+    // guarantee, not the delivered de-facto one — the provider framework
+    // Lambda takes minutes to create, the queue seconds).
+    const hubRegistrationFlowbackResource = new cdk.CustomResource(this, 'HubRegistrationFlowback', {
+      serviceToken: hubRegistrationProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProjectManagementHubRegistration',
+      properties: {
+        Callback: HUB_CALLBACK_FLOWBACK,
+        Query: HUB_QUERY_FLOWBACK,
       },
     });
 
@@ -771,6 +829,170 @@ export class ProjectManagementStack extends cdk.Stack {
       reportBatchItemFailures: true,
     });
 
+    // ------------------------- flowback queue + DLQ + ESM (add-appointment-flowback 8.4)
+    // The pre-provisioned flowback channel (design › LLD Entry 2 /
+    // Integration › deploy-time listener registration): the hub's bus rule
+    // (registered by the `HubRegistrationFlowback` CR above with
+    // `component=integration-hub`) delivers the hub's appointment events to
+    // this queue. The name is the hub's derived `galaxy-eventhub-<consumerId>`
+    // for the callback `sqs:project-management-flowback`; the queue carries NO
+    // `owner=event-hub` tag, so the hub never deletes it on unregister (the
+    // delivered convention). Standard queue (not FIFO — no per-order ordering
+    // requirement; AGENTS.md §2.4).
+    const flowbackDlq = new sqs.Queue(this, 'ProjectFlowbackDlq', {
+      queueName: `${FLOWBACK_QUEUE_NAME}-dlq`,
+      retentionPeriod: Duration.days(14),
+    });
+    const flowbackQueue = new sqs.Queue(this, 'ProjectFlowbackQueue', {
+      queueName: FLOWBACK_QUEUE_NAME,
+      retentionPeriod: Duration.days(4),
+      // The ESM's visibility timeout must exceed the worst-case batch
+      // invocation: batch 10 × the consumer's 60 s timeout = 600 s ceiling;
+      // 300 s covers the realistic case (the ingestion transactions are
+      // bounded) and a redelivered in-flight message is safe — the
+      // dedupe-on-eventId claim is the complete redelivery guard (design ›
+      // LLD Entry 2 step 2; the claim is RELEASED on a transient failure
+      // before raising, so a post-fix redrive reprocesses).
+      visibilityTimeout: Duration.seconds(300),
+      deadLetterQueue: { queue: flowbackDlq, maxReceiveCount: 5 },
+    });
+
+    // Order the flowback registration CR AFTER the pre-provisioned queue (the
+    // CR's comment above carries the rationale): the hub verifies the queue's
+    // dead-letter policy at registration time, and a hub-created queue (the
+    // race loser) would collide with the CDK-managed one.
+    hubRegistrationFlowbackResource.node.addDependency(flowbackQueue);
+
+    // Queue policy (the delivered delivery-queue pattern): `SendMessage` ONLY
+    // from EventBridge (the hub's bus rule target; the hub creates the rule at
+    // registration time) from this account over TLS — plus the SSL-only
+    // enforcement (AwsSolutions-SQS4). The queue policy is the authorization
+    // boundary for the async entry (the consumer runs no Cedar step — D11).
+    flowbackQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal('events.amazonaws.com')],
+        actions: ['sqs:SendMessage'],
+        resources: [flowbackQueue.queueArn],
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': account },
+          Bool: { 'aws:SecureTransport': 'true' },
+        },
+      }),
+    );
+    // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request. The
+    // EventBridge delivery and the ESM both use HTTPS, so this never blocks a
+    // legitimate caller.
+    flowbackQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        principals: [new iam.AnyPrincipal()],
+        actions: ['sqs:*'],
+        resources: [flowbackQueue.queueArn],
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      }),
+    );
+
+    // The flowback consumer Lambda (design › LLD Entry 2 —
+    // `project_management.flowback_consumer.handler`, the SQS event-source
+    // entry). Env (design › Configuration): the delivered DSQL connection env
+    // + `EVENT_DEDUPE_TABLE_NAME` (the fail-fast dedupe env) + the delivered
+    // PM publisher identity (GALAXY_HUB_PUBLISH_URL / GALAXY_M2M_CLIENT_ID /
+    // GALAXY_AUTH_TOKEN_ENDPOINT / GALAXY_M2M_SECRET_NAME — the announcements
+    // reuse the delivered publisher identity). NO JWT/Cedar/idempotency vars
+    // (the queue path makes no user-level decision — D11; the queue policy is
+    // the authorization boundary).
+    const flowbackConsumerFunction = new GalaxyPythonFunction(this, 'ProjectFlowbackConsumerFunction', {
+      component: 'project-management',
+      entry: path.join(__dirname, '..', '..', 'services', 'project-management'),
+      handler: 'project_management.flowback_consumer.handler',
+      description: 'Galaxy project-management flowback consumer (add-appointment-flowback)',
+      // Batch 10 × per-message work (the ingestion transactions are bounded,
+      // DSQL OCC-retried): 60 s gives the batch headroom inside one invocation.
+      timeout: Duration.seconds(60),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        // The shared event-dedupe table (the consumer's claim/release dedupe
+        // on `detail.data.eventId` BEFORE any side effect — design › LLD
+        // Entry 2 step 2; the module fails fast at load without it).
+        EVENT_DEDUPE_TABLE_NAME: props.dedupeTableName,
+        // The delivered PM publisher identity (reused — the announcements
+        // publish through the hub publish boundary with the component's own
+        // M2M token; the client SECRET stays in Secrets Manager, read at run
+        // time by m2m.py, never an env var).
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        GALAXY_M2M_CLIENT_ID: props.m2mClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        GALAXY_M2M_SECRET_NAME: M2M_SECRET_NAME,
+        // DROPPED (the queue path has no JWT/Cedar/idempotency step):
+        // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
+        // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME. No order/party
+        // base URLs (the flowback ingestion resolves projectRef against
+        // `project_customer_project` in the SAME cluster — no cross-service
+        // read). GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
+      },
+      policyStatements: [
+        // DSQL connect on the shared cluster (the delivered PM-function grant
+        // pattern — design › Security and IAM; the ingestion transactions run
+        // against `project_appointment` / `project_customer_project` /
+        // `project_flowback_rejection` / `project_outbox`). ICA-12: the
+        // `admin` role requires DbConnectAdmin.
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        // The shared event-dedupe table: ALL FIVE verbs (the m-0928 lesson —
+        // design › Security and IAM pins the five-verb grant for this
+        // consumer: GetItem read, PutItem claim, UpdateItem, ConditionCheckItem
+        // conditional writes, DeleteItem claim-release on a transient failure).
+        // NO VP grant (D11 — ingestion is system-initiated and makes no
+        // user-level decision; the queue policy is the authorization
+        // boundary), NO idempotency table (no gateway on the queue path). SQS
+        // consume is granted below via grantConsumeMessages (queue + DLQ).
+        new iam.PolicyStatement({
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:ConditionCheckItem',
+            'dynamodb:DeleteItem',
+          ],
+          resources: [`arn:aws:dynamodb:${region}:${account}:table/${props.dedupeTableName}`],
+        }),
+        // The dedicated M2M client secret — the SAME scoped grant as the API +
+        // delivery-consumer roles (design › Security and IAM): the
+        // announcements reuse the delivered publisher identity. The wildcard
+        // is confined to the project-management secret path (Secrets Manager
+        // ARNs carry a random suffix).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+        // NO S3 grant, NO events:PutEvents grant (publication goes through the
+        // hub's HTTP publish boundary — ADR-0001), NO VP grant (D11).
+      ],
+    });
+
+    // The flowback consumer's ESM grants: the consume verbs on the flowback
+    // queue + DLQ ONLY (design › Security and IAM — least privilege:
+    // ReceiveMessage/DeleteMessage/GetQueueAttributes/ChangeMessageVisibility).
+    flowbackQueue.grantConsumeMessages(flowbackConsumerFunction);
+    flowbackDlq.grantConsumeMessages(flowbackConsumerFunction);
+
+    // The event source mapping (design › LLD Entry 2: batch size 10,
+    // ReportBatchItemFailures — permanent outcomes ack; transient failures
+    // release the dedupe claim + report the batch-item failure → SQS
+    // redelivery → DLQ after 5).
+    new lambda.EventSourceMapping(this, 'ProjectFlowbackConsumerEsm', {
+      eventSourceArn: flowbackQueue.queueArn,
+      target: flowbackConsumerFunction,
+      batchSize: 10,
+      reportBatchItemFailures: true,
+    });
+
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'ApiEndpoint', {
       value: projectApi.api.apiEndpoint,
@@ -786,6 +1008,12 @@ export class ProjectManagementStack extends cdk.Stack {
     new CfnOutput(this, 'CommandQueueUrl', {
       value: commandQueue.queueUrl,
       description: 'Project-management command queue URL (the async command channel, D6)',
+    });
+    // add-appointment-flowback task 8.4 (design › LLD Entry 2): the flowback
+    // queue URL (the hub bus-rule target; the deploy smoke asserts it).
+    new CfnOutput(this, 'FlowbackQueueUrl', {
+      value: flowbackQueue.queueUrl,
+      description: 'Project-management flowback queue URL (the hub bus-rule target, component=integration-hub)',
     });
     new CfnOutput(this, 'DocumentsBucketName', {
       value: documentsBucket.bucketName,
@@ -831,6 +1059,18 @@ export class ProjectManagementStack extends cdk.Stack {
         'The command DLQ is internal (only SQS redrive writes to it; no external principal ' +
         'can reach it); SSL-only enforcement (aws:SecureTransport) is applied to the command ' +
         'queue, the surface producers write to (add-project-reporting-and-appointments D6).',
+    });
+
+    // SQS4 — the flowback DLQ is internal too: only SQS's own redrive writes
+    // to it and only the flowback consumer's ESM reads from it; there is no
+    // external principal. SSL-only enforcement is applied to the flowback
+    // queue (the surface EventBridge writes to).
+    Validations.of(flowbackDlq).acknowledge({
+      id: 'AwsSolutions-SQS4',
+      reason:
+        'The flowback DLQ is internal (only SQS redrive writes to it; no external principal ' +
+        'can reach it); SSL-only enforcement (aws:SecureTransport) is applied to the flowback ' +
+        'queue, the surface EventBridge writes to (add-appointment-flowback design › LLD Entry 2).',
     });
 
     // S1 — server access logs are off on the documents bucket. It holds
@@ -881,6 +1121,7 @@ export class ProjectManagementStack extends cdk.Stack {
       apiFunction,
       consumerFunction,
       commandConsumerFunction,
+      flowbackConsumerFunction,
     ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
@@ -888,9 +1129,15 @@ export class ProjectManagementStack extends cdk.Stack {
       }
     }
     // IAM5 only where a wildcard grant exists (the API + consumer +
-    // command-consumer + hub-registration secret grants; the API role's
-    // project-reports/* prefix grant).
-    for (const fn of [apiFunction, consumerFunction, commandConsumerFunction, hubRegistrationFunction]) {
+    // command-consumer + flowback-consumer + hub-registration secret grants;
+    // the API role's project-reports/* prefix grant).
+    for (const fn of [
+      apiFunction,
+      consumerFunction,
+      commandConsumerFunction,
+      flowbackConsumerFunction,
+      hubRegistrationFunction,
+    ]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
       }

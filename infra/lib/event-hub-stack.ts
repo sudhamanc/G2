@@ -484,23 +484,30 @@ export class EventHubStack extends cdk.Stack {
         // add-product-ordering task 7.1; add-service-ordering task 7.1;
         // add-party-account task 8.1; add-inventory-sync task 8.1;
         // add-model-registry task 6.1; add-nrm-simulator-and-billing-bridge
-        // task 8.1; add-orchestration task 7.1):
+        // task 8.1; add-orchestration task 7.1; add-appointment-flowback
+        // task 8.2):
         // product_catalog_outbox, service_catalog_outbox,
         // product_ordering_outbox, service_ordering_outbox,
         // party_account_outbox, inventory_sync_outbox,
-        // model_registry_outbox, billing_bridge_outbox and
-        // orchestration_outbox join the registry; nothing else in EventHub
-        // changes. service_ordering_outbox
+        // model_registry_outbox, billing_bridge_outbox,
+        // orchestration_outbox and hub_outbox join the registry; nothing else
+        // in EventHub changes. service_ordering_outbox
         // (add-service-ordering): the registry entry rode the stacked branch;
         // the table now EXISTS — Galaxy-dev-ServiceOrdering deployed and its
         // migration created it (m-0367 resolution option (a)), so the entry
         // stays (dropping it would leave service-ordering outbox rows unswept).
-        // The party-account, inventory-sync, model-registry, billing-bridge
-        // and orchestration M2M client ids join GALAXY_AUTH_AUDIENCE
-        // automatically (the audience folds in the whole ComponentIdentities
-        // PUBLISHER_REGISTRY list — ADR-0004).
+        // hub_outbox (add-appointment-flowback task 8.2): the IntegrationHub
+        // stack's migration CR creates the table (migration 0019) — the
+        // sweeper's per-table fault containment tolerates the table
+        // pre-deploy (a sweep failure is logged + metriced TableSweepFailures
+        // and the remaining tables still sweep), so the deploy order is safe
+        // in either direction. The party-account, inventory-sync,
+        // model-registry, billing-bridge, orchestration and integration-hub
+        // M2M client ids join GALAXY_AUTH_AUDIENCE automatically (the audience
+        // folds in the whole ComponentIdentities PUBLISHER_REGISTRY list —
+        // ADR-0004).
         GALAXY_OUTBOX_TABLES:
-          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox',
+          'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox',
         GALAXY_OUTBOX_SWEEP_DELAY_SECONDS: '60',
       },
       policyStatements: [
@@ -607,11 +614,25 @@ export class EventHubStack extends cdk.Stack {
     // `treatMissingData: notBreaching` is correct: absence is the healthy state.
     // Standalone/informational (no SNS endpoint for the showcase); tagged
     // project=galaxy/env/component via the stack + app tags.
+    //
+    // tm-4 (add-appointment-flowback task 8.5): the alarm is DIMENSIONLESS —
+    // the sweeper's per-row failure path (`sweeper._sweep_table`) emits
+    // `PublishFailures` for EVERY registered outbox table, including
+    // `hub_outbox` (in GALAXY_OUTBOX_TABLES since task 8.2). A `hub_outbox`
+    // row that fails 5 consecutive sweeps is quarantined (the sweeper also
+    // emits `QuarantinedRows` + an ERROR log with the table + row id) and the
+    // alarm is already in ALARM state from the first failure — the quarantine
+    // residual (an accepted notification left unpublished while re-deliveries
+    // ack `200 duplicate`) is surfaced, never silent. The redrive operator path
+    // (deadLetter/{id}/redrive for the bus side; the sweeper republishes the
+    // outbox row once the defect is fixed) is documented in the runbook
+    // (tech-writer task 10.2).
     new cloudwatch.Alarm(this, 'SweeperPublishFailuresAlarm', {
       alarmName: 'galaxy-dev-eventhub-sweeper-publish-failures',
       alarmDescription:
-        'TM-06: event-hub outbox sweeper PublishFailures — a persistent publish ' +
-        'failure; investigate the quarantined demo_outbox row (add-event-hub)',
+        'TM-06/tm-4: event-hub outbox sweeper PublishFailures — a persistent publish ' +
+        'failure in ANY registered outbox table (demo_outbox … hub_outbox); investigate ' +
+        'the quarantined row (5 failed attempts) via the sweeper logs (table + row id)',
       metric: new cloudwatch.Metric({
         namespace: 'Galaxy',
         metricName: 'PublishFailures',

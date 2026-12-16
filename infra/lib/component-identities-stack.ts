@@ -183,6 +183,22 @@ const PUBLISHER_REGISTRY: readonly PublisherEntry[] = [
     clientName: 'galaxy-dev-orchestration-m2m',
     secretName: 'galaxy/dev/orchestration/m2m-client-secret',
   },
+  // add-appointment-flowback (task 8.1; design › Security and IAM › item 1):
+  // one additive registry entry — the hub becomes an event PRODUCER for the
+  // first time (the notification ingress publishes the two appointment event
+  // types). Its client id joins the hub's GALAXY_AUTH_AUDIENCE automatically
+  // (componentM2mClientIdList is derived from the whole registry — ADR-0004;
+  // the m-1252 lesson is handled by that derivation, so the hub's publish
+  // tokens pass the event-hub audience check with NO event-hub prop change)
+  // and is CONSUMED by Galaxy-dev-IntegrationHub (GALAXY_M2M_CLIENT_ID + the
+  // integrationHubPublishBinding interpolation — the Cedar permit pins
+  // context.sourceComponent == "integration-hub", so the hub can publish
+  // ONLY as its own source; TM-01).
+  {
+    component: 'integration-hub',
+    clientName: 'galaxy-dev-integration-hub-m2m',
+    secretName: 'galaxy/dev/integration-hub/m2m-client-secret',
+  },
 ];
 
 /**
@@ -298,6 +314,16 @@ export class ComponentIdentitiesStack extends cdk.Stack {
    * hub audience (PUBLISHER_REGISTRY entry).
    */
   public readonly orchestrationClientId: string;
+  /**
+   * The integration-hub publisher client id (add-appointment-flowback task
+   * 8.1; design › Security and IAM › item 1 — consumed by IntegrationHub:
+   * GALAXY_M2M_CLIENT_ID + the integrationHubPublishBinding interpolation;
+   * the hub becomes an event producer for the first time). Part of the hub
+   * audience (PUBLISHER_REGISTRY entry — the client id joins the event-hub's
+   * GALAXY_AUTH_AUDIENCE via the whole-registry derivation, no event-hub prop
+   * change).
+   */
+  public readonly integrationHubClientId: string;
 
   constructor(scope: Construct, id: string, props: ComponentIdentitiesStackProps) {
     super(scope, id, props);
@@ -382,6 +408,7 @@ export class ComponentIdentitiesStack extends cdk.Stack {
     this.billingBridgeClientId = this.clientIds['billing-bridge'];
     this.modelRegistryClientId = this.clientIds['model-registry'];
     this.orchestrationClientId = this.clientIds['orchestration'];
+    this.integrationHubClientId = this.clientIds['integration-hub'];
     // The hub audience list is derived from PUBLISHER_REGISTRY ONLY: the
     // simulator's client id is deliberately excluded (it publishes nothing,
     // HLD D10 — adding it would grant an unneeded publish privilege).

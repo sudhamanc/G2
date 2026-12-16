@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T21:00:36.312Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: RC-3 pinned PATCH detection order is ambiguous for mixed payloads — code resolves it sensibly, contract wording should say so",
+  "body": "contracts/openapi/product-catalog.yaml (patchReferenceData description) and design.md › State machine pin: '(1) key allow-list / null values → 400; (2) immutable type/code present → 400'. type/code are outside the allow-list, so a literal step-1-first reading would catch them with the generic unknown-key message and step 2 could never fire. The delivered code (both catalogs) resolves this consistently: null → immutable (dedicated message) → other unknown keys — the only coherent reading, and it matches the contract's immutableKey example. Gap: no test pins the mixed case (payload carrying both an unknown key and an immutable key), so the resolution is unpinned. Suggested fix: clarify the contract/design wording ('unknown keys other than type/code') and add one pinning test per catalog. Follow-up from a PASS code review — not a release blocker.",
+  "refs": [
+    "contracts/openapi/product-catalog.yaml:806",
+    "services/product-catalog/src/product_catalog/reference_data.py:700"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1957"
+}

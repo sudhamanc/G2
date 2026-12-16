@@ -205,14 +205,29 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(synthComponentIdentities().stack.orchestrationClientId).not.toBe('');
   });
 
-  test('the stack has exactly eleven registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, orchestration, cpq-simulator)', () => {
+  test('the integration-hub publisher client is provisioned (add-appointment-flowback 8.1)', () => {
+    // Additive registry entry (design › Security and IAM › item 1): the hub
+    // becomes an event producer for the first time (the notification ingress).
+    // Its client id joins the hub's GALAXY_AUTH_AUDIENCE automatically (the
+    // whole-registry derivation — no event-hub prop change) and is consumed by
+    // Galaxy-dev-IntegrationHub (GALAXY_M2M_CLIENT_ID + the
+    // integrationHubPublishBinding interpolation).
+    synthComponentIdentities().template.hasResourceProperties('Custom::GalaxyComponentM2MClient', {
+      ClientName: 'galaxy-dev-integration-hub-m2m',
+      SecretName: 'galaxy/dev/integration-hub/m2m-client-secret',
+      UserPoolId: 'user-pool-id-1234',
+    });
+    expect(synthComponentIdentities().stack.integrationHubClientId).not.toBe('');
+  });
+
+  test('the stack has exactly twelve registry entries (product-catalog, service-catalog, product-ordering, service-ordering, party-account, inventory-sync, project-management, model-registry, billing-bridge, orchestration, integration-hub, cpq-simulator)', () => {
     const resources = synthComponentIdentities().template.findResources(
       'Custom::GalaxyComponentM2MClient',
     );
-    expect(Object.keys(resources)).toHaveLength(11);
+    expect(Object.keys(resources)).toHaveLength(12);
   });
 
-  test('all eleven client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
+  test('all twelve client ids join the PublisherClientIds and SimulatorClientIds maps', () => {
     const outputs = JSON.stringify(synthComponentIdentities().template.toJSON().Outputs);
     expect(outputs).toContain('service-catalog');
     expect(outputs).toContain('product-ordering');
@@ -223,6 +238,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(outputs).toContain('billing-bridge');
     expect(outputs).toContain('model-registry');
     expect(outputs).toContain('orchestration');
+    expect(outputs).toContain('integration-hub');
     expect(outputs).toContain('cpq-simulator');
     expect(outputs).toContain('M2MClientservicecatalog');
     expect(outputs).toContain('M2MClientproductcatalog');
@@ -234,6 +250,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(outputs).toContain('M2MClientbillingbridge');
     expect(outputs).toContain('M2MClientmodelregistry');
     expect(outputs).toContain('M2MClientorchestration');
+    expect(outputs).toContain('M2MClientintegrationhub');
     expect(outputs).toContain('M2MClientcpqsimulator');
     expect(outputs).toContain('SimulatorClientIds');
   });
@@ -249,7 +266,7 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
       { Value?: unknown }
     >;
     const audienceJson = JSON.stringify(outputs['ComponentM2mClientIdList']?.Value ?? {});
-    // The audience list references the ten publisher resources only.
+    // The audience list references the eleven publisher resources only.
     expect(audienceJson).toContain('M2MClientproductcatalog');
     expect(audienceJson).toContain('M2MClientservicecatalog');
     expect(audienceJson).toContain('M2MClientproductordering');
@@ -260,6 +277,11 @@ describe('ComponentIdentitiesStack — registry (ADR-0004)', () => {
     expect(audienceJson).toContain('M2MClientbillingbridge');
     expect(audienceJson).toContain('M2MClientmodelregistry');
     expect(audienceJson).toContain('M2MClientorchestration');
+    // add-appointment-flowback 8.1: the integration-hub publisher joins the
+    // audience automatically (the whole-registry derivation — the m-1252
+    // lesson: the hub's publish tokens pass the event-hub audience check with
+    // no event-hub prop change).
+    expect(audienceJson).toContain('M2MClientintegrationhub');
     // ... and NOT the simulator resource.
     expect(audienceJson).not.toContain('M2MClientcpqsimulator');
     expect(audienceJson).not.toContain('cpq-simulator');
@@ -348,6 +370,10 @@ describe('ComponentIdentitiesStack — IAM (least privilege)', () => {
     // add-orchestration 7.1: the orchestration publisher's secret path joins
     // the provisioner's scoped grant (same provisioner, whole registry).
     expect(secrets).toContain('secret:galaxy/dev/orchestration/m2m-client-secret');
+    // add-appointment-flowback 8.1: the integration-hub publisher's secret
+    // path joins the provisioner's scoped grant (same provisioner, whole
+    // registry).
+    expect(secrets).toContain('secret:galaxy/dev/integration-hub/m2m-client-secret');
     expect(secrets).toContain('secretsmanager:PutSecretValue');
     expect(secrets).toContain('secretsmanager:DescribeSecret');
   });

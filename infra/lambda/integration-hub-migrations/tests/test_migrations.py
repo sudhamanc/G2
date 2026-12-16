@@ -40,15 +40,20 @@ SERVICE_MIGRATIONS_DIR = (
     Path(__file__).resolve().parents[4] / "services" / "integration-hub" / "migrations"
 )
 
-#: Five ``hub_*`` tables + seven async indexes + the three kind-CHECK-widening
+#: Eight ``hub_*`` tables + ten async indexes + the three kind-CHECK-widening
 #: migrations (0013 drop / 0014 add NOT VALID / 0015 async validate —
-#: add-intake-routing-and-agreement task 5.2; RC-IA-1).
-EXPECTED_MIGRATION_COUNT = 15
-#: The CREATE TABLE / CREATE INDEX statements (0013–0015 are ALTER TABLE).
-EXPECTED_DDL_COUNT = 12
-EXPECTED_ASYNC_INDEX_COUNT = 7
-#: The 0015 async validate-constraint job (RC-IA-4 — waited on like an index).
-EXPECTED_VALIDATE_JOB_COUNT = 1
+#: add-intake-routing-and-agreement task 5.2; RC-IA-1) + the eight
+#: add-appointment-flowback migrations (0016 inbound column / 0017
+#: hub_notification / 0018 dedupe unique index / 0019 hub_outbox / 0020
+#: published_at index / 0021–0023 direction-CHECK widening).
+EXPECTED_MIGRATION_COUNT = 23
+#: The CREATE TABLE / CREATE INDEX statements (0013–0015 and 0016/0021/0022/
+#: 0023 are ALTER TABLE statements).
+EXPECTED_DDL_COUNT = 16
+EXPECTED_ASYNC_INDEX_COUNT = 9
+#: The 0015 + 0023 async validate-constraint jobs (RC-IA-4 — waited on like an
+#: index; 0023 validates the widened ``hub_mapping.direction`` CHECK).
+EXPECTED_VALIDATE_JOB_COUNT = 2
 
 
 class FakeResult:
@@ -173,10 +178,10 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # The seven async-index migrations (0006–0012) each return a job id that is
-    # waited on before the version is recorded — plus the 0015 async
-    # validate-constraint job (RC-IA-4: the kind-CHECK validation is waited on
-    # too, so a failing validation fails the migration).
+    # The nine async-index migrations (0006–0012, 0018, 0020) each return a
+    # job id that is waited on before the version is recorded — plus the 0015
+    # + 0023 async validate-constraint jobs (RC-IA-4: the CHECK validations are
+    # waited on too, so a failing validation fails the migration).
     assert len(waits) == EXPECTED_ASYNC_INDEX_COUNT + EXPECTED_VALIDATE_JOB_COUNT
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 

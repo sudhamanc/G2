@@ -30,3 +30,8 @@ Build PASS: groups 1-7 (16 tasks) — hub notification ingress (shared verify_in
 - Artifacts: services/integration-hub/src/integration_hub/notifications.py,services/project-management/src/project_management/flowback.py,packages/py-common/src/galaxy_common/events.py
 - Issues: none blocking
 - Decision: Groups 1-7 gate PASS. Committing. Group 8 (devops infra) released now that no deploy is in flight; test stage (group 9) dispatched in parallel.
+## 7. build · devops-engineer · PASS · 2026-12-16T21:00:39Z
+Group 8 (infra 8.1-8.5) CDK-only, no deploy (deferred): integration-hub publisher identity (registry entry + integrationHubPublishBinding Cedar + router env/secret scope), hub_outbox in the sweeper registry, notifications route + hub migrations 0016-0023, PM flowback queue/DLQ/ESM/consumer + second registration CR (per-callback Idempotency-Key fix — the delivered fixed key would replay the first registration's stored result) + migrations 0115-0121 (RC-IA-4 runner port), tm-4 quarantine-alarm coverage confirmed with jest evidence. cdk synth nag-clean; tsc/eslint/ruff clean; jest 48/77/47 + lambda-asset pytest 12/11/9 green. Build gate now fully satisfied (groups 1-7 + 8).
+- Artifacts: infra/lib/integration-hub-stack.ts,infra/lib/project-management-stack.ts,infra/bin/galaxy.ts
+- Issues: none
+- Decision: Build gate PASS. Committing. Test stage (group 9) already running in parallel. Releasing notification group-8 infra build (infra/ serialization clear).

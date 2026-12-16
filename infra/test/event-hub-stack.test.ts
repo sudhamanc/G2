@@ -320,8 +320,12 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
     // add-orchestration task 7.1: orchestration_outbox joins it (additive;
     // the Orchestration stack's migration CR creates the table — the sweeper
     // republishes its unpublished rows).
+    // add-appointment-flowback task 8.2: hub_outbox joins it (additive; the
+    // IntegrationHub stack's migration CR creates the table — migration
+    // 0019; the sweeper's per-table fault containment tolerates the table
+    // pre-deploy, so the deploy order is safe in either direction).
     expect(env.GALAXY_OUTBOX_TABLES).toBe(
-      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox',
+      'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox,service_ordering_outbox,party_account_outbox,inventory_sync_outbox,model_registry_outbox,billing_bridge_outbox,project_outbox,orchestration_outbox,hub_outbox',
     );
   });
 
@@ -354,6 +358,30 @@ describe('EventHubStack — sweeper schedule + demo publisher wiring (6.1)', () 
       ComparisonOperator: 'GreaterThanOrEqualToThreshold',
       TreatMissingData: 'notBreaching',
     });
+  });
+
+  test('tm-4 (add-appointment-flowback 8.5): the quarantine alarm covers hub_outbox', () => {
+    // tm-4 evidence (build stage): the alarm watches the DIMENSIONLESS
+    // PublishFailures metric — the sweeper's per-row failure path emits it for
+    // EVERY registered outbox table, so a hub_outbox row quarantined after 5
+    // failed attempts is covered the moment hub_outbox joins
+    // GALAXY_OUTBOX_TABLES (asserted above). The alarm description is
+    // table-agnostic and names the quarantine path; the sweeper's own unit
+    // tests (services/event-hub/tests/test_sweeper.py ›
+    // test_quarantine_after_5_attempts) prove the table-generic quarantine +
+    // QuarantinedRows metric the alarm rides on.
+    const alarms = synthEventHub().findResources('AWS::CloudWatch::Alarm');
+    const sweeperAlarm = Object.values(alarms).find(
+      (a) => (a.Properties as { AlarmName?: string }).AlarmName ===
+        'galaxy-dev-eventhub-sweeper-publish-failures',
+    );
+    expect(sweeperAlarm).toBeDefined();
+    const description = (sweeperAlarm!.Properties as { AlarmDescription?: string })
+      .AlarmDescription ?? '';
+    expect(description).toContain('hub_outbox');
+    // The metric has NO dimensions (the alarm must not pin a table): the
+    // template renders no Dimensions property on the alarm.
+    expect((sweeperAlarm!.Properties as { Dimensions?: unknown }).Dimensions).toBeUndefined();
   });
 
   test('the demo publisher is wired to the hub publish URL + M2M token endpoint', () => {

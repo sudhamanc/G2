@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:00:32.936Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: review (code-reviewer + security-reviewer, parallel)",
+  "body": "Test gate PASS, suite green. Reviewing installed-base reads + adoptionBatch family against specs, design, contracts and threat model.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1956"
+}

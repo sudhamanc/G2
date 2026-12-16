@@ -5,7 +5,9 @@ Proves, with an in-memory fake connection (no AWS, no cluster):
 - every bundled migration is applied in version order, one statement per
   transaction (DSQL rule 9), and recorded in ``schema_migrations``;
 - re-running applies nothing (idempotent — the deploy re-run gate holds);
-- ``CREATE INDEX ASYNC`` jobs are waited on via ``sys.wait_for_job``;
+- ``CREATE INDEX ASYNC`` and ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT`` jobs
+  are waited on via ``sys.wait_for_job`` (RC-IA-4 — the delivered
+  integration-hub runner precedent);
 - the bundled ``sql/`` directory is byte-identical to
   ``services/project-management/migrations/`` + ``services/project-management/outbox/``
   (the single source of truth — the copies can never drift silently);
@@ -23,7 +25,7 @@ import pytest
 from galaxy_project_management_migrations.handler import lambda_handler
 from galaxy_project_management_migrations.migrate import (
     SCHEMA_MIGRATIONS_DDL,
-    _is_async_index_ddl,
+    _is_async_ddl,
     _strip_sql_comments,
     run_migrations,
 )
@@ -59,8 +61,9 @@ class FakeConn:
     """In-memory DSQL connection fake recording every statement.
 
     ``schema_migrations`` is a set of applied versions; DDL statements are
-    recorded in order. ``CREATE INDEX ASYNC`` statements return a job id so
-    the wait path is exercised.
+    recorded in order. Async DDL (``CREATE [UNIQUE] INDEX ASYNC`` and
+    ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) statements return a job id
+    so the wait path is exercised.
     """
 
     def __init__(self, applied: set[str] | None = None) -> None:
@@ -93,7 +96,7 @@ class FakeConn:
             assert params is not None
             self.applied.add(str(params[0]))
             return FakeResult([])
-        if _is_async_index_ddl(sql):
+        if _is_async_ddl(sql):
             self.job_seq += 1
             return FakeResult([(f"job-{self.job_seq}",)])
         return FakeResult([])
@@ -123,7 +126,20 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == len(expected)
+    # The CREATE statements only — the ALTER TABLE migrations (0115 source
+    # columns / 0116 NOT VALID CHECK / 0117 async validate —
+    # add-appointment-flowback) are not CREATE statements, so the DDL count is
+    # below the migration count (the delivered integration-hub runner
+    # precedent). The expected count is derived from the bundled files, so it
+    # can never drift silently.
+    expected_create = sum(
+        1
+        for p in BUNDLED_SQL_DIR.glob("*.sql")
+        if _strip_sql_comments(p.read_text(encoding="utf-8"))
+        .upper()
+        .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
+    )
+    assert len(ddl_statements) == expected_create
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -166,11 +182,12 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # Every async-index migration returns a job id that is waited on before
-    # the version is recorded (the design §2 index set — seven async indexes
-    # plus the outbox published_at index).
+    # Every async DDL migration (CREATE [UNIQUE] INDEX ASYNC — the design §2
+    # index set plus the add-appointment-flowback 0118/0120/0121 indexes —
+    # and the 0117 ALTER TABLE ASYNC VALIDATE CONSTRAINT job, RC-IA-4) returns
+    # a job id that is waited on before the version is recorded.
     async_ddl = [
-        s for s in conn.statements if _is_async_index_ddl(_strip_sql_comments(s))
+        s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))
     ]
     assert len(waits) == len(async_ddl)
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
@@ -182,7 +199,7 @@ def test_wait_falls_back_to_polling_when_no_job_id(
     class NoJobConn(FakeConn):
         def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])  # no job id (e.g. a fake)
             return result
 
@@ -210,7 +227,7 @@ def test_wait_gives_up_on_a_stuck_job() -> None:
             if sql.startswith("SELECT job_id FROM sys.jobs"):
                 return FakeResult([("job-stuck",)])
             result = super().execute(sql, params)
-            if _is_async_index_ddl(sql):
+            if _is_async_ddl(sql):
                 return FakeResult([])
             return result
 

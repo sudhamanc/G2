@@ -71,6 +71,11 @@ function synthIntegrationHub(): Template {
     // The caller M2M client id (ComponentIdentities; a deploy-time token in
     // production, a literal here for the template test).
     hubAudienceClientIds: 'inventory-sync-m2m-id-1234',
+    // add-appointment-flowback 8.1/8.3: the hub's publisher identity + the
+    // event-hub publish URL + the token endpoint (literals for the test).
+    integrationHubPublisherClientId: 'integration-hub-m2m-id-3456',
+    hubPublishUrl: 'https://hub-api.example.com/tmf-api/event/v4/publish',
+    authTokenEndpoint: 'https://users.example.com/oauth2/token',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -159,12 +164,14 @@ describe('IntegrationHubStack — HTTP API + F-07 throttling (7.2, design §8.5)
     expect(synthIntegrationHub().findResources('AWS::ApiGatewayV2::Authorizer')).toEqual({});
   });
 
-  test('the four surfaces are wired to the router Lambda', () => {
+  test('the five surfaces are wired to the router Lambda', () => {
     const routes = synthIntegrationHub().findResources('AWS::ApiGatewayV2::Route');
     const keys = Object.values(routes).map((r) => (r.Properties as { RouteKey?: string }).RouteKey);
     expect(keys).toContain('POST /invoke');
     expect(keys).toContain('POST /poll');
     expect(keys).toContain('POST /callbacks/{systemId}');
+    // add-appointment-flowback 8.3: the inbound notification ingress.
+    expect(keys).toContain('POST /notifications/{systemId}');
     expect(keys).toContain('ANY /tmf-api/integrationHubManagement/v5/{proxy+}');
   });
 
@@ -446,6 +453,11 @@ describe('IntegrationHubStack — orchestration additive entries (add-orchestrat
       webClientClientId: 'web-client-id-1234',
       hubAudienceClientIds: 'inventory-sync-m2m-id-1234,orchestration-m2m-id-5678',
       orchestrationM2mClientId: 'orchestration-m2m-id-5678',
+      // add-appointment-flowback 8.1/8.3 (the publisher identity is required
+      // on every synth — the notification ingress is delivered).
+      integrationHubPublisherClientId: 'integration-hub-m2m-id-3456',
+      hubPublishUrl: 'https://hub-api.example.com/tmf-api/event/v4/publish',
+      authTokenEndpoint: 'https://users.example.com/oauth2/token',
     });
     orchestrationTemplate = Template.fromStack(stack);
     return orchestrationTemplate;
@@ -542,5 +554,74 @@ describe('IntegrationHubStack — orchestration additive entries (add-orchestrat
       );
       expect(doc).not.toContain('SendDurableExecutionCallback');
     }
+  });
+});
+
+describe('IntegrationHubStack — appointment-flowback additive entries (add-appointment-flowback 8.1/8.3)', () => {
+  test('the router receives the event-producer identity env (design › Configuration)', () => {
+    const env = envOfHandler('integration_hub.router.handler');
+    // The HubPublisher's target (ADR-0001: the hub publish boundary is the
+    // only write path to the bus) + the dedicated M2M identity.
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe('https://hub-api.example.com/tmf-api/event/v4/publish');
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('integration-hub-m2m-id-3456');
+    expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe('https://users.example.com/oauth2/token');
+    expect(env.GALAXY_M2M_SECRET_NAME).toBe('galaxy/dev/integration-hub/m2m-client-secret');
+  });
+
+  test('the router role gains GetSecretValue scoped to the publisher-secret path ONLY', () => {
+    const policies = rolePoliciesJson('RouterFunctionExecutionRole');
+    // The publisher secret (the wildcard is confined to the
+    // integration-hub publisher-secret path — the delivered
+    // billing-bridge-scoping pattern).
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/m2m-client-secret*',
+    );
+    // The delivered scopes are unchanged (registry namespace + receiver
+    // namespaces) — the new grant is ADDITIVE, nothing replaced.
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/integration-hub/registry/',
+    );
+    expect(policies).toContain(RECEIVER_SECRET_ARN_PATTERN);
+  });
+
+  test('the additive Cedar policy name/integrationHubPublishBinding pins the hub publisher client', () => {
+    // design › Security and IAM › item 2 (the billing-bridge precedent): the
+    // hub can publish ONLY as its own source (TM-01 — the publish boundary's
+    // caller↔component binding). Placed in THIS stack (it already depends on
+    // ComponentIdentities — no cycle; the m-1333 lesson).
+    const policies = synthIntegrationHub().findResources('AWS::VerifiedPermissions::Policy');
+    const binding = Object.values(policies).find(
+      (p) => (p.Properties as { Name?: string }).Name === 'name/integrationHubPublishBinding',
+    );
+    expect(binding).toBeDefined();
+    // The statement is a plain string in the template (read it directly —
+    // JSON.stringify would escape the inner quotes).
+    const statement =
+      (binding!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+        ?.Static?.Statement ?? '';
+    expect(statement).toContain('Client::"integration-hub-m2m-id-3456"');
+    expect(statement).toContain('GalaxyIdentity::Action::"publishEvent"');
+    expect(statement).toContain('context.sourceComponent == "integration-hub"');
+    // No blanket Client principal (the named-Client permit, never
+    // `principal is Client`).
+    expect(statement).not.toContain('principal is Client');
+  });
+
+  test('the notifications route carries NO per-route throttle (the 6.3 documented-posture outcome)', () => {
+    // tm-2 / task 6.3: the ingress has no application-level per-route rate
+    // limit and no dedicated stage throttle — the stage default (100/200) is
+    // the backstop; floods are observable via hub_notification (the README
+    // posture paragraph). The RouteSettings map must NOT gain a
+    // 'POST /notifications/{systemId}' entry.
+    const stages = synthIntegrationHub().findResources('AWS::ApiGatewayV2::Stage');
+    const [, stage] = Object.entries(stages)[0];
+    const routeSettings = (stage.Properties as { RouteSettings?: Record<string, unknown> })
+      .RouteSettings ?? {};
+    expect(routeSettings['POST /notifications/{systemId}']).toBeUndefined();
+    // The delivered F-07 route throttles are unchanged.
+    expect(routeSettings['POST /callbacks/{systemId}']).toEqual({
+      ThrottlingRateLimit: 20,
+      ThrottlingBurstLimit: 40,
+    });
   });
 });

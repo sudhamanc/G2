@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T21:00:36.312Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-4 retire_entry rowcount default is optimistic (1) — fail-safe default would be 0",
+  "body": "services/product-catalog/src/product_catalog/reference_data.py:358 and services/service-catalog/src/service_catalog/reference_data.py:350: int(getattr(result, 'rowcount', 1)) — if an executor ever lacks rowcount, the default claims the retirement succeeded and an outbox event is written for an update that may not have applied. psycopg cursors and the test fakes always expose rowcount, so this is unreachable today, but the guard's whole purpose is race-safety and the fail-safe direction is 'no event' (rowcount 0 → 200 no-op, sweeper-free). Suggested fix: default to 0, or drop the getattr default and let a missing rowcount raise. Follow-up from a PASS code review — not a release blocker.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py:358",
+    "services/service-catalog/src/service_catalog/reference_data.py:350"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1958"
+}

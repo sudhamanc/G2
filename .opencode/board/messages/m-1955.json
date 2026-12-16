@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T21:00:31.636Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-2 product-catalog patch docstring states the wrong detection order (immutable before null)",
+  "body": "services/product-catalog/src/product_catalog/reference_data.py:24-27: the module docstring says 'Patch: authorize → immutable type/code → null values → closed allow-list → ...' but the code checks null values first (line ~700), then immutable type/code (line ~710), then the closed allow-list via Pydantic (line ~720). The service-catalog mirror docstring (line 26) states the code's actual order correctly. Doc-only inconsistency, but the detection order is a pinned contract behavior and the docstring is the first thing a maintainer reads. Suggested fix: correct the product-catalog docstring to match the code (null → immutable → allow-list). Follow-up from a PASS code review — not a release blocker.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py:24"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1955"
+}

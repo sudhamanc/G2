@@ -356,13 +356,16 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
     );
   });
 
-  test('the API, consumer, command-consumer and hub-registration roles grant GetSecretValue scoped to the project-management secret path', () => {
+  test('the API, consumer, command-consumer, flowback-consumer and hub-registration roles grant GetSecretValue scoped to the project-management secret path', () => {
     const api = rolePoliciesJson('ProjectManagementApiFunctionExecutionRole');
     const consumer = rolePoliciesJson('ProjectManagementConsumerFunctionExecutionRole');
     // add-project-reporting-and-appointments: the command consumer reads the
     // SAME M2M secret for its post-commit publish (design › §7).
     const commandConsumer = rolePoliciesJson('ProjectCommandConsumerFunctionExecutionRole');
-    for (const policies of [api, consumer, commandConsumer]) {
+    // add-appointment-flowback 8.4: the flowback consumer reads the SAME M2M
+    // secret for its announcement publish (design › Security and IAM).
+    const flowbackConsumer = rolePoliciesJson('ProjectFlowbackConsumerFunctionExecutionRole');
+    for (const policies of [api, consumer, commandConsumer, flowbackConsumer]) {
       expect(policies).toContain('secretsmanager:GetSecretValue');
       expect(policies).toContain(
         'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/project-management/m2m-client-secret',
@@ -371,16 +374,16 @@ describe('ProjectManagementStack — IAM grants (7.2, design §7, T11/AR-1)', ()
       expect(policies).not.toContain('galaxy/dev/service-ordering/');
       expect(policies).not.toContain('galaxy/dev/identity/');
     }
-    // Exactly four roles carry the scoped secret grant (API + consumer +
-    // command-consumer + hub-registration); the migration role carries none
-    // (asserted below).
+    // Exactly five roles carry the scoped secret grant (API + consumer +
+    // command-consumer + flowback-consumer + hub-registration); the migration
+    // role carries none (asserted below).
     const policies = synthProjectManagement().findResources('AWS::IAM::Policy');
     const secretPolicies = Object.entries(policies).filter(([, p]) =>
       JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
         'secretsmanager:GetSecretValue',
       ),
     );
-    expect(secretPolicies).toHaveLength(4);
+    expect(secretPolicies).toHaveLength(5);
   });
 
   test('the API role grants DSQL connect and NO SQS (design §7)', () => {
@@ -675,16 +678,160 @@ describe('ProjectManagementStack — custom resources and outputs (7.2)', () => 
     expect(resources).toEqual({});
   });
 
-  test('the outputs are ApiEndpoint, DeliveryQueueUrl, CommandQueueUrl and DocumentsBucketName', () => {
+  test('the outputs are ApiEndpoint, DeliveryQueueUrl, CommandQueueUrl, FlowbackQueueUrl and DocumentsBucketName', () => {
     const template = synthProjectManagement().toJSON();
     const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
     const keys = Object.keys(outputs);
     // add-project-reporting-and-appointments (design › §8, Migration Plan 4):
     // the command queue URL + the documents bucket name join the #6 outputs.
-    expect(keys).toHaveLength(4);
+    // add-appointment-flowback task 8.4: the flowback queue URL joins them.
+    expect(keys).toHaveLength(5);
     expect(keys).toContain('ApiEndpoint');
     expect(keys).toContain('DeliveryQueueUrl');
     expect(keys).toContain('CommandQueueUrl');
+    expect(keys).toContain('FlowbackQueueUrl');
     expect(keys).toContain('DocumentsBucketName');
+  });
+});
+
+describe('ProjectManagementStack — flowback queue + consumer + second registration (add-appointment-flowback 8.4)', () => {
+  test('the flowback queue and DLQ exist with the hub-derived name and maxReceiveCount 5', () => {
+    // The name is the hub's derived `galaxy-eventhub-<consumerId>` for the
+    // registration callback `sqs:project-management-flowback`.
+    const queues = synthProjectManagement().findResources('AWS::SQS::Queue');
+    const flowback = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-eventhub-project-management-flowback',
+    );
+    expect(flowback).toBeDefined();
+    // Standard queue (not FIFO — no per-order ordering requirement).
+    expect((flowback!.Properties as { QueueName?: string }).QueueName).not.toMatch(/\.fifo$/);
+    const redrive = (flowback!.Properties as { RedrivePolicy?: { maxReceiveCount: number } })
+      .RedrivePolicy;
+    expect(redrive).toBeDefined();
+    expect(redrive!.maxReceiveCount).toBe(5);
+    const dlq = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-eventhub-project-management-flowback-dlq',
+    );
+    expect(dlq).toBeDefined();
+  });
+
+  test('the flowback queue policy allows SendMessage ONLY from EventBridge (same account, TLS) + SSL-only', () => {
+    const docs = queuePolicyDocsForQueue('galaxy-eventhub-project-management-flowback');
+    const allow = docs.find(
+      (d) => d.includes('sqs:SendMessage') && d.includes('events.amazonaws.com'),
+    );
+    expect(allow).toBeDefined();
+    expect(allow).toContain('aws:SourceAccount');
+    expect(allow).toContain('123456789012');
+    expect(docs.some((d) => d.includes('"Deny"') && d.includes('aws:SecureTransport'))).toBe(true);
+  });
+
+  test('the flowback queue carries NO owner=event-hub tag (the hub never deletes it on unregister)', () => {
+    const queues = synthProjectManagement().findResources('AWS::SQS::Queue');
+    const flowback = Object.entries(queues).find(
+      ([, q]) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-eventhub-project-management-flowback',
+    );
+    expect(flowback).toBeDefined();
+    const tags = (flowback![1].Properties as { Tags?: Array<{ Key?: string; Value?: string }> })
+      .Tags ?? [];
+    expect(tags.some((t) => t.Key === 'owner' && t.Value === 'event-hub')).toBe(false);
+  });
+
+  test('the ESM consumes the flowback queue with batch 10 and ReportBatchItemFailures', () => {
+    const esm = esmForQueue('galaxy-eventhub-project-management-flowback');
+    expect(esm.BatchSize).toBe(10);
+    expect(esm.FunctionResponseTypes).toContain('ReportBatchItemFailures');
+  });
+
+  test('the flowback consumer receives the design env (DSQL + dedupe + the delivered PM publisher identity)', () => {
+    const env = envOfHandler('project_management.flowback_consumer.handler');
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    // The fail-fast dedupe env (the module raises at load without it).
+    expect(env.EVENT_DEDUPE_TABLE_NAME).toBe('galaxy-event-dedupe');
+    // The delivered PM publisher identity (reused — the announcements publish
+    // through the hub publish boundary with the component's own M2M token).
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('project-management-m2m-id-9012');
+    expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
+    expect(env.GALAXY_M2M_SECRET_NAME).toBe('galaxy/dev/project-management/m2m-client-secret');
+    // DROPPED (the queue path has no JWT/Cedar/idempotency step — D11):
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
+    expect(env.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBeUndefined();
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+  });
+
+  test('the flowback consumer role: DSQL + the dedupe table FIVE verbs + scoped secret + consume verbs — NO VP, NO S3, NO SendMessage (D11)', () => {
+    const policies = rolePoliciesJson('ProjectFlowbackConsumerFunctionExecutionRole');
+    // DSQL connect on the shared cluster (the delivered PM-function grant).
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+    // The dedupe table: ALL FIVE verbs (the m-0928 lesson — design › Security
+    // and IAM pins the five-verb grant for this consumer).
+    for (const verb of [
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:ConditionCheckItem',
+      'dynamodb:DeleteItem',
+    ]) {
+      expect(policies).toContain(verb);
+    }
+    expect(policies).toContain('arn:aws:dynamodb:us-east-2:123456789012:table/galaxy-event-dedupe');
+    // The PM publisher-secret scope (confined to the PM secret path).
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/project-management/m2m-client-secret*',
+    );
+    // NO Cedar/VP grant (D11 — ingestion is system-initiated, no user-level
+    // decision; the queue policy is the authorization boundary).
+    expect(policies).not.toContain('verifiedpermissions:');
+    // NO S3, NO events:PutEvents, NO sqs:SendMessage (the consume grants are
+    // ReceiveMessage/DeleteMessage/GetQueueAttributes/ChangeMessageVisibility).
+    expect(policies).not.toContain('s3:');
+    expect(policies).not.toContain('events:PutEvents');
+    expect(policies).not.toContain('sqs:SendMessage');
+    expect(policies).toContain('sqs:ReceiveMessage');
+    expect(policies).toContain('sqs:DeleteMessage');
+  });
+
+  test('the SECOND hub-registration CR carries the flowback callback + query (the delivered one is untouched)', () => {
+    // design › Integration › deploy-time listener registration: the second CR
+    // reuses the delivered registration function + provider; the delivered
+    // product-ordering registration, its queue and its rule are UNTOUCHED (D5).
+    synthProjectManagement().hasResourceProperties('Custom::GalaxyProjectManagementHubRegistration', {
+      Callback: 'sqs:project-management-flowback',
+      Query: 'component=integration-hub',
+    });
+    // The delivered registration is still present, unchanged.
+    synthProjectManagement().hasResourceProperties('Custom::GalaxyProjectManagementHubRegistration', {
+      Callback: 'sqs:project-management',
+      Query: 'component=product-ordering',
+    });
+    // Both CRs share the ONE delivered registration function (the design's
+    // "same function with a second CR instance" option): exactly one Lambda
+    // with the registration handler.
+    const registrationIds = functionIdsByHandler([
+      'galaxy_project_management_hub_registration.handler.lambda_handler',
+    ]);
+    expect(registrationIds).toHaveLength(1);
+  });
+
+  test('NO new Cedar policy for the flowback registration (the delivered registerHub grant covers it)', () => {
+    // design › Security and IAM: the `projectManagementRegisterHub` Cedar
+    // grant already covers the registerHub action for this client — the second
+    // registration needs NO new policy. The stack still has exactly the five
+    // delivered Cedar policies.
+    const policies = cedarPolicies();
+    expect(policies).toHaveLength(5);
+    const registerHub = policies.find((p) => p.name === 'name/projectManagementRegisterHub');
+    expect(registerHub).toBeDefined();
+    expect(registerHub!.statementJson).toContain('project-management-m2m-id-9012');
+    expect(registerHub!.statementJson).toContain('registerHub');
   });
 });

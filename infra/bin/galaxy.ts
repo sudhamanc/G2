@@ -96,6 +96,32 @@ const componentIdentities = new ComponentIdentitiesStack(app, 'Galaxy-dev-Compon
   userPoolArn: identity.userPoolArn,
 });
 
+// 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
+// the TMF688 hub, the dedupe/fault tables, the hub HTTP API (authorizer seam
+// unset — handler-side auth; explicit stage throttle), the outbox sweeper, the
+// additive Cedar policies in the EXISTING policy store, the eventOperator role
+// seed + group, and the demo consumer's pre-provisioned queue + DLQ + ESM.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub.
+const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  m2mClientId: identity.m2mClientId,
+  // ADR-0004 (the m-0076 fix): the component M2M publisher client ids are
+  // folded into the hub's GALAXY_AUTH_AUDIENCE so each component publisher's
+  // dedicated token passes audience validation before the Cedar binding.
+  // add-appointment-flowback task 8.1: the integration-hub publisher client id
+  // joins the list automatically (componentM2mClientIdList is derived from the
+  // whole PUBLISHER_REGISTRY — no event-hub prop change; the m-1252 lesson).
+  componentM2mClientIds: componentIdentities.componentM2mClientIdList,
+});
+
 // 4c-ter. The integration-hub stack (add-integration-hub task 7.2; design ›
 // §8): the system registry + generic connector hub — HTTP API (authorizer seam
 // unset — handler-side auth) with F-07 per-route throttling, the router
@@ -117,6 +143,12 @@ const componentIdentities = new ComponentIdentitiesStack(app, 'Galaxy-dev-Compon
 // gate references ComponentIdentities client-id tokens, never ProductOrdering,
 // so it cannot close a CFN cycle. Construction order in this file does not
 // change the deploy order (CloudFormation orders stacks by dependencies).
+//
+// CONSTRUCTION AFTER EventHub (add-appointment-flowback task 8.1): the stack
+// now consumes EventHub's API endpoint as `hubPublishUrl` (the router's
+// GALAXY_HUB_PUBLISH_URL — the hub becomes an event producer for the first
+// time, ADR-0001). The edge is ONE-WAY (IntegrationHub → EventHub): EventHub
+// references no IntegrationHub output, so it cannot close a CFN cycle.
 //
 // The `Galaxy-dev-IntegrationHubStub` stack (task 7.3; design D15) is wired
 // below once the hub stack exists: it consumes this stack's API endpoint as
@@ -154,35 +186,25 @@ const integrationHub = new IntegrationHubStack(app, 'Galaxy-dev-IntegrationHub',
   // plan-item function ARN — board m-1143/m-0751: never a cross-stack token
   // reference, which would close a CFN cycle).
   orchestrationM2mClientId: componentIdentities.orchestrationClientId,
+  // add-appointment-flowback task 8.1 (design › Security and IAM): the hub's
+  // dedicated publisher M2M client id (ComponentIdentities PUBLISHER_REGISTRY)
+  // — the `integrationHubPublishBinding` Cedar interpolation + the router's
+  // GALAXY_M2M_CLIENT_ID. Its client id joins the event-hub audience via the
+  // whole-registry derivation (no event-hub prop change).
+  integrationHubPublisherClientId: componentIdentities.integrationHubClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus —
+  // the router's GALAXY_HUB_PUBLISH_URL (the HubPublisher's target; the
+  // delivered derivation from the EventHub API endpoint).
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
   // No receiverSecretArns prop (board m-0749 RR-01 → m-0751): the hub's
   // receiver-secret grants are deterministic ARN strings built inside the
   // stack (galaxy/dev/inventory-sync/callback-hmac-*), NOT cross-stack
   // references to the InventorySync secret export — so task 10.3's seam flip
   // (InventorySync GALAXY_HUB_URL from this stack's apiUrl output) cannot
   // close the two stacks into a CFN cycle.
-});
-
-// 4d. The event-hub stack (add-event-hub): the EventBridge custom bus that is
-// the TMF688 hub, the dedupe/fault tables, the hub HTTP API (authorizer seam
-// unset — handler-side auth; explicit stage throttle), the outbox sweeper, the
-// additive Cedar policies in the EXISTING policy store, the eventOperator role
-// seed + group, and the demo consumer's pre-provisioned queue + DLQ + ESM.
-// Deploy order: Foundation → Identity → ComponentIdentities → EventHub.
-const eventHub = new EventHubStack(app, 'Galaxy-dev-EventHub', {
-  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
-  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
-  dsqlClusterArn: foundation.cluster.attrResourceArn,
-  idempotencyTableName: foundation.idempotencyTable.tableName,
-  policyStoreId: identity.policyStoreId,
-  policyStoreArn: identity.policyStoreArn,
-  userPoolId: identity.userPoolId,
-  userPoolArn: identity.userPoolArn,
-  webClientClientId: identity.webClientClientId,
-  m2mClientId: identity.m2mClientId,
-  // ADR-0004 (the m-0076 fix): the component M2M publisher client ids are
-  // folded into the hub's GALAXY_AUTH_AUDIENCE so each component publisher's
-  // dedicated token passes audience validation before the Cedar binding.
-  componentM2mClientIds: componentIdentities.componentM2mClientIdList,
 });
 
 // 4e. The product-catalog stack (add-product-catalog): the TMF620 product

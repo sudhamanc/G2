@@ -106,6 +106,56 @@ def test_create_registers_with_token_and_idempotency_key(
     }
 
 
+def test_flowback_registration_uses_a_per_callback_idempotency_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # add-appointment-flowback task 8.4: the SECOND registration CR instance
+    # (same function + provider) registers the flowback channel. The hub's
+    # idempotency gateway keys stored results by handler + principal + key
+    # hash — both registrations share the handler and the M2M principal, so
+    # the flowback registration MUST carry a different Idempotency-Key or the
+    # gateway replays the first registration's stored result.
+    http = HttpRecorder([(200, json.dumps({"access_token": TOKEN})), (201, "{}")])
+    monkeypatch.setattr(handler_mod, "_get_secrets", lambda: FakeSecrets())
+    monkeypatch.setattr(handler_mod, "_http_post", http)
+
+    event = {
+        "RequestType": "Create",
+        "StackId": "stack-id",
+        "RequestId": "request-id",
+        "LogicalResourceId": "HubRegistrationFlowback",
+        "ResourceProperties": {
+            "Callback": "sqs:project-management-flowback",
+            "Query": "component=integration-hub",
+        },
+    }
+    response = lambda_handler(event, None)
+
+    assert response["Data"] == {"status": "registered", "outcome": "created"}
+    url, headers, body = http.calls[1]
+    assert url == "https://hub-api.example.com/tmf-api/event/v4/hub"
+    assert headers["Idempotency-Key"] == (
+        "galaxy-project-management-hub-registration#sqs:project-management-flowback"
+    )
+    assert json.loads(body) == {
+        "callback": "sqs:project-management-flowback",
+        "query": "component=integration-hub",
+    }
+
+
+def test_default_registration_key_is_unchanged_by_the_flowback_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The delivered first registration keeps its fixed key bit-for-bit (no
+    # behavior change on re-deploy); the two keys must differ.
+    assert handler_mod._idempotency_key("sqs:project-management") == (
+        "galaxy-project-management-hub-registration"
+    )
+    assert handler_mod._idempotency_key("sqs:project-management-flowback") != (
+        handler_mod._idempotency_key("sqs:project-management")
+    )
+
+
 def test_409_already_registered_is_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

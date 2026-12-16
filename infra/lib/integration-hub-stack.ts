@@ -9,6 +9,7 @@ import * as cr from 'aws-cdk-lib/custom-resources';
 import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
@@ -18,15 +19,17 @@ import type { Construct } from 'constructs';
  * The integration-hub stack (add-integration-hub task 7.2; design › §8.1/§8.2/
  * §8.4/§8.5): the system registry + generic connector hub. One HTTP API
  * (authorizer seam **unset** — handler-side auth, the delivered pattern) fronts
- * three surfaces — the TMF652/TMF640-shaped management API
- * (`/tmf-api/integrationHubManagement/v5`), the seam (`/invoke`, `/poll`) and
- * the callback receiver (`/callbacks/{systemId}`) — all wired to one router
- * Lambda. Per-route API Gateway throttling (F-07, design › §8.5) bounds the
- * unauthenticated cost of the lookup-before-auth callback ordering. Two
- * EventBridge Scheduler rules (1-minute cadence) drive the health sweeper and
- * the delivery sweeper. The DSQL migration custom resource applies the five
- * `hub_*` tables + async indexes; the DynamoDB correlation + rate-limit tables
- * and the OpenAPI S3 bucket complete the data plane.
+ * four surfaces — the TMF652/TMF640-shaped management API
+ * (`/tmf-api/integrationHubManagement/v5`), the seam (`/invoke`, `/poll`), the
+ * callback receiver (`/callbacks/{systemId}`) and — add-appointment-flowback
+ * task 8.3 — the inbound notification ingress (`/notifications/{systemId}`) —
+ * all wired to one router Lambda. Per-route API Gateway throttling (F-07,
+ * design › §8.5) bounds the unauthenticated cost of the lookup-before-auth
+ * callback ordering. Two EventBridge Scheduler rules (1-minute cadence) drive
+ * the health sweeper and the delivery sweeper. The DSQL migration custom
+ * resource applies the `hub_*` tables + async indexes; the DynamoDB
+ * correlation + rate-limit tables and the OpenAPI S3 bucket complete the data
+ * plane.
  *
  * Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
  * InventorySync → IntegrationHub → HubSeed → IntegrationHubStub.
@@ -92,6 +95,29 @@ export interface IntegrationHubStackProps extends cdk.StackProps {
    * tokens fail the audience gate.
    */
   readonly orchestrationM2mClientId?: string;
+  /**
+   * The integration-hub publisher M2M client id (ComponentIdentities
+   * PUBLISHER_REGISTRY, add-appointment-flowback task 8.1; design › Security
+   * and IAM › item 2). Interpolated into the `name/integrationHubPublishBinding`
+   * Cedar policy — the hub can publish ONLY as its own source
+   * (`context.sourceComponent == "integration-hub"`, TM-01). Placed in THIS
+   * stack (it already depends on ComponentIdentities — no cycle; the m-1333
+   * lesson).
+   */
+  readonly integrationHubPublisherClientId: string;
+  /**
+   * The event-hub publish-boundary URL (EventHub output, add-appointment-
+   * flowback task 8.1/8.3; design › Configuration) — the router's
+   * `GALAXY_HUB_PUBLISH_URL` (the HubPublisher's target; ADR-0001: the hub
+   * publish boundary is the only write path to the bus).
+   */
+  readonly hubPublishUrl: string;
+  /**
+   * The client-credentials token endpoint (Identity, add-appointment-flowback
+   * task 8.3; design › Configuration) — the router's
+   * `GALAXY_AUTH_TOKEN_ENDPOINT` (the `integration_hub.m2m` token exchange).
+   */
+  readonly authTokenEndpoint: string;
 }
 
 /** The deployed management API base path (contract › servers; TMF652 v5). */
@@ -127,6 +153,18 @@ const RECEIVER_SECRET_NAMESPACES = [
   'galaxy/dev/inventory-sync/callback-hmac',
   'galaxy/dev/billing-bridge/callback-hmac',
 ] as const;
+
+/**
+ * The hub's dedicated M2M publisher client secret (add-appointment-flowback
+ * task 8.1; design › Security and IAM — the hub becomes an event producer).
+ * Provisioned by the ComponentIdentities registry (ADR-0004; the client is
+ * bound to `sourceComponent == "integration-hub"` only via the
+ * `integrationHubPublishBinding` Cedar policy). The router role's
+ * `GetSecretValue` scope is confined to this path (the trailing wildcard
+ * covers the random suffix Secrets Manager appends — the delivered
+ * billing-bridge-scoping pattern).
+ */
+const HUB_M2M_SECRET_NAME = 'galaxy/dev/integration-hub/m2m-client-secret';
 
 /**
  * The orchestration plan-item durable function's explicit Lambda name
@@ -171,6 +209,32 @@ export class IntegrationHubStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
+
+    // -------------------------------------------------------- Cedar policies
+    // add-appointment-flowback task 8.1 (design › Security and IAM › item 2):
+    // the additive `name/integrationHubPublishBinding` policy in the EXISTING
+    // policy store — the billing-bridge precedent verbatim in shape. The hub
+    // becomes an event producer for the first time (the notification ingress
+    // publishes the two appointment event types); the permit pins the hub's
+    // dedicated publisher client to `sourceComponent == "integration-hub"`, so
+    // the hub can publish ONLY as its own source (the publish boundary's
+    // caller↔component binding, TM-01 — no other Client principal can publish
+    // as this component; the delivered `adminFullAccess` blanket requires
+    // `principal is User` and never covers M2M). Placed in THIS stack: it
+    // already depends on ComponentIdentities (the client-id token), so there
+    // is no cycle (the m-1333 lesson — a policy referencing a client id from a
+    // stack ComponentIdentities depends on would close one).
+    const integrationHubPublishBindingStatement =
+      `permit(principal == Client::"${props.integrationHubPublisherClientId}", ` +
+      'action == GalaxyIdentity::Action::"publishEvent", resource) ' +
+      'when { context.sourceComponent == "integration-hub" };';
+
+    new verifiedpermissions.CfnPolicy(this, 'IntegrationHubPublishBinding', {
+      policyStoreId: props.policyStoreId,
+      // The Verified Permissions API requires the `name/` prefix (ICA fix).
+      name: 'name/integrationHubPublishBinding',
+      definition: { static: { statement: integrationHubPublishBindingStatement } },
+    });
 
     // --------------------------------------------------------------- tables
     // The completion/correlation store (design › §2.2; D3/ADR-0017). One item
@@ -308,6 +372,15 @@ export class IntegrationHubStack extends cdk.Stack {
         // JSONata evaluation guardrail (design › §3.6) + correlation TTL (§2.2).
         GALAXY_MAPPING_TIMEOUT_MS: '2000',
         GALAXY_CORRELATION_TTL_DAYS: '7',
+        // add-appointment-flowback (design › Configuration): the hub's event-
+        // producer identity — the notification ingress publishes through the
+        // hub publish boundary (ADR-0001) with the dedicated M2M client
+        // (ComponentIdentities registry; the client SECRET stays in Secrets
+        // Manager — read at run time by integration_hub.m2m, never an env var).
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        GALAXY_M2M_CLIENT_ID: props.integrationHubPublisherClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        GALAXY_M2M_SECRET_NAME: HUB_M2M_SECRET_NAME,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -390,6 +463,18 @@ export class IntegrationHubStack extends cdk.Stack {
             (ns) => `arn:aws:secretsmanager:${region}:${account}:secret:${ns}-*`,
           ),
         }),
+        // The hub's dedicated M2M publisher secret (add-appointment-flowback
+        // task 8.1; design › Security and IAM): the notification ingress's
+        // HubPublisher reads it at run time for the token exchange. The
+        // wildcard is confined to the integration-hub publisher-secret path
+        // (Secrets Manager ARNs carry a random suffix — the delivered
+        // billing-bridge-scoping pattern).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${HUB_M2M_SECRET_NAME}*`,
+          ],
+        }),
       ],
     });
 
@@ -437,6 +522,20 @@ export class IntegrationHubStack extends cdk.Stack {
     hubApi.api.addRoutes({ path: '/poll', methods: [HttpMethod.POST], integration });
     hubApi.api.addRoutes({
       path: '/callbacks/{systemId}',
+      methods: [HttpMethod.POST],
+      integration,
+    });
+    // add-appointment-flowback task 8.3 (design › LLD Entry 1): the inbound
+    // notification ingress — `POST /notifications/{systemId}` on the SAME
+    // router Lambda (the router dispatches on the first segment; the route
+    // reuses the callback receiver's per-entry verification config through the
+    // shared helper — no second auth implementation). Payload limit default;
+    // NO per-route throttle (the 6.3 outcome chose the documented-posture:
+    // parity with the delivered callback receiver, the stage default throttle
+    // 100/200 is the backstop, floods observable via `hub_notification` —
+    // services/integration-hub/README.md › tm-2 posture).
+    hubApi.api.addRoutes({
+      path: '/notifications/{systemId}',
       methods: [HttpMethod.POST],
       integration,
     });
@@ -766,14 +865,16 @@ export class IntegrationHubStack extends cdk.Stack {
     // namespace wildcard (Secrets Manager ARNs carry a random suffix, confined
     // to the galaxy/dev/integration-hub/registry path), the router + delivery-
     // sweeper roles the caller receiver-secret namespace wildcard (board m-0751:
-    // a deterministic ARN, not a cross-stack reference), and the router role
-    // the `galaxy-*` queue/bus namespace wildcards (the F-02-scoped
-    // queue-transport destinations — the wildcard IS the least-privilege
-    // namespace, design › §8.2).
+    // a deterministic ARN, not a cross-stack reference), the router role the
+    // hub publisher-secret path wildcard (add-appointment-flowback task 8.1 —
+    // confined to galaxy/dev/integration-hub/m2m-client-secret) and the `galaxy-*`
+    // queue/bus namespace wildcards (the F-02-scoped queue-transport destinations
+    // — the wildcard IS the least-privilege namespace, design › §8.2).
     const iam5Reason =
       'The wildcard is the least-privilege namespace: the registry-secret grant is confined to ' +
-      'the galaxy/dev/integration-hub/registry path and the receiver-secret grant to the ' +
-      'galaxy/dev/inventory-sync/callback-hmac path (Secrets Manager ARNs carry a random ' +
+      'the galaxy/dev/integration-hub/registry path, the receiver-secret grant to the ' +
+      'galaxy/dev/inventory-sync/callback-hmac path, and the publisher-secret grant to the ' +
+      'galaxy/dev/integration-hub/m2m-client-secret path (Secrets Manager ARNs carry a random ' +
       'suffix; board m-0751 — deterministic ARNs, not cross-stack references); the ' +
       'queue-transport grants are bounded to the galaxy-* SQS/EventBridge namespace in this ' +
       'account/region — exactly the destinations save-time validation accepts (F-02, design › ' +
