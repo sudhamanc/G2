@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:27:36.055Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: review-security PASS (security-reviewer)",
+  "body": "Zero findings; every threat-model control verified implemented at file:line; R-1 accepted (#11 mitigation confirmed). BOTH reviews PASS -> review gate satisfied. Next: docs -> deploy -> FIRST ARCHIVE.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1808"
+}
