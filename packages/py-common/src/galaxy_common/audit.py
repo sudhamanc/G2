@@ -1,0 +1,364 @@
+"""Audit trail: record shape, actor resolution, PII redaction, secret guard.
+
+One additive module (change ``add-entity-audit-trail``, design › Shared
+library) fixing the audit-record shape for every component, mirroring how
+:mod:`galaxy_common.events` owns the outbox write. No existing py-common
+symbol changes.
+
+- :class:`AuditEntry` — the frozen record shape (entity, action, actor,
+  correlation id, old/new/context value maps).
+- :func:`resolve_actor` — actor attribution from the **verified** caller
+  (never a caller-writable header or message attribute; threat-model T-5).
+  Never anonymous: user → ``(sub, "human")``, client → ``(client_id,
+  "system")``, no caller → the component id (or the configured ``fallback``
+  for the JWT-less async consumer) as ``"system"``.
+- Redaction (D3, fail-closed over-redaction): :data:`REDACTION_FIELD_PATTERNS`
+  v1 — field-NAME patterns applied to **every key at any depth** of
+  ``old_values``/``new_values``/``context``. Match semantics (pinned per
+  threat-model TM-1 / board m-1659): **case-insensitive substring search**
+  of the key name — not exact/full match (``contactEmail`` matches the
+  ``email`` pattern; ``phoneExtension`` matches ``phone``). A matching key's
+  value is replaced with ``[redacted]`` on **both** sides before the row is
+  built; the real value appears nowhere in the entry. **Addresses are
+  deliberately NOT redacted** (the demo requires the site address change
+  auditable with values). The classifier is an injectable protocol — when
+  change #9 delivers field classifications the list becomes data-driven with
+  no spec change.
+- :class:`AuditWriter` — ``write(conn, entry)`` runs **redact →
+  ``assert_no_secrets`` → parameterized INSERT** on the caller's connection
+  (the same DSQL transaction as the state change). A ``SecretLeakError``
+  aborts the whole transaction — the audit write can never be silently
+  skipped and a secret can never be persisted (threat-model I-4).
+
+Entries **never enter the outbox** and are never published (no events; the
+proposal's Out of scope). If a future change needs audit entries as events,
+the transactional write path supports adding an outbox publisher later
+without a spec change (ADR-0022).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from galaxy_common.auth import Caller
+from galaxy_common.db import Executor
+from galaxy_common.secrets import assert_no_secrets
+
+__all__ = [
+    "ACTOR_TYPES",
+    "ORCHESTRATION_ACTIONS",
+    "ORCHESTRATION_ENTITY_TYPES",
+    "PRODUCT_ORDERING_ACTIONS",
+    "PRODUCT_ORDERING_ENTITY_TYPES",
+    "PROJECT_MANAGEMENT_ACTIONS",
+    "PROJECT_MANAGEMENT_ENTITY_TYPES",
+    "REDACTED_VALUE",
+    "REDACTION_FIELD_PATTERNS",
+    "ActorType",
+    "AuditEntry",
+    "AuditWriter",
+    "PatternRedactionClassifier",
+    "RedactionClassifier",
+    "redact_values",
+    "resolve_actor",
+]
+
+#: Replacement written in place of a redacted PII value (design › Shared
+#: library — distinct from ``galaxy_common.secrets.REDACTED``, which masks
+#: secret *values* in logs; this marker replaces the whole value).
+REDACTED_VALUE = "[redacted]"
+
+#: v1 redaction field-NAME patterns (design › Shared library, finalized per
+#: threat-model TM-1 / board m-1659 — implement verbatim). Matched by
+#: **case-insensitive substring search** of every key name at any depth:
+#: ``email`` covers ``email``/``contactEmail``/``billingEmail``/…; ``phone``
+#: covers ``phone``/``telephone``/``phoneExtension``. Addresses are
+#: deliberately NOT in this list (the demo's address-change scenario needs
+#: the values visible; the spec classes PII as contact/identity fields).
+REDACTION_FIELD_PATTERNS: tuple[str, ...] = (
+    "telephone",
+    "phone",
+    "mobile",
+    "fax",
+    "email",
+    "contactName",
+    "contact_name",
+    "idNumber",
+    "passport",
+    "ssn",
+    "taxId",
+    "identityDocument",
+    "nameOnDocument",
+)
+
+#: The actor-type vocabulary — identical CHECK enum in all three tables.
+ActorType = Literal["human", "system", "agent"]
+
+#: Actor types (the DDL ``actor_type`` CHECK vocabulary, all components).
+ACTOR_TYPES: frozenset[str] = frozenset({"human", "system", "agent"})
+
+# Per-component entityType/action vocabularies (design › Data model / D7).
+# These mirror the per-component DDL CHECK enums and the contract enums
+# exactly (contract tests cross-check all three); the writer validates every
+# entry against the vocabularies the component passes to it.
+PRODUCT_ORDERING_ENTITY_TYPES: frozenset[str] = frozenset(
+    {"productOrder", "productOrderItem"}
+)
+PRODUCT_ORDERING_ACTIONS: frozenset[str] = frozenset(
+    {"create", "update", "stateChange", "revise", "reject"}
+)
+PROJECT_MANAGEMENT_ENTITY_TYPES: frozenset[str] = frozenset(
+    {"projectSite", "projectTask", "raItem"}
+)
+PROJECT_MANAGEMENT_ACTIONS: frozenset[str] = frozenset(
+    {"create", "update", "stateChange"}
+)
+ORCHESTRATION_ENTITY_TYPES: frozenset[str] = frozenset({"plan", "planItem"})
+ORCHESTRATION_ACTIONS: frozenset[str] = frozenset(
+    {
+        "stateChange",
+        "retry",
+        "skip",
+        "compensate",
+        "cancel",
+        "jeopardyRaised",
+        "jeopardyCleared",
+        "revisionUntouched",
+        "revisionAdded",
+        "revisionAmended",
+        "revisionCancelled",
+        "revisionRejected",
+    }
+)
+
+# Table names are interpolated into SQL (identifiers cannot be parameterized),
+# so they are validated against this regex and are never user input (E-2).
+# ``fullmatch`` — pinned per the design: no trailing-newline acceptance (a
+# ``$``-anchored ``match`` would accept ``"audit_record\n"``).
+_TABLE_NAME_RE = re.compile(r"[a-z_][a-z0-9_]*")
+
+
+@runtime_checkable
+class RedactionClassifier(Protocol):
+    """Decides whether a field NAME must be redacted (injectable, design D3).
+
+    The v1 built-in is :class:`PatternRedactionClassifier` (the
+    :data:`REDACTION_FIELD_PATTERNS` substring list). When change #9
+    (party enrichment) delivers field classifications, a data-driven
+    classifier implementing this protocol replaces the built-in with no
+    spec change.
+    """
+
+    def should_redact(self, key: str) -> bool: ...
+
+
+class PatternRedactionClassifier:
+    """The v1 built-in classifier.
+
+    Case-insensitive **substring** search of the key name against
+    :data:`REDACTION_FIELD_PATTERNS` (TM-1 semantics — exact/full match
+    would miss ``contactEmail`` under ``email`` and ``phoneExtension``
+    under ``phone``).
+    """
+
+    def __init__(self, patterns: Sequence[str] = REDACTION_FIELD_PATTERNS) -> None:
+        self._patterns = tuple(pattern.lower() for pattern in patterns)
+
+    def should_redact(self, key: str) -> bool:
+        lowered = key.lower()
+        return any(pattern in lowered for pattern in self._patterns)
+
+
+_DEFAULT_CLASSIFIER: RedactionClassifier = PatternRedactionClassifier()
+
+
+def _redact_item(value: Any, classifier: RedactionClassifier) -> Any:
+    """Redact one non-key value (list items, nested structures)."""
+    if isinstance(value, dict):
+        return redact_values(value, classifier)
+    if isinstance(value, (list, tuple)):
+        return [_redact_item(item, classifier) for item in value]
+    return value
+
+
+def redact_values(
+    values: Mapping[str, Any],
+    classifier: RedactionClassifier | None = None,
+) -> dict[str, Any]:
+    """Return a copy of ``values`` with every matched key's value redacted.
+
+    Applies the classifier to **every key name at any depth** of nested
+    dicts and dicts inside lists; a matching key's value is replaced with
+    :data:`REDACTED_VALUE` (the real value appears nowhere in the result).
+    The input is never mutated — the entry's own maps stay intact for the
+    caller; only the built row carries the redacted copy.
+    """
+    cls = classifier if classifier is not None else _DEFAULT_CLASSIFIER
+    return {
+        key: (REDACTED_VALUE if cls.should_redact(key) else _redact_item(value, cls))
+        for key, value in values.items()
+    }
+
+
+def resolve_actor(
+    caller: Caller | None,
+    *,
+    component: str,
+    fallback: str | None = None,
+) -> tuple[str, ActorType]:
+    """Resolve the audit actor of one operation (design D8; threat-model T-5).
+
+    - ``caller.kind == "user"`` → ``(sub, "human")``;
+    - ``caller.kind == "client"`` → ``(client_id, "system")`` (for M2M
+      tokens ``subject == client_id`` by the delivered TM-01 rule);
+    - no caller (coordinator, sweeper, consumer, timer steps) →
+      ``(component, "system")``;
+    - ``fallback`` covers the one path with no JWT at all — the
+      product-ordering async consumer attributes the submitting system from
+      its configured identity (``GALAXY_ASYNC_INTAKE_SYSTEM_ID``).
+
+    **Never anonymous**: an empty component (and empty fallback) raises.
+    The ``agent`` actor type stays in the CHECK vocabularies with a
+    documented resolver extension point (a Cognito agent-identity claim,
+    when an agent ever acts on its own identity); today agent tool calls
+    carry the caller's own token, so agent-mediated actions attribute to
+    the human.
+    """
+    if caller is not None:
+        if not caller.subject:
+            raise ValueError("audit actor must never be anonymous")
+        if caller.kind == "user":
+            return (caller.subject, "human")
+        return (caller.subject, "system")
+    if not component:
+        raise ValueError("audit actor must never be anonymous")
+    actor_id = fallback if fallback else component
+    if not actor_id:
+        raise ValueError("audit actor must never be anonymous")
+    return (actor_id, "system")
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    """One immutable audit record (design › Shared library / Data model).
+
+    ``entity_id`` is the entity's caller-facing business handle (semantics
+    per component — design › Data model); ``order_id`` is the join key
+    where applicable (NULL for project-management entities and for
+    reject-only orders that were never stored). ``old_values``/``new_values``
+    carry the changed-field maps; ``context`` carries stable domain reason
+    codes — never exception text or payloads.
+    """
+
+    entity_type: str
+    entity_id: str
+    action: str
+    actor_id: str
+    actor_type: ActorType
+    correlation_id: str
+    order_id: str | None = None
+    old_values: dict[str, Any] = field(default_factory=dict)
+    new_values: dict[str, Any] = field(default_factory=dict)
+    context: dict[str, Any] = field(default_factory=dict)
+
+
+class AuditWriter:
+    """Inserts audit rows inside the caller's transaction (same connection).
+
+    The state change and the audit row commit atomically or not at all.
+    ``write`` runs **redact → ``assert_no_secrets`` → parameterized INSERT**
+    (fail-closed): a secret-shaped value raises ``SecretLeakError`` and
+    aborts the whole state-change transaction — no silent audit gap, nothing
+    at rest (threat-model I-4). Entries never enter the outbox.
+
+    The table name and the vocabularies are constructor-validated code
+    constants — a misconfiguration cannot point a writer at another table
+    or accept an out-of-vocabulary entry (design › Configuration).
+    """
+
+    def __init__(
+        self,
+        table: str,
+        *,
+        entity_types: frozenset[str],
+        actions: frozenset[str],
+        actor_types: frozenset[str] = ACTOR_TYPES,
+        classifier: RedactionClassifier | None = None,
+    ) -> None:
+        if not _TABLE_NAME_RE.fullmatch(table):
+            raise ValueError(f"invalid audit table name: {table!r}")
+        self._table = table
+        self._entity_types = entity_types
+        self._actions = actions
+        self._actor_types = actor_types
+        self._classifier = classifier
+        # Identifiers cannot be parameterized; the table name is validated
+        # above and is never user input (E-2, mirroring OutboxWriter). Every
+        # VALUE is parameterized (§8.4 rule 10).
+        self._insert_sql = (
+            f"INSERT INTO {table} (entity_type, entity_id, order_id, action, "
+            "actor_id, actor_type, correlation_id, old_values, new_values, "
+            "context) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        )
+
+    def write(self, conn: Executor, entry: AuditEntry) -> None:
+        """Redact, guard and insert one audit entry on ``conn``.
+
+        Raises :class:`ValueError` for an out-of-vocabulary
+        ``entity_type``/``action``/``actor_type`` (fail closed, before any
+        SQL) and :class:`~galaxy_common.secrets.SecretLeakError` for a
+        secret-shaped value (the caller's transaction aborts with it).
+        """
+        if entry.entity_type not in self._entity_types:
+            raise ValueError(
+                f"entity_type {entry.entity_type!r} outside the component vocabulary"
+            )
+        if entry.action not in self._actions:
+            raise ValueError(
+                f"action {entry.action!r} outside the component vocabulary"
+            )
+        if entry.actor_type not in self._actor_types:
+            raise ValueError(
+                f"actor_type {entry.actor_type!r} outside the actor vocabulary"
+            )
+        # Redact FIRST (D3): the real PII value must never reach the guard,
+        # the row or the database — both sides, every key at any depth.
+        old = redact_values(entry.old_values, self._classifier)
+        new = redact_values(entry.new_values, self._classifier)
+        context = redact_values(entry.context, self._classifier)
+        row: dict[str, Any] = {
+            "entity_type": entry.entity_type,
+            "entity_id": entry.entity_id,
+            "order_id": entry.order_id,
+            "action": entry.action,
+            "actor_id": entry.actor_id,
+            "actor_type": entry.actor_type,
+            "correlation_id": entry.correlation_id,
+            "old_values": old,
+            "new_values": new,
+            "context": context,
+        }
+        # Fail-closed secret guard (I-4): runs over the FULL built row before
+        # any INSERT. A secret-shaped value raises SecretLeakError, which
+        # aborts the whole state-change transaction — the audit write can
+        # never be silently skipped.
+        assert_no_secrets(row, context="audit entry")
+        conn.execute(
+            self._insert_sql,
+            (
+                row["entity_type"],
+                row["entity_id"],
+                row["order_id"],
+                row["action"],
+                row["actor_id"],
+                row["actor_type"],
+                row["correlation_id"],
+                json.dumps(old),
+                json.dumps(new),
+                json.dumps(context),
+            ),
+        )

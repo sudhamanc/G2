@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:10:27.129Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: plan (delivery-planner)",
+  "body": "Threat-model PASS. Gate run: add-project-documents-and-notes-plan-0f4315af-9b85-4439-8e7e-09cf9d64ce9a",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1769"
+}
