@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T05:47:50.548Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan for add-fulfillment-simulators: 10 groups / 31 tasks; M-1 carried as a build task; group order test→deploy→docs",
+  "body": "tasks.md written and npx openspec validate --strict passes. Structure: 1 Contracts+scaffolding (3), 2 Data (2), 3 Domain logic (4), 4 Vendor+control APIs (5), 5 Callback delivery ADR-0021 (2), 6 Shells+seed (3), 7 Infrastructure (2, parallel — disjoint infra/ folder, after 1.2/1.3), 8 Test hardening (5), 9 Deploy (2, deploy stage), 10 Docs+demo (3, deferred post-build before archive). Owners: backend-developer 19, devops-engineer 4, test-engineer 5, tech-writer 3. Key choices: (1) threat-model M-1 is an explicit build task — 5.1 pins the now>=callbackDueAtMs re-check + terminal materialization in the dispatcher delivery path, with a dedicated security test in 8.2 for security-reviewer to verify in review-security.md; residuals M-2..M-5 recorded, no tasks. (2) Group order departs from the nominal template (test hardening 8 → deploy 9 → docs 10) because the real-AWS suite (8.4) is deploy-gated and the demo doc/runbook must dry-run against the deployed stacks — the NRM-simulator precedent ordering. (3) All 34 spec-delta scenarios traced: developer unit-test verifies per task + test-engineer matrix (8.5) + deployed smoke (9.2). (4) Bundling parity tests (7.2) guard the packages/fulfillment-core placement with the design's vendoring fallback named. Alternatives rejected: two self-contained simulator copies (HLD D1 rejected); a single combined stack (stack discipline — one stack per deployable unit).",
+  "refs": [
+    "openspec/changes/add-fulfillment-simulators/tasks.md"
+  ],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1751"
+}

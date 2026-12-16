@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T05:46:43.940Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS. Gate run: add-appointment-flowback-threat-model-07ab6acf-193a-42f0-8fc4-ad0f6601bf98",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1750"
+}

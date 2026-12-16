@@ -1,13 +1,13 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Project Management — project, milestone, RAID and task events
-  version: 1.1.0
+  version: 1.2.0
   description: |
     The `project-management` component's event contract. It emits exactly
-    seven event types and consumes the delivered product-ordering events plus
-    the orchestration jeopardy signal.
+    fourteen event types and consumes the delivered product-ordering events
+    plus the orchestration jeopardy signal.
 
-    **Produced (seven event types):**
+    **Produced (fourteen event types):**
 
     - `CustomerProjectCreateEvent` — exactly one per created customer project
       (the event-fed path when an accepted order creates or joins the
@@ -25,7 +25,27 @@ info:
       the created `appointment` resource;
     - `AppointmentStateChangeEvent` — exactly one per accepted appointment
       status transition (confirmed / completed / failed / cancelled); a
-      reschedule (no state change) and a rejected patch publish nothing.
+      reschedule (no state change) and a rejected patch publish nothing;
+    - `CustomerProjectAssignmentChangeEvent` (PM-workspace change) — exactly
+      one per project ownership change (claim / assign / transfer /
+      rule-based assign), carrying the new owner, the previous owner (null
+      when unassigned), the mode and the actor;
+    - `ProjectTaskAssignmentChangeEvent` (PM-workspace change) — exactly one
+      per task owner change (assign / reassign / transfer) **and** per task
+      recall (the recall payload carries the task as open and unassigned —
+      one event per command);
+    - `ProjectChecklistStateChangeEvent` (PM-workspace change) — exactly one
+      per checklist item completion, naming the item, its completed state and
+      the completing actor (subject = the project's checklist id).
+    - `DocumentCreateEvent` (documents change) — exactly one per first
+      document version attached, carrying the full `document` resource;
+    - `DocumentVersionCreateEvent` (documents change) — exactly one per new
+      document version (version ≥ 2), naming the document id and the new
+      version;
+    - `NoteCreateEvent` (notes change) — exactly one per created note,
+      carrying the full `note` resource;
+    - `NoteDeleteEvent` (notes change) — exactly one per deleted note,
+      naming the note id. A rejected document/note command publishes nothing.
 
     **Consumed:** the component's hub-registered delivery channel (query
     `component=product-ordering`) delivers the product-ordering events; the
@@ -43,7 +63,7 @@ info:
     redefined here** — this contract adds only the concrete `data.event`
     resource bodies.
 
-    **Envelope invariants for the seven produced events:**
+    **Envelope invariants for the fourteen produced events:**
 
     - `type` = `galaxy.project-management.<TmfEventType>`;
     - `source` = `urn:galaxy:project-management`;
@@ -224,6 +244,89 @@ channels:
     messages:
       OrchestrationJeopardySignal:
         $ref: "#/components/messages/OrchestrationJeopardySignal"
+  customerProjectAssignmentChange:
+    address: galaxy-events
+    title: Project assignment changes
+    description: |
+      One message per customer-project ownership change (claim / assign /
+      transfer / rule-based assign). Consumers read the EventBridge event
+      JSON whose `detail` is exactly the CloudEvents envelope below and
+      deduplicate on `detail.data.eventId`. A rejected command (400/403/409)
+      publishes nothing.
+    messages:
+      CustomerProjectAssignmentChangeEvent:
+        $ref: "#/components/messages/CustomerProjectAssignmentChangeEvent"
+  projectTaskAssignmentChange:
+    address: galaxy-events
+    title: Project task assignment changes
+    description: |
+      One message per task owner change (assign / reassign / transfer) and per
+      task recall (the recall payload carries the task as open and unassigned —
+      exactly one event per command). Consumers read the EventBridge event JSON
+      whose `detail` is exactly the CloudEvents envelope below and deduplicate
+      on `detail.data.eventId`. A rejected command publishes nothing.
+    messages:
+      ProjectTaskAssignmentChangeEvent:
+        $ref: "#/components/messages/ProjectTaskAssignmentChangeEvent"
+  projectChecklistStateChange:
+    address: galaxy-events
+    title: Project checklist state changes
+    description: |
+      One message per checklist item completion (subject = the project's
+      checklist id), naming the item, its completed state and the completing
+      actor. Consumers read the EventBridge event JSON whose `detail` is
+      exactly the CloudEvents envelope below and deduplicate on
+      `detail.data.eventId`. A rejected command publishes nothing.
+    messages:
+      ProjectChecklistStateChangeEvent:
+        $ref: "#/components/messages/ProjectChecklistStateChangeEvent"
+  documentCreate:
+    address: galaxy-events
+    title: Document creation
+    description: |
+      One message per first document version attached (the confirm leg of the
+      presigned upload commits the outbox row in the same transaction). A
+      rejected upload publishes nothing. Consumers read the EventBridge event
+      JSON whose `detail` is exactly the CloudEvents envelope below
+      (delivered unchanged, see `contracts/asyncapi/event-hub.yaml` ›
+      channels › galaxyEvents) and deduplicate on `detail.data.eventId`.
+    messages:
+      DocumentCreateEvent:
+        $ref: "#/components/messages/DocumentCreateEvent"
+  documentVersionCreate:
+    address: galaxy-events
+    title: Document version creation
+    description: |
+      One message per new document version (version ≥ 2) of an existing
+      document — the portal bumps the version badge. A rejected upload
+      publishes nothing. Consumers read the EventBridge event JSON whose
+      `detail` is exactly the CloudEvents envelope below and deduplicate on
+      `detail.data.eventId`.
+    messages:
+      DocumentVersionCreateEvent:
+        $ref: "#/components/messages/DocumentVersionCreateEvent"
+  noteCreate:
+    address: galaxy-events
+    title: Note creation
+    description: |
+      One message per created note (project, site or order target). A
+      rejected create publishes nothing. Consumers read the EventBridge event
+      JSON whose `detail` is exactly the CloudEvents envelope below and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      NoteCreateEvent:
+        $ref: "#/components/messages/NoteCreateEvent"
+  noteDelete:
+    address: galaxy-events
+    title: Note deletion
+    description: |
+      One message per deleted note (author-or-admin delete). A refused delete
+      publishes nothing. Consumers read the EventBridge event JSON whose
+      `detail` is exactly the CloudEvents envelope below and deduplicate on
+      `detail.data.eventId`.
+    messages:
+      NoteDeleteEvent:
+        $ref: "#/components/messages/NoteDeleteEvent"
 operations:
   publishCustomerProjectCreate:
     action: send
@@ -387,6 +490,122 @@ operations:
       signal; the test suite seeds it directly.
     messages:
       - $ref: "#/channels/orchestrationJeopardy/messages/OrchestrationJeopardySignal"
+  publishCustomerProjectAssignmentChange:
+    action: send
+    channel:
+      $ref: "#/channels/customerProjectAssignmentChange"
+    title: Publish a project assignment event
+    summary: project-management publishes one envelope per project ownership change
+    description: |
+      Called after the assignment transaction commits (claim / assign /
+      transfer / rule-based assign): the outbox row (written in the same
+      transaction as the conditional owner update + history row) is published
+      through `galaxy_common.events.HubPublisher` to the hub-boundary publish
+      endpoint with the component's dedicated M2M token (ADR-0003). On publish
+      failure the API response is unaffected — the change already committed —
+      and the hub outbox sweeper republishes the row; at-least-once delivery,
+      consumers deduplicate on `data.eventId`. A rejected command (400/403/409)
+      publishes nothing.
+    messages:
+      - $ref: "#/channels/customerProjectAssignmentChange/messages/CustomerProjectAssignmentChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProjectTaskAssignmentChange:
+    action: send
+    channel:
+      $ref: "#/channels/projectTaskAssignmentChange"
+    title: Publish a project task assignment event
+    summary: project-management publishes one envelope per task owner change and per recall
+    description: |
+      Called after the task-action transaction commits (assign / reassign /
+      transfer / recall): the outbox row (same transaction as the owner change
+      + action-log row) is published through `galaxy_common.events.HubPublisher`
+      with the component's dedicated M2M token (ADR-0003). A recall publishes
+      exactly this one event — its payload carries the task as open and
+      unassigned. A rejected command publishes nothing.
+    messages:
+      - $ref: "#/channels/projectTaskAssignmentChange/messages/ProjectTaskAssignmentChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishProjectChecklistStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/projectChecklistStateChange"
+    title: Publish a project checklist state event
+    summary: project-management publishes one envelope per checklist item completion
+    description: |
+      Called after the item-completion transaction commits: the outbox row
+      (same transaction as the item state change — and, for the
+      `customerAcceptance` item, the acceptance archive insert) is published
+      through `galaxy_common.events.HubPublisher` with the component's
+      dedicated M2M token (ADR-0003). Completing an already-complete item is
+      an idempotent no-op and publishes nothing. A rejected command publishes
+      nothing.
+    messages:
+      - $ref: "#/channels/projectChecklistStateChange/messages/ProjectChecklistStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishDocumentCreate:
+    action: send
+    channel:
+      $ref: "#/channels/documentCreate"
+    title: Publish a document create event
+    summary: project-management publishes one envelope per first document version attached
+    description: |
+      Called by the `project-management` component after the confirm
+      transaction commits (outbox row written in the same transaction as the
+      header/version inserts, ADR-0023): published through
+      `galaxy_common.events.HubPublisher` to the hub-boundary publish endpoint
+      with the component's dedicated M2M token (ADR-0003). On publish failure
+      the API response is unaffected — the document already committed — and
+      the hub outbox sweeper republishes the row; at-least-once delivery,
+      consumers deduplicate on `data.eventId`. A rejected confirm publishes
+      nothing.
+    messages:
+      - $ref: "#/channels/documentCreate/messages/DocumentCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishDocumentVersionCreate:
+    action: send
+    channel:
+      $ref: "#/channels/documentVersionCreate"
+    title: Publish a document version-create event
+    summary: project-management publishes one envelope per new document version (version ≥ 2)
+    description: |
+      Called after the confirm transaction commits (outbox row in the same
+      transaction). A rejected confirm publishes nothing.
+    messages:
+      - $ref: "#/channels/documentVersionCreate/messages/DocumentVersionCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishNoteCreate:
+    action: send
+    channel:
+      $ref: "#/channels/noteCreate"
+    title: Publish a note create event
+    summary: project-management publishes one envelope per created note
+    description: |
+      Called after the note-create transaction commits (outbox row in the
+      same transaction as the note insert). A rejected create publishes
+      nothing.
+    messages:
+      - $ref: "#/channels/noteCreate/messages/NoteCreateEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishNoteDelete:
+    action: send
+    channel:
+      $ref: "#/channels/noteDelete"
+    title: Publish a note delete event
+    summary: project-management publishes one envelope per deleted note
+    description: |
+      Called after the note-delete transaction commits (outbox row in the
+      same transaction). A refused delete (non-author, non-admin) publishes
+      nothing.
+    messages:
+      - $ref: "#/channels/noteDelete/messages/NoteDeleteEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
 components:
   securitySchemes:
     cognitoBearer:
@@ -967,6 +1186,267 @@ components:
                   appointment:
                     id: "a6b7c8d9-0000-4000-8000-000000000001"
                     status: "confirmed"
+    CustomerProjectAssignmentChangeEvent:
+      name: CustomerProjectAssignmentChangeEvent
+      title: Project assignment change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One customer-project ownership change (claim / assign / transfer /
+        rule-based assign). The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        project, its new and previous owners, the assignment mode and the
+        actor. The `orderid` extension is present where the project's
+        originating order is known (optional; delivered precedent).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.CustomerProjectAssignmentChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The customer project id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present where the project's originating
+              order is known. Omitted otherwise.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/CustomerProjectAssignmentChangeEventBody"
+        examples:
+          - name: claimed
+            summary: pm-1 claimed the project (from unassigned)
+            payload:
+              specversion: "1.0"
+              id: "9e2b4c6d-8a1f-4e3b-9d5c-7f0a2b4c6d8e"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.CustomerProjectAssignmentChangeEvent"
+              subject: "b1c2d3e4-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-assign-001"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "9e2b4c6d-8a1f-4e3b-9d5c-7f0a2b4c6d8e"
+                eventTime: "2026-12-14T09:00:00Z"
+                eventType: "CustomerProjectAssignmentChangeEvent"
+                correlationId: "corr-assign-001"
+                event:
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000003"
+                  customerExternalId: "ext-cust-9"
+                  assignment:
+                    previousOwnerUserId: null
+                    ownerUserId: "pm-1"
+                    mode: "claim"
+                    actorUserId: "pm-1"
+                    assignedAt: "2026-12-14T09:00:00Z"
+    ProjectTaskAssignmentChangeEvent:
+      name: ProjectTaskAssignmentChangeEvent
+      title: Project task assignment change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One task owner change (assign / reassign / transfer) **or** one task
+        recall. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        task, its previous and new owners, the action and the actor. A recall
+        publishes **exactly one** event of this type — its payload carries the
+        task as open and unassigned (`ownerUserId: null`, `status: "open"`,
+        `action: "recalled"`); the delivered `ProjectTaskStateChangeEvent` is
+        **not** additionally published for a recall (pinned interpretation,
+        board m-1529).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.ProjectTaskAssignmentChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The project task id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProjectTaskAssignmentChangeEventBody"
+        examples:
+          - name: recalled
+            summary: The task was recalled to the project's open pool
+            payload:
+              specversion: "1.0"
+              id: "1f3a5c7e-9b2d-4a4c-8e6d-0a1b3c5d7e9f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ProjectTaskAssignmentChangeEvent"
+              subject: "f5a6b7c8-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-task-301"
+              data:
+                eventId: "1f3a5c7e-9b2d-4a4c-8e6d-0a1b3c5d7e9f"
+                eventTime: "2026-12-14T09:30:00Z"
+                eventType: "ProjectTaskAssignmentChangeEvent"
+                correlationId: "corr-task-301"
+                event:
+                  projectTaskId: "f5a6b7c8-0000-4000-8000-000000000001"
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  action: "recalled"
+                  previousOwnerUserId: "pm-1"
+                  ownerUserId: null
+                  status: "open"
+                  actorUserId: "pm-1"
+                  changedAt: "2026-12-14T09:30:00Z"
+    ProjectChecklistStateChangeEvent:
+      name: ProjectChecklistStateChangeEvent
+      title: Project checklist state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One checklist item completion. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` names the item,
+        its completed state and the completing actor; the envelope `subject`
+        is the project's **checklist** id (per the spec scenario). The
+        `orderid` extension is present where the project's originating order
+        is known (optional; delivered precedent).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.ProjectChecklistStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The project checklist id (the completed item's checklist).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: The acting request's correlation id, preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present where the project's originating
+              order is known. Omitted otherwise.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProjectChecklistStateChangeEventBody"
+        examples:
+          - name: itemCompleted
+            summary: A mandatory handoff item was completed
+            payload:
+              specversion: "1.0"
+              id: "3a5c7e9f-1d3b-4c6d-9e8f-2a4b6c8d0e1f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ProjectChecklistStateChangeEvent"
+              subject: "a6b7c8d9-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-check-401"
+              data:
+                eventId: "3a5c7e9f-1d3b-4c6d-9e8f-2a4b6c8d0e1f"
+                eventTime: "2026-12-14T11:00:00Z"
+                eventType: "ProjectChecklistStateChangeEvent"
+                correlationId: "corr-check-401"
+                event:
+                  projectChecklistId: "a6b7c8d9-0000-4000-8000-000000000001"
+                  customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                  kind: "handoff"
+                  projectChecklistItemId: "c3d4e5f6-0000-4000-8000-000000000001"
+                  state: "complete"
+                  completedByUserId: "pm-1"
+                  completedAt: "2026-12-14T11:00:00Z"
     OrchestrationJeopardySignal:
       name: OrchestrationJeopardySignal
       title: Orchestration jeopardy signal (consumed — forward seam)
@@ -1034,6 +1514,361 @@ components:
                 properties:
                   event:
                     $ref: "#/components/schemas/OrchestrationJeopardySignalBody"
+    DocumentCreateEvent:
+      name: DocumentCreateEvent
+      title: Document creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One first document version attached. The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event`
+        carries the new `document` resource — the full resource, so a
+        consumer (the Project Portal documents list, the checklist gate
+        refresh, the notification service) can act on it without a read-back
+        hop. No file bytes and no presigned URLs ever appear in the payload.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.DocumentCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The document id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirm's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present when the document is order-tied.
+              Omitted for project- and site-scoped documents.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/DocumentCreateEventBody"
+        examples:
+          - name: attached
+            summary: A project-level SOW is attached (version 1)
+            payload:
+              specversion: "1.0"
+              id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.DocumentCreateEvent"
+              subject: "c3d4e5f6-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-doc-001"
+              data:
+                eventId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+                eventTime: "2026-12-10T10:00:00Z"
+                eventType: "DocumentCreateEvent"
+                correlationId: "corr-doc-001"
+                event:
+                  document:
+                    id: "c3d4e5f6-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/document/c3d4e5f6-0000-4000-8000-000000000001"
+                    "@type": "Document"
+                    name: "SOW-2027"
+                    documentType: "sow"
+                    mimeType: "application/pdf"
+                    version: 1
+                    relatedParty:
+                      - id: "pm-1"
+                        role: "author"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    fileName: "SOW-2027.pdf"
+                    sizeBytes: 990000
+                    createdDate: "2026-12-10T10:00:00Z"
+                    lastUpdated: "2026-12-10T10:00:00Z"
+    DocumentVersionCreateEvent:
+      name: DocumentVersionCreateEvent
+      title: Document version creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One new document version (version ≥ 2). The envelope is the platform
+        contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` names
+        the document and the new version (plus the type and project for
+        consumer routing) — the portal bumps the version badge and the
+        checklist gate re-evaluates without a read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.DocumentVersionCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The document id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirm's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present when the document is order-tied.
+              Omitted for project- and site-scoped documents.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/DocumentVersionCreateEventBody"
+        examples:
+          - name: revised
+            summary: Version 2 of an existing document
+            payload:
+              specversion: "1.0"
+              id: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.DocumentVersionCreateEvent"
+              subject: "c3d4e5f6-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-doc-002"
+              data:
+                eventId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+                eventTime: "2026-12-13T15:30:00Z"
+                eventType: "DocumentVersionCreateEvent"
+                correlationId: "corr-doc-002"
+                event:
+                  document:
+                    id: "c3d4e5f6-0000-4000-8000-000000000001"
+                    version: 2
+                    documentType: "sow"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+    NoteCreateEvent:
+      name: NoteCreateEvent
+      title: Note creation (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One created note. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        new `note` resource — the full resource, so the Project Portal notes
+        panels can patch without a read-back hop.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.NoteCreateEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The note id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the create's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present when the note is order-targeted.
+              Omitted for project- and site-targeted notes.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/NoteCreateEventBody"
+        examples:
+          - name: noted
+            summary: A note is added on a site
+            payload:
+              specversion: "1.0"
+              id: "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.NoteCreateEvent"
+              subject: "f6a7b8c9-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-note-001"
+              data:
+                eventId: "3c4d5e6f-7a8b-4c9d-0e1f-2a3b4c5d6e7f"
+                eventTime: "2026-12-14T11:00:00Z"
+                eventType: "NoteCreateEvent"
+                correlationId: "corr-note-001"
+                event:
+                  note:
+                    id: "f6a7b8c9-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/note/f6a7b8c9-0000-4000-8000-000000000001"
+                    "@type": "Note"
+                    text: "permit inspection moved to Tuesday"
+                    author: "pm-1"
+                    createdAt: "2026-12-14T11:00:00Z"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    siteId: "c2d3e4f5-0000-4000-8000-000000000001"
+    NoteDeleteEvent:
+      name: NoteDeleteEvent
+      title: Note deletion (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One deleted note (author-or-admin delete). The envelope is the
+        platform contract (`event-hub.yaml` › CloudEventsEnvelope);
+        `data.event` names the note id — the portal removes it from the open
+        notes panels.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox`
+              row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.NoteDeleteEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The note id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the delete's
+              `X-Correlation-Id`), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id, present when the note was order-targeted.
+              Omitted for project- and site-targeted notes.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/NoteDeleteEventBody"
+        examples:
+          - name: removed
+            summary: The author removes their note
+            payload:
+              specversion: "1.0"
+              id: "4d5e6f7a-8b9c-4d0e-1f2a-3b4c5d6e7f8a"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.NoteDeleteEvent"
+              subject: "f6a7b8c9-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-note-002"
+              data:
+                eventId: "4d5e6f7a-8b9c-4d0e-1f2a-3b4c5d6e7f8a"
+                eventTime: "2026-12-14T12:00:00Z"
+                eventType: "NoteDeleteEvent"
+                correlationId: "corr-note-002"
+                event:
+                  note:
+                    id: "f6a7b8c9-0000-4000-8000-000000000001"
   schemas:
     CustomerProjectCreateEventBody:
       type: object
@@ -1203,3 +2038,201 @@ components:
           type: string
           format: date-time
           description: When the jeopardy was raised or cleared.
+    CustomerProjectAssignmentChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `CustomerProjectAssignmentChangeEvent`: the
+        project, its ownership change (previous/new owner, mode, actor) —
+        identifiers aligned with the `CustomerProject` resource in
+        `contracts/openapi/project-management.yaml`.
+      required:
+        - customerProjectId
+        - assignment
+      properties:
+        customerProjectId:
+          type: string
+          description: The customer project id (also the envelope `subject`).
+        customerExternalId:
+          type: string
+          description: The project's customer external id (the PM-scoping key).
+        assignment:
+          type: object
+          required:
+            - ownerUserId
+            - mode
+            - actorUserId
+            - assignedAt
+          properties:
+            previousOwnerUserId:
+              type: [string, "null"]
+              description: The previous owner (Cognito `sub`), null when the project was unassigned.
+            ownerUserId:
+              type: [string, "null"]
+              description: The new owner (Cognito `sub`); every mode sets one.
+            mode:
+              type: string
+              enum: [claim, assign, transfer, rule]
+              description: How the ownership changed.
+            actorUserId:
+              type: string
+              description: The acting user (Cognito `sub`).
+            assignedAt:
+              type: string
+              format: date-time
+              description: When the assignment was made.
+    ProjectTaskAssignmentChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProjectTaskAssignmentChangeEvent`: the task, its
+        owner change and the acting user — identifiers aligned with the
+        `ProjectTask` resource in `contracts/openapi/project-management.yaml`.
+        A recall carries `action: "recalled"` with `ownerUserId: null` and
+        `status: "open"` (exactly one event per command).
+      required:
+        - projectTaskId
+        - customerProjectId
+        - action
+        - actorUserId
+        - changedAt
+      properties:
+        projectTaskId:
+          type: string
+          description: The project task id (also the envelope `subject`).
+        customerProjectId:
+          type: string
+          description: The task's project id.
+        action:
+          type: string
+          enum: [assigned, reassigned, transferred, recalled]
+          description: >
+            The action that changed ownership: `assigned` (default to the
+            project's PM at creation is **not** evented — only explicit
+            owner changes and recalls are), `reassigned` (authorized
+            reassignment), `transferred` (the transfer command), `recalled`
+            (the task returned to the project's open pool).
+        previousOwnerUserId:
+          type: [string, "null"]
+          description: The previous owner (Cognito `sub`), null when unassigned.
+        ownerUserId:
+          type: [string, "null"]
+          description: The new owner (Cognito `sub`); null on a recall.
+        status:
+          type: [string, "null"]
+          enum: [open, inProgress, completed, bypassed, null]
+          description: >
+            The task status after the change, carried on recall (`"open"`) so
+            consumers need no second event; null otherwise.
+        actorUserId:
+          type: string
+          description: The acting user (Cognito `sub`).
+        changedAt:
+          type: string
+          format: date-time
+          description: When the change was made.
+    ProjectChecklistStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `ProjectChecklistStateChangeEvent`: the checklist
+        (also the envelope `subject`), its project, the completed item and the
+        completing actor — identifiers aligned with the `ProjectChecklistItem`
+        resource in `contracts/openapi/project-management.yaml`.
+      required:
+        - projectChecklistId
+        - customerProjectId
+        - kind
+        - projectChecklistItemId
+        - state
+        - completedByUserId
+        - completedAt
+      properties:
+        projectChecklistId:
+          type: string
+          description: The project checklist id (also the envelope `subject`).
+        customerProjectId:
+          type: string
+          description: The checklist's project id.
+        kind:
+          type: string
+          enum: [handoff, closure]
+          description: The checklist kind.
+        projectChecklistItemId:
+          type: string
+          description: The completed checklist item's id.
+        state:
+          type: string
+          enum: [complete]
+          description: The item's new state (completions are the only evented state change).
+        completedByUserId:
+          type: string
+          description: The completing actor (Cognito `sub`).
+        completedAt:
+          type: string
+          format: date-time
+          description: When the item was completed.
+    DocumentCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `DocumentCreateEvent`: the new `document`
+        resource, as returned by the document get/create operations in
+        `contracts/openapi/project-management.yaml`.
+      required:
+        - document
+      properties:
+        document:
+          $ref: "../openapi/project-management.yaml#/components/schemas/Document"
+    DocumentVersionCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `DocumentVersionCreateEvent`: identifies the
+        document and names the new version (plus the type and project so
+        consumers route without a read-back hop).
+      required:
+        - document
+      properties:
+        document:
+          type: object
+          required:
+            - id
+            - version
+            - documentType
+            - customerProjectId
+          properties:
+            id:
+              type: string
+              description: The document id (also the envelope `subject`).
+            version:
+              type: integer
+              minimum: 2
+              description: The new current version number.
+            documentType:
+              type: string
+              description: The document's type (for gate re-evaluation).
+            customerProjectId:
+              type: string
+              description: The owning project (for portal routing).
+    NoteCreateEventBody:
+      type: object
+      description: >
+        The `event` body of a `NoteCreateEvent`: the new `note` resource, as
+        returned by the note get/create operations in
+        `contracts/openapi/project-management.yaml`.
+      required:
+        - note
+      properties:
+        note:
+          $ref: "../openapi/project-management.yaml#/components/schemas/Note"
+    NoteDeleteEventBody:
+      type: object
+      description: >
+        The `event` body of a `NoteDeleteEvent`: identifies the deleted note.
+      required:
+        - note
+      properties:
+        note:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: The note id (also the envelope `subject`).

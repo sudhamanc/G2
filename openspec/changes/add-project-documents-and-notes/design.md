@@ -638,4 +638,892 @@ Questions the technical designer must answer (none may change the specs):
 
 ## Detailed design
 
-*(owned by the technical designer)*
+*(owned by the technical designer — filled incrementally; see git/board m-1541)*
+
+### Contracts
+
+All changes are **additive** to the two existing project-management contracts
+(`contracts/openapi/project-management.yaml`, `contracts/asyncapi/project-management.yaml`);
+no existing path, schema or channel is touched. Parallel-wave coordination:
+`add-entity-audit-trail` (#18), `add-pm-assignment-and-checklists` (#15) and
+`add-appointment-flowback` (#20) also append to the OpenAPI file — board
+thread m-1541 records the append-only protocol (my additions are the
+Document/Note/documentRequirement paths and `Document*`/`Note*` schemas only;
+`info.version` is deliberately **not** bumped here — the wave's version bump
+happens at merge, so concurrent editors never race that line).
+
+**OpenAPI — paths added** (all under `/tmf-api/projectManagement/v5`, tags
+`document`, `note`, `documentRequirement`):
+
+| Path | Operations (operationId) | Notes |
+|---|---|---|
+| `/document` | `GET listDocument`, `POST createDocument` | list = headers at current version, filters `customerProjectId`/`siteId`/`orderId`/`documentType`, paging + `fields=`; POST = the **confirm** leg of the presigned upload (ADR-0023), `Idempotency-Key` required |
+| `/document/{id}` | `GET getDocument` | current-version metadata; TMF630 `fields=` |
+| `/document/{id}/versions` | `GET listDocumentVersion` | immutable version history, version ascending, `current: true` flag |
+| `/document/{id}/versions/{version}` | `GET getDocumentVersion` | one version's metadata, unchanged by later versions |
+| `/document/{id}/content` | `POST getDocumentContent` | 15-minute presigned GET offer; optional `?version=` (current when absent); body never transits the API (ADR-0019/0023 precedent) |
+| `/document/uploadIntent` | `POST createDocumentUploadIntent` | the **intent** leg: policy + Cedar checked first, presigned PUT for the staging key returned; `Idempotency-Key` required; 200 (offers nothing persistent) |
+| `/documentType` | `GET listDocumentType` | the listable controlled vocabulary (known set + configured custom types); platform-wide, any authenticated caller, unpaged |
+| `/documentUploadPolicy` | `GET getDocumentUploadPolicy` | the current `{maxFileSizeBytes, allowedMimeTypes}` for portal client-side pre-checks (canonical enforcement stays server-side); any authenticated caller |
+| `/documentRequirement` | `GET listDocumentRequirement`, `POST createDocumentRequirement` | admin-scoped required-type configuration per product specification; `Idempotency-Key` on create; duplicate (spec, type) pair → 409 |
+| `/documentRequirement/{id}` | `DELETE deleteDocumentRequirement` | admin-scoped; no PATCH (disable = delete; re-create with `enabled`) |
+| `/documentRequirementStatus` | `GET getDocumentRequirementStatus` | the **computed, read-only** checklist gate for #15 and the portal: `?customerProjectId=<id>[&siteId=<id>]`; response shape exactly as coordinated on board m-1499/m-1526 (see Data model and Handlers) |
+| `/note` | `GET listNote`, `POST createNote` | immutable notes per target (project/site/order), newest first, paging + `fields=`; create requires `Idempotency-Key`, author from the JWT |
+| `/note/{id}` | `GET getNote`, `DELETE deleteNote` | DELETE 204; author-or-unrestricted-admin only, else 403 |
+
+Naming decisions (HLD Open Questions resolved): the intent endpoint is
+`POST /document/uploadIntent` (a literal segment, so it can never shadow
+`/document/{id}` — the router matches literal paths before parameterised
+ones); the `uploadId` is a server-generated UUIDv4 returned in the intent
+result and is the only client handle to the staging object; the listable type
+surface is `/documentType` (a resource list) with the restriction metadata
+exposed separately at `/documentUploadPolicy` (the MIME allow-list is
+platform-wide, not per type, so folding it into each type entry would
+duplicate it); the computed status surface carries **no `id`/`href`** — it is
+a query result, not a stored resource (same convention as
+`/customerProject/{id}/jeopardySummary`), and its `href`-less shape is what
+#15 consumes as-is.
+
+**Name-normalization rule (pinned):** version matching compares names after
+normalization = Unicode **NFKC**, **casefold**, strip leading/trailing
+whitespace, collapse internal whitespace runs to a single space
+(`"SOW-2027"` ≡ `"sow-2027"` ≡ `" SOW  -  2027 "`; `"SOW-2027"` ≠
+`"SOW 2027"` — hyphen and space are distinct characters). The rule is
+documented on the `Document.name` schema description and pinned by contract
+examples so behavior is testable, not accidental.
+
+**AsyncAPI — channels added** (`contracts/asyncapi/project-management.yaml`,
+produced side only; no new consumed channels):
+
+| Channel | Event `type` | Subject | `data.event` body |
+|---|---|---|---|
+| `documentCreate` | `galaxy.project-management.DocumentCreateEvent` | document id | full `Document` resource (referenced from the OpenAPI contract) |
+| `documentVersionCreate` | `galaxy.project-management.DocumentVersionCreateEvent` | document id | `{id, version, documentType, customerProjectId}` (the scenario requires id + version; the extra fields let the portal bridge patch without a read-back) |
+| `noteCreate` | `galaxy.project-management.NoteCreateEvent` | note id | full `Note` resource |
+| `noteDelete` | `galaxy.project-management.NoteDeleteEvent` | note id | `{id}` |
+
+Envelope invariants unchanged (platform CloudEvents 1.0 contract in
+`event-hub.yaml`): `source=urn:galaxy:project-management`, `correlationid`
+always present, `orderid` present exactly when the document/note is order-tied,
+`data.eventId` = envelope `id` = the `project_outbox` row id, outbox row
+committed in the same DSQL transaction as the change, consumers dedupe on
+`data.eventId`. Four `send` operations (`publishDocumentCreate`,
+`publishDocumentVersionCreate`, `publishNoteCreate`, `publishNoteDelete`) are
+added with the component M2M security scheme. The contract's
+"emits exactly seven event types" line is amended to eleven (the only
+non-append edit; #18 publishes no events — board m-1496 — so this file has a
+single editor).
+
+**Versioning:** both contracts stay at `info.version: 1.1.0` in this change's
+edits; the wave merge bumps once. Generated clients (`packages/api-clients`)
+regenerate from the merged file — the additions are purely new operations and
+schemas, so no existing client call site can break.
+
+### Data model
+
+Four new tables in the component's own DSQL database, all DSQL-rule-conformant
+(§8.4 + `galaxy-dsql`): UUID primary keys with `gen_random_uuid()` defaults,
+typed columns for everything filtered, joined or sorted (no indexed `jsonb` —
+in fact no `jsonb` at all in this change), `text` + `CHECK` for enums
+(no `CREATE TYPE`), `CREATE INDEX ASYNC` for every secondary index, one DDL
+statement per migration file. Migration files continue the component's
+numbering in `services/project-management/migrations/` — **numbers are
+allocated by the factory, not chosen here**: board m-1530 records that four
+parallel-wave changes write to this shared directory and asks the factory to
+allocate disjoint ranges (#16 suggested 0029–0049); the build task must use
+the factory's allocation and the `schema_migrations` ledger enforces order.
+Migration order within this change: `project_document` → its indexes →
+`project_document_version` → its index → `project_document_requirement` → its
+index → `project_note` → its indexes (parents before children; no `TRUNCATE`,
+no temp tables, no extensions).
+
+```sql
+-- project_document — the versioning header (HLD D2, refined below).
+CREATE TABLE project_document (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                text NOT NULL,              -- display name as supplied
+  name_key            text NOT NULL,              -- normalized matching key (see Contracts)
+  document_type       text NOT NULL,              -- vocabulary enforced in the domain, not a CHECK
+  customer_project_id uuid NOT NULL REFERENCES project_customer_project(id),
+  site_id             uuid REFERENCES project_site(id),
+  order_id            uuid,
+  scope_key           text NOT NULL,              -- 'project' | 'site:<uuid>' | 'order:<uuid>'
+  current_version     integer NOT NULL DEFAULT 0 CHECK (current_version >= 0),
+  created_by          text NOT NULL,              -- verified JWT sub, never client input
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  last_updated        timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_project_document_scope
+    CHECK (site_id IS NULL OR order_id IS NULL),  -- at most one of site/order
+  CONSTRAINT ck_project_document_scope_key
+    CHECK (scope_key = 'project'
+        OR (site_id IS NOT NULL AND scope_key = 'site:' || site_id::text)
+        OR (order_id IS NOT NULL AND scope_key = 'order:' || order_id::text))
+);
+CREATE UNIQUE INDEX ASYNC project_document_identity_idx
+  ON project_document (name_key, document_type, customer_project_id, scope_key);
+CREATE INDEX ASYNC project_document_project_idx ON project_document (customer_project_id);
+CREATE INDEX ASYNC project_document_site_idx    ON project_document (site_id);
+CREATE INDEX ASYNC project_document_order_idx   ON project_document (order_id);
+CREATE INDEX ASYNC project_document_type_idx    ON project_document (document_type);
+```
+
+**Why `scope_key`:** unique indexes treat NULLs as distinct in PostgreSQL (and
+DSQL follows), so `UNIQUE (name_key, document_type, customer_project_id,
+site_id, order_id)` would **never** collide for project-scope documents (both
+scope columns NULL) — the exact case the versioning invariant must catch. An
+application-computed `scope_key` (deterministically derived from the scope
+triple, CHECK-constrained above so it cannot drift) puts the full identity in
+one non-null unique key; the loser of a concurrent same-identity insert takes
+the unique violation and becomes version N+1 on retry. The HLD's
+Data-ownership sketch is refined this way (no behavior change — the spec's
+"can never create a second document" holds by construction).
+
+```sql
+-- project_document_version — immutable version rows (never UPDATEd).
+CREATE TABLE project_document_version (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id uuid NOT NULL REFERENCES project_document(id),
+  version     integer NOT NULL CHECK (version >= 1),
+  file_name   text NOT NULL,          -- stored file name, applied at presign
+  s3_key      text NOT NULL,          -- immutable final key
+  mime_type   text NOT NULL,          -- the STORED (HEAD-verified) type
+  size_bytes  bigint NOT NULL CHECK (size_bytes >= 0),
+  author      text NOT NULL,          -- verified JWT sub of the confirming request
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_project_document_version UNIQUE (document_id, version)
+);
+CREATE INDEX ASYNC project_document_version_document_idx
+  ON project_document_version (document_id, version);
+```
+
+The `UNIQUE (document_id, version)` constraint is the second layer of the
+versioning invariant: even if a buggy retry computed the same `current_version`
+twice, the duplicate version insert fails instead of silently overwriting.
+
+```sql
+-- project_document_requirement — configuration, keyed to product specs (D5).
+CREATE TABLE project_document_requirement (
+  id                       uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_specification_ref text NOT NULL,
+  document_type            text NOT NULL,
+  enabled                  boolean NOT NULL DEFAULT TRUE,
+  created_at               timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_project_document_requirement UNIQUE (product_specification_ref, document_type)
+);
+CREATE INDEX ASYNC project_document_requirement_spec_idx
+  ON project_document_requirement (product_specification_ref);
+```
+
+No FK on `product_specification_ref` — product specifications live in
+`service-catalog`/`product-catalog` (another component); the ref is validated
+loosely at create (non-empty, pattern) and resolved read-forward at status
+time (unknown refs simply never match a delivered spec). `enabled` allows
+disabling a requirement without deleting the row; the API exposes
+list/create/delete (disable = delete, or `enabled: false` at create).
+
+```sql
+-- project_note — immutable notes (D6).
+CREATE TABLE project_note (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  text                text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 4000),
+  customer_project_id uuid NOT NULL REFERENCES project_customer_project(id),
+  site_id             uuid REFERENCES project_site(id),
+  order_id            uuid,
+  author              text NOT NULL,              -- verified JWT sub, never client input
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_project_note_scope CHECK (site_id IS NULL OR order_id IS NULL)
+);
+CREATE INDEX ASYNC project_note_project_created_idx
+  ON project_note (customer_project_id, created_at DESC);
+CREATE INDEX ASYNC project_note_site_idx    ON project_note (site_id);
+CREATE INDEX ASYNC project_note_order_idx   ON project_note (order_id);
+```
+
+`created_at DESC` in the composite index serves the newest-first list without
+a sort; the note-text length cap (4000 characters) is enforced by the CHECK
+and mirrored in the contract (`NoteCreate.text` maxLength).
+
+**Outbox rows.** The confirm transaction and each note command write one
+`project_outbox` row (existing table, existing sweeper) in the **same DSQL
+transaction** as the change (D8): `aggregate_id` = document/note id,
+`event_type` = `DocumentCreateEvent` | `DocumentVersionCreateEvent` |
+`NoteCreateEvent` | `NoteDeleteEvent`, `payload` = the full TMF event body
+(the `data.event` resource — no file bytes, no S3 URLs, no secrets ever enter
+the payload). Rejected operations write no row (the transaction never
+commits). `orderid` travels as an outbox-row-level extension field where the
+resource is order-tied, per the delivered event shape.
+
+**DynamoDB.** No new DynamoDB tables. Idempotency for intent/confirm/note
+commands uses the existing shared `galaxy-idempotency` table through
+`galaxy_common.idempotency.IdempotencyGateway` (principal-scoped keys,
+five-verb grant already on the router role — board lesson m-0015/m-0928).
+Callback correlation: **none** — this change has no callback endpoints
+(ADR-0029 sync-only; the hub is not involved on the upload path).
+
+**OCC hot spots and retry strategy.** The only OCC hot spot is the document
+header find-or-create under concurrent same-name+type+scope uploads:
+transaction = `SELECT` header (or attempt `INSERT` with the unique identity
+key) → `UPDATE ... SET current_version = current_version + 1, last_updated =
+now() WHERE id = %s AND current_version = %s` (conditional, OCC-checked) →
+`INSERT` version row → outbox row. All inside `galaxy_common.db.transaction()`
+which retries the **whole transaction** on `SQLSTATE 40001` / DSQL `OC000`
+with jittered exponential backoff, ≤ 5 attempts; a unique-violation on the
+header insert is caught as "header exists" and the retry path re-selects it
+(the loser becomes version N+1 — the spec's concurrency guarantee). Note
+creates have no contention (insert-only, natural ids). Status queries are
+read-only single-statement reads — no OCC. Transactions stay small and short
+(no S3 call inside a transaction boundary except the copy-then-write ordering
+below).
+
+### Workflows
+
+**Not applicable — this component runs no durable executions.** project-management
+is plain event-driven Lambdas behind the existing API router (AGENTS.md §2.2:
+the one-durable-execution-per-plan-item rule belongs to `orchestration`; the
+HLD Non-Goals record that no plan-item machinery lives here, and D10 adds no
+new Lambdas). Consequently: no named steps, no `wait_for_callback` /
+wait-for-condition polling, no per-step retry policies, no saga compensation
+steps, no PONR, no jeopardy timers, no 1-year rollover guard and no
+invocation-type/qualified-alias decisions apply — the HLD's Workflows-shaped
+questions resolve to "no durable functions in this change", and the
+`galaxy-durable-functions` SDK is not touched. The four flows that look
+workflow-shaped are ordinary request-scoped code:
+
+1. **Upload intent/confirm** — synchronous request handlers (Handlers below);
+   the only long-running leg is the browser→S3 PUT, which is client-mediated
+   and needs no server-side wait (ADR-0023). A confirm that arrives after the
+   staging object lapsed is a plain 400 (re-intent), not a timeout.
+2. **Note create/delete** — single-transaction handlers.
+3. **documentRequirementStatus** — synchronous read-time computation.
+4. **Event publication** — after-commit publish via the existing outbox
+   sweeper (the only asynchronous machinery, and it is delivered/reused).
+
+The nearest analogue to a "state machine" in this change is the **document
+version lifecycle** (header `current_version` monotonic; version rows
+immutable) and the **requirement-status evaluation rule**, both specified
+under Handlers and Data model.
+
+All handlers are routes on the **existing** project-management API router
+Lambda (D10) — new path handlers in the same module layout as the delivered
+`reads.py` / `writes.py` / `appointments.py` / `reports.py` split (documents
+and notes get their own `documents.py` / `notes.py` domain modules; the
+router stays thin: parse → authorize → domain service → map). AuthN is the
+Cognito JWT (handler-side validation, delivered pattern); AuthZ is
+`galaxy_common.policy.authorize` with the delivered `readProjectData` /
+`manageProjectData` actions, **fail closed** (policy service unavailable →
+TMF-shaped 503 `PolicyServiceUnavailable`, never access, nothing stored, no
+presigned URL issued — D7).
+
+**`createDocumentUploadIntent` — `POST /document/uploadIntent`**
+(managed command; `Idempotency-Key` required, gateway `galaxy_common.idempotency.IdempotencyGateway`,
+principal-scoped; the stored original result is the intent body — re-playing
+returns the same `uploadId`/`uploadUrl`; a failed intent does not consume its
+key). Order of operations, each gating the next:
+1. Parse (closed Pydantic model `DocumentUploadIntentCreate`); validate
+   `documentType` against the policy vocabulary (unknown → 400
+   `UnknownDocumentType`), scope shape (site/order at most one), name
+   non-empty.
+2. Load the project + the named site/order from the component's own
+   projections (`project_customer_project`, `project_site`, order links) and
+   verify belong-to (404 unknown project; 400 `ScopeTargetNotInProject`).
+3. `manageProjectData` decision on the project's customer (fail closed).
+4. Read the policy (SSM, ≤30 s in-memory TTL — Configuration): declared
+   `sizeBytes` > `maxFileSizeBytes` → 400 `FileTooLarge` (message names the
+   limit); declared `mimeType` not on the allow-list → 400
+   `UnsupportedMimeType`. Nothing touched in S3 before this point.
+5. Generate `uploadId` (UUIDv4) and the staging key
+   `project-documents-staging/{projectId}/{uploadId}` (server-generated from
+   validated UUIDs only — no caller-supplied path component ever reaches S3);
+   presign a PUT (15-minute expiry) with `Content-Type` pinned to the declared
+   MIME and `content-length-range: 0..maxFileSizeBytes` S3 conditions; return
+   `DocumentUploadIntentResult {uploadId, uploadUrl, uploadMethod: PUT,
+   expiresAt}`. **Events emitted: none** (an intent stores nothing).
+
+**`createDocument` (confirm) — `POST /document`** (managed command;
+`Idempotency-Key` required; the stored original result is the 201 `Document`
+body — a duplicate confirm returns it and creates no second version).
+1. Parse `DocumentCreate {uploadId, name, documentType, description?,
+   customerProjectId, siteId?, orderId?, mimeType, sizeBytes, fileName}`
+   (closed). Re-run scope/vocabulary validation (cheap, local).
+2. Cedar `manageProjectData` (fail closed) — before any S3 call.
+3. S3 `HEAD` the staging object: missing → 400 `UploadNotFound` (message:
+   re-request an intent); actual size > max → 400 `FileTooLarge`; stored
+   `Content-Type` not on the allow-list → 400 `UnsupportedMimeType`; declared
+   vs stored MIME mismatch → 400 `InvalidInput` (the pinned `Content-Type`
+   makes this near-impossible; the check is defense in depth — the **stored**
+   type always wins over the declared one, per HLD question 4).
+4. **One DSQL transaction** (`galaxy_common.db.transaction()`, OCC retry):
+   find-or-create the header by `(name_key, document_type,
+   customer_project_id, scope_key)` — `name_key` = the pinned normalization
+   (NFKC → casefold → trim → collapse whitespace); on unique violation or
+   existing header, `UPDATE ... SET current_version = current_version + 1,
+   last_updated = now() WHERE id = %s AND current_version = %s` (conditional;
+   the OCC retry re-runs the whole transaction — the concurrency loser becomes
+   version N+1); `INSERT` the immutable `project_document_version` row
+   (`version = current_version`, `s3_key` = final key
+   `project-documents/{projectId}/{documentId}/v{n}`, stored mime/size,
+   file_name, author = JWT sub); write the `project_outbox` row
+   (`DocumentCreateEvent` when n = 1, else `DocumentVersionCreateEvent`;
+   payload = the event body, `orderid` extension when order-tied).
+5. After commit: S3 **copy** staging → final key is performed *inside* step 4's
+   boundary ordering — precisely: the copy runs **before** the transaction
+   commits is wrong for atomicity, so the delivered order is: copy first
+   (idempotent, final keys are immutable so a re-copy is a no-op overwrite of
+   the same bytes), then the transaction writes the rows that *reference* the
+   key; a transaction failure leaves an unreferenced final object that the
+   next confirm of the same version overwrites (same content — same uploadId
+   is single-use, so in practice a fresh intent+PUT). Best-effort `DELETE` of
+   the staging object after commit (failures are inert — the 1-day lifecycle
+   expiry on the staging prefix is the backstop).
+6. Return 201 `Document` + `Location`. **Events: exactly one** outbox row per
+   committed confirm (D8); rejected confirms publish nothing (no row exists).
+
+**`listDocument` / `getDocument` / `listDocumentVersion` /
+`getDocumentVersion` / `getDocumentContent`** (reads; `readProjectData`).
+Collections: one `readProjectData` decision then row-filter by assigned
+customers (delivered pattern); items: per-item decision via the document's
+`customer_project_id`. `getDocumentContent`: authorize first, then presign a
+15-minute GET for the version's final key with
+`response-content-disposition: attachment; filename*=UTF-8''<RFC 5987
+percent-encoded file name>` and `response-content-type` = stored MIME (the
+delivered `reports.py` presign pattern; arbitrary file names are safe because
+the encoding is server-side and the key is server-generated). Unknown
+document/version → 404. **Events: none.**
+
+**`listDocumentType` / `getDocumentUploadPolicy`** (reads; any authenticated
+caller — the vocabulary and the platform restriction are not customer data).
+Both read the SSM policy (cached ≤30 s); no DSQL, no S3.
+
+**`listDocumentRequirement` / `createDocumentRequirement` /
+`deleteDocumentRequirement`** (admin configuration; create/delete are managed
+commands with `Idempotency-Key`). Authorization: **unrestricted admin only**
+(the delivered `adminFullAccess` permit; a scoped PM gets 403 — configuration
+is platform-wide, not project-scoped, so `manageProjectData`'s customer
+context does not apply). Create validates `documentType` against the
+vocabulary (400 `UnknownDocumentType`), rejects a duplicate
+(spec-ref, type) pair with 409 `StateConflict`; delete of an unknown id → 404.
+List filters: `productSpecificationRef`, `documentType`; ordered by
+`product_specification_ref`, `document_type`. **Events: none** (configuration
+takes effect at the next status query — the spec's immediacy scenario).
+
+**`getDocumentRequirementStatus` — `GET /documentRequirementStatus`** (read;
+`readProjectData` per item via the project's customer). Computation, in order:
+1. Validate `customerProjectId` (404 unknown; 403 unassigned) and optional
+   `siteId` (must belong to the project → else 400 `ScopeTargetNotInProject`).
+2. **Read-forward** to product-ordering (M2M, delivered component-read
+   pattern ADR-0015/#6-D3): the project's linked orders → each order's items'
+   `productSpecification` refs, **batched in one call** (`fields=` limited to
+   `id` + item spec refs). Non-cancelled orders only (the pinned default for
+   the HLD's open question — cancelled orders stop contributing, mirroring the
+   delivered roll-up rule). Failure/timeout → **503 `UpstreamUnavailable`**
+   (never an empty or false-satisfied status — fail-closed gate; #15's
+   readiness gate must fail on 503, confirmed in m-1526). Optional in-memory
+   cache of the read for ≤10 s keyed by project id (bounded staleness; the
+   requirement config itself is **never** cached — D5 immediacy).
+3. Read `project_document_requirement` rows (enabled) for those spec refs —
+   read at query time, so configuration changes are immediate (spec scenario).
+4. Read current-version document headers of the project (and the site, for a
+   site query) by `document_type` — two indexed selects.
+5. Evaluate per required type: **satisfied** = a current-version document of
+   that type exists at project scope **or** (site query only) at that site's
+   scope — the union reading of the spec ("at project scope or, for a site's
+   status, at that site's scope"), as coordinated in m-1499. `satisfiedBy`
+   names one satisfying document `{documentId, version}` (deterministic pick:
+   highest `last_updated`, then id) or null. `requiredByProductSpecifications`
+   lists every configured spec ref requiring the type. Aggregate `satisfied` =
+   all items satisfied — **vacuously true when no required types are
+   configured** (empty configuration is not a gap). `checkedAt` = computation
+   timestamp. Response shape exactly as #15 consumes (m-1499/m-1526):
+   `{customerProjectId, siteId?, satisfied, checkedAt, items: [...]}`.
+   **Events: none** (computed, never stored — no status table, no status
+   event; this change cannot alter handoff-checklist behavior).
+
+**`createNote` — `POST /note`** (managed command; `Idempotency-Key` required;
+original result = the 201 `Note`). Parse closed `NoteCreate {text,
+customerProjectId, siteId?, orderId?}`; `text` non-empty, ≤ 4000 chars
+(400 `InvalidInput` otherwise — spec scenario "note text is required"); scope
+validation + belong-to checks exactly as documents (400
+`ScopeTargetNotInProject`; 404 unknown project); Cedar `manageProjectData`
+(fail closed); **one transaction**: `INSERT` the note (`author` = JWT sub,
+`created_at = now()`) + outbox row (`NoteCreateEvent`, payload = the full
+`Note` resource, `orderid` when order-tied). Return 201 + `Location`.
+Rejected creates publish nothing.
+
+**`listNote` / `getNote`** (reads; `readProjectData`, collection row-filter /
+item per-item). List is per target (filters `customerProjectId`, `siteId`,
+`orderId`), newest first (`created_at DESC, id DESC`), paged, `fields=`.
+**`deleteNote` — `DELETE /note/{id}`** (managed; no `Idempotency-Key` —
+delete is naturally idempotent under the gateway's duplicate rule only for
+commands; a repeated DELETE of a gone note returns 404 after the first 204,
+which is the honest state). Order of checks: authorize `manageProjectData`
+(fail closed) → load the note (404) → **domain** check author-or-unrestricted-
+admin (JWT sub equals `note.author`, or the caller holds `adminFullAccess`) →
+else **403** (`Forbidden`, message: only the author or an unrestricted
+administrator may delete) — spec scenario "non-author cannot delete" →
+transaction: `DELETE` + outbox row (`NoteDeleteEvent`, payload `{id}`).
+**Events: exactly one** per successful delete.
+
+
+**No new connector, transport, mapping, simulator or external system** (HLD
+Integration; the proposal confirms none is needed). The integration surface
+this change adds is outbound from the existing router:
+
+- **S3 (documents bucket, existing):** `HeadObject`, `CopyObject` (staging →
+  final), `DeleteObject` (best-effort staging cleanup), `generate_presigned_url`
+  for PUT (intent) and GET (content download). Role grants extended to the two
+  new prefixes only (Security and IAM below). No SSRF surface: no
+  caller-supplied URL is fetched anywhere; all keys are server-generated from
+  validated UUIDs.
+- **SSM Parameter Store:** one `GetParameter` on
+  `/galaxy/<env>/project-management/document-policy` (read-only grant), cached
+  ≤30 s in memory.
+- **DSQL:** the four new tables via the existing connection/transaction
+  helpers — no new access path.
+- **Event hub (existing M2M identity):** the four new events publish through
+  `galaxy_common.events.HubPublisher` exactly like the delivered seven (outbox
+  row in-transaction, sweeper republishes, hub-boundary publish with the
+  component's dedicated M2M token bound to `sourceComponent ==
+  "project-management"`).
+- **product-ordering read-forward (existing component-read pattern,
+  ADR-0015/#6-D3):** one batched M2M REST call per status query (the project's
+  orders → item `productSpecification` refs, `fields=`-limited, non-cancelled
+  orders only). Error mapping: 5xx/timeout → 503 `UpstreamUnavailable`; the
+  M2M token's audience already includes the project-management client
+  (delivered wiring — the m-1252 audience lesson: a new cross-component caller
+  must be added to the callee's `GALAXY_AUTH_AUDIENCE`; **no new caller is
+  introduced here**, the existing project-management M2M client is already
+  wired, verified at build smoke).
+- **Transport:** sync REST for every command and query (ADR-0029 — the
+  deliberate §8.2 exception: interactive operations, the async leg is the
+  browser→S3 transfer no queue can model; `Idempotency-Key`, one idempotent
+  handler and duplicate-returns-original are kept in full). Asynchronous only
+  on the event leg (outbox → bus → consumer queues → AppSync live channel).
+- **Callback endpoints: none.** No HMAC/callback authentication is introduced;
+  presigned S3 URLs are short-lived, single-object, condition-pinned bearer
+  credentials (ADR-0023), never logged.
+- **Simulator scenarios needed for tests/demos: none** — every external leg
+  (S3, SSM, DSQL, hub, product-ordering) is either a first-party AWS service
+  or an existing internal component; the product-ordering leg is exercised
+  against the delivered product-ordering service/its test double, not a new
+  simulator.
+
+
+**No new agents, no new MCP tools, no AgentCore Gateway changes in this
+change** (proposal: out of scope; HLD Agents and MCP). Consequences pinned
+for the build:
+
+- The `document`, `note`, `documentRequirementStatus` operations stay strictly
+  TMF-conformant (closed models, TMF `Error`, paging conventions) so they
+  double as future AgentCore Gateway tool surfaces **without rework** — when
+  the project-status agent grows a "what documents am I missing?" capability
+  (a later change), it exposes `getDocumentRequirementStatus` as a read-only
+  tool: input `{customerProjectId, siteId?}`, output the status resource; the
+  LLM-facing description should lead with "check which required project
+  documents are missing for a customer project or one of its sites".
+- No model profiles are added or referenced (no agent runs here); no BYO-model
+  or LiteLLM surface is touched.
+- Note text and document metadata are **never** passed to any agent in this
+  change (HLD Security): user-generated content stays out of the agent loop
+  entirely until a future change designs that deliberately.
+- Guardrails/evals: none to design (no agent); the eval obligation of
+  `ai-agents` is untouched by this change.
+
+
+All Project Portal (`apps/project-portal`); **no Studio changes** (the
+proposal defers any configuration screen). Strictly additive routes and
+components; data access only through generated clients from
+`packages/api-clients` + TanStack Query; tokens in memory only (never
+`localStorage`); WCAG 2.2 AA.
+
+**Routes and screens (additive):**
+
+| Route | Screen | Spec scenarios served |
+|---|---|---|
+| `/projects/:projectId/documents` | Documents area: list (name, type, scope, current version, author, upload date) with type + scope filters (`documentType`, `siteId`/`orderId` via the list filters), an **Upload** action, and a required-document **gap indicator** banner fed by `getDocumentRequirementStatus` | attach project document; rejected upload shows the reason; filter by type; missing required type flagged |
+| `/projects/:projectId/documents/:documentId` | Document detail: metadata, **version-history drawer** (listDocumentVersion, oldest first, current marked), per-version **Download** (getDocumentContent → open the presigned URL) | version history + previous-version download |
+| `/projects/:projectId/sites/:siteId` (existing page) + site list rows | Site notes panel + per-site gap indicator badge (satisfied / missing count, icon + label) | per-site gap indicator; note added on a site |
+| Order detail (existing page) | Order notes panel | notes on an order |
+| Project Overview (existing page) | Project-level notes panel + project gap indicator | notes on a project |
+
+**Upload dialog state machine** (one "Upload" action, three legs — HLD risk
+"The two-step upload protocol"): selecting type + scope (project | site |
+order) and picking the file opens the dialog; legs map to UI states:
+1. *client pre-check* (optional, from `getDocumentUploadPolicy`: size and MIME
+   checked before any network call — friendly, **not** the enforcement);
+2. **intent** (`createDocumentUploadIntent`) — spinner; on 400 the dialog
+   shows the TMF `Error` `message` verbatim (e.g. the 25 MB limit, the
+   disallowed type) with the reason code as `data-testid`, and **the document
+   is not listed**; on Cedar 403/503 the access-refused message;
+3. **PUT** the bytes to `uploadUrl` (`Content-Type` must match the pinned
+   type; a 4xx/5xx from S3 surfaces as "upload failed — please retry");
+4. **confirm** (`createDocument`, same `Idempotency-Key` retry semantics) —
+   on success the dialog closes and the documents list invalidates/refetches
+   (the list shows the new row; a version bump updates the version badge);
+   on 400 the reason shows and nothing is listed.
+Every leg is retryable; a failed leg never leaves a half-listed document
+(the server stored nothing — spec: "SHALL NOT list the document").
+
+**Components (from `packages/ui-kit`):** `DataTable` (documents list, AG Grid
+wrapper), `StatusBadge` for the gap indicator and version badges,
+`EmptyState` ("No documents attached yet"), `ErrorState` (with retry +
+correlation id), `ConfirmAction` for note delete (author-or-admin),
+`SchemaForm`-free custom form for the upload dialog (file input + two
+selects), `AgentChatPanel` untouched. **Status is never conveyed by color
+alone** (galaxy-ui rule): the gap indicator pairs icon + label
+("SOW ✓ satisfied" / "signedHandoffForm ✗ missing") with tone color
+(green/red) — spec: "missing types clearly distinguished".
+
+**Live updates (AppSync Events, existing mechanism):** the portal's existing
+`/projects/{projectId}` channel bridge consumes the four new events (via its
+per-consumer SQS delivery, delivered pattern) and patches cache on arrival:
+`DocumentCreateEvent` → prepend to the documents list;
+`DocumentVersionCreateEvent` → bump the version badge + invalidate that
+document's versions query; `NoteCreateEvent` / `NoteDeleteEvent` → patch the
+matching notes panel (by `customerProjectId`/`siteId`/`orderId` target in the
+payload). "Note appears live to another viewer within a few seconds without a
+page reload" is this path; the ≥30 s refetch fallback stays. Disconnect →
+stale banner (delivered behavior).
+
+**Authorization in the UI:** mirrors the API (never the only enforcement):
+unassigned-customer documents/notes are unreachable — a direct navigation to
+another customer's document id renders the access-refused state from the API's
+403 (spec: "portal shows an access-refused message and no document metadata
+or content is displayed"); the Upload action and the note composer are shown
+only when the API's 403/decision surface allows (the UI hides affordances;
+the server decides).
+
+**States per view:** loading skeleton, empty, error (retry + correlation id)
+and permission-denied for every new surface (galaxy-ui quality bar).
+
+**Test hooks (`data-testid`, stable):** `documents-table`,
+`document-row-<id>`, `documents-filter-type`, `documents-upload-button`,
+`upload-dialog`, `upload-intent-error`, `upload-put-error`,
+`upload-confirm-error`, `document-versions-drawer`,
+`document-download-v<n>`, `gap-indicator-project`, `gap-indicator-<siteId>`,
+`gap-item-<documentType>` (with `data-state="satisfied|missing"`),
+`notes-panel-<target>`, `note-composer`, `note-add-button`,
+`note-delete-<id>`, `note-row-<id>`, `live-stale-banner`.
+
+
+**Threat-model inputs** (the security reviewer's starting map; trust
+boundaries and mitigations per HLD Security, made concrete):
+
+- **Trust boundaries:** browser ↔ API (Cognito JWT + Cedar); browser ↔ S3
+  (presigned, condition-pinned — the only direct client→storage edge);
+  service ↔ S3/SSM/DSQL/hub/product-ordering (IAM + M2M).
+- **AuthN/AuthZ:** `readProjectData` for every read and download (collections
+  decided once + row-filtered; items per-item), `manageProjectData` for
+  intent/confirm/note create/delete and requirement create/delete
+  (**unrestricted admin only** for requirement config — platform-wide data,
+  no customer context); `adminFullAccess` traverses; the policy service
+  **fails closed** — unavailable → TMF-shaped 503 `PolicyServiceUnavailable`
+  (or 403 per the delivered deny mapping), and **no presigned URL is ever
+  issued before the decision** (spec: "policy decision unavailable fails
+  closed"). Note delete adds the in-domain author-or-admin check *after* the
+  Cedar decision (403 otherwise).
+- **Input validation:** closed Pydantic models at every boundary; MIME/size
+  checked at intent **and** re-checked against the stored object at confirm
+  (declared values never trusted; stored type wins); `documentType` validated
+  against the configured vocabulary; site/order belong-to validated against
+  the project's own projections (400 otherwise); note text non-empty and
+  ≤ 4000 chars; S3 keys server-generated from validated UUIDs — no
+  caller-supplied path component ever reaches S3; `uploadId` is an opaque
+  server-issued UUIDv4 resolved only to the caller's own staging key.
+- **Presigned credentials:** PUT — 15-minute expiry, one exact staging key,
+  `Content-Type` pinned + `content-length-range: 0..max` S3 conditions (S3
+  itself rejects deviation); GET — 15-minute expiry, one version object,
+  `response-content-disposition`/`response-content-type` overrides (filename
+  RFC 5987-encoded server-side). URLs are bearer credentials for one object:
+  never logged, never in event payloads, never in step results (no steps
+  exist here).
+- **Secrets:** **none new.** No secret is read, stored or referenced by this
+  change; the SSM parameter is non-secret configuration (the policy contains
+  no credentials). Document **content** is the classification driver: signed
+  SOWs/MSAs/permits are confidential enterprise artifacts — the bucket keeps
+  SSE (AWS-managed key), public access blocked, TLS-only bucket policy
+  (delivered), and the new prefixes inherit it. Metadata carries pseudonymous
+  user identifiers (author, JWT sub) — handled like the rest of project data.
+  Note text is user content: rendered escaped (no HTML), never interpreted,
+  never sent to any agent in this change.
+- **SSRF:** no caller-supplied URL is fetched anywhere; the only outbound
+  URLs are server-generated presigned S3 URLs and the fixed product-ordering
+  endpoint.
+- **SQL:** parameterized only (no f-strings/concatenation — §8.4).
+- **Idempotency:** Powertools/`IdempotencyGateway` (existing shared
+  `galaxy-idempotency` DynamoDB table, principal-scoped) on intent, confirm,
+  requirement create and note create; the router role's five-verb grant is
+  already in place (m-0928 lesson) — no new verbs, no new table.
+
+**IAM/CDK deltas (additive to `project-management-stack` only; parallel-wave
+safe, per HLD Migration Plan step 2 and board m-1541):**
+
+1. **Documents-bucket grants on the existing router execution role** (no new
+   role, no new function): extend to `project-documents/*` (`s3:GetObject`,
+   `s3:PutObject`, `s3:CopyObject` source+destination scope,
+   `s3:DeleteObject` — staging cleanup) and `project-documents-staging/*`
+   (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket` with
+   the prefix condition). The delivered `project-reports/*` grant is untouched.
+2. **One S3 lifecycle rule** on the bucket: expire objects under
+   `project-documents-staging/` after 1 day (the orphan backstop; the
+   `project-documents/` and `project-reports/` prefixes are excluded).
+3. **SSM parameter** `/galaxy/<env>/project-management/document-policy`
+   (String, seeded with defaults — Configuration below) + a read-only
+   `ssm:GetParameter` grant scoped to that exact ARN.
+4. **No new Lambda, queue, topic, bucket, table or hourly-charged service**
+   (D10); idle cost unchanged (HLD NFRs). cdk-nag: the bucket's existing
+   acknowledgements (S1 access logs off, prefix-wildcard grant) are extended
+   verbatim to the two new prefixes with the same rationale text — the
+   reviewer sees additive `Validations.of(...).acknowledge(...)` entries only.
+5. **Callback authentication: none exists** (no callback endpoints in this
+   change — ADR-0029); nothing to authenticate inbound beyond the Cognito JWT.
+
+
+**One SSM parameter — the deploy-free upload policy (D4/ADR-0023):**
+
+- **Name:** `/galaxy/<env>/project-management/document-policy` (String,
+  seeded by CDK with the defaults below; operations edit it in place or via
+  CLI — no deployment, per the spec's "changeable without a deployment"
+  scenario).
+- **Schema (JSON, closed):**
+
+```json
+{
+  "maxFileSizeBytes": 26214400,
+  "allowedMimeTypes": [
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "image/png",
+    "image/jpeg",
+    "text/plain",
+    "text/csv"
+  ],
+  "customDocumentTypes": []
+}
+```
+
+  Defaults per the proposal: the known type set (`sow`, `bom`, `msa`,
+  `handoffForm`, `permit`) is **code-level** (shipped constants, not
+  configuration — the spec names them as the minimum known set);
+  `customDocumentTypes` extends the vocabulary (each entry validated
+  non-empty, kebab/camel-case pattern, unique); `maxFileSizeBytes` = 25 MB;
+  `allowedMimeTypes` covers common office, image and PDF types. The effective
+  vocabulary = known set ∪ `customDocumentTypes`.
+- **Read path and TTL:** one in-process cache per Lambda execution environment
+  with a **30-second TTL** (monotonic clock inside the handler module — no
+  durable-step concerns, plain Lambdas). `GET /documentUploadPolicy` and the
+  intent/confirm handlers read through the same cached reader.
+- **`GetParameter` failure behavior (HLD question 5 — pinned):** serve the
+  **last-known-good** policy if the cache holds one (any age — a stale
+  restriction is still a restriction; this never widens what operations
+  configured within the last change, and the staleness window is bounded by
+  traffic); on a **cold environment with no cache and a failed read**, reject
+  upload operations with TMF `503` (`PolicyUnavailable`) — **fail closed,
+  never fail open**: an unvalidated upload is never accepted, and the spec's
+  rejection scenarios (size/type violations → 400, nothing stored) are
+  untouched because validation always runs against *some* policy. The policy
+  read endpoint returns 503 in the same condition. Cedar availability is a
+  separate, always-fail-closed path (Security and IAM) — a policy failure
+  never substitutes for it.
+- **Validation of the parameter itself:** the reader parses with a closed
+  Pydantic model; a malformed parameter is treated as a read failure (same
+  path as above) and logged — a typo in JSON cannot widen restrictions.
+
+**Environment variables:** none new. The router already carries the documents
+bucket name and the SSM parameter prefix derives from the existing
+`GALAXY_ENV`-style env (delivered pattern); the two new S3 prefixes are
+module constants (server-generated key layouts are code, not configuration —
+changing them would orphan stored objects).
+
+**Feature flags:** none. The change is purely additive; there is no behavior
+to toggle (rollback = revert the additive CDK deltas + migration, per the
+HLD Migration Plan step 6).
+
+
+Every failure is a TMF `Error` body (`code` = the HTTP status as a string,
+`reason` non-empty machine-readable, `message` human-readable naming the
+offending field/limit, `status`, optional `referenceError`/`@type`) — the
+delivered `components/responses` vocabulary extended with the reasons below
+(`code` stays the status string, consistent with the existing file):
+
+| HTTP | `reason` | Raised when | Spec anchor |
+|---|---|---|---|
+| 400 | `InvalidInput` | missing/empty required field (note text, name, documentType, mimeType, sizeBytes, fileName), unknown `fields=` attribute, malformed payload, declared-vs-stored MIME mismatch at confirm, bad `version` query | note-text-required, missing-type |
+| 400 | `FileTooLarge` | declared size > `maxFileSizeBytes` at intent, or **actual** size > max at confirm (message names the limit, e.g. "file exceeds the configured maximum of 26214400 bytes") | oversized file rejected |
+| 400 | `UnsupportedMimeType` | declared MIME at intent or stored MIME at confirm not on the allow-list (message names the type) | disallowed type rejected |
+| 400 | `UnknownDocumentType` | `documentType` missing from the effective vocabulary (message names the invalid type) | unknown/missing type rejected |
+| 400 | `ScopeTargetNotInProject` | `siteId`/`orderId` does not belong to the named project (documents and notes; intent, confirm and status query) | site of another project; order of another customer |
+| 400 | `UploadNotFound` | confirm references an unknown/expired `uploadId` (staging object gone — message: re-request an intent) | (protocol hygiene) |
+| 401 | `Unauthorized` | missing/expired/malformed token (delivered) | unauthenticated refused |
+| 403 | `Forbidden` | Cedar denial (unassigned customer), policy service unavailable (delivered deny mapping), non-author note delete (message: only the author or an unrestricted administrator may delete), non-admin requirement config | unassigned-customer document/note refused; non-author delete; fails closed |
+| 404 | `NotFound` | unknown document/version/note/requirement id, unknown project, unknown site in a status query's path… (site-in-status is 400 `ScopeTargetNotInProject` — belong-to, not existence) | missing document 404 |
+| 409 | `StateConflict` | duplicate `(productSpecificationRef, documentType)` requirement create | (config hygiene) |
+| 500 | `InternalServerError` | unexpected faults (delivered mapping; message never contains secrets/PII) | — |
+| 503 | `PolicyServiceUnavailable` | Cedar unavailable — **fail closed** (delivered reason, reused verbatim) | policy decision unavailable fails closed |
+| 503 | `UpstreamUnavailable` | product-ordering read-forward failed/timed out in `getDocumentRequirementStatus` — **never** an empty/false-satisfied status | (fail-closed gate; #15 m-1526) |
+| 503 | `PolicyUnavailable` | SSM policy unreadable on a cold environment (no last-known-good) — upload operations refuse; **never** accept an unvalidated upload | configuration-change scenario's complement |
+
+**Downstream error mapping.** S3 `HeadObject` 404 at confirm → `UploadNotFound`
+(400 — the uploadId is client input, not a resource URL); S3 presign/copy
+faults → 500 `InternalServerError` (no partial state: the transaction has not
+committed, or rolls back); product-ordering 4xx on the read-forward (e.g.
+unknown project) → mapped to the local semantics first (404 `NotFound` for an
+unknown project; anything else unexpected → 503 `UpstreamUnavailable` — a
+gate that cannot be computed is never reported as satisfied); hub publish is
+post-commit and never alters the response (the outbox sweeper republishes —
+delivery is at-least-once, consumers dedupe). DSQL OCC exhaustion (5 retries)
+→ 500 `InternalServerError` with the correlation id for support; the unique
+constraint path (concurrent same-identity upload) is **not** an error — it is
+the retry-into-version-N+1 path.
+
+**No error leaks:** messages never contain S3 keys beyond the caller's own
+uploadId context, presigned URLs, Cedar internals or stack traces; the
+correlation id is always in the response header and logs for support.
+
+
+Every scenario of both spec deltas (project-management and project-portal)
+maps to at least one automated test in the factory's traceability matrix
+(`factory/test-report.md`); the design pins the hooks the tests need:
+
+**Levels and tools (galaxy-testing):** unit (pytest, in-memory fakes for
+S3/SSM/hub/policy/upstream — `galaxy_common.testing` already provides fake
+publishers), contract (Schemathesis against the OpenAPI file — the new
+operations must pass generated-input fuzzing on the closed models),
+integration (local PostgreSQL container for the DSQL subset + moto for S3/SSM
++ the dev DSQL cluster for cloud runs), Playwright e2e for the portal flows,
+**no durable-workflow tests** (no durable executions — Workflows).
+
+**Seed data the tests need:**
+
+- One customer project `proj-1` (customer `c-1`) with sites `site-a`/`site-b`
+  and two linked orders (one cancelled, for the required-type union filter);
+  a second project `proj-2` (customer `c-2`) with `site-x` and an order —
+  the belong-to rejection scenarios; PMs `pm-1` (assigned `c-1` only) and
+  `pm-2` (assigned `c-2` only) + an unrestricted admin — the scoping and
+  non-author-delete scenarios.
+- Product specification refs `ps-1` (requires `sow` + `signedHandoffForm` in
+  the required-type scenarios; `permit` for the site-scope scenario; `msa`
+  for the config-immediacy scenario) resolvable through the product-ordering
+  test double's order items.
+- **Policy parameter variants** (SSM test fixture): default (25 MB, PDF +
+  office + image types); a PDF-only allow-list (the "configuration change
+  takes effect" scenario flips it to include `image/png` and asserts 201
+  within the TTL — the test either waits ≤30 s or injects a cache-bypass
+  hook the module exposes for tests); an oversized-max variant.
+- A **30 MB file fixture** (generated in-test, not committed) and an
+  executable-type fixture (`application/x-msdownload`) for the rejection
+  scenarios; a valid PDF fixture for the happy paths.
+
+**The two special tests the HLD calls out (For detailed design #10):**
+
+1. **Concurrency — same-name version race:** two confirms of the same
+   name+type+scope issued concurrently (thread pool against the local DSQL /
+   dev cluster) must yield **exactly one** header and versions 1+2 (or the
+   idempotency/dedupe path collapsing them) — asserted via the unique
+   identity index + the conditional `current_version` UPDATE; the moto-only
+   run covers the handler logic with a fake store that enforces the unique
+   key.
+2. **Fail-closed policy:** the policy-service fake raises unavailable →
+   intent/confirm/note-create all refuse (403/503 per the delivered mapping),
+   **no presigned URL is issued** (assert the fake S3 received no presign
+   call), nothing stored, no outbox row; and the status query's
+   product-ordering double raises → 503 `UpstreamUnavailable` with `satisfied`
+   never computed (the #15 gate-failure contract from m-1526).
+
+**Simulator controls:** none — no simulator is involved (Integration). The
+product-ordering leg uses the delivered service test double / its contract
+stub, not a new simulator.
+
+**Portal (Playwright):** the upload-dialog legs (intent 400 shows the reason
+and lists nothing; PUT failure; confirm success bumps the version badge),
+version-history drawer + previous-version download (intercept the presigned
+GET), gap indicator icon+label (assert `data-state`, never color alone),
+notes panel live update (seed the AppSync event into the bridge test double —
+the delivered pattern) and the access-refused state on a direct navigation to
+another customer's document id. All driven through the `data-testid` hooks
+listed under UI.
+
+**Event tests:** exactly-one-event assertions read the fake outbox/publisher
+(`galaxy_common.testing` fake publisher): create vs version event selection,
+note create/delete payloads, **zero events on every rejection path** (the
+"rejected upload publishes nothing" scenario), `correlationid` populated,
+`orderid` present iff order-tied.
+
+
+All ten HLD questions are answered in the subsections above; none changes a
+spec. Index:
+
+1. **Contracts** (→ Contracts): intent = `POST /document/uploadIntent`
+   (literal segment, never shadows `/document/{id}`); `uploadId` = server
+   UUIDv4; listable types = `GET /documentType`; restriction metadata for
+   portal pre-checks = separate `GET /documentUploadPolicy` (the allow-list
+   is platform-wide, not per type); requirement config = `documentRequirement`
+   list/create/delete (admin-scoped); status = `GET
+   /documentRequirementStatus?customerProjectId&siteId` with the m-1499
+   shape and **no `id`/`href`** (computed query result, jeopardySummary
+   precedent); AsyncAPI = 4 produced channels + 4 send operations;
+   name-normalization pinned (NFKC → casefold → trim → collapse whitespace)
+   in the `Document.name` description + examples.
+2. **DDL** (→ Data model): the four tables above; the "at most one of
+   site/order" CHECK plus the `scope_key` refinement (unique indexes treat
+   NULLs as distinct — without it the project-scope versioning invariant
+   could not hold); async indexes everywhere; migration ordering parent →
+   child; **numbers come from the factory's disjoint allocation** (board
+   m-1530), not chosen in this document; the header find-or-create + OCC
+   interaction: unique-violation → re-select → conditional
+   `current_version` UPDATE inside `galaxy_common.db.transaction()`'s
+   40001/OC000 retry (≤5 attempts, jittered backoff); the version-row UNIQUE
+   is the second invariant layer.
+3. **Idempotency scoping** (→ Handlers): principal-scoped keys (shared
+   gateway, existing table/verbs); intent's stored original = the intent
+   offer (same `uploadId`/URL — the PUT is single-use-safe because the key is
+   pinned and the object immutable); confirm's stored original = the 201
+   `Document` body; note-create's = the 201 `Note`; requirement-create's =
+   the 201 `DocumentRequirement`; failed commands don't consume keys;
+   delete is keyless (404-after-204 is honest state).
+4. **S3 details** (→ Handlers, Security and IAM): staging
+   `project-documents-staging/{projectId}/{uploadId}`, final
+   `project-documents/{projectId}/{documentId}/v{n}` (immutable, bucket
+   versioning OFF is fine); presign conditions = pinned `Content-Type` +
+   `content-length-range: 0..max`; **copy-then-transaction ordering**: copy
+   first (idempotent overwrite of identical bytes), transaction commits the
+   rows referencing the key; staging delete is best-effort post-commit with
+   the 1-day lifecycle as backstop; `response-content-disposition` uses
+   RFC 5987 `filename*=UTF-8''` encoding (arbitrary names safe, server-side);
+   MIME disagreement at confirm: **the stored (HEAD) type wins** — declared
+   values are never trusted.
+5. **Policy cache** (→ Configuration): SSM JSON schema pinned; 30 s
+   monotonic in-process TTL; `GetParameter` failure serves last-known-good,
+   cold-start failure → 503 `PolicyUnavailable` (fail closed, never accept an
+   unvalidated upload); malformed JSON = read failure.
+6. **Read-forward** (→ Handlers): one batched M2M call per status query
+   (`fields=`-limited), non-cancelled orders only (pinned default for the
+   HLD's open question, mirroring the delivered roll-up rule); 5xx/timeout →
+   503 `UpstreamUnavailable` (never empty/false-satisfied — #15 confirmed in
+   m-1526); optional ≤10 s in-memory cache of the order→spec read (requirement
+   config itself is never cached).
+7. **IAM/CDK** (→ Security and IAM): the two prefix-scoped router-role grants,
+   the staging-prefix lifecycle rule, the seeded SSM parameter + its
+   read-only grant, cdk-nag acknowledgements extended verbatim; additive to
+   `project-management-stack` only; no new functions/queues/tables.
+8. **Error model** (→ Error model): the reason table above — every rejection
+   scenario has a named, testable `reason`.
+9. **Portal** (→ UI): the upload-dialog state machine (pre-check → intent →
+   PUT → confirm, each leg's failure surfaced, nothing listed on failure),
+   version-history drawer, gap indicators (icon + label, never color alone),
+   notes panels, AppSync `/projects/{projectId}` wiring with cache patching,
+   and the full `data-testid` set for Playwright.
+10. **Tests** (→ Test design hooks): durable-free mapping of every scenario;
+    the same-name version-race concurrency test and the fail-closed policy
+    test pinned; seed data and policy variants listed; no simulator controls
+    needed.
+
+**Spec-ambiguity dispositions (no product-analyst issue needed):** the
+cancelled-order contribution to the required-type union is resolved by the
+pinned default (non-cancelled only — consistent with the delivered roll-up
+rule and deferrable per the HLD, no scenario covers it); the site-status
+union reading ("project scope OR site scope") is the m-1499 shape #15 already
+consumed; `satisfied` is vacuously true with zero configured requirements
+(empty configuration is not a gap).

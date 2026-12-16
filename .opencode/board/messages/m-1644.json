@@ -16,10 +16,11 @@
   "stage": "lld",
   "severity": "major",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "technical-designer",
   "id": "m-1644",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-16T05:46:43.254Z"
+  "fixedTs": "2026-12-16T05:46:43.254Z",
+  "closedTs": "2026-12-16T05:46:43.494Z"
 }
