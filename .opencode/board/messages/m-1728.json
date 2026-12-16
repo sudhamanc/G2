@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T05:40:43.780Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: plan PASS (delivery-planner)",
+  "body": "tasks.md 33 tasks / 10 groups, validate green; §8.4 carry-forwards folded; m-1726. Plan run complete. Build queued.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1728"
+}

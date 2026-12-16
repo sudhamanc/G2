@@ -35,3 +35,8 @@ Threat-model re-run (cycle 1/2) PASS. SR-TM-1 (major) verified fixed: all four a
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/threat-model.md
 - Issues: none
 - Decision: Gate PASS. Dispatch plan (delivery-planner) — carry §8.4 build/code-review verification items.
+## 8. plan · delivery-planner · PASS · 2026-12-16T05:40:43Z
+Plan PASS: tasks.md — 33 owner-tagged verifiable tasks in 10 dependency-ordered groups (backend-developer 20, devops-engineer 6, test-engineer 5, tech-writer 2; 5 groups parallel on disjoint folders). hub queryParams substitution (ADR-0025); inventory-sync installed-base reads + adoptionBatch family as plain Lambdas+sweeper (no durable execution, ADR-0012 ext); product-ordering lifecycle-intake validation (closes #28 R-1 as scoped); simulator read surface; infra; test hardening; docs/demo; deploy. Every threat-model §8.4 carry-forward folded into a named task with verify; every spec scenario of the 4 deltas maps to a verify or test task. Migration numbering continues real heads (0013/0019 — design's 'past 0010' stale), renumber-on-collision. validate --strict green; tasks done; decision m-1726.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/tasks.md
+- Issues: none
+- Decision: Gate PASS. Build dispatch queued (ramping concurrency).
