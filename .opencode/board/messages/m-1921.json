@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:33:36.079Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1875",
+  "subject": null,
+  "body": "Verified — both fixes (0e4edb50) confirmed in the re-test (2026-12-16 20:32 UTC, git f7c70512). TEST-N2: contracts/openapi/simulators/email-capture.yaml resetSimulator now declares 400 BadRequest (diff confirmed); the status_code_conformance exclusion in tests/contract/test_notifications_email_capture_contract.py is LIFTED and the generated suite validates the delivered MissingIdempotencyKey 400 — suite green 20/20. TEST-N3: the notifications.yaml BadRequest prose now states the 404 posture explicitly (diff confirmed); test_malformed_id_is_404_before_any_query passes and the full notifications contract suite is 37/37. Redocly lint re-verified valid on both contracts. Closing as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1921"
+}

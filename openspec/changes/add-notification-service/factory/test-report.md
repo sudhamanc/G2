@@ -1,11 +1,15 @@
 # Test report: add-notification-service
 
-Verdict: **FAIL — CHANGES_REQUESTED** (one **major** defect blocks the required
-Schemathesis contract-conformance gate; two **minor** contract defects; every
-spec-delta scenario otherwise has a passing test, coverage ≥ 80% on both
-changed packages, and all non-conformance gates are green)
-Run: 2026-12-16 08:54 UTC · git `4838b596` (build committed on main; this stage
-wrote/independently verified **tests only — no production code was modified**)
+Verdict: **PASS** (fix re-test, cycle 2 of 3 — the required Schemathesis
+contract-conformance suite is fully green: both TEST-N1 red pins pass and the
+email-capture `status_code_conformance` exclusion is lifted; the security +
+unit suites re-run green as the regression; every spec-delta scenario has a
+passing test, coverage ≥ 80% on both changed packages, and all gates are
+green. TEST-N1 resolved; TEST-N2/N3 resolved)
+Run: 2026-12-16 20:32 UTC (re-test; first run 2026-12-16 08:54 UTC) · git
+`f7c70512` at re-test (fixes: `5e145c21` TEST-N1, `0e4edb50` TEST-N2/N3
+contracts; build committed on main; this stage wrote/independently verified
+**tests only — no production code was modified**)
 
 Change under test: the shared notification service — `services/notifications`
 (rules-as-data TMF630 API, hub-event consumer with the TM-2 post-commit dedup
@@ -23,6 +27,19 @@ legs, the TM-2 crash-window regression and the TM-7 component-prefix check) and
 retired-versions deploy completes); its 13 cloud-marked legs skip cleanly and
 are marked deploy-gated below, per the delivered
 `allow-retired-versions-for-lifecycle-orders` precedent.
+
+**Fix re-test (this run):** the TEST-N1 fix (`5e145c21` —
+`rules.rule_to_response` omits `sweepWindowDays` when null) and the TEST-N2/N3
+contract fixes (`0e4edb50` — email-capture `resetSimulator` declares
+`400 BadRequest`; the notifications BadRequest prose aligned to the 404
+posture) landed; per the fix-retest plan this run re-ran the two TEST-N1
+contract pins, the full contract + security + unit suites as the regression,
+and **lifted the email-capture `status_code_conformance` exclusion** (the
+technical-designer's flagged follow-up — the generated suite now validates the
+delivered `MissingIdempotencyKey` 400 against the declared `BadRequest`). All
+green; verdict PASS. m-1876 (user-provisioning gap for the dev-suite email
+legs) is a deploy-stage concern answered by the technical-designer (seed-time
+fixture users in the identity stack) — 9.3 stays deploy-gated, no test action.
 
 ---
 
@@ -68,9 +85,9 @@ tests/` + `simulators/email-capture/tests/`; contract tests are this stage's
 | 29 | R9 | Tool cannot reach another user's data | security `::test_r9_tool_mapping_returns_only_caller_rows_no_state_change`, `::test_v1_list_ignores_filters_naming_another_user` | PASS |
 
 **29/29 scenarios mapped; every mapped test passes** (the dev legs are
-deploy-gated and skip cleanly until task 11.1). The two red tests in the
-contract suite (below) are **not** spec-scenario tests — they are the
-contract-conformance pins for defect TEST-N1.
+deploy-gated and skip cleanly until task 11.1). The two contract tests that
+were red in the first run (the contract-conformance pins for defect TEST-N1)
+**pass in this re-test** — the contract-conformance suite is fully green.
 
 Supporting contract/security pins (task 9.1/9.2, beyond the scenario matrix):
 closed-payload strictness (V-6: `::test_create_with_unknown_attribute_is_rejected_naming_it`,
@@ -91,21 +108,22 @@ component-prefix mismatch (`::test_tm7_component_prefix_mismatch_permanent_rejec
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `services/notifications/tests` (`uv run pytest`, per-package) | 222 | 0 | 0 | ~12 s |
-| `simulators/email-capture/tests` | 22 | 0 | 0 | ~1 s |
-| `tests/contract/test_notifications_contract.py` (`uv run --with schemathesis pytest`) | 35 | **2** | 0 | ~56 s |
-| `tests/contract/test_notifications_email_capture_contract.py` | 20 | 0 | 0 | (same run) |
-| `tests/security/test_notifications_security.py` (`uv run pytest`) | 19 | 0 | 0 | ~23 s |
+| `services/notifications/tests` (`uv run pytest`, per-package) | 222 | 0 | 0 | ~40 s (combined run below) |
+| `simulators/email-capture/tests` | 22 | 0 | 0 | (same run) |
+| `tests/contract/test_notifications_contract.py` (`uv run --with schemathesis pytest`) | **37** | **0** | 0 | ~60 s |
+| `tests/contract/test_notifications_email_capture_contract.py` | 20 | 0 | 0 | ~8 s |
+| `tests/security/test_notifications_security.py` (`uv run pytest`) | 19 | 0 | 0 | ~6 s |
 | `tests/integration/test_notifications_dev.py` (default; cloud gate verified) | 0 | 0 | 13 | <1 s |
 
-The **2 failures** are the honest pins for defect **TEST-N1** (both the
+The **2 first-run failures** (the honest pins for defect **TEST-N1** — the
 Schemathesis conformance case `GET /notificationRule` and the explicit
-`::test_event_rule_response_omits_null_sweep_window_days` reproduce the same
-null-`sweepWindowDays` schema violation). They stay red until the
-implementation omits the field; they will go green on the fix re-test. The
-email-capture conformance excludes `status_code_conformance` for
-`POST /_sim/email/reset` only (defect TEST-N2, the TEST-IS-2 precedent) — the
-delivered 400 is pinned by the explicit shape test.
+`::test_event_rule_response_omits_null_sweep_window_days`) **both pass in this
+re-test** (37/37) after `5e145c21` omits the null field. The email-capture
+conformance `status_code_conformance` exclusion for `POST /_sim/email/reset`
+is **lifted** (defect TEST-N2 fixed in `0e4edb50` — the contract now declares
+`400 BadRequest` on `resetSimulator`); the generated suite validates the
+delivered `MissingIdempotencyKey` 400 like every other op, and the explicit
+shape test still pins the 400 body.
 
 **Run the suites as separate pytest processes** (the delivered convention):
 `uv run pytest services/notifications/tests simulators/email-capture/tests`,
@@ -121,7 +139,11 @@ these suites. Each suite is green on its own (the table above).
 Gates (all green except where noted):
 - `uv run ruff check` on the six new test files: **clean** (the repo-wide
   `ruff check .` is red at HEAD with 208 pre-existing errors — a pre-existing
-  condition, not introduced by this change; the new test files add none).
+  condition, not introduced by this change; the new test files add none). At
+  the re-test the edited `test_notifications_email_capture_contract.py`
+  (exclusion lift) re-passes `ruff check`; its `ruff format --check` diff is
+  **pre-existing at HEAD** (verified against the committed version — the
+  delivered gate is `ruff check`, which is clean).
 - `uv run mypy --strict` per package (the build's invocation): `services/
   notifications/src` **Success (25 files)**, `simulators/email-capture/src`
   **Success (5 files)**. (From the repo root mypy reports only the
@@ -129,8 +151,8 @@ Gates (all green except where noted):
   `[tool.mypy.overrides]` already silence — the per-package run is the
   delivered gate.)
 - Redocly lint `contracts/openapi/notifications.yaml` +
-  `contracts/openapi/simulators/email-capture.yaml`: **valid** (0 errors,
-  0 warnings, 1 info).
+  `contracts/openapi/simulators/email-capture.yaml`: **valid** (re-verified at
+  the re-test after `0e4edb50`; 0 errors, 0 warnings).
 - `npx openspec validate add-notification-service --strict`: **valid**.
 - `pip-audit` (uv workspace): **no known vulnerabilities** (the workspace-local
   `galaxy-*` members are not on PyPI — expected).
@@ -155,8 +177,8 @@ paths and deploy-gated branches):
 
 | Package | Lines % | Threshold | Notes |
 |---|---|---|---|
-| `notifications` | **87.6%** (2318 stmts, 287 miss) | 80% ✓ | residual: `m2m.py` (60%), `registration.py` (67%), `announce.py` (74%) — lazy boto3/HTTP client paths exercised only against real AWS / deploy-gated legs |
-| `email_capture_simulator` | **93.7%** (253 stmts, 16 miss) | 80% ✓ | residual: the lazy secrets client + the `slow`-scenario latency branch |
+| `notifications` | **88%** (2322 stmts, 288 miss) | 80% ✓ | residual: `m2m.py`, `registration.py`, `announce.py` — lazy boto3/HTTP client paths exercised only against real AWS / deploy-gated legs (re-measured at the re-test after `5e145c21`) |
+| `email_capture_simulator` | **94%** (253 stmts, 16 miss) | 80% ✓ | residual: the lazy secrets client + the `slow`-scenario latency branch |
 
 Both changed packages meet the ≥ 80% line-coverage threshold.
 
@@ -164,18 +186,17 @@ Both changed packages meet the ≥ 80% line-coverage threshold.
 
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| TEST-N1 | **major** | (contract conformance — no spec scenario; blocks the required Schemathesis gate) | `uv run --with schemathesis pytest tests/contract/test_notifications_contract.py::test_event_rule_response_omits_null_sweep_window_days -q` | `NotificationRule.sweepWindowDays` is **omitted** for event-triggered rules (the contract schema is `type: integer` — null invalid — and the description says "must be absent for event-triggered rules"; the contract's own seeded-jeopardy example omits it) | `rules.rule_to_response` emits `"sweepWindowDays": null` for every event-triggered rule (5 of the 6 seed rules) → Schemathesis ST301 "null is not of type integer" on `GET /notificationRule` (and every event-rule read/create/patch response) | `services/notifications/src/notifications/rules.py` (`rule_to_response`) | backend-developer |
-| TEST-N2 | minor | (contract conformance — `resetSimulator`) | `uv run --with schemathesis pytest tests/contract/test_notifications_email_capture_contract.py -q` (the generated `POST /_sim/email/reset` without a key) | `resetSimulator` declares a `400 BadRequest` response (it requires `Idempotency-Key`; a missing key is a TMF-shaped 400 `MissingIdempotencyKey` per AGENTS.md §8.2 — as `setSimConfig` already declares) | the contract declares only 200/401/403/500 → Schemathesis "Undocumented status code 400" | `contracts/openapi/simulators/email-capture.yaml` (`/​_sim/email/reset` responses) | technical-designer |
-| TEST-N3 | minor | (contract prose — malformed `{id}`) | `uv run --with schemathesis pytest tests/contract/test_notifications_contract.py::test_malformed_id_is_404_before_any_query -q` (passes; the prose is the mismatch) | the BadRequest prose should match the platform posture: "unknown (or non-UUID) id → 404" (the product-catalog/service-catalog contracts pin exactly this; the delivered router 404s non-UUID segments before any query) | the notifications BadRequest prose lists "a non-UUID path segment" among the **400** examples, contradicting the delivered router (404) and the platform precedent | `contracts/openapi/notifications.yaml` (BadRequest description) | technical-designer |
+All three defects are **resolved and verified** in the re-test (this run).
 
-**TEST-N1 is the verdict-blocker.** It is a one-line fix (omit the key when
-null), but it breaks schema conformance on the primary resource for the
-majority of seed rules and fails the required contract gate — classified
-**major**. TEST-N2/N3 are contract-prose/declaration gaps (the delivered
-runtime behaviour is correct in both cases); they do not block on their own
-but should land with the same fix cycle.
+| Id | Severity | Scenario | Repro command | Expected | Observed (first run) | Suspected file | Owner | Status |
+|---|---|---|---|---|---|---|---|---|
+| TEST-N1 | **major** | (contract conformance — no spec scenario; blocked the required Schemathesis gate) | `uv run --with schemathesis pytest tests/contract/test_notifications_contract.py::test_event_rule_response_omits_null_sweep_window_days -q` | `NotificationRule.sweepWindowDays` is **omitted** for event-triggered rules (the contract schema is `type: integer` — null invalid — and the description says "must be absent for event-triggered rules"; the contract's own seeded-jeopardy example omits it) | `rules.rule_to_response` emitted `"sweepWindowDays": null` for every event-triggered rule (5 of the 6 seed rules) → Schemathesis ST301 "null is not of type integer" on `GET /notificationRule` (and every event-rule read/create/patch response) | `services/notifications/src/notifications/rules.py` (`rule_to_response`) | backend-developer | **RESOLVED** — fix `5e145c21` omits the key when null; both pins green (explicit pin + Schemathesis conformance case `GET /notificationRule`; suite 37/37). Verified in-thread (m-1900 → m-1874 closed) |
+| TEST-N2 | minor | (contract conformance — `resetSimulator`) | `uv run --with schemathesis pytest tests/contract/test_notifications_email_capture_contract.py -q` (the generated `POST /_sim/email/reset` without a key) | `resetSimulator` declares a `400 BadRequest` response (it requires `Idempotency-Key`; a missing key is a TMF-shaped 400 `MissingIdempotencyKey` per AGENTS.md §8.2 — as `setSimConfig` already declares) | the contract declared only 200/401/403/500 → Schemathesis "Undocumented status code 400" | `contracts/openapi/simulators/email-capture.yaml` (`/_sim/email/reset` responses) | technical-designer | **RESOLVED** — fix `0e4edb50` declares `400 BadRequest`; the `status_code_conformance` exclusion is lifted and the suite is green (20/20). Verified in-thread (m-1875 closed) |
+| TEST-N3 | minor | (contract prose — malformed `{id}`) | `uv run --with schemathesis pytest tests/contract/test_notifications_contract.py::test_malformed_id_is_404_before_any_query -q` (passes; the prose was the mismatch) | the BadRequest prose should match the platform posture: "unknown (or non-UUID) id → 404" (the product-catalog/service-catalog contracts pin exactly this; the delivered router 404s non-UUID segments before any query) | the notifications BadRequest prose listed "a non-UUID path segment" among the **400** examples, contradicting the delivered router (404) and the platform precedent | `contracts/openapi/notifications.yaml` (BadRequest description) | technical-designer | **RESOLVED** — fix `0e4edb50` aligns the prose to the 404 posture. Verified in-thread (m-1875 closed) |
+
+TEST-N1 was the first-run verdict-blocker (major, contract gate). With all
+three resolved, no blocker/major defect is open and the contract-conformance
+gate is green.
 
 ### Observations (not defects of this change)
 
@@ -226,16 +247,19 @@ to run here.
    side** per-user auth is a hard precondition for the owning Studio/Portal
    UI change (the bell/notification-list surfaces). This change's publish is
    fail-open (D7) and verified no-op-without-config.
-4. **User-provisioning gap for the dev suite (new — board-tracked)**: the
-   design › Test design hooks assume the fixture users (`pm-1`/`pm-2`/`pm-3`/
-   `ops-1`/`pm-noemail`) carry email addresses "on file" in identity-access,
-   but the delivered identity-access surface has **no user-creation API**
-   (`/user` is a read-only directory mirror + deactivate; the `identity_user`
-   mirror is populated by the identity seed at deploy time). The dev suite
-   (9.3) provisions the users through the Cognito admin API and **skips the
-   email-dependent legs with a specific reason** until the mirror exposes them.
-   Raised for the deploy stage / design › Test design hooks owner to resolve
-   (a user-provisioning path, or seed-time fixture users).
+4. **User-provisioning gap for the dev suite (board m-1876 — answered,
+   deploy-stage action)**: the design › Test design hooks assume the fixture
+   users (`pm-1`/`pm-2`/`pm-3`/`ops-1`/`pm-noemail`) carry email addresses
+   "on file" in identity-access, but the delivered identity-access surface has
+   **no user-creation API** (`/user` is a read-only directory mirror +
+   deactivate). The dev suite (9.3) provisions the users through the Cognito
+   admin API and **skips the email-dependent legs with a specific reason**
+   until the mirror exposes them. **Disposition (technical-designer, m-1903):**
+   the permanent fix is **(b) seed-time fixture users in the identity stack**
+   (the deploy stage adds the five fixture users with their emails to the
+   identity seed, so the emails land in the identity-access `user` resource);
+   the suite's Cognito-admin provisioning is endorsed as the correct interim.
+   Deploy-stage action item — 9.3 stays deploy-gated; no test action.
 5. **Real-Cedar leg (deploy-gated)**: the notifications Identity policies
    (`manageNotificationRules`, `operateNotifications`) land with task 8.2; the
    real-Cedar-engine verification of the deployed policy set (the
@@ -253,14 +277,15 @@ to run here.
 ## Verdict rationale
 
 Every one of the 29 spec-delta scenarios has at least one **passing** test
-(29/29), coverage is ≥ 80% on both changed packages (87.6% / 93.7%), and the
+(29/29), coverage is ≥ 80% on both changed packages (88% / 94%), and the
 lint / mypy / Redocly / openspec-validate / pip-audit gates are green. The
-verdict is **not PASS** because the required Schemathesis contract-conformance
-suite has two red tests, both honest pins for the single **major** defect
-TEST-N1 (null `sweepWindowDays` violates the contract schema on the primary
-resource). Per the verdict rules (PASS requires all suites green and no open
-blocker/major defect), the stage returns **CHANGES_REQUESTED** to
-backend-developer for TEST-N1 (one-line fix in `rule_to_response`), with
-TEST-N2/N3 (minor, technical-designer) landing in the same cycle. On the
-fix re-test: the two contract tests go green, and the full contract +
-security + unit suites re-run as the regression.
+first-run blocker (the required Schemathesis contract-conformance suite with
+two red pins for the major defect TEST-N1) is resolved: `5e145c21` omits the
+null `sweepWindowDays`, both pins pass, the suite is 37/37, the email-capture
+conformance exclusion is lifted (TEST-N2, `0e4edb50`), the TEST-N3 prose is
+aligned, and the security + unit suites re-run green as the regression
+(19 + 244). Per the verdict rules (PASS requires all suites green and no open
+blocker/major defect), the stage verdict is **PASS**. Task 9.3 (the real-AWS
+integration suite) stays **deploy-gated** (runs after task 11.1; m-1876's
+user-provisioning gap is a deploy-stage concern — the technical-designer
+answered: seed-time fixture users in the identity stack, m-1903).

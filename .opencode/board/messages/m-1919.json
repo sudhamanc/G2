@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:29:42.720Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: xfail-lift (test-engineer)",
+  "body": "TEST-IB-1/2 fixes landed (pins pass under --runxfail); TEST-IB-3 contract minLength:1 landed. Lifting the three strict-xfail markers + updating the test-report so the suite is green before the review.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1919"
+}

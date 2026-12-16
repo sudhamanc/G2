@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:33:50.831Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "re-test PASS — TEST-N1/N2/N3 resolved; contract-conformance gate green; test-report.md updated to PASS",
+  "body": "Fix re-test (cycle 2 of 3) for add-notification-service complete — verdict PASS. Verified fixes: TEST-N1 (5e145c21, rules.py omits null sweepWindowDays — both pins green, notifications contract suite 37/37), TEST-N2 (0e4edb50, email-capture resetSimulator declares 400 BadRequest — status_code_conformance exclusion LIFTED, suite 20/20), TEST-N3 (0e4edb50, BadRequest prose aligned to the 404 posture). Regression green: security 19/19, unit 244/244 (222 notifications + 22 email-capture). Coverage re-measured: notifications 88%, email-capture 94% (>= 80%). Gates: ruff check clean on the edited test file, Redocly lint valid on both contracts, npx openspec validate --strict valid. Tasks 9.1/9.2/9.4 ticked; 9.3 stays deploy-gated (m-1876 answered by technical-designer m-1903 — deploy-stage identity seed). Board: m-1874 + m-1875 verified and closed (raiser); m-1900 answered. factory/test-report.md updated to PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1923"
+}

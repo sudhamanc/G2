@@ -58,7 +58,6 @@ from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
     ignored_auth,
     positive_data_acceptance,
-    status_code_conformance,
     unsupported_method,
 )
 
@@ -121,20 +120,14 @@ def test_email_capture_api_conforms_to_contract(case) -> None:
     harness's key, so their 2xx paths are unreachable here by design (the
     inventory simulator precedent) — the explicit tests below pin them.
 
-    ``status_code_conformance`` is excluded for **``POST /_sim/email/reset``**:
-    a reset submitted without its required ``Idempotency-Key`` answers a
-    TMF-shaped **400** ``MissingIdempotencyKey`` (the platform convention —
-    AGENTS.md §8.2; the contract marks the header required on the op) that
-    the contract does not declare (documented: 200/401/403/500; repro:
-    ``POST /_sim/email/reset`` with no key → 400). Recorded as a minor defect
-    (owner technical-designer: declare ``BadRequest`` on ``resetSimulator``,
-    as ``setSimConfig`` already does). The delivered 400 shape is pinned by
-    the explicit shape test below.
+    The former ``status_code_conformance`` exclusion for ``POST
+    /_sim/email/reset`` (defect TEST-N2) is lifted: the contract now declares
+    ``400 BadRequest`` on ``resetSimulator`` (commit 0e4edb50), so the
+    delivered ``MissingIdempotencyKey`` 400 is documented and the generated
+    suite validates it like every other op. The explicit shape test below
+    still pins the 400 body.
     """
-    path = case.operation.path
     excluded = [unsupported_method, ignored_auth, positive_data_acceptance]
-    if path == RESET and case.method == "POST":
-        excluded.append(status_code_conformance)
     case.call_and_validate(excluded_checks=excluded)
 
 
