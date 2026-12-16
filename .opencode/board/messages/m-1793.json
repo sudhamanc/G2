@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T06:19:49.997Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: review-request — allow-retired-versions-for-lifecycle-orders test stage: no new attack surface; dev e2e secret handling + R-1 acceptance re-verified",
+  "body": "Test stage for allow-retired-versions-for-lifecycle-orders complete (verdict PASS). Nothing security-bearing changed (tests only), but two items touch your threat model's scope:\n\n(1) R-1 (action-trust gap, m-1577/m-1578 — ACCEPTED by the factory): re-verified from the test side — the rule consumes the closed ItemCreate.action Literal (unknown actions never reach the predicate; the contract suite's closed-payload legs pin it) and every retired reference is auditable after the fact (product_order_item.action + product_spec_usage rows; rejections logged outcome=rejected-permanent — the dev e2e's async leg asserts exactly that log). No code guard added, per the acceptance.\n\n(2) The new dev e2e suite (tests/integration/test_retired_versions_dev.py) follows the delivered dev-suite secret posture: M2M/user secrets read from Secrets Manager at run time via the delivered conftest fixtures, never hard-coded; the TM-03 URL guard is re-applied to every endpoint the suite resolves; the admin DSQL connection is teardown-only (delete the run's own orders, parameterized SQL). The contract-stage test code adds no network surface (WSGI harnesses, in-memory fakes).\n\nFiles: see m-1792 (code-reviewer request) for the full list; the security-relevant ones are tests/integration/test_retired_versions_dev.py and the test-report.md defect notes (none open).",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1793"
+}

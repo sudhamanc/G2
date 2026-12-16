@@ -13,6 +13,19 @@ Conventions fixed by the ``galaxy-dsql`` skill and AGENTS.md §8.4:
 - Connection cache keyed by ``(host, region, user)`` (TM-07: region is part of
   the key, so two configs differing only by region never share a connection).
 
+SQL composition rules (AGENTS.md §8.4, ADR-0033): every statement that
+interpolates identifiers (table names, column lists, ORDER BY terms) MUST be
+composed through the helpers below — :func:`select_from`, :func:`count_from`,
+:func:`insert_into`, :func:`update_from`, :func:`column_list`,
+:func:`order_by_clause` and :func:`safe_identifier`. Values are always
+``%s``-bound parameters; identifiers are validated against
+:data:`SQL_IDENTIFIER_RE` (strict full-string match, fail-closed
+``ValueError`` — the rejected value is never echoed into the message);
+WHERE/SET fragments are fixed literals joined *inside* the composers and are
+rejected when they contain ``;``, ``--`` or ``/*`` (defense in depth). No
+f-string/concatenation-built SQL outside this module — the ``tests/repo``
+guard enforces it (ADR-0033).
+
 boto3/connector imports are lazy: importing this module needs no AWS
 environment.
 """
@@ -27,19 +40,27 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
 
 import psycopg
 
 __all__ = [
+    "SQL_IDENTIFIER_RE",
     "DbConfig",
     "DsqlConnectionProvider",
     "Executor",
     "OccExhaustedError",
     "RetryPolicy",
+    "column_list",
+    "count_from",
+    "insert_into",
     "is_retryable",
     "migrate",
+    "order_by_clause",
+    "safe_identifier",
+    "select_from",
     "transaction",
+    "update_from",
 ]
 
 #: TM-07: module-level connection cache keyed by (host, region, user).
@@ -257,6 +278,163 @@ def transaction[T](
                     invalidate(conn)
                 raise
             raise
+
+
+# --------------------------------------------------------------------------
+# Validated SQL composition (AGENTS.md §8.4, ADR-0033)
+# --------------------------------------------------------------------------
+
+#: The platform's canonical SQL identifier family — the same pattern as
+#: ``events._TABLE_NAME_RE`` and the event-hub sweeper's ``TABLE_NAME_RE``
+#: (``^[a-z_][a-z0-9_]*$``). SEC-TM-1 (threat model / board m-1584):
+#: validation is pinned to :meth:`re.Pattern.fullmatch` — never
+#: ``re.match``/``re.search`` with a ``$`` anchor, because Python's ``$``
+#: also matches immediately before a trailing newline (``"…_outbox\n"``
+#: would pass). The pattern therefore carries no ``$``; ``fullmatch`` is
+#: the strict fail-closed form. Uppercase, dots, spaces, quotes, leading
+#: digits, semicolons and every other non-identifier character are rejected.
+SQL_IDENTIFIER_RE: Final = re.compile(r"[a-z_][a-z0-9_]*")
+
+#: One ORDER BY term: a bare identifier, or identifier + optional direction.
+#: Matched case-insensitively (the design's "case-folded" pattern); the term
+#: is emitted **as passed** — byte-identity with the migrated call sites,
+#: which pass literals like ``"generated_at DESC"`` (threat-model §5.1 pin).
+_ORDER_BY_TERM_RE: Final = re.compile(
+    r"[a-z_][a-z0-9_]*( (?:asc|desc))?", re.IGNORECASE
+)
+
+#: Substrings rejected in clause fragments (statement terminator and comment
+#: openers) — defense in depth on top of the structural guard (§ B semantics 2).
+_FRAGMENT_FORBIDDEN: Final = (";", "--", "/*")
+
+
+def safe_identifier(name: str) -> str:
+    """Validated pass-through for a SQL identifier (table or column name).
+
+    Fail closed: raises ``ValueError`` on anything that is not a full match
+    of :data:`SQL_IDENTIFIER_RE` — before any SQL text exists. The message
+    NEVER echoes the rejected value (a rejected value could be request-derived
+    one day; echoing it into logs would be log injection — threat model R-2).
+    """
+    if SQL_IDENTIFIER_RE.fullmatch(name) is None:
+        raise ValueError("invalid SQL identifier (must match SQL_IDENTIFIER_RE)")
+    return name
+
+
+def _validated_fragment(fragment: str) -> str:
+    """Reject clause fragments carrying ``;``, ``--`` or ``/*`` (no echo)."""
+    if any(forbidden in fragment for forbidden in _FRAGMENT_FORBIDDEN):
+        raise ValueError(
+            "invalid SQL clause fragment (fragments must not contain ';', '--' or '/*')"
+        )
+    return fragment
+
+
+def _join_fragments(fragments: Sequence[str], separator: str) -> str:
+    """Join fixed clause fragments inside a statement composer (§ B: no
+    standalone fragment helper — joining rides inside the composers)."""
+    return separator.join(_validated_fragment(fragment) for fragment in fragments)
+
+
+def column_list(*columns: str) -> str:
+    """Validated column names joined with ``", "`` (``"id, state"``).
+
+    Every column passes :func:`safe_identifier`; a hostile column rejects the
+    whole list (fail closed).
+    """
+    if not columns:
+        raise ValueError("column_list requires at least one column")
+    return ", ".join(safe_identifier(column) for column in columns)
+
+
+def order_by_clause(*terms: str) -> str:
+    """Validated ORDER BY terms joined with ``", "``.
+
+    Each term is a bare identifier or identifier + optional ``ASC``/``DESC``
+    direction (matched case-insensitively; the term is emitted as passed, so
+    migrated call sites keep byte-identical SQL text). Anything else —
+    ``"1=1"``, ``"created_at; DROP TABLE x"``, a comma within a term — is
+    rejected fail-closed at composition time.
+    """
+    if not terms:
+        raise ValueError("order_by_clause requires at least one term")
+    for term in terms:
+        if _ORDER_BY_TERM_RE.fullmatch(term) is None:
+            raise ValueError(
+                "invalid ORDER BY term (identifier with optional ASC/DESC)"
+            )
+    return ", ".join(terms)
+
+
+def select_from(
+    columns: Sequence[str],
+    table: str,
+    *,
+    where: Sequence[str] | None = None,
+    order_by: Sequence[str] | None = None,
+    limit_offset: bool = False,
+) -> str:
+    """Compose ``SELECT <columns> FROM <table> [WHERE …] [ORDER BY …]``.
+
+    Identifiers are validated fail-closed; ``where``/``order_by`` are fixed
+    clause fragments joined with ``" AND "`` / ``", "`` **inside** the helper
+    (no standalone fragment composition — ADR-0033). ``limit_offset=True``
+    appends the literal ``" LIMIT %s OFFSET %s"`` — values stay bound.
+    """
+    sql = f"SELECT {column_list(*columns)} FROM {safe_identifier(table)}"
+    if where:
+        sql += " WHERE " + _join_fragments(where, " AND ")
+    if order_by:
+        sql += " ORDER BY " + order_by_clause(*order_by)
+    if limit_offset:
+        sql += " LIMIT %s OFFSET %s"
+    return sql
+
+
+def count_from(table: str, *, where: Sequence[str] | None = None) -> str:
+    """Compose ``SELECT COUNT(*) FROM <table> [WHERE …]``.
+
+    ``COUNT(*)`` is not an identifier — hence its own composer (the
+    platform's paging helpers need exactly this shape).
+    """
+    sql = f"SELECT COUNT(*) FROM {safe_identifier(table)}"
+    if where:
+        sql += " WHERE " + _join_fragments(where, " AND ")
+    return sql
+
+
+def insert_into(table: str, columns: Sequence[str]) -> str:
+    """Compose ``INSERT INTO <table> (<columns>) VALUES (%s, …)``.
+
+    One bound placeholder per column, generated from the column count — no
+    caller text reaches the placeholder shape.
+    """
+    column_names = column_list(*columns)
+    placeholders = ", ".join(["%s"] * len(columns))
+    return (
+        f"INSERT INTO {safe_identifier(table)} ({column_names}) VALUES ({placeholders})"
+    )
+
+
+def update_from(
+    table: str,
+    *,
+    set_fragments: Sequence[str],
+    where: Sequence[str] | None = None,
+) -> str:
+    """Compose ``UPDATE <table> SET <fragments> [WHERE …]``.
+
+    The shared outbox mark is exactly
+    ``update_from(table, set_fragments=("published_at = now()",),
+    where=("id = %s", "published_at IS NULL"))``.
+    """
+    if not set_fragments:
+        raise ValueError("update_from requires at least one SET fragment")
+    sets = _join_fragments(set_fragments, ", ")
+    sql = f"UPDATE {safe_identifier(table)} SET {sets}"
+    if where:
+        sql += " WHERE " + _join_fragments(where, " AND ")
+    return sql
 
 
 # --------------------------------------------------------------------------

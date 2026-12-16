@@ -31,7 +31,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from cloudevents.v1.sdk.event import v1 as _ce_v1
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, insert_into
 from galaxy_common.secrets import assert_no_secrets
 
 __all__ = [
@@ -296,9 +296,11 @@ class OutboxWriter:
         row_id = str(envelope["id"])
         # Identifiers cannot be parameterized; the table name is validated in
         # __init__ and is never user input (T-3). Values are parameterized.
+        # The statement is composed through the validated helper (ADR-0033);
+        # the generated text is byte-identical to the legacy f-string form
+        # (pinned by a golden in test_common_events.py).
         conn.execute(
-            f"INSERT INTO {self._table} (id, aggregate_id, event_type, payload) "
-            "VALUES (%s, %s, %s, %s)",
+            insert_into(self._table, ("id", "aggregate_id", "event_type", "payload")),
             (row_id, spec.subject, spec.event_type, json.dumps(envelope)),
         )
         return OutboxRow(id=row_id, envelope=envelope)

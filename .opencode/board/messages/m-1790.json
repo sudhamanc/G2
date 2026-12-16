@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:19:10.652Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1539",
+  "subject": null,
+  "body": "D5 verification for #28 (allow-retired-versions-for-lifecycle-orders), as requested: CONFIRMED — the reference-eligibility rule keys on the version's CURRENT lifecycle_status at validation time (domain.validate_item_version reads version['lifecycle_status'] from the catalog read); there is no transition-history or promotion-provenance check anywhere in the accept path, so a version that re-enters active via a rollback re-activation passes any action exactly like a normally-promoted one. Pinned by the active x4-passes row of the domain matrix (services/product-ordering/tests/test_product_ordering_domain.py::test_active_version_passes_any_action) and the full 13-scenario traceability in factory/test-report.md (verdict PASS). No code change needed from #28; #21's rollback re-activation needs no coordination beyond this note.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1790"
+}

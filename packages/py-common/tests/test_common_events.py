@@ -189,6 +189,22 @@ def test_invalid_table_name_rejected() -> None:
     OutboxWriter(table="product_ordering_outbox")
 
 
+def test_outbox_insert_text_is_byte_identical_to_legacy_form() -> None:
+    """Task 1.3 golden: the INSERT composed through the validated
+    ``insert_into`` helper (ADR-0033) is byte-identical to the legacy
+    f-string form it replaced — behavior preservation is text identity."""
+    conn = FakeExecutor()
+    writer = OutboxWriter()
+    writer.write(conn, _spec(), correlation_id=CORRELATION_ID)
+    sql, params = conn.executed[-1]
+    assert (
+        sql == "INSERT INTO outbox (id, aggregate_id, event_type, payload) "
+        "VALUES (%s, %s, %s, %s)"
+    )
+    assert params is not None
+    assert len(params) == 4
+
+
 def test_outbox_ddl_is_dsql_conformant() -> None:
     """One statement per migration file; jsonb payload never indexed."""
     assert len(OUTBOX_DDL) == 2
