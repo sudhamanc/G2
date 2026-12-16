@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:11:48.342Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build (backend-developer)",
+  "body": "Plan PASS; memory guard resolved; disjoint from running builds. Gate run: add-installed-base-read-and-adopt-build-e473f3bd-d687-4fa7-ba81-4b12cd54b53d",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1771"
+}

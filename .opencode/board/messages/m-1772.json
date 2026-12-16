@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T06:12:18.737Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-appointment-flowback plan: 28 tasks in 11 groups; threat-model minors tm-2/tm-3/tm-4 folded in; tm-1 carried to archive",
+  "body": "tasks.md written (openspec/changes/add-appointment-flowback/tasks.md); npx openspec validate --strict passes; tasks artifact done. Structure: 1 contracts-verification (contracts already applied — verify only), 2-3 data (hub migrations 0016-0023 / PM 0115-0121 within the allocated 0115-0139 range, merge verifies next free number), 4-5 domain logic (hub ingress / PM flowback policy + D8 guard), 6-7 API+events (hub notifications route + producer / PM flowback consumer + announcements), 8 infra (identity, outbox config, both stacks, tm-4 alarm), 9 test hardening (traceability matrix over all 8 hub + 11 PM scenarios, Schemathesis, integration suites), 10 docs/demo, 11 deploy. Owners: backend-developer 16, devops-engineer 6, test-engineer 3, tech-writer 3. Parallel groups (disjoint folders): 2||3, 4||5, 6||7. Threat-model minors: tm-2 -> task 6.3 (backend-developer, rate-limit posture or documented acceptance), tm-3 -> task 5.2 (backend-developer unit test; traced by test-engineer matrix), tm-4 -> task 8.5 (devops) + runbook step 10.2 (tech-writer). tm-1 (D8 ADDED requirement) recorded as a carried note in Workflow follow-up — deferred to archive per handoff, does not block build. Demo scripted per m-1524 option (b): task 10.3 drives the registered stub/signed-delivery path with a skeleton-#8 dependency note. Alternatives rejected: authoring contracts in this change (already applied+committed); a simulator build (D12 — demo mechanism only); blocking on tm-1 (handoff says defer).",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/tasks.md",
+    "openspec/changes/add-appointment-flowback/factory/threat-model.md",
+    "openspec/changes/add-appointment-flowback/design.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1772"
+}

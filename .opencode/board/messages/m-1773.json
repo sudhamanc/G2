@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:12:21.753Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-1524",
+  "subject": null,
+  "body": "Sequencing decision now landed in the plan: tasks.md task 10.3 scripts the flowback demo per option (b) — registered stub/signed-delivery path (design D12), with an explicit dependency note that skeleton #8 (add-fulfillment-simulators) will re-cut the demo against a real Cosmos simulator with no platform change. No task ordering blocks on #8. See plan decision m-1772. Raiser (solution-architect) can verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1773"
+}

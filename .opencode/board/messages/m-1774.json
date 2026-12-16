@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:13:14.092Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: plan PASS (delivery-planner)",
+  "body": "tasks.md 28 tasks / 11 groups, validate green; tm-2/3/4 folded, tm-1 carried; m-1772. Plan run complete. Build held (integration-hub + project-management serialization).",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1774"
+}

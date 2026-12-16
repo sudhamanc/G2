@@ -20,3 +20,8 @@ STRIDE threat model PASS — every required mitigation present, verified against
 - Artifacts: openspec/changes/add-appointment-flowback/factory/threat-model.md
 - Issues: threat-model-1 (minor, product-analyst): tm-1 D8 refusal ADDED requirement (deferred, = lld-1); threat-model-2/3 (minor, backend-developer): tm-2 rate-limit, tm-3 mass-assignment; threat-model-4 (minor, devops): tm-4 sweeper quarantine alarm
 - Decision: Gate PASS. Dispatch plan (delivery-planner) — fold tm-2/tm-3/tm-4 as tasks; tm-1 noted (product-analyst, deferred to archive).
+## 5. plan · delivery-planner · PASS · 2026-12-16T06:13:13Z
+Plan PASS: tasks.md — 28 owner-tagged verifiable tasks in 11 dependency-ordered groups (backend 16, devops 6, test 3, tech-writer 3; parallel groups 2∥3, 4∥5, 6∥7 on disjoint hub/PM folders). Covers both spec deltas (8 hub + 11 PM scenarios), design D1–D12; threat-model minors folded (tm-2→6.3 ingress rate-limit posture, tm-3→5.2 mass-assignment unit test, tm-4→8.5 sweeper alarm + 10.2 runbook redrive); tm-1 carried to archive (product-analyst adds the ADDED requirement). Contracts applied → group 1 verifies not authors. validate --strict green; tasks done; decision m-1772. BUILD HELD: touches integration-hub (installed-base building it) + project-management (4-change cluster) — serialize.
+- Artifacts: openspec/changes/add-appointment-flowback/tasks.md
+- Issues: none
+- Decision: Gate PASS. Build held for serialization (integration-hub + project-management). Dispatched notification-service TM-9 gate (disjoint) into the freed slot.
