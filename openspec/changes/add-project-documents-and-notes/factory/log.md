@@ -20,3 +20,8 @@ STRIDE threat model PASS (20-row table weighted to presigned-upload abuse, docum
 - Artifacts: openspec/changes/add-project-documents-and-notes/factory/threat-model.md
 - Issues: threat-model-1/2/3 (minor, technical-designer): TM-1 uploadId binding, TM-2 contract input caps, TM-3 policy caveat; threat-model-4/5 (informational)
 - Decision: Gate PASS. Dispatch plan (delivery-planner) — fold TM-1/TM-2/TM-3 as technical-designer pre-build tasks; TM-4/TM-5 noted.
+## 5. plan · delivery-planner · PASS · 2026-12-16T06:18:53Z
+Plan PASS: tasks.md — 33 owner-tagged verifiable tasks in 10 dependency-ordered groups (backend 13, frontend 7, test 5, technical-designer 3, tech-writer 3, devops 2; groups 6 UI + 9 docs folder-disjoint). TM-1→1.1 (restate uploadId claim or add binding, m-1762), TM-2→1.2 (additive contract caps fileName 255/name 500/description 2000 + C0/C1, Pydantic half in 3.2, m-1763), TM-3→1.3 (ADR-0023 tightening caveat, m-1764) folded as technical-designer pre-build tasks; TM-4/TM-5 informational; 4 code-review carry-forwards recorded. Migrations in allocated 0060–0089 (m-1647). UI task 6.1 checks board for #15 portal-shell scaffold before building (apps/ absent — avoid parallel-wave collision). validate --strict green; tasks done; m-1785. BUILD HELD: project-management is the 4-change contested service + UI depends on #15 shell scaffold — serialize.
+- Artifacts: openspec/changes/add-project-documents-and-notes/tasks.md
+- Issues: none
+- Decision: Gate PASS. Build held for serialization (project-management + UI shell dependency).

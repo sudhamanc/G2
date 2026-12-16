@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:18:03.290Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: threat-model (security-reviewer)",
+  "body": "LLD PASS (last of wave). Gate run: add-catalog-effective-dates-and-promotion-threat-model-dc8bea58-22c9-4f90-9222-35c4dda6ec82",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1787"
+}
