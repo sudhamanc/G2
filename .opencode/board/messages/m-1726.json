@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T05:38:57.500Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan for add-installed-base-read-and-adopt: 33 tasks in 10 groups; §8.4 carry-forwards folded; three open decisions recorded",
+  "body": "tasks.md delivered (openspec/changes/add-installed-base-read-and-adopt/tasks.md); validate --strict green; tasks artifact done. 33 tasks: backend-developer 20, devops-engineer 6, test-engineer 5, tech-writer 2. Groups: 1 integration-hub queryParams (parallel), 2 Data migrations, 3 inventory-sync reads+adoption domain (plain Lambdas+sweeper, no durable execution), 4 inventory-sync API wiring, 5 product-ordering lifecycle validation (parallel), 6 simulator read surface + CPQ demo templates (parallel), 7 Infrastructure (parallel), 8 Test hardening, 9 Docs/demo (parallel), 10 Deploy. Threat-model §8.4 carry-forwards mapped: four pinned Cedar cases → 8.2 (+7.1 jest role-set assertion); Pydantic maxLength:256 mirror → 4.1/8.3; hub falsy-zero offset=0 → 1.1/8.3; queue-IAM → 7.2 (synthesized-policy assertion); closed-schema → 3.2/8.1; path-encoding _resolve_path_params reuse → 3.1/8.3; simulator-gate → 6.1/6.2/8.3. Decisions recorded: (1) design Open Question on CPQ change-order templates resolved as demo data — task 6.4 (backend, simulators/cpq templates + 50-entry migration payload), no platform behavior change; (2) migration numbering continues current heads (inventory-sync 0013, product-ordering 0019 — the design's 'past 0010' is stale) with renumber-on-collision per m-0927; (3) packages/api-clients regeneration is a Workflow follow-up bullet, not a task — no UI consumer in this change and the factory owner list excludes frontend-developer; the codegen is one command when the first consumer lands; (4) no contract-authoring tasks — all five contracts applied at LLD and re-verified by the threat-model cycle-1 PASS. Alternatives rejected: a frontend-developer codegen task (owner list), folding simulator CDK into group 6 (infra/** is disjoint — group 7 owns it), a durable-execution adoption design (ADR-0012 extension forbids).",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/tasks.md"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1726"
+}

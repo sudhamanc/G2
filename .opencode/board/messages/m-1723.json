@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T05:37:22.907Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build Phase A (backend-developer)",
+  "body": "Plan PASS; memory guard resolved by human; resuming at reduced concurrency. Gate run: refactor-shared-outbox-sweeper-build-3ca3201d-bcb8-45ff-8ba3-2017c7a29b5f",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1723"
+}

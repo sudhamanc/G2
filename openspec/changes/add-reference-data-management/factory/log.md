@@ -20,3 +20,8 @@ STRIDE threat model (296 lines) verified against LLD + contracts + delivered cod
 - Artifacts: openspec/changes/add-reference-data-management/factory/threat-model.md
 - Issues: threat-model-1/2/3 (minor, technical-designer): F-1 unicode-normalize catch-all check; F-2 bound description/attributes; F-3 code charset (or accept R-3) — fold into plan/build
 - Decision: Gate PASS; advance to plan. Instruct delivery-planner to fold F-1/F-2/F-3 as tasks.
+## 5. plan · delivery-planner · PASS · 2026-12-16T05:39:39Z
+Plan PASS: tasks.md written + validated (--strict, tasks artifact done); decision m-1725. Scope: per-component referenceData registry (vendor/accessProvider/reasonCode + milestoneCode/jeopardyCode), DSQL UNIQUE(type,code) retire-never-delete, shared py-common catch-all validator, additive fail-closed Cedar manageReferenceData, Studio screen; F-1/F-2/F-3 threat-model findings folded as tasks; migration numbers coordinate with #21 (m-1582).
+- Artifacts: openspec/changes/add-reference-data-management/tasks.md
+- Issues: none
+- Decision: Gate PASS. Build dispatch queued (ramping concurrency after memory-guard fix).

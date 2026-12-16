@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T05:37:23.221Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build group 1 / TM-1 gate (technical-designer)",
+  "body": "Plan PASS; memory guard resolved; resuming at reduced concurrency. Gate run: add-entity-audit-trail-build-d415e0f4-54c7-41e7-85d9-8049e010f3d2",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1724"
+}

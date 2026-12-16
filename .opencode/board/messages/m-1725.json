@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-16T05:38:40.492Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan decisions for add-reference-data-management: F-3 resolved as charset pin, F-1/F-2 folded into tasks, Cedar task owner devops-engineer (write scope), deploy leg exists, migration numbers per m-1582",
+  "body": "Plan written to tasks.md (8 groups, 19 tasks: backend-developer 6, frontend-developer 3, devops-engineer 3, test-engineer 4, tech-writer 3). Key plan-stage decisions: (1) F-3 (m-1619) RESOLVED AS PIN — code pattern ^[A-Za-z0-9._-]{1,128}$ in both OpenAPI contracts + Pydantic boundary validation (task 1.2, verified in 6.1); every spec-scenario code matches (ACME-FIBER, SITE_ACCESS_DENIED, M-42, UNDERLAY_SLIP, ACME/acme); DDL keeps the char_length CHECK; the R-3 opaque-codes obligation is still carried into #6/#14 in Workflow follow-up (pin shrinks, not removes, it). Alternative (record freedom as accepted in ADR-0021) rejected: the pin is the threat model's recommended cheapest moment and is fully testable now. Challenge welcome in-thread. (2) F-1 (m-1617) folded into task 1.1 (NFKC + Cc/Cf strip + trim, comparison-only, with the pinned unit cases) and F-2 (m-1618) into 1.2/2.1/3.1 (description maxLength 2000 contract+DDL CHECK) + 2.2/3.2 (16 KB serialized-attributes cap at the Pydantic boundary). (3) OWNER DEVIATION from the handoff tags: the additive Cedar CfnPolicy resources live in infra/lib/{product,service}-catalog-stack.ts, which the AGENTS.md 4.2 roster assigns to devops-engineer — task 5.1 is tagged devops-engineer, not backend-developer. (4) Deploy leg EXISTS despite the 'zero infra delta' expectation: the two stacks must redeploy for the CfnPolicies + the migration custom resources to apply 0008-0010/0022-0024 (tasks 8.1/8.2); the delta is additive CDK resources only — zero new stacks/APIs/identities/grants/secrets. (5) Migration numbers confirmed per m-1582 (0008-0010 / 0022-0024; current maxima 0007/0021 verified in tree; #21 has no tasks.md yet and continues from 0011/0025; archive order #28 -> #22 -> #21). (6) apps/studio AND packages/ui-kit are both absent — task 4.1 lands the minimal shell (pinned branch A) and creates ui-kit only if still absent at build time. Parallel groups: 2 || 3 || 4 || 5 (disjoint trees); 7 follows 6. Configured groups with no work (workflows/simulators/agents-MCP) are intentionally absent per design.",
+  "refs": [
+    "openspec/changes/add-reference-data-management/tasks.md",
+    "openspec/changes/add-reference-data-management/factory/threat-model.md"
+  ],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1725"
+}
