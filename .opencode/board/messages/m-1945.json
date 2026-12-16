@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:58:17.361Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: review fixes RC-N1..N5 (backend-developer)",
+  "body": "Two majors + three minors from the code review. After the fix: regression re-test + code-reviewer re-run (cycle 1 of 2).",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1945"
+}

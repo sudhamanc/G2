@@ -149,18 +149,19 @@ side (the enumeration path the threat model closes) is pinned now.
 | `services/inventory-sync/tests` (`uv run pytest`, per-package) | 305 | 0 | 0 | ~5 s |
 | `services/product-ordering/tests` | 594 | 0 | 0 | ~27 s |
 | `services/integration-hub/tests` (per-package venv) | 366 | 0 | 0 | ~36 s |
-| `simulators/inventory/tests` (per-package venv) | 104 | 0 | 0 | ~24 s |
+| `simulators/inventory/tests` (per-package venv) | 107 | 0 | 0 | ~47 s |
 | `simulators/cpq/tests` | 241 | 0 | 0 | ~80 s |
-| `tests/contract` (the four changed surfaces, `uv run --with schemathesis pytest`) | 334 | 0 | 3 xfailed | ~5.5 min |
+| `tests/contract` (the four changed surfaces, `uv run --with schemathesis pytest`) | 337 | 0 | 0 | ~6 min |
 | `tests/security` (this change's components, per-module) | 131 | 0 | 0 | ~5 s |
 | `tests/integration/test_installed_base_dev.py` (default — cloud gate) | 0 | 0 | 16 (cloud gate verified) | <1 s |
 
 The package suites run **per-package** as the tasks pin them (a combined
 single-process run hits the pre-existing cross-package conftest name collision).
-The contract count (334) includes this stage's new explicit shape tests for the
-new surfaces; the 3 xfailed are the seed-endpoint defect pins (below). The
-contract suites were re-run after this stage's `ruff format` pass — green
-(334 passed, 3 xfailed, 4:36).
+The contract count (337) includes this stage's new explicit shape tests for the
+new surfaces; the three former xfail seed-endpoint defect pins (TEST-IB-1/2/3)
+are now **resolved and passing** (markers lifted this stage — see Defects), so
+the contract suite reports 0 xfailed. The contract suites were re-run after this
+stage's `ruff format` pass — green (337 passed, 0 xfailed).
 
 **Shared-checkout note (integration-hub).** The `services/integration-hub`
 working tree carries **uncommitted parallel-wave changes** on top of the
@@ -214,19 +215,29 @@ Measured with `uv run pytest <pkg>/tests -q --cov=<package>` at the run above.
 
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| TEST-IB-1 | minor | simulators › seed endpoint (contract ST101) | `uv run pytest tests/contract/test_inventory_simulator_contract.py -k out_of_range_number` (strict-xfail pin) | a schema-valid seed `item` never answers a 500 | an `item` with a number outside DynamoDB's range (`1.0000000000000001e126`) or a float nested in a list crashes the store serialization (`_clean` converts only top-level floats; boto3 raises `TypeError: Float types are not supported`) → contained 500 | `simulators/inventory/src/inventory_simulator/store.py` (`_clean`/`put_item`), `router.py` (`_seed_core`) | backend-developer |
-| TEST-IB-2 | minor | simulators › seed endpoint (contract ST108) | `uv run pytest tests/contract/test_inventory_simulator_contract.py -k held_ids` (strict-xfail pin) | the seed 200 response carries `{seeded, heldIds}` (both contract-required) | the response carries only `{"seeded": N}` — every successful seed response violates the contract | `simulators/inventory/src/inventory_simulator/router.py:515` (`_seed_core` returns `{"seeded": seeded}`) | backend-developer |
-| TEST-IB-3 | minor | simulators › seed endpoint (contract ST202) | `uv run pytest tests/contract/test_inventory_simulator_contract.py -k empty_site_id` (strict-xfail pin) | a schema-valid `siteId: ""` (contract declares `string\|null`, no `minLength`) is accepted | the handler rejects `siteId: ""` with 400 "must be a non-empty string or null" | contract `simulators/inventory.yaml` (`SimulatorSeedEntry.siteId` — add `minLength: 1`) **or** `router.py` (`_seed_core`) | technical-designer (contract) / backend-developer (handler) |
+All three seed-control defects are **RESOLVED** (fixed by backend-developer /
+technical-designer, markers lifted by test-engineer this stage). They are kept
+below for the record; none was a blocker or major, and the stage verdict stays
+**PASS**.
 
-All three are **minor**, on the new admin-only `/_sim/inventory/seed` control
-(demo surface; no runtime flow consumes `heldIds`; the pathological payloads are
-admin-supplied). They are pinned by strict-xfail markers (the IH-01…IH-05
-precedent — the markers force removal once fixed) and the seed operation is
-excluded from the generated conformance suite until they land (its pathological
-generated cases crash the store mid-write and poison the shared moto table).
-**None blocks the stage verdict** (no blocker/major defect).
+| Id | Severity | Status | Scenario | Fix | Owner |
+|---|---|---|---|---|---|
+| TEST-IB-1 | minor | **resolved** | simulators › seed endpoint (contract ST101) | `simulators/inventory/src/inventory_simulator/router.py` (`_reject_unstorable_numbers` — a number outside DynamoDB's storable range is rejected 400 naming the offender) + `store.py` (`_clean_value` recurses nested floats/lists → Decimal, so a float in a list no longer raises `TypeError`) — commit f7c70512 | backend-developer |
+| TEST-IB-2 | minor | **resolved** | simulators › seed endpoint (contract ST108) | `router.py` `_seed_core` now returns `{"seeded": N, "heldIds": store.held_item_ids()}` (the contract-required pair) + `store.py` `held_item_ids()` — commit f7c70512 | backend-developer |
+| TEST-IB-3 | minor | **resolved** | simulators › seed endpoint (contract ST202) | contract `simulators/inventory.yaml` declares `minLength: 1` on `SimulatorSeedRequest.entries[].siteId`, so `siteId: ""` is schema-INVALID and the handler's 400 is the conformant answer — commit 0e4edb50 | technical-designer (contract) |
+
+The pins for all three now **assert the fixed behavior** (the strict-xfail
+markers are lifted — the IH-01…IH-05 precedent, 78ff8c54):
+`test_inventory_simulator_contract.py::test_inventory_simulator__seed__out_of_range_number_is_not_a_500`,
+`::test_inventory_simulator__seed__response_carries_held_ids_per_contract` and
+`::test_inventory_simulator__seed__empty_site_id_is_schema_invalid_400` (the
+last reworked from "empty siteId is accepted" to "empty siteId is
+schema-invalid → 400", matching the contract's new `minLength: 1`). The seed
+operation stays **excluded from the generated conformance suite** as a
+harness-isolation measure (its generated pathological payloads still poison the
+shared moto table mid-write — re-verified during the lift: re-including the
+operation yields 1 failed + 33 errors); the explicit shape tests pin its
+behavior. **No open defect; the stage verdict is unaffected.**
 
 Stage notes (no defect owed by this change):
 
@@ -262,6 +273,22 @@ Every one of the 42 spec scenarios maps to at least one passing automated test
 (unit/contract; the dev legs confirm against the deployed environment once
 task 10.1 lands). All locally-runnable suites are green; coverage ≥80% on all
 four changed packages; ruff + mypy --strict clean on the changed packages;
-Redocly + `openspec validate --strict` pass. The three open defects are minor
-(admin-only seed control) and pinned by strict-xfail markers; the cloud e2e and
-live-Cedar legs are deploy-gated per the delivered dev-suite precedent. **PASS.**
+Redocly + `openspec validate --strict` pass. The three former seed-control
+defects (TEST-IB-1/2/3) are **resolved** — the strict-xfail markers are lifted
+and the pins now assert the fixed behavior (contract suite 337 passed, 0
+xfailed); the seed operation stays excluded from the generated conformance suite
+as a harness-isolation measure. The cloud e2e and live-Cedar legs are
+deploy-gated per the delivered dev-suite precedent. **PASS.**
+
+## Re-test note (xfail lift — this stage)
+
+The three strict-xfail seed-control pins (TEST-IB-1/TEST-IB-2/TEST-IB-3) were
+lifted after the fixes landed (commits f7c70512 + 0e4edb50). Re-ran green:
+`tests/contract/test_inventory_simulator_contract.py` (53 passed, 0 xfailed),
+`simulators/inventory/tests` (107 passed — the fix added 3 unit tests), and
+`services/inventory-sync/tests` (305 passed). The TEST-IB-3 pin was reworked
+from "empty `siteId` is accepted" to "empty `siteId` is schema-invalid → 400"
+to match the contract's new `minLength: 1`. The seed operation remains excluded
+from the generated conformance suite (harness isolation — its generated
+pathological payloads poison the shared moto table; re-verified during the
+lift). No production code was modified this stage.

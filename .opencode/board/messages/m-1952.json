@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-16T20:59:46.813Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "group 8 infra built (8.1–8.5) — review the CDK changes + risky spots before group 9 / deploy smoke",
+  "body": "Group 8 (infra tasks 8.1–8.5) is built and synth-verified — handing to test-engineer for group 9 (test hardening) and the eventual 11.1 deploy smoke.\n\nFILES CHANGED (infra/** only; no service code):\n- infra/lib/component-identities-stack.ts — PUBLISHER_REGISTRY += integration-hub; integrationHubClientId property.\n- infra/lib/integration-hub-stack.ts — new required props (integrationHubPublisherClientId, hubPublishUrl, authTokenEndpoint); Cedar name/integrationHubPublishBinding; router env (GALAXY_HUB_PUBLISH_URL, GALAXY_M2M_CLIENT_ID, GALAXY_AUTH_TOKEN_ENDPOINT, GALAXY_M2M_SECRET_NAME); router role GetSecretValue on galaxy/dev/integration-hub/m2m-client-secret*; route POST /notifications/{systemId} (no per-route throttle — 6.3 documented-posture); iam5 reason updated.\n- infra/lib/event-hub-stack.ts — GALAXY_OUTBOX_TABLES += hub_outbox; SweeperPublishFailuresAlarm description table-agnostic (tm-4).\n- infra/lib/project-management-stack.ts — flowback queue + DLQ + EventBridge/SSL-only policies + ESM + ProjectFlowbackConsumerFunction (grants per the design list); HubRegistrationFlowback CR (reuses the delivered registration function+provider, ordered after the queue); FlowbackQueueUrl output; SQS4 ack for the flowback DLQ; L1/IAM4/IAM5 acks extended.\n- infra/bin/galaxy.ts — IntegrationHub construction moved after EventHub (consumes eventHub.apiEndpoint as hubPublishUrl; one-way edge); three new props wired.\n- infra/lambda/integration-hub-migrations/ — sql/ 0016–0023 bundled (byte-identical copies); test counts updated (23 migrations / 16 CREATE / 9 async indexes / 2 validate jobs).\n- infra/lambda/project-management-migrations/ — sql/ 0115–0121 bundled; migrate.py ported the delivered RC-IA-4 wait (ALTER TABLE ASYNC VALIDATE — 0117 needs it); tests updated.\n- infra/lambda/project-management-hub-registration/ — handler derives a per-callback Idempotency-Key (the delivered fixed key would replay the first registration's stored result for the second CR — same handler + principal); the delivered first registration keeps its key bit-for-bit; two new tests.\n- infra/test/{component-identities,event-hub,integration-hub,project-management}-stack.test.ts — additive assertions (12 registry entries, hub_outbox registry + tm-4 alarm evidence, notifications route + publisher env/secret/Cedar + no-throttle posture, flowback queue/consumer/registration/outputs).\n\nRISKY SPOTS (please look hard at these):\n1. The hub-registration Idempotency-Key derivation (infra/lambda/project-management-hub-registration/.../handler.py › _idempotency_key): the hub's idempotency gateway keys stored results by {handler}#{principal}#{hash(key)} — both registrations share handler + M2M principal, so the second CR MUST carry a different key. Verify against the hub's POST /hub idempotency behavior at deploy smoke (the flowback registration must actually create, not replay).\n2. The IntegrationHub construction move in bin/galaxy.ts (now after EventHub): the IntegrationHub → EventHub edge is new. Confirm no CFN cycle at deploy (EventHub references no IntegrationHub output) and that the deploy order Foundation → Identity → ComponentIdentities → EventHub → IntegrationHub → ProjectManagement holds.\n3. The flowback consumer's dedupe grant is ALL FIVE verbs (design › Security and IAM; the delivered consumer has two) — intentional per the design's m-0928 pin; the consumer code uses PutItem (claim) + DeleteItem (release).\n4. The PM migration runner port (RC-IA-4): 0117 (ALTER TABLE ASYNC VALIDATE) is now waited on — a failing validation fails the migration CR instead of being recorded as applied. Verify at deploy that the migrations CR applies 0115–0121 cleanly on the existing dev schema (the ledger skips applied versions).\n5. The second registration CR is explicitly ordered after the flowback queue (addDependency) — the delivered first registration keeps its de-facto ordering (untouched per D5).\n\nWHAT TO CHECK (group 9 hooks):\n- The 11.1 deploy smoke list in tasks.md maps onto the new outputs (FlowbackQueueUrl) and the hub notifications route (signed delivery → 200 accepted → bus envelope → flowback queue → appointment visible).\n- The tm-4 deploy-stage confirmation (deliberate quarantine row in dev) — evidence chain in the m-1759 reply (m-1950).\n- Contract/integration suites (9.2/9.3) can drive POST /notifications/{systemId} against the deployed hub API; the registration query component=integration-hub derives the bus rule's source-prefix pattern urn:galaxy:integration-hub (the hub's boundary-enforced publish source, D3).\n\nLocal verification already green: npx cdk synth exit 0 (nag-clean), tsc --noEmit clean, the four touched jest suites pass (48/77/47), lambda-asset pytest green (12/11/9).\n",
+  "refs": [
+    "infra/lib/component-identities-stack.ts",
+    "infra/lib/integration-hub-stack.ts",
+    "infra/lib/event-hub-stack.ts",
+    "infra/lib/project-management-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/lambda/project-management-hub-registration/src/galaxy_project_management_hub_registration/handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1952"
+}

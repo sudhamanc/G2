@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T20:59:35.392Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback build: group 8 (infra 8.1–8.5) complete — CDK-only, synth nag-clean, no deploy (deferred)",
+  "body": "add-appointment-flowback build stage — group 8 (infra tasks 8.1–8.5) COMPLETE, CDK-only (no deploy — deferred by the human until AWS re-authentication; task 11.1 carries the deploy).\n\nDone:\n- 8.1: PUBLISHER_REGISTRY entry `integration-hub` (client `galaxy-dev-integration-hub-m2m`, secret `galaxy/dev/integration-hub/m2m-client-secret`) in Galaxy-dev-ComponentIdentities — its client id joins the event-hub audience via the whole-registry derivation (no event-hub prop change); Cedar `name/integrationHubPublishBinding` in Galaxy-dev-IntegrationHub (billing-bridge precedent, m-1333 no-cycle); new stack props `integrationHubPublisherClientId` + `hubPublishUrl` + `authTokenEndpoint` wired in bin/galaxy.ts (the IntegrationHub construction moved after EventHub — one-way edge, no cycle); router role GetSecretValue confined to the publisher-secret path.\n- 8.2: GALAXY_OUTBOX_TABLES += hub_outbox on the sweeper (config value only; per-table containment unchanged).\n- 8.3: POST /notifications/{systemId} on the existing hub HTTP API (no per-route throttle — the 6.3 documented-posture outcome); router env GALAXY_HUB_PUBLISH_URL / GALAXY_M2M_CLIENT_ID / GALAXY_AUTH_TOKEN_ENDPOINT / GALAXY_M2M_SECRET_NAME; migrations 0016–0023 bundled (parity test green, counts updated).\n- 8.4: flowback queue `galaxy-eventhub-project-management-flowback` + DLQ (maxReceiveCount 5, no owner=event-hub tag, EventBridge-only SendMessage + SSL-only), ESM (batch 10, ReportBatchItemFailures) + `project_management.flowback_consumer.handler` (DSQL connect, dedupe FIVE verbs per m-0928, queue+DLQ consume only, PM publisher-secret scope, NO Cedar/VP — D11); SECOND deploy-time registration CR (sqs:project-management-flowback / component=integration-hub) reusing the delivered registration function+provider — the handler now derives a per-callback Idempotency-Key (the delivered fixed key would make the hub's gateway replay the first registration's stored result; the delivered first registration keeps its key bit-for-bit); the CR is explicitly ordered after the pre-provisioned queue; migrations 0115–0121 bundled + the PM migration runner ported the delivered RC-IA-4 wait (ALTER TABLE ASYNC VALIDATE — 0117 needs it); the delivered product-ordering registration/queue/rule untouched (D5).\n- 8.5 (tm-4, board m-1759): confirmed the delivered quarantine alarm covers hub_outbox (dimensionless PublishFailures metric, no allowlist); alarm description made table-agnostic; jest tm-4 evidence added; runbook step handed to tech-writer 10.2 (full detail in the m-1759 reply m-1950).\n\nVerification: npx cdk synth exit 0 (cdk-nag AwsSolutionsChecks is a synth-failing plugin — nag-clean); tsc --noEmit clean; jest: the four touched stack test suites pass (component-identities + event-hub 48, integration-hub + project-management 77, PM re-run 47); lambda-asset pytest: integration-hub-migrations 12, project-management-migrations 11, project-management-hub-registration 9 — all green. Synth templates show the new client CR, Cedar policy, notifications route, outbox-tables value, flowback queue/consumer/second registration CR.\n\nNo new stack, no new secret class, no hourly-charged resource added. No deploy, no mutating git commands (factory commits after the gate).\n",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1951"
+}

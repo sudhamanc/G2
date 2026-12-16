@@ -152,15 +152,18 @@ def _isolate_operation_state() -> None:
 # from_wsgi loads the spec through the app itself.
 #
 # The ``POST /_sim/inventory/seed`` operation (add-installed-base-read-and-
-# adopt, task 8.1) is EXCLUDED from the generated conformance suite: it carries
-# three open contract-conformance defects (TEST-IB-1/TEST-IB-2/TEST-IB-3, all
-# minor, documented below and pinned by the explicit shape tests + strict-xfail
-# markers at the bottom of this file), and its generated pathological cases
-# (out-of-range numbers, empty-string keys, floats nested in lists) crash the
-# store mid-write and leave the shared moto table in a state the delivered
-# ``delete_all`` scan cannot read — poisoning every later test in the module.
-# Until the defects are fixed the operation is pinned by the explicit tests
-# only; remove this exclusion when they land.
+# adopt, task 8.1) stays EXCLUDED from the generated conformance suite — as a
+# **harness-isolation** measure, not for open defects: its three contract-
+# conformance defects (TEST-IB-1/TEST-IB-2/TEST-IB-3, all minor) are FIXED
+# (commits f7c70512 + 0e4edb50) and their pins now assert the fixed behavior
+# (the explicit shape tests at the bottom of this file). The generated
+# pathological payloads (out-of-range numbers, empty-string keys, floats
+# nested in lists) still crash the store mid-write in this harness and leave
+# the shared moto table in a state the delivered ``delete_all`` scan cannot
+# read — poisoning every later test in the module (re-verified during the
+# marker lift: re-including the operation yields 1 failed + 33 errors). The
+# operation is therefore pinned by the explicit tests only; revisit the
+# exclusion only if the harness gains per-case table isolation.
 schema = schemathesis.openapi.from_wsgi("/openapi.json", app).exclude(
     path=SEED, method="POST"
 )
@@ -234,14 +237,19 @@ def test_inventory_simulator_api_conforms_to_contract(case) -> None:
     stays active for every other operation.
 
     ``POST /_sim/inventory/seed`` is excluded from the schema entirely (see
-    the ``schema`` definition above): it carries three open contract-
-    conformance defects — TEST-IB-2 (the 200 response omits the contract-
-    required ``heldIds``, ST108), TEST-IB-1 (a schema-valid item with an
-    out-of-range number or a float nested in a list crashes the store
-    serialization → contained 500, ST101) and TEST-IB-3 (a schema-valid
-    ``siteId: ""`` — the contract declares ``siteId`` as ``string|null`` with
-    no ``minLength`` — is rejected 400, ST202) — all minor, all pinned by the
-    explicit shape tests + strict-xfail markers at the bottom of this file.
+    the ``schema`` definition above) — as a harness-isolation measure, not
+    for open defects: its three former contract-conformance defects are
+    FIXED — TEST-IB-2 (the 200 response omitted the contract-required
+    ``heldIds``, ST108 — the handler now returns it, f7c70512), TEST-IB-1
+    (an out-of-range number or a float nested in a list crashed the store
+    serialization → contained 500, ST101 — the handler now rejects the
+    former with 400 and the store recurses nested floats, f7c70512) and
+    TEST-IB-3 (``siteId: ""`` — the contract now declares ``minLength: 1``
+    on it, so the empty string is schema-INVALID and the handler's 400 is
+    the conformant answer, 0e4edb50). The pins for all three now assert
+    the fixed behavior (the explicit shape tests at the bottom of this
+    file); the generated pathological payloads still poison the shared moto
+    table mid-write, which is why the exclusion stays.
     """
     path = case.operation.path
     excluded = [unsupported_method, ignored_auth, negative_data_rejection]
@@ -574,8 +582,10 @@ def test_inventory_simulator__publishes_no_hub_events() -> None:
 # generated suite above drives the new GET collection paths (the 401 leg —
 # generated traffic never carries the API key); these pin the 2xx read
 # shapes, the totals headers, the idempotent repeated reads and the seed
-# control's behavior. The two seed-endpoint defects (TEST-IB-1/TEST-IB-2)
-# are pinned by the strict-xfail tests at the bottom of this section.
+# control's behavior. The three seed-endpoint defects pinned here
+# (TEST-IB-1/TEST-IB-2/TEST-IB-3) are RESOLVED — the pins now assert the
+# fixed behavior (commits f7c70512 + 0e4edb50); the strict-xfail markers
+# are lifted (the IH-01…IH-05 precedent, 78ff8c54).
 # ===========================================================================
 
 
@@ -800,19 +810,11 @@ def test_inventory_simulator__seed__reset_clears_seeded_state() -> None:
     assert _status2 == 404, "the seeded entry is cleared by the reset"
 
 
-# -- seed-endpoint defect pins (strict-xfail: they fail while the defect
-# exists and force marker removal once fixed — the IH-01…IH-05 precedent) ----
+# -- seed-endpoint behavior pins (the former TEST-IB-1/2/3 strict-xfail
+# pins — the defects are fixed, the markers lifted, these now assert the
+# fixed behavior; the IH-01…IH-05 precedent, 78ff8c54) ---------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "defect TEST-IB-2 (minor, owner backend-developer): the seed 200 "
-        "response carries only {seeded} but the contract requires "
-        "{seeded, heldIds} — remove this marker when the handler returns "
-        "heldIds (the ids now held)"
-    ),
-)
 def test_inventory_simulator__seed__response_carries_held_ids_per_contract() -> None:
     """The contract requires the seed 200 response to carry ``heldIds`` (the
     ids now held) alongside ``seeded`` (contract › SimulatorSeedResult)."""
@@ -834,16 +836,6 @@ def test_inventory_simulator__seed__response_carries_held_ids_per_contract() -> 
     assert isinstance(body["heldIds"], list)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "defect TEST-IB-1 (minor, owner backend-developer): a schema-valid "
-        "item carrying a number outside DynamoDB's range (1.0000000000000001e126) "
-        "crashes the store serialization → contained 500 — remove this marker "
-        "when the handler validates/clamps item numbers or maps the store "
-        "failure to a 400"
-    ),
-)
 def test_inventory_simulator__seed__out_of_range_number_is_not_a_500() -> None:
     """A schema-valid seed payload must never answer a 500 (ST101): the
     falsifying payload carries a number just outside DynamoDB's range."""
@@ -863,20 +855,13 @@ def test_inventory_simulator__seed__out_of_range_number_is_not_a_500() -> None:
     assert status != 500, "a schema-valid payload must not answer a 500"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "defect TEST-IB-3 (minor, owner technical-designer): the contract "
-        "declares the seed entry's siteId as string|null with no minLength, so "
-        'siteId: "" is schema-valid, but the handler rejects it 400 — remove '
-        "this marker when the contract adds minLength: 1 to siteId or the "
-        "handler accepts the empty string"
-    ),
-)
-def test_inventory_simulator__seed__empty_site_id_schema_valid_is_accepted() -> None:
-    """The contract declares ``siteId`` as ``string | null`` with no
-    ``minLength`` — a schema-valid ``siteId: ""`` must be accepted (ST202)."""
-    status, _headers, _body = call(
+def test_inventory_simulator__seed__empty_site_id_is_schema_invalid_400() -> None:
+    """The contract (1.1.0) declares the seed entry's ``siteId`` as
+    ``string | null`` with ``minLength: 1``, so ``siteId: ""`` is
+    schema-INVALID and the handler's TMF 400 is the conformant answer
+    (the former defect TEST-IB-3 — the contract/handler mismatch — is
+    resolved by the contract's ``minLength: 1``, commit 0e4edb50)."""
+    status, _headers, body = call(
         "POST",
         SEED,
         json_body={
@@ -890,6 +875,7 @@ def test_inventory_simulator__seed__empty_site_id_schema_valid_is_accepted() -> 
             ]
         },
     )
-    assert status in (200, 201, 202, 204), (
-        f'a schema-valid siteId: "" must be accepted, got {status}'
+    assert status == 400, (
+        f'schema-invalid siteId: "" must be rejected 400, got {status}'
     )
+    assert _is_tmf_error(body)

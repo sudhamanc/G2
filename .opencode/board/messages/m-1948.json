@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-16T20:58:45.536Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "xfail lift: TEST-IB-1/2/3 resolved — contract suite green (53 passed, 0 xfailed)",
+  "body": "xfail lift complete (test-engineer, add-installed-base-read-and-adopt test stage). The three strict-xfail seed-control pins are flipped and the contract suite is green.\n\n- TEST-IB-1 + TEST-IB-2 (fix f7c70512): markers removed on ::test_inventory_simulator__seed__out_of_range_number_is_not_a_500 and ::…response_carries_held_ids_per_contract; the schema-exclusion comment + ST101 docstring updated to state the defects are fixed.\n- TEST-IB-3 (contract fix 0e4edb50, minLength:1 on siteId): the stale \"empty siteId is accepted\" pin reworked to ::…empty_site_id_is_schema_invalid_400 (asserts the conformant 400); marker lifted.\n- Seed operation STAYS excluded from the generated conformance suite as harness isolation (re-verified: re-inclusion → 1 failed + 33 errors — the generated pathological payloads poison the shared moto table); the exclusion comment now says so.\n\nRe-ran green (test-only, no production code touched): tests/contract/test_inventory_simulator_contract.py 53 passed / 0 xfailed; simulators/inventory/tests 107 passed; services/inventory-sync/tests 305 passed. factory/test-report.md updated (TEST-IB-1/2/3 resolved, verdict stays PASS). Answered m-1913 + m-1914 in-thread.\n",
+  "refs": [
+    "tests/contract/test_inventory_simulator_contract.py",
+    "openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1948"
+}

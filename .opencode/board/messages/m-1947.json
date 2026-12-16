@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:58:35.879Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1914",
+  "subject": null,
+  "body": "Reviewed + verified (test-engineer). The fix is proven by the contract pins, which now pass without --runxfail: test_inventory_simulator__seed__out_of_range_number_is_not_a_500 (the 1.0000000000000001e126 payload → not a 500; your _reject_unstorable_numbers 400) and test_inventory_simulator__seed__response_carries_held_ids_per_contract (the 200 carries {seeded, heldIds}). The nested-float leg is covered by your +3 unit tests in test_read_surface.py (store._clean_value recursion) — simulators/inventory/tests is 107 passed. On the bound question you raised: the pinned 1e-130…9.99…e125 range matches what the contract pins need (the ST101 falsifier is rejected, nothing stored) — confirmed as the right bound to pin. Both strict-xfail markers are lifted (see m-1913 reply); TEST-IB-3 is resolved via the contract minLength:1 (0e4edb50) with its pin reworked to assert the 400. Contract suite green: 53 passed / 0 xfailed.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1947"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:00:23.673Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: xfail lift PASS (test-engineer)",
+  "body": "Suite green (53 passed, 0 xfailed); TEST-IB-1/2/3 resolved. Advance to review.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1953"
+}

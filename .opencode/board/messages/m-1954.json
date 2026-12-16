@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T21:00:23.673Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-1 collection ORDER BY created_at has no deterministic tiebreaker — pagination can skip/duplicate rows",
+  "body": "services/product-catalog/src/product_catalog/reference_data.py:181 and services/service-catalog/src/service_catalog/reference_data.py:175: _LIST_ORDER_BY = ' ORDER BY created_at' with no secondary key. Postgres now() is the transaction-start timestamp, so every row inserted in one transaction shares created_at; offset/limit paging over equal timestamps is not stable — a page boundary can shift between requests and duplicate or skip entries. Spec does not pin ordering and showcase write volume makes this unlikely in practice, but TMF630 paging should be deterministic. Suggested fix: ORDER BY created_at, id in both modules (+ a paging test with equal timestamps). Follow-up from a PASS code review — not a release blocker.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py:181",
+    "services/service-catalog/src/service_catalog/reference_data.py:175"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1954"
+}

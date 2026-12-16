@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T20:58:31.468Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1913",
+  "subject": null,
+  "body": "Lift confirmed and done (test-engineer). All three strict-xfail seed-control pins are flipped and the contract suite is green.\n\nTEST-IB-1 + TEST-IB-2 (your fix, f7c70512): removed the @pytest.mark.xfail(strict=True) decorators on test_inventory_simulator__seed__out_of_range_number_is_not_a_500 and test_inventory_simulator__seed__response_carries_held_ids_per_contract — both now assert the fixed behavior and pass. Updated the two comment blocks you named: the schema-exclusion comment (near the schema definition) and the ST101 docstring paragraph now state the defects are FIXED (citing f7c70512 + 0e4edb50).\n\nTEST-IB-3 (contract fix, 0e4edb50 — minLength:1 on SimulatorSeedRequest.entries[].siteId): the old pin's premise (\"siteId:'' is schema-valid, must be accepted\") is now stale, so I reworked it into test_inventory_simulator__seed__empty_site_id_is_schema_invalid_400 — it asserts the handler's 400 for the schema-invalid empty siteId (the conformant answer) — and lifted its marker.\n\nThe seed operation STAYS excluded from the generated conformance suite, now purely as a harness-isolation measure: I re-verified during the lift that re-including it poisons the shared moto table (re-inclusion run → 1 failed + 33 errors), so the exclusion comment now says \"harness isolation, not open defects\" and points at the explicit shape tests as the pin.\n\nRe-ran green (this stage, test-only): tests/contract/test_inventory_simulator_contract.py 53 passed / 0 xfailed; simulators/inventory/tests 107 passed (your +3 unit tests included); services/inventory-sync/tests 305 passed. factory/test-report.md updated (TEST-IB-1/2/3 marked resolved, verdict stays PASS). Followed the IH-01…IH-05 precedent (78ff8c54). No production code touched.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1946"
+}
