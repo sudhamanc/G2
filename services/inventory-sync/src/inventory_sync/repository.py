@@ -31,18 +31,33 @@ from galaxy_common.db import Executor
 
 __all__ = [
     "cancel_accepted",
+    "cancel_adoption_batch",
     "clear_projection_in_flight",
     "confirm_from_accepted",
     "confirm_from_sent",
     "confirm_projection",
+    "count_adoption_entries",
     "extend_deadline",
+    "insert_adoption_batch",
+    "insert_adoption_entry",
+    "insert_adoption_projection",
     "insert_fallout",
     "insert_update",
+    "list_adoption_batches",
+    "list_adoption_entries",
+    "list_adoption_entries_for_batch",
     "list_assignments",
     "list_due",
+    "list_due_adoption_entries",
     "list_fallout",
+    "list_in_progress_adoption_batches",
     "list_projections",
     "list_updates",
+    "load_adoption_batch",
+    "load_adoption_batch_by_idempotency_key",
+    "load_adoption_entry",
+    "load_adoption_entry_by_external_ref",
+    "load_adoption_entry_by_idempotency_key",
     "load_assignment",
     "load_fallout",
     "load_projection",
@@ -50,13 +65,23 @@ __all__ = [
     "load_update",
     "load_update_by_external_ref",
     "load_update_by_idempotency_key",
+    "mark_adoption_batch_in_progress",
+    "mark_adoption_entry_adopted",
+    "mark_adoption_entry_dispatched",
+    "mark_adoption_entry_failed",
     "mark_failed",
     "mark_outbox_published",
     "mark_sent",
+    "record_adoption_entry_retryable_failure",
     "record_retryable_failure",
+    "reenter_adoption_batch_in_progress",
     "replace_assignment",
+    "requeue_adoption_entry",
     "resolve_open_fallout",
+    "resolve_open_fallout_for_entry",
     "retry_failed_to_sent",
+    "rollup_adoption_batch",
+    "stamp_adoption_batch_dispatched",
     "upsert_projection_pending",
 ]
 
@@ -232,12 +257,13 @@ _REPLACE_ASSIGNMENT = (
 
 _FALLOUT_COLUMNS = (
     "id, update_id, order_id, order_item_id, system_id, reason, state, "
-    "created_at, resolved_at"
+    "created_at, resolved_at, adoption_entry_id, batch_id"
 )
 _INSERT_FALLOUT = (
     "INSERT INTO inventory_fallout "
-    "(id, update_id, order_id, order_item_id, system_id, reason, state) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+    "(id, update_id, order_id, order_item_id, system_id, reason, state, "
+    "adoption_entry_id, batch_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_FALLOUT_BY_ID = (
     f"SELECT {_FALLOUT_COLUMNS} FROM inventory_fallout WHERE id = %s"
@@ -351,14 +377,16 @@ def _assignment_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
 def _fallout_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
     return {
         "id": str(row[0]),
-        "update_id": str(row[1]),
+        "update_id": (str(row[1]) if row[1] is not None else None),
         "order_id": row[2],
-        "order_item_id": str(row[3]),
+        "order_item_id": (str(row[3]) if row[3] is not None else None),
         "system_id": str(row[4]),
         "reason": str(row[5]),
         "state": str(row[6]),
         "created_at": _iso(row[7]),
         "resolved_at": _iso(row[8]),
+        "adoption_entry_id": (str(row[9]) if row[9] is not None else None),
+        "batch_id": row[10],
     }
 
 
@@ -791,17 +819,32 @@ def replace_assignment(
 def insert_fallout(
     conn: Executor,
     *,
-    update_id: str,
+    update_id: str | None,
     order_id: str | None,
-    order_item_id: str,
+    order_item_id: str | None,
     system_id: str,
     reason: str,
+    adoption_entry_id: str | None = None,
+    batch_id: str | None = None,
 ) -> str:
-    """Record one fallout item (state ``open``); return its id."""
+    """Record one fallout item (state ``open``); return its id. An item names
+    EITHER an instruction (``update_id``) OR an adoption entry
+    (``adoption_entry_id`` + ``batch_id``) — the origin grain CHECK pins it
+    (design › Data model, additive)."""
     fallout_id = str(uuid.uuid4())
     conn.execute(
         _INSERT_FALLOUT,
-        (fallout_id, update_id, order_id, order_item_id, system_id, reason, "open"),
+        (
+            fallout_id,
+            update_id,
+            order_id,
+            order_item_id,
+            system_id,
+            reason,
+            "open",
+            adoption_entry_id,
+            batch_id,
+        ),
     )
     return fallout_id
 
@@ -859,3 +902,570 @@ def mark_outbox_published(conn: Executor, row_id: str) -> None:
     effect-free (a no-op means the other side won; consumers dedupe on
     ``eventId``)."""
     conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
+
+
+# --------------------------------------------------------------------------
+# adoption_batch / adoption_entry (add-installed-base-read-and-adopt —
+# design › Data model). Same conventions as above: fixed statement literals,
+# values are always parameters, guarded transitions check ``rowcount``.
+# --------------------------------------------------------------------------
+
+_BATCH_COLUMNS = (
+    "id, idempotency_key, state, entry_count, adopted_count, rejected_count, "
+    "failed_count, dispatched_at, cancelled_at, created_at, updated_at"
+)
+_INSERT_BATCH = (
+    "INSERT INTO adoption_batch "
+    "(id, idempotency_key, state, entry_count, adopted_count, rejected_count, "
+    "failed_count) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+_SELECT_BATCH_BY_ID = f"SELECT {_BATCH_COLUMNS} FROM adoption_batch WHERE id = %s"
+_SELECT_BATCH_BY_KEY = (
+    f"SELECT {_BATCH_COLUMNS} FROM adoption_batch WHERE idempotency_key = %s"
+)
+_COUNT_BATCHES = "SELECT COUNT(*) FROM adoption_batch"
+_SELECT_BATCHES_BASE = f"SELECT {_BATCH_COLUMNS} FROM adoption_batch"
+_BATCH_CONDITIONS: dict[str, str] = {"state": "state = %s"}
+_BATCH_CONDITION_ORDER: tuple[str, ...] = ("state",)
+
+#: The guarded batch transitions (each one atomic UPDATE with the expected
+#: current state in the WHERE clause).
+_MARK_BATCH_IN_PROGRESS = (
+    "UPDATE adoption_batch SET state = 'inProgress', updated_at = now() "
+    "WHERE id = %s AND state = 'accepted'"
+)
+_REENTER_BATCH_IN_PROGRESS = (
+    "UPDATE adoption_batch SET state = 'inProgress', updated_at = now() "
+    "WHERE id = %s AND state = ANY(%s)"
+)
+_CANCEL_BATCH = (
+    "UPDATE adoption_batch SET state = 'cancelled', cancelled_at = %s, "
+    "updated_at = now() WHERE id = %s AND state = 'accepted'"
+)
+_ROLLUP_BATCH = (
+    "UPDATE adoption_batch SET state = %s, adopted_count = %s, "
+    "rejected_count = %s, failed_count = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+#: The PONR stamp — first dispatch only (``dispatched_at IS NULL``).
+_STAMP_BATCH_DISPATCHED = (
+    "UPDATE adoption_batch SET dispatched_at = %s, updated_at = now() "
+    "WHERE id = %s AND dispatched_at IS NULL"
+)
+
+_ENTRY_COLUMNS = (
+    "id, batch_id, entry_index, idempotency_key, inventory_type, customer_id, "
+    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
+    "external_ref, last_error, confirmation_id, created_at, updated_at, "
+    "dispatched_at, confirmed_at, confirm_by"
+)
+_INSERT_ENTRY = (
+    "INSERT INTO adoption_entry "
+    "(id, batch_id, entry_index, idempotency_key, inventory_type, customer_id, "
+    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
+    "last_error, confirm_by) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+_SELECT_ENTRY_BY_ID = f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry WHERE id = %s"
+_SELECT_ENTRY_BY_KEY = (
+    f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry WHERE idempotency_key = %s"
+)
+_SELECT_ENTRY_BY_EXTERNAL_REF = (
+    f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry "
+    "WHERE external_ref = %s AND state = 'dispatched'"
+)
+_COUNT_ENTRIES = "SELECT COUNT(*) FROM adoption_entry"
+_SELECT_ENTRIES_BASE = f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry"
+_ENTRY_CONDITIONS: dict[str, str] = {
+    "batch_id": "batch_id = %s",
+    "state": "state = %s",
+    "inventory_type": "inventory_type = %s",
+}
+_ENTRY_CONDITION_ORDER: tuple[str, ...] = ("batch_id", "state", "inventory_type")
+
+#: The guarded entry transitions (design › Adoption lifecycle).
+_MARK_ENTRY_DISPATCHED = (
+    "UPDATE adoption_entry SET state = 'dispatched', external_ref = %s, "
+    "dispatched_at = %s, confirm_by = %s, attempts = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_MARK_ENTRY_ADOPTED = (
+    "UPDATE adoption_entry SET state = 'adopted', confirmation_id = %s, "
+    "confirmed_at = %s, confirm_by = NULL, external_ref = %s, updated_at = now() "
+    "WHERE id = %s AND state = %s"
+)
+_MARK_ENTRY_FAILED = (
+    "UPDATE adoption_entry SET state = 'failed', last_error = %s, "
+    "confirm_by = NULL, updated_at = now() WHERE id = %s AND state = %s"
+)
+_RECORD_ENTRY_RETRYABLE = (
+    "UPDATE adoption_entry SET attempts = %s, confirm_by = %s, "
+    "last_error = %s, updated_at = now() WHERE id = %s AND state = %s"
+)
+#: The operator-retry re-entry: ``failed → pending`` with the SAME per-entry
+#: key (attempts continue; ``confirm_by`` reset — the dispatch is immediate).
+_REQUEUE_ENTRY = (
+    "UPDATE adoption_entry SET state = 'pending', confirm_by = %s, "
+    "updated_at = now() WHERE id = %s AND state = 'failed'"
+)
+_SELECT_DUE_ENTRIES = (
+    f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry "
+    "WHERE state = ANY(%s) AND confirm_by < %s ORDER BY confirm_by LIMIT %s"
+)
+_SELECT_IN_PROGRESS_BATCHES = (
+    f"SELECT {_BATCH_COLUMNS} FROM adoption_batch "
+    "WHERE state = 'inProgress' ORDER BY created_at LIMIT %s"
+)
+_RESOLVE_OPEN_FALLOUT_FOR_ENTRY = (
+    "UPDATE inventory_fallout SET state = 'resolved', resolved_at = now() "
+    "WHERE adoption_entry_id = %s AND state = 'open'"
+)
+_INSERT_ADOPTION_PROJECTION = (
+    "INSERT INTO inventory_projection "
+    "(id, order_id, order_item_id, site_id, inventory_type, state, "
+    "last_confirmed_at, adoption_batch_id, adoption_entry_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def _batch_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(row[0]),
+        "idempotency_key": row[1],
+        "state": str(row[2]),
+        "entry_count": int(row[3]),
+        "adopted_count": int(row[4]),
+        "rejected_count": int(row[5]),
+        "failed_count": int(row[6]),
+        "dispatched_at": _iso(row[7]),
+        "cancelled_at": _iso(row[8]),
+        "created_at": _iso(row[9]),
+        "updated_at": _iso(row[10]),
+    }
+
+
+def _entry_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    payload = row[8] if isinstance(row[8], dict) else {}
+    return {
+        "id": str(row[0]),
+        "batch_id": str(row[1]),
+        "entry_index": int(row[2]),
+        "idempotency_key": row[3],
+        "inventory_type": str(row[4]),
+        "customer_id": str(row[5]),
+        "site_id": row[6],
+        "inventory_item_id": row[7],
+        "payload": payload,
+        "state": str(row[9]),
+        "attempts": int(row[10]),
+        "assigned_system_id": row[11],
+        "external_ref": row[12],
+        "last_error": row[13],
+        "confirmation_id": row[14],
+        "created_at": _iso(row[15]),
+        "updated_at": _iso(row[16]),
+        "dispatched_at": _iso(row[17]),
+        "confirmed_at": _iso(row[18]),
+        "confirm_by": _iso(row[19]),
+    }
+
+
+# -- adoption_batch ---------------------------------------------------------
+
+
+def insert_adoption_batch(
+    conn: Executor,
+    *,
+    idempotency_key: str,
+    entry_count: int,
+    rejected_count: int,
+) -> str:
+    """Insert an adoption batch in state ``accepted``; return its id.
+
+    A ``UNIQUE(idempotency_key)`` violation (the cross-entry, cross-principal
+    resubmission guard) raises ``psycopg.errors.UniqueViolation`` —
+    **non-retryable by design**: the caller rolls back, loads the original and
+    returns the original result (the delivered ``insert_update`` pattern)."""
+    batch_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_BATCH,
+        (batch_id, idempotency_key, "accepted", entry_count, 0, rejected_count, 0),
+    )
+    return batch_id
+
+
+def load_adoption_batch(conn: Executor, batch_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_BATCH_BY_ID, (batch_id,)))
+    return _batch_from_row(rows[0]) if rows else None
+
+
+def load_adoption_batch_by_idempotency_key(
+    conn: Executor, idempotency_key: str
+) -> dict[str, Any] | None:
+    """Load the original batch (the unique-violation resolution)."""
+    rows = _rows_of(conn.execute(_SELECT_BATCH_BY_KEY, (idempotency_key,)))
+    return _batch_from_row(rows[0]) if rows else None
+
+
+def list_adoption_batches(
+    conn: Executor,
+    *,
+    state: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the batch collection (newest first) plus the total count."""
+    where, params = _where_and_params(
+        _BATCH_CONDITIONS, _BATCH_CONDITION_ORDER, {"state": state}
+    )
+    count_rows = _rows_of(conn.execute(_COUNT_BATCHES + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_BATCHES_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_batch_from_row(row) for row in rows]
+
+
+def mark_adoption_batch_in_progress(conn: Executor, batch_id: str) -> bool:
+    """Guarded ``accepted → inProgress`` (the dispatch gate). False on a lost
+    race (e.g. a concurrent cancel) — the caller re-reads."""
+    result = conn.execute(_MARK_BATCH_IN_PROGRESS, (batch_id,))
+    return _rowcount(result) == 1
+
+
+def reenter_adoption_batch_in_progress(
+    conn: Executor, batch_id: str, *, expected_states: tuple[str, ...]
+) -> bool:
+    """Guarded ``partial|failed → inProgress`` (the operator retry re-entry)."""
+    result = conn.execute(_REENTER_BATCH_IN_PROGRESS, (batch_id, list(expected_states)))
+    return _rowcount(result) == 1
+
+
+def cancel_adoption_batch(
+    conn: Executor, batch_id: str, *, cancelled_at: datetime
+) -> bool:
+    """Guarded ``accepted → cancelled`` (PONR = the first entry dispatched).
+    False when the batch is past dispatch — the caller reports 409."""
+    result = conn.execute(_CANCEL_BATCH, (cancelled_at, batch_id))
+    return _rowcount(result) == 1
+
+
+def rollup_adoption_batch(
+    conn: Executor,
+    batch_id: str,
+    *,
+    target_state: str,
+    adopted_count: int,
+    rejected_count: int,
+    failed_count: int,
+    expected_state: str,
+) -> bool:
+    """The guarded rollup write: the target state + the recomputed counts in
+    one atomic UPDATE (``WHERE id AND state = expected`` — a lost race is a
+    clean no-op; the outbox row commits with it or not at all)."""
+    result = conn.execute(
+        _ROLLUP_BATCH,
+        (
+            target_state,
+            adopted_count,
+            rejected_count,
+            failed_count,
+            batch_id,
+            expected_state,
+        ),
+    )
+    return _rowcount(result) == 1
+
+
+def stamp_adoption_batch_dispatched(
+    conn: Executor, batch_id: str, *, dispatched_at: datetime
+) -> bool:
+    """The PONR stamp — the batch's ``dispatched_at`` is set on the first
+    entry dispatch, **first time only** (``WHERE dispatched_at IS NULL``)."""
+    result = conn.execute(_STAMP_BATCH_DISPATCHED, (dispatched_at, batch_id))
+    return _rowcount(result) == 1
+
+
+# -- adoption_entry ---------------------------------------------------------
+
+
+def insert_adoption_entry(
+    conn: Executor,
+    *,
+    batch_id: str,
+    entry_index: int,
+    idempotency_key: str,
+    inventory_type: str,
+    customer_id: str,
+    site_id: str | None,
+    inventory_item_id: str | None,
+    payload: dict[str, Any],
+    state: str,
+    assigned_system_id: str | None,
+    last_error: str | None,
+    confirm_by: datetime | None,
+) -> str:
+    """Insert one adoption entry; return its id. ``state`` is ``pending``
+    (dispatchable) or ``rejected`` (terminal, invalid input / unassigned type,
+    with the reason in ``last_error``)."""
+    entry_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_ENTRY,
+        (
+            entry_id,
+            batch_id,
+            entry_index,
+            idempotency_key,
+            inventory_type,
+            customer_id,
+            site_id,
+            inventory_item_id,
+            json.dumps(payload),
+            state,
+            0,
+            assigned_system_id,
+            last_error,
+            confirm_by,
+        ),
+    )
+    return entry_id
+
+
+def load_adoption_entry(conn: Executor, entry_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ENTRY_BY_ID, (entry_id,)))
+    return _entry_from_row(rows[0]) if rows else None
+
+
+def load_adoption_entry_by_idempotency_key(
+    conn: Executor, idempotency_key: str
+) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_ENTRY_BY_KEY, (idempotency_key,)))
+    return _entry_from_row(rows[0]) if rows else None
+
+
+def load_adoption_entry_by_external_ref(
+    conn: Executor, external_ref: str
+) -> dict[str, Any] | None:
+    """Load the dispatched entry a callback/poll confirmation correlates to."""
+    rows = _rows_of(conn.execute(_SELECT_ENTRY_BY_EXTERNAL_REF, (external_ref,)))
+    return _entry_from_row(rows[0]) if rows else None
+
+
+def list_adoption_entries(
+    conn: Executor,
+    *,
+    batch_id: str | None,
+    result: str | None,
+    inventory_type: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    where, params = _where_and_params(
+        _ENTRY_CONDITIONS,
+        _ENTRY_CONDITION_ORDER,
+        {"batch_id": batch_id, "state": result, "inventory_type": inventory_type},
+    )
+    count_rows = _rows_of(conn.execute(_COUNT_ENTRIES + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_ENTRIES_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_entry_from_row(row) for row in rows]
+
+
+def list_adoption_entries_for_batch(
+    conn: Executor, batch_id: str
+) -> list[dict[str, Any]]:
+    """All entries of one batch (the rollup's input; bounded by the batch
+    ceiling)."""
+    rows = _rows_of(
+        conn.execute(_SELECT_ENTRIES_BASE + " WHERE batch_id = %s", (batch_id,))
+    )
+    return [_entry_from_row(row) for row in rows]
+
+
+def count_adoption_entries(conn: Executor, batch_id: str, *, state: str) -> int:
+    """One state's entry count for the batch (the rollup recomputes from
+    fresh states — no GROUP BY needed at demo scale)."""
+    rows = _rows_of(
+        conn.execute(
+            _COUNT_ENTRIES + " WHERE batch_id = %s AND state = %s",
+            (batch_id, state),
+        )
+    )
+    return int(rows[0][0]) if rows else 0
+
+
+def list_due_adoption_entries(
+    conn: Executor, *, now: datetime, batch: int
+) -> list[dict[str, Any]]:
+    """The sweeper's bounded due-entry page: entries whose reconciliation
+    deadline has passed, oldest deadline first (the batch-state filter is
+    applied by the caller per entry — a cancelled/rolled-up batch is skipped).
+    """
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DUE_ENTRIES,
+            (["pending", "dispatched"], now, batch),
+        )
+    )
+    return [_entry_from_row(row) for row in rows]
+
+
+def list_in_progress_adoption_batches(
+    conn: Executor, *, batch: int
+) -> list[dict[str, Any]]:
+    """The rollup scan's bounded page of ``inProgress`` batches."""
+    rows = _rows_of(conn.execute(_SELECT_IN_PROGRESS_BATCHES, (batch,)))
+    return [_batch_from_row(row) for row in rows]
+
+
+def mark_adoption_entry_dispatched(
+    conn: Executor,
+    entry_id: str,
+    *,
+    external_ref: str,
+    dispatched_at: datetime,
+    confirm_by: datetime,
+    attempts: int,
+    expected_state: str,
+) -> bool:
+    """Guarded ``pending → dispatched`` (the dispatch established; the
+    external ref + the confirmation deadline are stamped). False on a lost
+    race."""
+    result = conn.execute(
+        _MARK_ENTRY_DISPATCHED,
+        (
+            external_ref,
+            dispatched_at,
+            confirm_by,
+            attempts,
+            entry_id,
+            expected_state,
+        ),
+    )
+    return _rowcount(result) == 1
+
+
+def mark_adoption_entry_adopted(
+    conn: Executor,
+    entry_id: str,
+    *,
+    confirmation_id: str,
+    confirmed_at: datetime,
+    external_ref: str | None,
+    expected_state: str,
+) -> bool:
+    """Guarded ``dispatched → adopted`` (the shared confirmation transition;
+    confirmation-id idempotency — a redelivery finds the entry already
+    ``adopted`` and is a no-op). ``external_ref`` is stamped when given (the
+    inline sync-completed path confirms an entry whose external reference was
+    never established)."""
+    if external_ref is not None:
+        result = conn.execute(
+            _MARK_ENTRY_ADOPTED,
+            (
+                confirmation_id,
+                confirmed_at,
+                external_ref,
+                entry_id,
+                expected_state,
+            ),
+        )
+    else:
+        result = conn.execute(
+            "UPDATE adoption_entry SET state = 'adopted', confirmation_id = %s, "
+            "confirmed_at = %s, confirm_by = NULL, updated_at = now() "
+            "WHERE id = %s AND state = %s",
+            (confirmation_id, confirmed_at, entry_id, expected_state),
+        )
+    return _rowcount(result) == 1
+
+
+def mark_adoption_entry_failed(
+    conn: Executor,
+    entry_id: str,
+    *,
+    last_error: str,
+    expected_state: str,
+) -> bool:
+    """Guarded ``pending|dispatched → failed`` (the retry policy exhausted or
+    a non-retryable rejection). False on a lost race."""
+    result = conn.execute(_MARK_ENTRY_FAILED, (last_error, entry_id, expected_state))
+    return _rowcount(result) == 1
+
+
+def record_adoption_entry_retryable_failure(
+    conn: Executor,
+    entry_id: str,
+    *,
+    attempts: int,
+    confirm_by: datetime,
+    last_error: str,
+    expected_state: str,
+) -> bool:
+    """Record a retryable dispatch failure: the entry **stays** in its current
+    state with the bumped attempt count and the backoff deadline (the sweeper
+    re-dispatches with the same key)."""
+    result = conn.execute(
+        _RECORD_ENTRY_RETRYABLE,
+        (attempts, confirm_by, last_error, entry_id, expected_state),
+    )
+    return _rowcount(result) == 1
+
+
+def requeue_adoption_entry(
+    conn: Executor, entry_id: str, *, confirm_by: datetime
+) -> bool:
+    """Guarded ``failed → pending`` (the operator retry re-entry; the SAME
+    per-entry key — attempts continue, ``confirm_by`` reset). False when the
+    entry is not ``failed``."""
+    result = conn.execute(_REQUEUE_ENTRY, (confirm_by, entry_id))
+    return _rowcount(result) == 1
+
+
+def resolve_open_fallout_for_entry(conn: Executor, entry_id: str) -> bool:
+    """Resolve the entry's open fallout item (the confirmation after an
+    operator retry, same transaction as the adoption transition)."""
+    result = conn.execute(_RESOLVE_OPEN_FALLOUT_FOR_ENTRY, (entry_id,))
+    return _rowcount(result) == 1
+
+
+def insert_adoption_projection(
+    conn: Executor,
+    *,
+    inventory_type: str,
+    site_id: str,
+    adoption_batch_id: str,
+    adoption_entry_id: str,
+    state: str,
+    last_confirmed_at: datetime,
+) -> str:
+    """Insert the adoption-grain projection row (design D13): the order
+    references are NULL; the grain CHECK pins exactly one grain per row.
+    At-most-once is guaranteed by the entry-state guard (the row is inserted
+    only inside the guarded ``→ adopted`` transition, which runs once per
+    entry). Returns the projection entry id."""
+    entry_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_ADOPTION_PROJECTION,
+        (
+            entry_id,
+            None,
+            None,
+            site_id,
+            inventory_type,
+            state,
+            last_confirmed_at,
+            adoption_batch_id,
+            adoption_entry_id,
+        ),
+    )
+    return entry_id

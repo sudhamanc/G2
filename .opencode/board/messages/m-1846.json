@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-16T07:45:07.406Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Backend build green for add-installed-base-read-and-adopt (tasks 1.1–6.4) — review request: files changed, risky spots, what to check",
+  "body": "All 20 backend-developer tasks of openspec/changes/add-installed-base-read-and-adopt/tasks.md are implemented, their checkboxes ticked, and every changed package is green: integration-hub 340 passed, inventory-sync 305 passed, product-ordering 594 passed, simulators/inventory 104 passed, simulators/cpq 241 passed; ruff + mypy --strict clean on all five. UNCOMMITTED (factory commits after the build gate). FILES CHANGED: (1) integration-hub — invoke.py step 4c queryParams substitution (_build_query_string: falsy-zero pin — integer 0 present, missing/null/'' omitted, bools/non-scalars omitted, sorted deterministic order; SSRF guard validates the fully-built URL) + registry.py queryParams save-time validation (_check_query_params: name charset ^[A-Za-z0-9._-]{1,64}$, non-empty field name, queue-transport rejected); tests in test_invoke.py/test_registry.py. (2) inventory-sync migrations 0014–0033 (adoption_batch/adoption_entry + additive fallout/projection grain changes, one DDL statement per file) + product-ordering migrations 0020–0023 (four nullable installed-base columns). (3) inventory-sync — installed_base.py (read module: per-call assignment resolution, hub invoke by-id/collection, sourceSystem+readAt stamps, 400 NoSourceOfTruthAssigned / 404 / 503 SourceSystemUnavailable, NO projection path — grep-pinned; read handlers with fail-closed readInstalledBase Cedar + maxLength:256 mirror + fields allow-list + totals headers); adoption.py (accept/dispatch/confirmation/cancel/retry/rollup — plain Lambdas + sweeper, NO durable execution per ADR-0012 extension; closed Pydantic extra=forbid; guarded rollup recomputes from fresh entry states with an unresolved-entries guard); repository.py adoption SQL (guarded transitions, UNIQUE keys); events.py adoption event family (batch-scoped, no orderid); callback.py adoption branch (external_ref looked up in inventory_update FIRST then adoption_entry; cancelled-batch divergence record; confirmation-id idempotency); sweeper.py second scan (due-entry + rollup scans); adoption_consumer.py (SQS ESM, same accept module, no gateway/Cedar); router.py new families. (4) product-ordering — installed_base.py client (by-id only, no redirects, Pydantic fail-closed, TM-20 error hygiene), accept.py lifecycle validation step (routing → catalog → lifecycle → agreement → transaction; add-only orders skip), repository.insert_item + orders._item_resource (the recorded reference), config/deps wiring. (5) simulators/inventory — read surface (GET collections: filters matched in code — TM-17 hygiene; scenario-governed reads: reject→409, timeout→sleep), seeding (POST /_sim/inventory/seed, admin-gated, merge-by-id, deterministic ids), adoption-create keying (batch-reference tuple + galaxyCustomerId extraction; rejected entries never held). (6) simulators/cpq — three lifecycle change-order templates + the 50-entry migration adoption payload template. RISKY SPOTS / WHAT TO CHECK: (a) the rollup's unresolved-entries guard + partial re-evaluation (design pseudocode lists partial as no-op but the retry section requires partial→completed — I implemented re-evaluation from accepted/inProgress/partial with an unresolved guard; see test_rollup_matrix); (b) the totals-header limitation — board m-1845 (challenge to technical-designer, non-blocking); (c) the by-id 404 recovery parses the hub's 'target responded 404' message (the seam's ConnectorError collapses the 4xx band — the only signal available); (d) the cancel guard table follows the CONTRACT (inProgress→PastPointOfNoReturn, rolled-up→StateConflict) over the task's 'any other state→PastPointOfNoReturn'; (e) the adoption consumer's env-drop is infra (task 7.2) — the consumer module itself runs no Cedar/JWT (pinned by test_consumer_never_calls_cedar). CARRY-FORWARDS LANDED: the four pinned Cedar viewAdoptionBatch cases are handler-level (the PM-denied regression pin is test_adoption_reads_deny_customer_project_manager — the Cedar-policy seeding itself is task 7.1/devops + 8.2/test-engineer deploy-gated); the Pydantic maxLength:256 mirror (test_over_length_filter_value_is_400_at_the_boundary); the hub falsy-zero offset=0 unit test (test_filtered_collection_read_appends_every_present_field + test_build_query_string_pure_semantics); queue-IAM/closed-schema/path-encoding/simulator-gate verifications are devops/test-engineer tasks — the code-side pins are in place.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/adoption.py",
+    "services/inventory-sync/src/inventory_sync/installed_base.py",
+    "services/inventory-sync/src/inventory_sync/repository.py",
+    "services/inventory-sync/src/inventory_sync/sweeper.py",
+    "services/inventory-sync/src/inventory_sync/callback.py",
+    "services/inventory-sync/src/inventory_sync/router.py",
+    "services/inventory-sync/src/inventory_sync/adoption_consumer.py",
+    "services/product-ordering/src/product_ordering/installed_base.py",
+    "services/product-ordering/src/product_ordering/accept.py",
+    "services/integration-hub/src/integration_hub/invoke.py",
+    "services/integration-hub/src/integration_hub/registry.py",
+    "simulators/inventory/src/inventory_simulator/",
+    "simulators/cpq/src/cpq_simulator/seed.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1846"
+}

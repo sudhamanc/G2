@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T07:45:47.565Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "build note: root pyproject dev-group += galaxy-notifications + galaxy-email-capture-simulator (D4/m-0098 pattern)",
+  "body": "Shared-file note (add-notification-service build): the root pyproject.toml dev group + uv sources gained the two new workspace members (galaxy-notifications, galaxy-email-capture-simulator) — the established D4 pattern (board m-0098: 'the workspace members the suite imports, so a bare root uv run pytest can collect every test tree'). Without it the root bare pytest fails collection on services/notifications (ImportError). Additive only; no other member touched. Factory: please include the root pyproject.toml + uv.lock in the build-gate commit.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1848"
+}

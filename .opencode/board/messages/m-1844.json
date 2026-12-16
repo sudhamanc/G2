@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T07:25:19.615Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test (test-engineer)",
+  "body": "Build PASS (groups 1-6). Gate run: add-fulfillment-simulators-test-5e6e252e-4900-4a2e-a4d2-1525fca03c5e",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1844"
+}

@@ -60,6 +60,7 @@ from product_ordering import (
     deps,
     domain,
     events,
+    installed_base,
     orders,
     repository,
     routing,
@@ -127,13 +128,19 @@ class OrderItemRelationshipCreate(BaseModel):
 
 
 class ItemCreate(BaseModel):
-    """An order item on a create payload (contract › ProductOrderItemCreate)."""
+    """An order item on a create payload (contract › ProductOrderItemCreate).
+
+    ``installedBaseReference`` is the Galaxy extension required on every
+    ``modify``/``delete`` (lifecycle) item — declared optional here with the
+    conditional rule enforced at intake (the ``agreementReference``
+    precedent; contract › ProductOrderItemCreate)."""
 
     id: str = Field(min_length=1)
     action: Literal["add", "modify", "delete", "noChange"]
     quantity: int | None = Field(default=None, ge=1)
     product: ProductCreate
     productOrderItemRelationship: list[OrderItemRelationshipCreate] | None = None
+    installedBaseReference: InstalledBaseReferenceCreate | None = None
 
 
 class OrderRelationshipCreate(BaseModel):
@@ -154,6 +161,17 @@ class AgreementReferenceCreate(BaseModel):
     id: str = Field(min_length=1)
     href: str | None = None
     type: str | None = Field(default=None, alias="@type")
+
+
+class InstalledBaseReferenceCreate(BaseModel):
+    """The installed-base reference a caller declares on a lifecycle order
+    item (contract › InstalledBaseReferenceCreate — the Galaxy extension).
+    Closed: ``{id, inventoryType}``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    inventoryType: Literal["product", "service", "resource"]
 
 
 class ProductOrderCreate(BaseModel):
@@ -363,6 +381,64 @@ def _accept(
                 )
             seen_relationships.add(triple)
 
+    # 5b. Lifecycle installed-base validation (add-installed-base-read-and-
+    # adopt design D4 — the pipeline position routing → catalog → **lifecycle
+    # installed-base** → agreement → transaction). It runs only when the order
+    # has ≥ 1 item with ``action: modify | delete`` (``add``/``noChange``-only
+    # orders skip it entirely — no extra hop). Per lifecycle item, sequential
+    # — the first failure rejects the whole order: **no order is created** and
+    # the ``Idempotency-Key`` is **not consumed** (the delivered failed-command
+    # behavior — a same-key re-submission replays the original 400 or retries
+    # cleanly after a 503).
+    validated_references: dict[str, tuple[str, str, str | None, str | None]] = {}
+    lifecycle_items = [
+        (index, item)
+        for index, item in enumerate(body.productOrderItem)
+        if item.action in installed_base.LIFECYCLE_ACTIONS
+    ]
+    if lifecycle_items:
+        client = deps.get_installed_base_client()
+        for index, item in lifecycle_items:
+            label = f"productOrderItem[{index}]"
+            reference = item.installedBaseReference
+            if reference is None:
+                # Missing reference — no read needed (intake-boundary
+                # validation).
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InstalledBaseValidationFailed",
+                    message=(
+                        f"{label} (action '{item.action}') references no "
+                        "installed-base entry; a lifecycle item MUST carry an "
+                        "installedBaseReference (entry id + inventory type)"
+                    ),
+                )
+            entry, state = client.read_by_id(
+                entry_id=reference.id,
+                inventory_type=reference.inventoryType,
+                item_label=label,
+                correlation_id=correlation_id,
+            )
+            if state != installed_base.REQUIRED_ENTRY_STATE:
+                # The entry exists but is not active — 400 naming the item,
+                # the entry and its state (the spec's terminated scenario).
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InstalledBaseValidationFailed",
+                    message=(
+                        f"{label} references installed-base entry "
+                        f"'{reference.id}' which is in state "
+                        f"'{state or 'unknown'}'; only 'active' entries may "
+                        "be referenced"
+                    ),
+                )
+            validated_references[item.id] = (
+                reference.id,
+                reference.inventoryType,
+                entry.sourceSystem,
+                entry.readAt,
+            )
+
     # 6. Agreement path (D13/D14 corrected — the reference is the trigger):
     #    an order carrying an ``agreementReference`` undergoes the agreement
     #    read + verification + contracted-value validation **regardless of
@@ -432,6 +508,7 @@ def _accept(
                 )
             raw_item = raw_items[index] if index < len(raw_items) else {}
             try:
+                reference = validated_references.get(item.id)
                 item_ids[item.id] = repository.insert_item(
                     conn,
                     order_id,
@@ -443,6 +520,17 @@ def _accept(
                         item.product.productSpecification.version
                     ),
                     item_payload=raw_item,
+                    # The validated installed-base reference is recorded in
+                    # the SAME transaction as the order (task 5.3 — the 2.3
+                    # columns; text, not a foreign key).
+                    installed_base_entry_id=reference[0] if reference else None,
+                    installed_base_inventory_type=reference[1] if reference else None,
+                    installed_base_source_system=reference[2] if reference else None,
+                    installed_base_read_at=(
+                        _parse_read_at(reference[3])
+                        if reference and reference[3]
+                        else None
+                    ),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 raise TmfApiError(
@@ -501,6 +589,7 @@ def _accept(
             created_at=created_at,
             intake_path=intake_path,
             validation_results=validation_results,
+            validated_references=validated_references,
         )
         row = events.write_create_event(
             conn, order_id=order_id, resource=resource, correlation_id=correlation_id
@@ -543,6 +632,19 @@ def _accept(
     )
 
 
+def _parse_read_at(value: str) -> datetime:
+    """Parse the entry's ``readAt`` stamp (ISO 8601) for the timestamptz
+    column; a malformed stamp is recorded as-is is not possible (the column
+    is timestamptz) — fail the acceptance cleanly."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.now(UTC)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
 def _build_resource(
     *,
     order_id: str,
@@ -551,6 +653,8 @@ def _build_resource(
     created_at: datetime,
     intake_path: str,
     validation_results: dict[str, Any] | None,
+    validated_references: dict[str, tuple[str, str, str | None, str | None]]
+    | None = None,
 ) -> dict[str, Any]:
     """The accepted ``ProductOrder`` resource as returned (and as carried by
     ``ProductOrderCreateEvent`` — the full resource, AR-6). The intake
@@ -606,6 +710,21 @@ def _build_resource(
                 {"id": rel.id, "relationshipType": rel.relationshipType}
                 for rel in item.productOrderItemRelationship
             ]
+        # The validated installed-base reference rides the item (task 5.3 —
+        # inherited by ProductOrderCreateEvent via the OpenAPI ProductOrder
+        # schema ref; no asyncapi edit).
+        ib_reference = (validated_references or {}).get(item.id)
+        if ib_reference is not None:
+            entry_id, inventory_type, source_system, read_at = ib_reference
+            installed_reference: dict[str, Any] = {
+                "id": entry_id,
+                "inventoryType": inventory_type,
+            }
+            if source_system is not None:
+                installed_reference["sourceSystem"] = source_system
+            if read_at is not None:
+                installed_reference["readAt"] = read_at
+            item_resource["installedBaseReference"] = installed_reference
         items_resource.append(item_resource)
     resource["productOrderItem"] = items_resource
     resource["creationDate"] = created_at.isoformat()

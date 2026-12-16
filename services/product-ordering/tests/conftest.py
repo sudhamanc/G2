@@ -235,6 +235,66 @@ def agreement_client() -> FakeAgreementClient:
     return client
 
 
+class FakeInstalledBaseClient:
+    """The installed-base read client fake (add-installed-base-read-and-
+    adopt): scripts the entry's state and records the reads."""
+
+    def __init__(self, *, state: str = "active", entry_id: str = "ib-1") -> None:
+        self.state = state
+        self.entry_id = entry_id
+        self.reads: list[dict[str, Any]] = []
+
+    def read_by_id(
+        self,
+        *,
+        entry_id: str,
+        inventory_type: str,
+        item_label: str,
+        correlation_id: str,
+    ) -> tuple[Any, str | None]:
+        from product_ordering.installed_base import InstalledBaseEntry
+
+        self.reads.append(
+            {
+                "entry_id": entry_id,
+                "inventory_type": inventory_type,
+                "item_label": item_label,
+            }
+        )
+        if self.state == "missing":
+            from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InstalledBaseValidationFailed",
+                message=(
+                    f"{item_label} references installed-base entry "
+                    f"'{entry_id}' which does not exist in the installed base"
+                ),
+            )
+        if self.state == "unavailable":
+            from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+            raise TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="InstalledBaseUnavailable",
+                message="Installed base unavailable: the read failed",
+            )
+        entry = InstalledBaseEntry(
+            id=entry_id,
+            sourceSystem="inventory-simulator",
+            readAt="2026-12-14T09:00:00+00:00",
+        )
+        return entry, self.state
+
+
+@pytest.fixture
+def installed_base() -> FakeInstalledBaseClient:
+    client = FakeInstalledBaseClient()
+    deps.set_installed_base_client(client)
+    return client
+
+
 @pytest.fixture
 def moto_table(monkeypatch: pytest.MonkeyPatch) -> Any:
     """A moto-backed idempotency table for full-handler command tests."""

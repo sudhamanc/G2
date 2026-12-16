@@ -40,3 +40,8 @@ Plan PASS: tasks.md — 33 owner-tagged verifiable tasks in 10 dependency-ordere
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/tasks.md
 - Issues: none
 - Decision: Gate PASS. Build dispatch queued (ramping concurrency).
+## 9. build · backend-developer · PASS · 2026-12-16T07:58:06Z
+Build PASS: all 20 backend tasks (groups 1-6). integration-hub queryParams substitution (falsy-zero pin) + save-time validation; inventory-sync installed-base reads + adoptionBatch family (plain Lambdas + sweeper, no durable execution per ADR-0012 extension, closed extra=forbid models, rollup recomputes from fresh entry states); product-ordering lifecycle-intake validation (InstalledBaseClient by-id-only, the lifecycle validation step at routing->catalog->lifecycle->agreement->transaction, recorded reference on item + create event + GET read-back); simulator read surface/seeding/scenarios + CPQ demo templates. pytest 340/305/594/104/241; ruff + mypy --strict clean. One non-blocking design challenge (m-1845: hub seam InvokeResult carries no target headers, totals derived).
+- Artifacts: services/inventory-sync/src/inventory_sync/adoption.py,services/product-ordering/src/product_ordering/installed_base.py,services/integration-hub/src/integration_hub/invoke.py
+- Issues: build-1 (minor, technical-designer): m-1845 hub seam InvokeResult carries no target response headers — totals derived (X-Result-Count exact; X-Total-Count lower bound on full pages). Non-blocking.
+- Decision: Gate PASS. Committing the installed-base changes — this clears the product-ordering blocker for the retired-versions deploy. Advance installed-base to TEST.

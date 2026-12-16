@@ -29,6 +29,8 @@ __all__ = [
     "agreement_system_id",
     "auth_config",
     "hub_url",
+    "inventory_read_timeout_s",
+    "inventory_sync_api_url",
 ]
 
 #: Base path of the deployed product-ordering HTTP API (contract › servers).
@@ -62,3 +64,23 @@ def agreement_system_id() -> str:
     """The agreement-system registry entry id (``GALAXY_AGREEMENT_SYSTEM_ID``;
     empty when unset — the agreement path fails cleanly with a 503)."""
     return os.environ.get("GALAXY_AGREEMENT_SYSTEM_ID", "")
+
+
+def inventory_sync_api_url() -> str:
+    """The inventory-sync HTTP API base URL (``GALAXY_INVENTORY_SYNC_API_URL``
+    — the installed-base read for the lifecycle-intake validation; empty when
+    unset, which fails the validation cleanly with a 503 — the
+    ``GALAXY_HUB_URL`` precedent)."""
+    return os.environ.get("GALAXY_INVENTORY_SYNC_API_URL", "")
+
+
+def inventory_read_timeout_s() -> float:
+    """The installed-base read client's timeout (``GALAXY_INVENTORY_READ_
+    TIMEOUT_S``, default 10 s — sits below the 30 s API function budget)."""
+    raw = os.environ.get("GALAXY_INVENTORY_READ_TIMEOUT_S", "")
+    if not raw:
+        return 10.0
+    try:
+        return float(raw)
+    except ValueError:
+        return 10.0

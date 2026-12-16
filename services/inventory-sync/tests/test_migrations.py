@@ -30,20 +30,44 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The four ``inventory_``-prefixed tables the design's data model defines
-#: (design §2); the fifth (``inventory_sync_outbox``) lives in ``outbox/``.
+#: The six tables the design's data model defines (design §2 + the
+#: add-installed-base-read-and-adopt adoption tables); the seventh
+#: (``inventory_sync_outbox``) lives in ``outbox/``.
 EXPECTED_TABLES = {
     "inventory_update",
     "inventory_projection",
     "inventory_assignment",
     "inventory_fallout",
+    "adoption_batch",
+    "adoption_entry",
 }
 
-#: The nine async index statements in ``migrations/`` (design §2).
-EXPECTED_ASYNC_INDEXES = 9
+#: The async index statements in ``migrations/`` (design §2 + the adoption
+#: indexes: batch state/created_at, entry batch/due/external_ref, projection
+#: adoption_entry).
+EXPECTED_ASYNC_INDEXES = 15
 
 #: The instruction states the CHECK enum must cover (design §3.1).
 EXPECTED_STATES = ("accepted", "sent", "confirmed", "failed", "cancelled")
+
+#: The adoption-batch states the CHECK enum must cover (design › Data model).
+EXPECTED_ADOPTION_BATCH_STATES = (
+    "accepted",
+    "inProgress",
+    "completed",
+    "partial",
+    "failed",
+    "cancelled",
+)
+
+#: The adoption-entry states the CHECK enum must cover (design › Data model).
+EXPECTED_ADOPTION_ENTRY_STATES = (
+    "pending",
+    "dispatched",
+    "adopted",
+    "rejected",
+    "failed",
+)
 
 
 def _migration_files() -> list[Path]:
@@ -329,3 +353,96 @@ def test_outbox_files_are_one_statement_each() -> None:
         body = _strip_comments(path.read_text(encoding="utf-8"))
         assert body.count(";") == 1, f"{path.name}: expected one statement"
         assert body.endswith(";")
+
+
+# --------------------------------------------------------------------------
+# 5. The adoption tables (add-installed-base-read-and-adopt tasks 2.1/2.2)
+# --------------------------------------------------------------------------
+
+
+def test_adoption_batch_idempotency_key_is_unique() -> None:
+    """The cross-entry, cross-principal resubmission guard (design › Data
+    model): UNIQUE(idempotency_key) on adoption_batch."""
+    batch = _table_stmt("adoption_batch")
+    lowered = " ".join(batch.lower().split())
+    assert "unique (idempotency_key)" in lowered
+    column_line = next(
+        line
+        for line in batch.splitlines()
+        if line.strip().startswith("idempotency_key")
+    )
+    assert "not null" in column_line.lower()
+
+
+def test_adoption_batch_state_check_covers_the_full_6_state_set() -> None:
+    batch = _table_stmt("adoption_batch")
+    assert "check (state in" in " ".join(batch.lower().split())
+    for state in EXPECTED_ADOPTION_BATCH_STATES:
+        assert f"'{state}'" in batch, f"state {state!r} missing from the CHECK enum"
+
+
+def test_adoption_batch_counts_check() -> None:
+    """The denormalized rollup counts are pinned: adopted + rejected + failed
+    <= entry_count (the guarded rollup writes them together)."""
+    batch = _table_stmt("adoption_batch")
+    lowered = " ".join(batch.lower().split())
+    assert (
+        "check (adopted_count + rejected_count + failed_count <= entry_count)"
+        in lowered
+    )
+
+
+def test_adoption_entry_unique_keys_and_state_check() -> None:
+    entry = _table_stmt("adoption_entry")
+    lowered = " ".join(entry.lower().split())
+    assert "unique (batch_id, entry_index)" in lowered
+    assert "unique (idempotency_key)" in lowered
+    assert "check (inventory_type in ('product','service','resource'))" in lowered
+    assert "check (state in" in lowered
+    for state in EXPECTED_ADOPTION_ENTRY_STATES:
+        assert f"'{state}'" in entry, f"state {state!r} missing from the CHECK enum"
+
+
+def test_adoption_entry_payload_is_the_sole_jsonb_and_never_indexed() -> None:
+    entry = _table_stmt("adoption_entry")
+    assert entry.count("jsonb") == 1  # payload only
+    index_statements = [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("create index") and "adoption_entry" in stmt
+    ]
+    for stmt in index_statements:
+        assert "payload" not in stmt
+
+
+def test_fallout_origin_grain_and_projection_grain_constraints() -> None:
+    """The additive grain changes (task 2.2): the fallout origin CHECK
+    (instruction OR adoption entry) and the projection grain CHECK (order grain
+    OR adoption grain), both added NOT VALID + async validate."""
+    all_sql = " ".join(_statements())
+    lowered = " ".join(all_sql.lower().split())
+    assert (
+        "check (update_id is not null or adoption_entry_id is not null) not valid"
+        in lowered
+    )
+    assert (
+        "async inventory_fallout validate constraint ck_inventory_fallout_origin"
+        in lowered
+    )
+    assert (
+        "(order_id is not null and order_item_id is not null) or "
+        "(adoption_batch_id is not null and adoption_entry_id is not null)" in lowered
+    )
+    assert (
+        "async inventory_projection validate constraint "
+        "ck_inventory_projection_grain" in lowered
+    )
+
+
+def test_adoption_tables_have_no_ttl() -> None:
+    """Batches are audit-relevant: no TTL anywhere (the suite-wide assertion
+    covers it; pinned explicitly for the adoption tables)."""
+    for name in ("adoption_batch", "adoption_entry"):
+        stmt = _table_stmt(name).lower()
+        assert "ttl" not in stmt
+        assert "expire" not in stmt

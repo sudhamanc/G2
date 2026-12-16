@@ -587,3 +587,138 @@ def test_valid_path_params_entry_is_accepted(provider: FakeDSQL) -> None:
         "id": "agreementId",
         "itemId": "itemId",
     }
+
+
+# ---------------------------------------------------------------------------
+# ADR-0025 — queryParams save-time validation (task 1.2)
+# ---------------------------------------------------------------------------
+
+#: The filtered collection-read operation's ``queryParams`` (the simulator-era
+#: names, design › Integration).
+_LIST_QUERY_PARAMS: dict[str, Any] = {
+    "customerId": "customerId",
+    "siteId": "siteId",
+    "specificationId": "specificationId",
+    "state": "state",
+    "offset": "offset",
+    "limit": "limit",
+}
+
+
+def _query_create(
+    *,
+    query_params: Any = _LIST_QUERY_PARAMS,
+    path: str = "/tmf-api/productInventory/v4/product",
+    system_id: str = "inventory-system",
+) -> dict[str, Any]:
+    operation: dict[str, Any] = {
+        "name": "listProductInventory",
+        "method": "GET",
+        "path": path,
+        "completion": "sync",
+    }
+    if query_params is not None:
+        operation["queryParams"] = dict(query_params)
+    payload = dict(VALID_CREATE)
+    payload["id"] = system_id
+    payload["kind"] = "inventory"
+    payload["auth"] = dict(
+        VALID_CREATE["auth"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/{system_id}/api-key-AbCdEf",
+    )
+    payload["callback"] = dict(
+        VALID_CREATE["callback"],
+        secretArn=f"arn:aws:secretsmanager:us-east-2:{ACCOUNT}:secret:galaxy/dev/integration-hub/registry/{system_id}/callback-hmac-AbCdEf",
+    )
+    payload["operations"] = [operation]
+    return payload
+
+
+def test_query_params_declaration_round_trips(provider: FakeDSQL) -> None:
+    """Spec: "Operations without query parameters are unchanged" (the other
+    side): a valid ``queryParams`` declaration is accepted and round-trips."""
+    resource = registry.create_system(_query_create(), actor="engineer-1")
+    assert resource["operations"][0]["queryParams"] == _LIST_QUERY_PARAMS
+    # A dotted name (a live system's attribute-filter name) stays expressible.
+    dotted = _query_create(
+        query_params={"productSpecification.id": "specificationId"},
+        system_id="inventory-system-2",
+    )
+    resource = registry.create_system(dotted, actor="engineer-1")
+    assert resource["operations"][0]["queryParams"] == {
+        "productSpecification.id": "specificationId"
+    }
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    ["", 5, None, ["customerId"], {"nested": "x"}],
+)
+def test_query_params_value_must_be_a_non_empty_field_name(
+    provider: FakeDSQL, bad_value: Any
+) -> None:
+    """Spec: "An invalid query-parameter declaration is rejected at save
+    time" — a ``queryParams`` value that is not a non-empty payload field name
+    → 400 naming the offending operation; no entry created or changed."""
+    payload = _query_create(query_params={"customerId": bad_value})
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "listProductInventory" in (excinfo.value.message or "")
+    assert "queryParams" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    ["", "cust id", "a" * 65, "name=evil", "name&x", "na/me", "n#ame"],
+)
+def test_query_params_name_charset_is_bounded(
+    provider: FakeDSQL, bad_name: str
+) -> None:
+    """SR-TM-2 save-time hardening: a ``queryParams`` **name** that does not
+    match ``^[A-Za-z0-9._-]{1,64}$`` (names enter the URL raw) → 400 naming
+    the offending operation; no entry created or changed."""
+    payload = _query_create(query_params={bad_name: "customerId"})
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "listProductInventory" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_query_params_on_queue_transport_is_rejected(provider: FakeDSQL) -> None:
+    """A queue-transport operation may not declare ``queryParams`` → 400
+    naming the offending operation; no entry created."""
+    payload = _query_create()
+    payload["operations"] = [
+        {
+            "name": "queueOp",
+            "transport": "queue",
+            "completion": "callback",
+            "externalRefPath": "$.messageId",
+            "queryParams": {"customerId": "customerId"},
+        }
+    ]
+    payload["queue"] = {
+        "type": "sqs",
+        "destination": f"arn:aws:sqs:us-east-2:{ACCOUNT}:galaxy-test-queue",
+    }
+    with pytest.raises(TmfApiError) as excinfo:
+        registry.create_system(payload, actor="engineer-1")
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert "queueOp" in (excinfo.value.message or "")
+    rows, _ = registry.list_systems()
+    assert rows == []
+
+
+def test_operation_without_query_params_is_unchanged(provider: FakeDSQL) -> None:
+    """Spec: "Operations without query parameters are unchanged" — an entry
+    whose operation declares no ``queryParams`` is created exactly as before
+    (backward compatible)."""
+    resource = registry.create_system(
+        _query_create(query_params=None), actor="engineer-1"
+    )
+    assert "queryParams" not in resource["operations"][0]

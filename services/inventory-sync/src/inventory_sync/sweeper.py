@@ -50,7 +50,7 @@ from galaxy_common.observability import (
     use_correlation,
 )
 
-from inventory_sync import callback, config, deps, dispatch, repository
+from inventory_sync import adoption, callback, config, deps, dispatch, repository
 from inventory_sync.hub_adapter import APPLY_OPERATION
 
 __all__ = ["handler"]
@@ -120,7 +120,9 @@ def _process_one(update: dict[str, Any], correlation_id: str) -> str:
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Scheduled entry point: scan the due page; reconcile each instruction
     in its own guarded transaction (a failure on one does not block the
-    others)."""
+    others). Then the **adoption scans** (add-installed-base-read-and-adopt —
+    the same handler, second scan; no second scheduled Lambda, one EventBridge
+    Scheduler rule): the due-entry scan and the rollup scan."""
     now = datetime.now(UTC)
 
     def work(conn: Executor) -> list[dict[str, Any]]:
@@ -153,4 +155,169 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                         "error_type": type(exc).__name__,
                     },
                 )
-    return {"processed": processed, "due": len(due)}
+
+    adoption_processed = _process_adoption_scans(now)
+    return {
+        "processed": processed,
+        "due": len(due),
+        "adoptionProcessed": adoption_processed,
+    }
+
+
+# --------------------------------------------------------------------------
+# The adoption scans (add-installed-base-read-and-adopt — design › Adoption
+# lifecycle: the delivered sweeper Lambda, second scan)
+# --------------------------------------------------------------------------
+
+
+def _process_one_entry(entry: dict[str, Any], correlation_id: str) -> str:
+    """Reconcile one due adoption entry; return the outcome label for the
+    log. Each entry is an independent guarded transaction (the callers'
+    per-entry functions); one failure never blocks the others."""
+    policy = config.retry_config()
+    state = str(entry["state"])
+    attempts = int(entry["attempts"])
+
+    if state == "dispatched":
+        # 1. Poll first (the polling fallback): a late confirmation is
+        #    retrievable without a callback.
+        external_ref = entry.get("external_ref")
+        if external_ref:
+            poll = deps.get_hub_seam().poll_status(
+                system_id=str(entry["assigned_system_id"]),
+                operation=APPLY_OPERATION,
+                external_ref=str(external_ref),
+                correlation_id=correlation_id,
+            )
+            if poll.status == "confirmed":
+                confirmation_id = str(
+                    (poll.data or {}).get("confirmationId") or external_ref
+                )
+                outcome = adoption.apply_adoption_confirmation(
+                    entry,
+                    confirmation_id=confirmation_id,
+                    guard_state="dispatched",
+                    correlation_id=correlation_id,
+                )
+                return (
+                    "poll-confirmed" if outcome.applied else "poll-confirmed-duplicate"
+                )
+        # 2. Re-dispatch with the same key while attempts remain.
+        if attempts < policy.max_attempts:
+            result = adoption.dispatch_adoption_entry(
+                entry, correlation_id=correlation_id
+            )
+            return f"redispatch->{adoption.apply_entry_dispatch_result(entry, result, correlation_id=correlation_id)}"
+        # 3. Policy exhausted: failed + fallout + rollup.
+        adoption.mark_adoption_entry_failed_path(
+            entry,
+            last_error="Retry policy exhausted: the source of truth did not confirm within the configured policy",
+            correlation_id=correlation_id,
+        )
+        return "exhausted->failed"
+
+    # state == "pending": the dispatch never established (the inline loop ran
+    # out of budget, or the dispatch never established).
+    if attempts < policy.max_attempts:
+        result = adoption.dispatch_adoption_entry(entry, correlation_id=correlation_id)
+        return f"dispatch->{adoption.apply_entry_dispatch_result(entry, result, correlation_id=correlation_id)}"
+    adoption.mark_adoption_entry_failed_path(
+        entry,
+        last_error="Retry policy exhausted: the dispatch never established",
+        correlation_id=correlation_id,
+    )
+    return "exhausted->failed"
+
+
+def _process_adoption_scans(now: datetime) -> int:
+    """The due-entry scan + the rollup scan; returns how many entries were
+    processed. A failure on one entry/batch never blocks the others (the
+    delivered posture)."""
+
+    def due_work(conn: Executor) -> list[dict[str, Any]]:
+        return repository.list_due_adoption_entries(conn, now=now, batch=SWEEPER_BATCH)
+
+    due = db.transaction(due_work, provider=deps.get_provider())
+    processed = 0
+    for entry in due:
+        correlation_id = new_correlation_id()
+        with use_correlation(correlation_id):
+            try:
+                # The batch-state filter: only ``inProgress`` batches are
+                # reconciled (a cancelled/rolled-up batch is skipped — the
+                # due scan is entry-keyed; the batch check is per entry).
+                batch_id = str(entry["batch_id"])
+
+                def load_batch(conn: Executor, batch_id: str = batch_id) -> Any:
+                    return repository.load_adoption_batch(conn, batch_id)
+
+                batch = db.transaction(load_batch, provider=deps.get_provider())
+                if batch is None or batch["state"] != "inProgress":
+                    continue
+                outcome = _process_one_entry(entry, correlation_id)
+                processed += 1
+                _logger.info(
+                    "sweeper reconciled an adoption entry",
+                    extra={
+                        "adoption_entry_id": entry["id"],
+                        "batch_id": entry["batch_id"],
+                        "state": entry["state"],
+                        "outcome": outcome,
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001 — one entry's failure
+                # never blocks the others; the next run re-scans.
+                _logger.warning(
+                    "sweeper failed to reconcile an adoption entry (retried next run)",
+                    extra={
+                        "adoption_entry_id": entry["id"],
+                        "state": entry["state"],
+                        "error_type": type(exc).__name__,
+                    },
+                )
+
+    # The rollup scan: inProgress batches whose entries are all resolved get
+    # the guarded rollup + event (covers the case where the last entry
+    # resolved inside a transaction that did not re-roll up).
+    def batches_work(conn: Executor) -> list[dict[str, Any]]:
+        return repository.list_in_progress_adoption_batches(conn, batch=SWEEPER_BATCH)
+
+    batches = db.transaction(batches_work, provider=deps.get_provider())
+    for batch in batches:
+        correlation_id = new_correlation_id()
+        with use_correlation(correlation_id):
+            try:
+                scan_batch_id = str(batch["id"])
+
+                def load_entries(
+                    conn: Executor, batch_id: str = scan_batch_id
+                ) -> list[dict[str, Any]]:
+                    return repository.list_adoption_entries_for_batch(conn, batch_id)
+
+                entries = db.transaction(load_entries, provider=deps.get_provider())
+                unresolved = [
+                    entry
+                    for entry in entries
+                    if entry["state"] in ("pending", "dispatched")
+                ]
+                if unresolved:
+                    continue
+                rolled = adoption.rollup_adoption_batch_state(
+                    str(batch["id"]), correlation_id=correlation_id
+                )
+                if rolled:
+                    processed += 1
+                    _logger.info(
+                        "sweeper rolled up an adoption batch",
+                        extra={"batch_id": batch["id"]},
+                    )
+            except Exception as exc:  # noqa: BLE001 — one batch's failure
+                # never blocks the others.
+                _logger.warning(
+                    "sweeper failed to roll up an adoption batch (retried next run)",
+                    extra={
+                        "batch_id": batch["id"],
+                        "error_type": type(exc).__name__,
+                    },
+                )
+    return processed

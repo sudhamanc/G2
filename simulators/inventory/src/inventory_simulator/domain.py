@@ -28,7 +28,12 @@ __all__ = [
     "ScenarioInfo",
     "apply_scenario_body",
     "derive_rng",
+    "deterministic_adoption_item_id",
     "deterministic_item_id",
+    "deterministic_seed_item_id",
+    "is_adoption_body",
+    "parse_adoption_body",
+    "parse_adoption_entry_index",
     "parse_product_body",
     "parse_resource_body",
     "parse_service_body",
@@ -232,3 +237,129 @@ def apply_scenario_body(inventory_type: str, body: dict[str, Any]) -> ParsedUpda
     if inventory_type == "service":
         return parse_service_body(body)
     return parse_resource_body(body)
+
+
+# --------------------------------------------------------------------------
+# Adoption creates (add-installed-base-read-and-adopt — design › Simulator
+# read surface): the apply surface accepts adoption creates keyed on the
+# batch-reference tuple ``(seed, inventoryType, batchRef, entryIndex,
+# siteId)`` — the adoption body carries no order item reference; the batch
+# reference rides the ``galaxyAdoptionBatchId`` characteristic and the entry
+# index is parsed from the per-entry idempotency key ``<batchId>#e<index>``.
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ParsedAdoption:
+    """What the apply path extracted from one inbound adoption create."""
+
+    batch_ref: str
+    entry_index: int
+    customer_id: str
+    site_id: str
+
+
+def deterministic_adoption_item_id(
+    *,
+    seed: str,
+    inventory_type: str,
+    batch_ref: str,
+    entry_index: int,
+    site_id: str,
+) -> str:
+    """``inv-<sha256(seed|inventoryType|batchRef|entryIndex|siteId)[:12]>`` —
+    the adoption keying tuple (design › Simulator read surface: the id
+    derivation accepts the batch reference + entry index as the keying tuple
+    for adoption creates)."""
+    digest = hashlib.sha256(
+        f"{seed}|{inventory_type}|{batch_ref}|{entry_index}|{site_id}".encode()
+    ).hexdigest()
+    return f"inv-{digest[:12]}"
+
+
+def _characteristic_value(characteristics: Any, name: str) -> str:
+    """One named characteristic's value (the Galaxy convention)."""
+    if not isinstance(characteristics, list):
+        return ""
+    for characteristic in characteristics:
+        if isinstance(characteristic, dict) and characteristic.get("name") == name:
+            value = characteristic.get("value")
+            return str(value) if value is not None else ""
+    return ""
+
+
+def parse_adoption_entry_index(idempotency_key: str, batch_ref: str) -> int:
+    """The entry index from the per-entry idempotency key
+    ``<batchId>#e<index>``; absent/malformed → 0 (the key still applies the
+    entry exactly once — the idempotency record is keyed on the raw key)."""
+    prefix = f"{batch_ref}#e"
+    if idempotency_key.startswith(prefix):
+        try:
+            return int(idempotency_key[len(prefix) :])
+        except ValueError:
+            return 0
+    return 0
+
+
+def parse_adoption_body(
+    inventory_type: str, body: dict[str, Any], *, idempotency_key: str
+) -> ParsedAdoption | None:
+    """Parse one inbound adoption create, or ``None`` when the body is **not**
+    an adoption create (no ``galaxyAdoptionBatchId`` characteristic).
+
+    The customer is extracted from the ``galaxyCustomerId`` characteristic
+    (stamped at dispatch by inventory-sync) into the held item's customer
+    index (the read filter); the batch reference rides the held item."""
+    char_key = {
+        "product": "productCharacteristic",
+        "service": "serviceCharacteristic",
+        "resource": "resourceCharacteristic",
+    }[inventory_type]
+    batch_ref = _characteristic_value(body.get(char_key), "galaxyAdoptionBatchId")
+    if not batch_ref:
+        return None
+    customer_id = _characteristic_value(body.get(char_key), "galaxyCustomerId")
+    entry_index = parse_adoption_entry_index(idempotency_key, batch_ref)
+    place = body.get("place")
+    if isinstance(place, list) and place and isinstance(place[0], dict):
+        site_id = str(place[0].get("id", ""))
+    elif isinstance(place, dict):
+        site_id = str(place.get("id", ""))
+    else:
+        site_id = ""
+    return ParsedAdoption(
+        batch_ref=batch_ref,
+        entry_index=entry_index,
+        customer_id=customer_id,
+        site_id=site_id,
+    )
+
+
+def deterministic_seed_item_id(
+    *,
+    seed: str,
+    inventory_type: str,
+    customer_id: str,
+    site_id: str,
+    position: int,
+) -> str:
+    """The deterministic id for a **seeded** entry without an explicit id —
+    derived from ``(seed, inventoryType, customerId, siteId, position)``
+    (contract › SimulatorSeedRequest), so the same seed request replays the
+    same estate."""
+    digest = hashlib.sha256(
+        f"{seed}|{inventory_type}|{customer_id}|{site_id}|{position}".encode()
+    ).hexdigest()
+    return f"inv-{digest[:12]}"
+
+
+def is_adoption_body(inventory_type: str, body: dict[str, Any]) -> bool:
+    """True when the inbound body carries the ``galaxyAdoptionBatchId``
+    characteristic (an adoption create — the apply surface's keying tuple is
+    the batch reference, not an order item)."""
+    char_key = {
+        "product": "productCharacteristic",
+        "service": "serviceCharacteristic",
+        "resource": "resourceCharacteristic",
+    }[inventory_type]
+    return bool(_characteristic_value(body.get(char_key), "galaxyAdoptionBatchId"))

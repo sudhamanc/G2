@@ -722,3 +722,237 @@ def test_target_http_status_is_logged_distinctly_on_failure(
     assert getattr(record, "errorCode", None) == ErrorCode.TARGET_4XX.value
     # The target's response body never reaches the log.
     assert "secret-credential-detail" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# ADR-0025 — invoke query-parameter substitution (task 1.1)
+# ---------------------------------------------------------------------------
+
+#: The filtered collection-read operation the registry entry declares (design ›
+#: Integration): ``GET /tmf-api/productInventory/v4/product`` with the
+#: ``queryParams`` mapping (the simulator-era names).
+_LIST_PRODUCT_OP: dict[str, Any] = {
+    "name": "listProductInventory",
+    "method": "GET",
+    "path": "/tmf-api/productInventory/v4/product",
+    "completion": "sync",
+    "queryParams": {
+        "customerId": "customerId",
+        "siteId": "siteId",
+        "specificationId": "specificationId",
+        "state": "state",
+        "offset": "offset",
+        "limit": "limit",
+    },
+}
+
+
+def _list_request(payload: dict[str, Any]) -> invoke.InvokeRequestModel:
+    return _invoke_request(operation="listProductInventory", payload=payload)
+
+
+def test_filtered_collection_read_appends_every_present_field(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "A filtered collection read is invoked with payload fields
+    appended as query parameters" — all five present fields ride the query,
+    **including ``offset=0``** (the falsy-zero pin, SR-TM-2 carry-forward)."""
+    seed_system(
+        db,
+        base_url="https://inventory-sim.test",
+        operations=[dict(_LIST_PRODUCT_OP)],
+    )
+    fake = FakeHttpClient(body=[])
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    result = invoke.run_invoke(
+        request=_list_request(
+            {
+                "customerId": "cust-1",
+                "siteId": "site-1",
+                "state": "active",
+                "offset": 0,  # the falsy-zero pin: present, appended
+                "limit": 10,
+            }
+        ),
+        caller=CALLER,
+    )
+    assert result.status == "completed"
+    url = fake.requests[0]["url"]
+    assert url.startswith(
+        "https://inventory-sim.test/tmf-api/productInventory/v4/product?"
+    )
+    query = url.split("?", 1)[1]
+    pairs = dict(part.split("=", 1) for part in query.split("&"))
+    assert pairs == {
+        "customerId": "cust-1",
+        "siteId": "site-1",
+        "state": "active",
+        "offset": "0",  # offset=0 IS appended — the falsy-zero trap
+        "limit": "10",
+    }
+
+
+def test_absent_filter_fields_omit_their_query_parameter(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "An absent filter field omits its query parameter" — missing,
+    ``null`` and empty-string fields are all omitted; one operation serves
+    filtered, partially filtered and unfiltered reads."""
+    seed_system(
+        db,
+        base_url="https://inventory-sim.test",
+        operations=[dict(_LIST_PRODUCT_OP)],
+    )
+    fake = FakeHttpClient(body=[])
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    # Partially filtered: siteId present; customerId missing; state null;
+    # specificationId empty string.
+    invoke.run_invoke(
+        request=_list_request(
+            {
+                "siteId": "site-1",
+                "customerId": None,
+                "specificationId": "",
+                "offset": 0,
+                "limit": 50,
+            }
+        ),
+        caller=CALLER,
+    )
+    query = fake.requests[0]["url"].split("?", 1)[1]
+    pairs = dict(part.split("=", 1) for part in query.split("&"))
+    assert pairs == {"siteId": "site-1", "offset": "0", "limit": "50"}
+    assert "customerId" not in query
+    assert "specificationId" not in query
+    assert "state" not in query
+
+
+def test_query_values_are_url_encoded_and_cannot_inject(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Query parameter values are URL-encoded" — ``cust 1&x=2`` rides
+    as ``customerId=cust%201%26x%3D2`` with **no injected parameter**."""
+    seed_system(
+        db,
+        base_url="https://inventory-sim.test",
+        operations=[dict(_LIST_PRODUCT_OP)],
+    )
+    fake = FakeHttpClient(body=[])
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(
+        request=_list_request({"customerId": "cust 1&x=2", "offset": 0, "limit": 10}),
+        caller=CALLER,
+    )
+    url = fake.requests[0]["url"]
+    assert "customerId=cust%201%26x%3D2" in url
+    # No injected parameter: the query carries exactly the declared params.
+    query = url.split("?", 1)[1]
+    names = [part.split("=", 1)[0] for part in query.split("&")]
+    assert names == sorted(names)  # deterministic order
+    assert set(names) == {"customerId", "limit", "offset"}
+    assert "x" not in names
+
+
+def test_unfiltered_read_carries_only_paging(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unfiltered read (no filter fields in the payload) still carries
+    ``offset``/``limit`` (always present in the invoke payload, design ›
+    Integration) and nothing else."""
+    seed_system(
+        db,
+        base_url="https://inventory-sim.test",
+        operations=[dict(_LIST_PRODUCT_OP)],
+    )
+    fake = FakeHttpClient(body=[])
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(request=_list_request({"offset": 0, "limit": 50}), caller=CALLER)
+    query = fake.requests[0]["url"].split("?", 1)[1]
+    assert dict(part.split("=", 1) for part in query.split("&")) == {
+        "offset": "0",
+        "limit": "50",
+    }
+
+
+def test_ssrf_guard_validates_the_fully_built_query_url(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "The SSRF guard validates the fully-built URL" — the guard runs
+    on the URL **including** the query string; a call to a non-registered host
+    is impossible regardless of the query parameters (host pinning unchanged).
+    """
+    seed_system(
+        db,
+        base_url="https://inventory-sim.test",
+        operations=[dict(_LIST_PRODUCT_OP)],
+    )
+    fake = FakeHttpClient(body=[])
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    # A hostile value cannot move the host: it stays an encoded query value.
+    invoke.run_invoke(
+        request=_list_request(
+            {"customerId": "//evil.example.com/x", "offset": 0, "limit": 10}
+        ),
+        caller=CALLER,
+    )
+    url = fake.requests[0]["url"]
+    assert url.startswith("https://inventory-sim.test/")
+    assert "://evil.example.com" not in url
+    assert "customerId=%2F%2Fevil.example.com%2Fx" in url
+
+
+def test_operation_without_query_params_is_unchanged(
+    db: FakeDSQL, hub_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec: "Operations without query parameters are unchanged" — the target
+    URL is the base endpoint + the operation path verbatim (no ``?``), even
+    when the payload carries fields that would have been query values."""
+    seed_system(
+        db,
+        operations=[
+            {
+                "name": "getStatus",
+                "method": "GET",
+                "path": "/status",
+                "completion": "sync",
+            }
+        ],
+    )
+    fake = FakeHttpClient(body={"state": "active"})
+    monkeypatch.setattr(transports, "RestTransport", lambda **kw: _FixedTransport(fake))
+    invoke.run_invoke(
+        request=_invoke_request(
+            operation="getStatus", payload={"customerId": "cust-1", "offset": 0}
+        ),
+        caller=CALLER,
+    )
+    assert fake.requests[0]["url"] == "https://cosmos-sim.test/status"
+    assert "?" not in fake.requests[0]["url"]
+
+
+def test_build_query_string_pure_semantics() -> None:
+    """The pure substitution helper: falsy-zero present, bools/non-scalars
+    omitted, deterministic (sorted) order."""
+    declared = {"offset": "offset", "limit": "limit", "state": "state"}
+    # Integer zero is present; float zero is present; empty string omitted.
+    assert (
+        invoke._build_query_string(
+            query_params=declared, payload={"offset": 0, "limit": 0.0, "state": ""}
+        )
+        == "?limit=0.0&offset=0"
+    )
+    # Booleans and non-scalars are omitted (not a pinned query-value class).
+    assert (
+        invoke._build_query_string(
+            query_params={"state": "state", "limit": "limit"},
+            payload={"state": True, "limit": ["a"]},
+        )
+        == ""
+    )
+    # A malformed declaration (non-string field) is omitted defensively.
+    assert (
+        invoke._build_query_string(
+            query_params={"state": 5}, payload={"state": "active"}
+        )
+        == ""
+    )

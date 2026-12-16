@@ -295,6 +295,14 @@ def _retired_version(catalog: Any, version_id: str = RETIRED_VERSION_ID) -> None
 def _retired_body(*, action: str = "delete", **overrides: Any) -> dict[str, Any]:
     body = _create_body(spec_id=RETIRED_VERSION_ID, **overrides)
     body["productOrderItem"][0]["action"] = action
+    # Lifecycle items (modify/delete) carry the installed-base reference
+    # (add-installed-base-read-and-adopt — required on every lifecycle item;
+    # the ``installed_base`` fixture scripts the entry's state).
+    if action in ("modify", "delete"):
+        body["productOrderItem"][0]["installedBaseReference"] = {
+            "id": "ib-1",
+            "inventoryType": "service",
+        }
     return body
 
 
@@ -305,6 +313,7 @@ def test_delete_item_citing_retired_version_is_accepted(
     catalog: Any,
     publisher: Any,
     moto_table: Any,
+    installed_base: Any,
 ) -> None:
     """PO-4: a disconnect (``delete``) citing a retired version is accepted —
     201 ``acknowledged``, a ``product_spec_usage`` row and exactly one
@@ -330,7 +339,13 @@ def test_delete_item_citing_retired_version_is_accepted(
 
 
 def test_modify_item_citing_retired_version_is_accepted_and_retrievable(
-    as_caller: Any, dsql: Any, vp: Any, catalog: Any, publisher: Any, moto_table: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+    installed_base: Any,
 ) -> None:
     """PO-5: a change (``modify``) citing a retired version is accepted — 201
     and the retired reference is retrievable from the accepted order."""
@@ -461,6 +476,7 @@ def test_revision_modify_onto_retired_version_is_accepted(
     catalog: Any,
     publisher: Any,
     moto_table: Any,
+    installed_base: Any,
 ) -> None:
     """PO-10: a revision whose ``modify`` item cites a retired version is
     accepted — 201, references the original order, the original is unchanged

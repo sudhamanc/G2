@@ -356,6 +356,22 @@ def _callback_core(request: TmfRequest) -> TmfResponse:
         provider=deps.get_provider(),
     )
     if update is None:
+        # The adoption branch (design › Adoption lifecycle): the external ref
+        # is looked up **first** in inventory_update, **then** in
+        # adoption_entry (state ``dispatched``).
+        entry = db.transaction(
+            lambda conn: repository.load_adoption_entry_by_external_ref(
+                conn, external_ref
+            ),
+            provider=deps.get_provider(),
+        )
+        if entry is not None:
+            return _adoption_callback_result(
+                entry,
+                confirmation_id=confirmation_id,
+                result=result,
+                correlation_id=correlation_id,
+            )
         # Unknown external reference: rejected and logged (404).
         _logger.warning(
             "callback externalRef matches no instruction",
@@ -409,3 +425,60 @@ callback_handler = tmf_handler(
     handler_name="inventorySync.callback",
     exempt=True,
 )
+
+
+def _adoption_callback_result(
+    entry: dict[str, Any],
+    *,
+    confirmation_id: str,
+    result: dict[str, Any],
+    correlation_id: str,
+) -> TmfResponse:
+    """The adoption branch of the callback receiver (design › Adoption
+    lifecycle): the external ref matched a dispatched adoption entry.
+
+    A confirmed result runs the shared guarded confirmation (confirmation-id
+    idempotency — a redelivery is a no-op); a confirmation landing on a
+    **cancelled** batch takes the divergence record (log + metric + fallout
+    item — never applied, never dropped). A failed result is classified like
+    an invoke failure: retryable → the sweeper retries; permanent → guarded
+    ``failed`` + fallout + rollup."""
+    from inventory_sync import adoption
+
+    entry_id = str(entry["id"])
+    if str(result["status"]) == "confirmed":
+        outcome = adoption.apply_adoption_confirmation(
+            entry,
+            confirmation_id=confirmation_id,
+            guard_state="dispatched",
+            correlation_id=correlation_id,
+        )
+        if outcome.divergence:
+            return TmfResponse(200, {"applied": False, "adoptionEntryId": entry_id})
+        if outcome.conflict:
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message="Confirmation conflicts with the adoption entry's current state",
+            )
+        return TmfResponse(
+            200, {"applied": outcome.applied, "adoptionEntryId": entry_id}
+        )
+
+    # A failed result: classified like an invoke failure (design §3.5).
+    error = result.get("error") if isinstance(result.get("error"), dict) else None
+    error_dict: dict[str, Any] = dict(error) if error else {}
+    if "status" not in error_dict and isinstance(error_dict.get("code"), str):
+        error_dict["status"] = error_dict["code"]
+    if domain.classify_error(error_dict or None):
+        # Retryable: the entry stays `dispatched` for the sweeper's retry.
+        _logger.info(
+            "adoption callback reported a retryable failure; the sweeper will retry",
+            extra={"adoption_entry_id": entry_id},
+        )
+        return TmfResponse(200, {"applied": False, "adoptionEntryId": entry_id})
+    last_error = str(error_dict.get("message") or "Source of truth reported failure")
+    adoption.mark_adoption_entry_failed_path(
+        entry, last_error=last_error, correlation_id=correlation_id
+    )
+    return TmfResponse(200, {"applied": False, "adoptionEntryId": entry_id})

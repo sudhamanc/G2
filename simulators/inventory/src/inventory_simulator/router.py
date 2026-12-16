@@ -39,6 +39,7 @@ from galaxy_common.observability import (
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from inventory_simulator import apply, callback, deps, domain, url_guard
+from inventory_simulator.apply import TIMEOUT_SCENARIO_SLEEP_S
 from inventory_simulator.config import auth_config
 from inventory_simulator.store import InventorySimulatorStore
 
@@ -330,6 +331,191 @@ def _path_id(request: TmfRequest, inventory_type: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Installed-base read surface (add-installed-base-read-and-adopt — design ›
+# Simulator read surface): GET on the three inventory collections, filterable
+# by customer/site/specification/state with paging + totals; side-effect-free
+# and idempotent; the scenario governs read behavior.
+# ---------------------------------------------------------------------------
+
+
+def _bounded_filter(request: TmfRequest, name: str) -> str | None:
+    """A read filter value, bounded (the platform pins ``maxLength: 256`` on
+    its own filter params — the simulator bounds defensively; TM-17: the value
+    is matched in code and never enters the DynamoDB key/index construction).
+    """
+    raw = request.query.get(name)
+    if raw is None:
+        return None
+    if len(raw) > 256:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"'{name}' must be at most 256 characters",
+        )
+    return raw
+
+
+def _list_inventory_core(inventory_type: str) -> Callable[[TmfRequest], TmfResponse]:
+    def core(request: TmfRequest) -> TmfResponse:
+        _require_api_key(request)
+        store = deps.get_store()
+        config = _load_config(store)
+        scenario = str(config.get("scenario", "happy-path"))
+        # The scenario governs read behavior (the contract › info):
+        # ``reject`` answers a TMF-shaped 409 (nothing returned); ``timeout``
+        # does not respond within the read timeout; ``happy-path`` and
+        # ``late-confirm`` serve the held items.
+        if scenario == "reject":
+            raise TmfApiError(
+                TmfErrorKind.STATE_CONFLICT,
+                reason="StateConflict",
+                message="Read rejected: the inventory system is in the reject scenario",
+            )
+        if scenario == "timeout":
+            # The read does not respond within the platform's read timeout
+            # (the platform's 503 path); the read itself is side-effect-free.
+            time.sleep(TIMEOUT_SCENARIO_SLEEP_S)
+        offset, limit = _paging(request)
+        items, total = store.read_items(
+            inventory_type,
+            customer_id=_bounded_filter(request, "customerId"),
+            site_id=_bounded_filter(request, "siteId"),
+            specification_id=_bounded_filter(request, "specificationId"),
+            state=_bounded_filter(request, "state"),
+            offset=offset,
+            limit=limit,
+        )
+        return TmfResponse(
+            200,
+            items,
+            headers={
+                "X-Total-Count": str(total),
+                "X-Result-Count": str(len(items)),
+            },
+        )
+
+    return core
+
+
+# ---------------------------------------------------------------------------
+# Seeding (add-installed-base-read-and-adopt — task 6.2): pre-existing entries
+# join the held state (the migration demo / contract-test mechanism);
+# merge-by-id; absent id → a deterministic id from
+# (seed, inventoryType, customerId, siteId, position); cleared by a reset.
+# ---------------------------------------------------------------------------
+
+_SEED_MUTABLE_KEYS = frozenset({"entries"})
+_SEED_ENTRY_KEYS = frozenset({"inventoryType", "customerId", "siteId", "id", "item"})
+_SEED_MAX_ENTRIES = 500
+
+
+def _seed_core(request: TmfRequest) -> TmfResponse:
+    _require_admin()
+    body = _body(request)
+    for key in body:
+        if key not in _SEED_MUTABLE_KEYS:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"'{key}' is not a seedable field",
+            )
+    entries = body.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="entries must be a non-empty list (1-500 per request)",
+        )
+    if len(entries) > _SEED_MAX_ENTRIES:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"entries exceeds the ceiling of {_SEED_MAX_ENTRIES} per request",
+        )
+    store = deps.get_store()
+    config = _load_config(store)
+    seed = str(config.get("seed", "demo-seed-1"))
+    seeded = 0
+    for position, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"entries[{position}] must be an object",
+            )
+        for key in entry:
+            if key not in _SEED_ENTRY_KEYS:
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InvalidInput",
+                    message=f"entries[{position}].'{key}' is not a seedable field",
+                )
+        inventory_type = entry.get("inventoryType")
+        customer_id = entry.get("customerId")
+        item = entry.get("item")
+        if inventory_type not in ("product", "service", "resource"):
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"entries[{position}].inventoryType must be product|service|resource",
+            )
+        if not isinstance(customer_id, str) or not customer_id:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"entries[{position}].customerId is required",
+            )
+        if not isinstance(item, dict):
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"entries[{position}].item must be the TMF body the entry holds",
+            )
+        site_id = entry.get("siteId")
+        if site_id is not None and (not isinstance(site_id, str) or not site_id):
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"entries[{position}].siteId must be a non-empty string or null",
+            )
+        item_id = entry.get("id")
+        if item_id is not None and (not isinstance(item_id, str) or not item_id):
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message=f"entries[{position}].id must be a non-empty string or null",
+            )
+        if not item_id:
+            # Absent id → a deterministic id from
+            # (seed, inventoryType, customerId, siteId, position).
+            item_id = domain.deterministic_seed_item_id(
+                seed=seed,
+                inventory_type=inventory_type,
+                customer_id=customer_id,
+                site_id=site_id or "",
+                position=position,
+            )
+        now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        base_path = _TMF_PATHS[inventory_type]
+        held = dict(item)
+        held.update(
+            {
+                "id": item_id,
+                "href": f"{base_path}/{item_id}",
+                "inventoryType": inventory_type,
+                "customerId": customer_id,
+                "siteId": site_id,
+                "createdAt": now_iso,
+                "updatedAt": now_iso,
+            }
+        )
+        # Merge-by-id: an entry with an existing id replaces it.
+        store.put_item(inventory_type, held)
+        seeded += 1
+    return TmfResponse(200, {"seeded": seeded})
+
+
+# ---------------------------------------------------------------------------
 # Control API handlers (admin-protected)
 # ---------------------------------------------------------------------------
 
@@ -588,6 +774,7 @@ _Handler = Callable[[TmfRequest], TmfResponse]
 _DATA_HANDLERS: dict[tuple[str, str], _Handler] = {}
 for _type, _base in _TMF_PATHS.items():
     _DATA_HANDLERS[("POST", _base)] = _apply_core(_type)
+    _DATA_HANDLERS[("GET", _base)] = _list_inventory_core(_type)
     _DATA_HANDLERS[("GET", _base + "/{id}")] = _retrieve_core(_type)
     _DATA_HANDLERS[("PATCH", _base + "/{id}")] = _patch_core(_type)
 
@@ -601,6 +788,7 @@ _CONTROL_HANDLERS: dict[tuple[str, str], _Handler] = {
     ("GET", "/_sim/inventory/updates/{id}"): _get_update_core,
     ("GET", "/_sim/inventory/items"): _list_items_core,
     ("POST", "/_sim/inventory/reset"): _reset_core,
+    ("POST", "/_sim/inventory/seed"): _seed_core,
 }
 
 

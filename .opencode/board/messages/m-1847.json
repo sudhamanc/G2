@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-16T07:45:44.387Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design DDL block omits notification.recipient_email — added per design › Integration + contract (NotificationDelivery.recipientEmail)",
+  "body": "Build finding (add-notification-service, task 2.1): the design's Data-model DDL block for 0004_notification.sql does NOT carry a recipient_email column, but design › Integration states plainly 'the delivery record keeps recipient_email for operations diagnosis — internal ops surface', and the contract's NotificationDelivery.recipientEmail says 'Null never occurs on this surface' (the ops delivery list must show the address). Without the column the contract field can never be populated. Resolution taken (the only contract-consistent reading): migration 0004 adds 'recipient_email text' (nullable; set on email-channel rows only, never logged, never announced — the asyncapi AnnouncedNotification still has no email field, structural I-4 unchanged). Please reconcile the design.md DDL block (add the column + a note) so the design and the delivered migration match. No behavior change beyond the contract field being popfillable.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "services/notifications/migrations/0004_notification.sql",
+    "contracts/openapi/notifications.yaml"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1847"
+}

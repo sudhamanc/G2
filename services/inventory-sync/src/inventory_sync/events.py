@@ -40,15 +40,20 @@ from galaxy_common.observability import setup_observability
 from inventory_sync import deps, repository
 
 __all__ = [
+    "ADOPTION_STATE_CHANGE",
     "COMPONENT",
     "INVENTORY_UPDATE_STATE_CHANGE",
     "OUTBOX_TABLE",
     "PRODUCT_STATE_CHANGE",
     "RESOURCE_STATE_CHANGE",
     "SERVICE_STATE_CHANGE",
+    "adoption_confirmation_spec",
+    "adoption_state_change_spec",
     "confirmation_specs",
     "publish_rows",
     "state_change_spec",
+    "write_adoption_confirmation_event",
+    "write_adoption_state_event",
     "write_confirmation_events",
     "write_state_change_event",
 ]
@@ -69,6 +74,10 @@ INVENTORY_UPDATE_STATE_CHANGE = "InventoryUpdateStateChangeEvent"
 PRODUCT_STATE_CHANGE = "ProductStateChangeEvent"
 SERVICE_STATE_CHANGE = "ServiceStateChangeEvent"
 RESOURCE_STATE_CHANGE = "ResourceStateChangeEvent"
+
+#: The adoption-batch event (add-installed-base-read-and-adopt; the
+#: batch-scoped family — no ``orderid`` extension, subject = the batch id).
+ADOPTION_STATE_CHANGE = "InventoryAdoptionStateChangeEvent"
 
 #: The type → event-type mapping (the confirmation transaction's second row).
 _TYPE_STATE_CHANGE_EVENTS: dict[str, str] = {
@@ -284,3 +293,133 @@ def publish_rows(
                 "(consumers dedupe on eventId)",
                 extra={"eventId": row.id, "error_type": type(exc).__name__},
             )
+
+
+# --------------------------------------------------------------------------
+# Adoption events (add-installed-base-read-and-adopt — design D11)
+# --------------------------------------------------------------------------
+#
+# The adoption family is **batch-scoped**: there is no order, so ``orderid``
+# is absent (``EventSpec.order_id = None`` omits the extension — the hub
+# boundary requires it only for event names containing ``Order``, board ruling
+# m-0025) and the subject is the batch id (batch events) or the projection
+# entry id (the per-type confirmation events, per the asyncapi contract).
+
+
+def adoption_state_change_spec(*, batch: dict[str, Any], state: str) -> EventSpec:
+    """``InventoryAdoptionStateChangeEvent`` — every committed batch state
+    transition (accepted, inProgress, completed, partial, failed, cancelled).
+    The body is the batch rollup subset (asyncapi ›
+    InventoryAdoptionStateChangeEventBody)."""
+    body: dict[str, Any] = {
+        "id": batch["id"],
+        "state": state,
+        "entryCount": batch["entry_count"],
+        "adoptedCount": batch["adopted_count"],
+        "rejectedCount": batch["rejected_count"],
+        "failedCount": batch["failed_count"],
+    }
+    if batch.get("dispatched_at"):
+        body["dispatchedAt"] = batch["dispatched_at"]
+    if batch.get("cancelled_at"):
+        body["cancelledAt"] = batch["cancelled_at"]
+    return EventSpec(
+        component=COMPONENT,
+        event_type=ADOPTION_STATE_CHANGE,
+        subject=str(batch["id"]),
+        event={"adoptionBatch": body},
+        order_id=None,
+    )
+
+
+def write_adoption_state_event(
+    conn: Executor,
+    *,
+    batch: dict[str, Any],
+    state: str,
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the ``InventoryAdoptionStateChangeEvent`` row **inside the
+    caller's transaction** — every committed batch transition."""
+    spec = adoption_state_change_spec(batch=batch, state=state)
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def adoption_confirmation_spec(
+    *,
+    entry: dict[str, Any],
+    projection_entry_id: str,
+    confirmed_at: str,
+) -> EventSpec:
+    """The confirmed adopted entry's per-type state-change event — the
+    **adoption variant** (asyncapi › Adopted{Product,Service,Resource}State
+    ChangeEvent): the same wire type name, batch-scoped envelope, the body
+    carries the batch reference (``adoptionBatch.id``) and the confirmation
+    timestamp; product uses ``status``, service/resource ``state``. The
+    envelope ``subject`` is the projection entry id (the asyncapi contract)."""
+    inventory_type = str(entry["inventory_type"])
+    event_type = _TYPE_STATE_CHANGE_EVENTS[inventory_type]
+    external_ref = entry.get("external_ref") or str(entry["id"])
+    site_id = entry.get("site_id")
+    batch_ref = {"id": str(entry["batch_id"])}
+
+    if inventory_type == "product":
+        body: dict[str, Any] = {
+            "id": external_ref,
+            "status": "active",
+            "adoptionBatch": batch_ref,
+            "confirmedAt": confirmed_at,
+        }
+        if site_id:
+            body["place"] = [{"id": site_id, "role": "install"}]
+        resource_name = "product"
+    elif inventory_type == "service":
+        body = {
+            "id": external_ref,
+            "state": "active",
+            "adoptionBatch": batch_ref,
+            "confirmedAt": confirmed_at,
+        }
+        if site_id:
+            body["place"] = [{"id": site_id, "role": "install"}]
+        resource_name = "service"
+    else:
+        body = {
+            "id": external_ref,
+            "state": "active",
+            "adoptionBatch": batch_ref,
+            "confirmedAt": confirmed_at,
+        }
+        if site_id:
+            body["place"] = {"id": site_id, "role": "install"}
+        resource_name = "resource"
+    return EventSpec(
+        component=COMPONENT,
+        event_type=event_type,
+        subject=projection_entry_id,
+        event={resource_name: body},
+        order_id=None,
+    )
+
+
+def write_adoption_confirmation_event(
+    conn: Executor,
+    *,
+    entry: dict[str, Any],
+    projection_entry_id: str,
+    confirmed_at: str,
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the confirmed adopted entry's per-type state-change row
+    **inside the caller's confirmation transaction** (exactly one per
+    committed adoption confirmation)."""
+    spec = adoption_confirmation_spec(
+        entry=entry,
+        projection_entry_id=projection_entry_id,
+        confirmed_at=confirmed_at,
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )

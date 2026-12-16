@@ -42,6 +42,7 @@ __all__ = [
     "TIMEOUT_SCENARIO_SLEEP_S",
     "ApplyOutcome",
     "apply_update",
+    "build_adoption_item",
     "build_item",
 ]
 
@@ -223,7 +224,27 @@ def apply_update(
             body=stored_body if isinstance(stored_body, dict) else {},
         )
 
-    # Parse the body (action + order item reference + site).
+    # Parse the body (action + order item reference + site) — or detect an
+    # **adoption create** (the batch-reference keying tuple; the adoption body
+    # carries no order item reference — design › Simulator read surface).
+    adoption = domain.parse_adoption_body(
+        inventory_type, body, idempotency_key=idempotency_key
+    )
+    if adoption is not None:
+        return _apply_adoption_create(
+            inventory_type,
+            body,
+            adoption=adoption,
+            idempotency_key=idempotency_key,
+            correlation_id=correlation_id,
+            seed=seed,
+            scenario=scenario,
+            callback_delay_ms=callback_delay_ms,
+            completion_mode=completion_mode,
+            callback_url=callback_url,
+            sleep=sleep,
+            callback_sender=callback_sender,
+        )
     try:
         parsed = domain.apply_scenario_body(inventory_type, body)
     except ValueError as exc:
@@ -420,6 +441,256 @@ def apply_update(
         update_id=update_id,
         inventory_type=inventory_type,
         parsed=parsed,
+        idempotency_key=idempotency_key,
+        state="applied",
+        scenario=scenario,
+        body=body,
+        response_status=201,
+        response=item,
+        now_iso=now_iso,
+        confirmed_at=now_iso,
+    )
+    store.put_idempotency_record(idempotency_key, status=201, body=item)
+    return ApplyOutcome(status=201, body=item)
+
+
+# --------------------------------------------------------------------------
+# Adoption creates (add-installed-base-read-and-adopt — design › Simulator
+# read surface): the apply surface accepts adoption creates keyed on the
+# batch-reference tuple ``(seed, inventoryType, batchRef, entryIndex,
+# siteId)``; ``galaxyCustomerId`` is extracted from the characteristics into
+# the held item's customer index (the read filter); the same idempotency
+# semantics hold (a duplicate per-entry key applies nothing, returns the
+# original result); a failed/rejected entry is never held as adopted.
+# --------------------------------------------------------------------------
+
+
+def build_adoption_item(
+    inventory_type: str,
+    *,
+    item_id: str,
+    adoption: domain.ParsedAdoption,
+    idempotency_key: str,
+    body: dict[str, Any],
+    now_iso: str,
+) -> dict[str, Any]:
+    """The held item for one adoption create — the applied TMF body
+    (characteristics included: ``galaxyAdoptionBatchId`` rides it, so the
+    installed-base read returns adopted entries with their adoption
+    reference) + the customer index + the adoption keying."""
+    base_path = {
+        "product": "/tmf-api/productInventory/v4/product",
+        "service": "/tmf-api/serviceInventory/v4/service",
+        "resource": "/tmf-api/resourceInventoryManagement/v4/resource",
+    }[inventory_type]
+    item: dict[str, Any] = {
+        "id": item_id,
+        "href": f"{base_path}/{item_id}",
+        "@type": {
+            "product": "Product",
+            "service": "Service",
+            "resource": "Resource",
+        }[inventory_type],
+        "inventoryType": inventory_type,
+        "customerId": adoption.customer_id or None,
+        "orderId": adoption.batch_ref,
+        "orderItemId": idempotency_key,
+        "siteId": adoption.site_id or None,
+        "createdAt": now_iso,
+        "updatedAt": now_iso,
+    }
+    if inventory_type == "product":
+        item["status"] = body.get("status") or "active"
+        item["productSpecification"] = body.get("productSpecification")
+        item["productCharacteristic"] = body.get("productCharacteristic")
+        if body.get("place"):
+            item["place"] = body.get("place")
+        item["startDate"] = body.get("startDate") or now_iso
+    elif inventory_type == "service":
+        item["state"] = body.get("state") or "active"
+        item["serviceSpecification"] = body.get("serviceSpecification")
+        item["serviceCharacteristic"] = body.get("serviceCharacteristic")
+        if body.get("place"):
+            item["place"] = body.get("place")
+        item["startDate"] = body.get("startDate") or now_iso
+    else:
+        item["administrativeState"] = body.get("administrativeState") or "unlocked"
+        item["operationalState"] = body.get("operationalState") or "enable"
+        item["usageState"] = body.get("usageState") or "active"
+        item["resourceSpecification"] = body.get("resourceSpecification")
+        item["resourceCharacteristic"] = body.get("resourceCharacteristic")
+        if isinstance(body.get("place"), dict):
+            item["place"] = body.get("place")
+        item["startOperatingDate"] = body.get("startOperatingDate") or now_iso
+    return item
+
+
+def _apply_adoption_create(
+    inventory_type: str,
+    body: dict[str, Any],
+    *,
+    adoption: domain.ParsedAdoption,
+    idempotency_key: str,
+    correlation_id: str,
+    seed: str,
+    scenario: str,
+    callback_delay_ms: int,
+    completion_mode: str,
+    callback_url: Any,
+    sleep: Callable[[float], None],
+    callback_sender: CallbackSender | None,
+) -> ApplyOutcome:
+    """Apply one adoption create through the scenario branches (the same
+    semantics as the instruction path: ``reject`` → TMF 409 nothing held;
+    ``timeout`` → applied, response withheld; ``late-confirm`` → 202 + delayed
+    apply; ``happy-path`` → apply + confirm)."""
+    del correlation_id  # the apply path records the key, not the correlation
+    store = deps.get_store()
+    item_id = domain.deterministic_adoption_item_id(
+        seed=seed,
+        inventory_type=inventory_type,
+        batch_ref=adoption.batch_ref,
+        entry_index=adoption.entry_index,
+        site_id=adoption.site_id,
+    )
+    now_iso = _now_iso()
+    update_id = f"upd-{uuid.uuid4()}"
+    # The update-record keying: the batch reference rides ``orderId`` and the
+    # per-entry idempotency key rides ``orderItemId`` (the simulator's
+    # internal history — the read surface never uses it).
+    record_parsed = domain.ParsedUpdate(
+        action="activate",
+        order_id=adoption.batch_ref,
+        order_item_id=idempotency_key,
+        site_id=adoption.site_id,
+    )
+
+    if scenario == "reject":
+        # A rejected entry is NEVER held as adopted (the spec's scenario):
+        # nothing applied, no idempotency record (the operator retry
+        # re-processes with the same key).
+        error_body = {
+            "code": "409",
+            "reason": "StateConflict",
+            "message": REJECT_MESSAGE,
+            "status": "409",
+        }
+        _write_update(
+            store,
+            update_id=update_id,
+            inventory_type=inventory_type,
+            parsed=record_parsed,
+            idempotency_key=idempotency_key,
+            state="rejected",
+            scenario=scenario,
+            body=body,
+            response_status=409,
+            response=error_body,
+            now_iso=now_iso,
+        )
+        return ApplyOutcome(status=409, body=error_body)
+
+    item = build_adoption_item(
+        inventory_type,
+        item_id=item_id,
+        adoption=adoption,
+        idempotency_key=idempotency_key,
+        body=body,
+        now_iso=now_iso,
+    )
+
+    if scenario == "late-confirm":
+        accepted = {"externalRef": item_id, "status": "accepted"}
+        _write_update(
+            store,
+            update_id=update_id,
+            inventory_type=inventory_type,
+            parsed=record_parsed,
+            idempotency_key=idempotency_key,
+            state="pending",
+            scenario=scenario,
+            body=body,
+            response_status=202,
+            response=accepted,
+            now_iso=now_iso,
+        )
+        store.put_idempotency_record(idempotency_key, status=202, body=accepted)
+        sleep(callback_delay_ms / 1000.0)
+        applied_at = _now_iso()
+        store.put_item(inventory_type, item)
+        store.update_update(
+            update_id,
+            {"state": "applied", "confirmedAt": applied_at, "updatedAt": applied_at},
+        )
+        if callback_url and callback_sender is not None:
+            callback_sender(
+                {
+                    "externalRef": item_id,
+                    "confirmationId": update_id,
+                    "result": {"status": "confirmed", "completedAt": applied_at},
+                },
+                0.0,
+            )
+        return ApplyOutcome(status=202, body=accepted)
+
+    # happy-path and timeout apply the item now.
+    store.put_item(inventory_type, item)
+
+    if scenario == "timeout":
+        _write_update(
+            store,
+            update_id=update_id,
+            inventory_type=inventory_type,
+            parsed=record_parsed,
+            idempotency_key=idempotency_key,
+            state="applied",
+            scenario=scenario,
+            body=body,
+            response_status=201,
+            response=item,
+            now_iso=now_iso,
+            confirmed_at=now_iso,
+        )
+        store.put_idempotency_record(idempotency_key, status=201, body=item)
+        sleep(TIMEOUT_SCENARIO_SLEEP_S)
+        return ApplyOutcome(status=201, body=item)
+
+    if completion_mode == "callback":
+        accepted = {"externalRef": item_id, "status": "accepted"}
+        _write_update(
+            store,
+            update_id=update_id,
+            inventory_type=inventory_type,
+            parsed=record_parsed,
+            idempotency_key=idempotency_key,
+            state="applied",
+            scenario=scenario,
+            body=body,
+            response_status=202,
+            response=accepted,
+            now_iso=now_iso,
+            confirmed_at=now_iso,
+        )
+        store.put_idempotency_record(idempotency_key, status=202, body=accepted)
+        if callback_url and callback_sender is not None:
+            delay_s = callback_delay_ms / 1000.0
+            sleep(delay_s)
+            callback_sender(
+                {
+                    "externalRef": item_id,
+                    "confirmationId": update_id,
+                    "result": {"status": "confirmed", "completedAt": now_iso},
+                },
+                delay_s,
+            )
+        return ApplyOutcome(status=202, body=accepted)
+
+    # sync mode: the item is the confirmation.
+    _write_update(
+        store,
+        update_id=update_id,
+        inventory_type=inventory_type,
+        parsed=record_parsed,
         idempotency_key=idempotency_key,
         state="applied",
         scenario=scenario,

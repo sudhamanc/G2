@@ -21,6 +21,7 @@ from galaxy_common.policy import PolicyClient
 __all__ = [
     "get_agreement_client",
     "get_catalog_client",
+    "get_installed_base_client",
     "get_provider",
     "get_publisher",
     "get_secrets",
@@ -28,6 +29,7 @@ __all__ = [
     "reset",
     "set_agreement_client",
     "set_catalog_client",
+    "set_installed_base_client",
     "set_provider",
     "set_publisher",
     "set_secrets",
@@ -40,6 +42,7 @@ _secrets_client: Any | None = None
 _publisher: Publisher | None = None
 _catalog_client: Any | None = None
 _agreement_client: Any | None = None
+_installed_base_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -140,13 +143,38 @@ def set_agreement_client(client: Any | None) -> None:
     _agreement_client = client
 
 
+def get_installed_base_client() -> Any:
+    """The installed-base read client (lazy in production: inventory-sync's
+    read API with the M2M bearer; tests inject a fake — design D4)."""
+    global _installed_base_client
+    if _installed_base_client is None:
+        from product_ordering import installed_base, m2m
+        from product_ordering.config import (
+            inventory_read_timeout_s,
+            inventory_sync_api_url,
+        )
+
+        _installed_base_client = installed_base.InstalledBaseClient(
+            base_url=inventory_sync_api_url(),
+            token_provider=m2m.m2m_token_provider(),
+            timeout_s=inventory_read_timeout_s(),
+        )
+    return _installed_base_client
+
+
+def set_installed_base_client(client: Any | None) -> None:
+    global _installed_base_client
+    _installed_base_client = client
+
+
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher, _catalog_client
-    global _agreement_client
+    global _agreement_client, _installed_base_client
     _provider = None
     _vp_client = None
     _secrets_client = None
     _publisher = None
     _catalog_client = None
     _agreement_client = None
+    _installed_base_client = None

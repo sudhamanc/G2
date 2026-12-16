@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-16T07:45:53.855Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "backend build GREEN — notifications service + email-capture simulator (groups 1.2-7.1); please run test hardening 9.1/9.2/9.4",
+  "body": "Backend build for add-notification-service is complete and green. Files: services/notifications/ (25 src modules, 18 migrations, 17 test files / 222 tests) + simulators/email-capture/ (5 src modules, 22 tests). Gates per package: ruff check + ruff format --check + mypy --strict + pytest all pass (notifications 222 passed; simulator 22 passed); npx openspec validate --strict green; secret-scan self-check over both src trees clean.\n\nRisky spots to probe (your 9.1/9.2): (1) V-1/V-2 owner-scoping — every user query binds recipient_user_id from the verified token subject; read/mark-read are single statements with the recipient in the WHERE (foreign id → 404 naturally); the T-1 bound-parameter pin is in tests/test_repository.py::test_every_filter_value_is_a_bound_parameter. (2) Closed-payload strictness (V-6/TEST-AIR-2) — create/patch models are extra=forbid; unknown/null-where-forbidden → 400 (tests/test_rules.py parametrized rejections). (3) TM-2 dedup ordering — the consumer reads the marker first and writes it POST-COMMIT best-effort (tests/test_consumer.py crash-window + marker-failure scenarios); the DSQL unique key is the authoritative layer. (4) TM-7 component-prefix check — mismatched queue leg → permanent reject. (5) TM-4 rule-write audit — field NAMES only, never values (caplog test in test_rules.py). (6) V-7 capture API key — hmac.compare_digest constant-time, key only from Secrets Manager, never echoed (simulator tests pin all three capture ops 401). (7) The resend path returns 200 with the record still failed on transport failure (contract shape). (8) recipient_email column added to migration 0004 per design › Integration (raised m-1847 to technical-designer to reconcile the DDL block).\n\nCarried to you per tasks.md: 9.1 Schemathesis contract suite (notifications + email-capture), 9.2 security tests (V-1/V-2/V-3/V-7 + TM-2/TM-7 regressions + secret-scan gate), 9.4 traceability matrix (29 scenarios) + coverage ≥ 80% + pip-audit/npm audit. V-4 (gateway allowlist) + the five list_my_notifications eval cases carry to roadmap #8/#13 (recorded in 9.4). Note: the root pyproject dev group gained the two new members (m-1848, D4 pattern) so the root bare pytest collects them.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1849"
+}

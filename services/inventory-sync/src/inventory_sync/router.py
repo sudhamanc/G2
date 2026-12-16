@@ -52,9 +52,11 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
 from inventory_sync import (
     accept,
+    adoption,
     assignment,
     callback,
     fallout,
+    installed_base,
     projection,
     updates,
 )
@@ -70,8 +72,26 @@ _FAMILIES = (
     "inventoryProjection",
     "inventoryAssignment",
     "inventoryFallout",
+    "installedBase",
+    "adoptionBatch",
+    "adoptionEntry",
     "callbacks",
 )
+
+#: The installed-base inventory types (the read surface's one resource per
+#: type — design D3).
+_INSTALLED_BASE_TYPES = ("product", "service", "resource")
+
+#: The installed-base read handlers, built once per warm environment (the
+#: per-route tmf_handlers are cached by the factory's handler name).
+_INSTALLED_BASE_LIST: dict[str, _Handler] = {
+    inventory_type: installed_base.list_handler_for(inventory_type)
+    for inventory_type in _INSTALLED_BASE_TYPES
+}
+_INSTALLED_BASE_ITEM: dict[str, _Handler] = {
+    inventory_type: installed_base.item_handler_for(inventory_type)
+    for inventory_type in _INSTALLED_BASE_TYPES
+}
 
 
 def _extract_path(event: Any) -> str:
@@ -162,9 +182,59 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return fallout.item_handler
         return None
 
+    if family == "installedBase":
+        # ``installedBase/{product|service|resource}Inventory`` (+ ``/{id}``)
+        # — the read surface (design D3, task 4.1).
+        if len(rest) == 1 and method == "GET":
+            inventory_type = _installed_base_type(rest[0])
+            if inventory_type is not None:
+                return _INSTALLED_BASE_LIST[inventory_type]
+            return None
+        if len(rest) == 2 and method == "GET":
+            inventory_type = _installed_base_type(rest[0])
+            if inventory_type is not None and rest[1]:
+                return _INSTALLED_BASE_ITEM[inventory_type]
+            return None
+        return None
+
+    if family == "adoptionBatch":
+        if not rest:
+            if method == "GET":
+                return adoption.list_batches_handler
+            if method == "POST":
+                return adoption.create_handler
+            return None
+        if len(rest) == 1 and method == "GET":
+            return adoption.get_batch_handler
+        if len(rest) == 2:
+            batch_id, action = rest
+            if not batch_id:
+                return None
+            if method == "POST" and action == "cancel":
+                return adoption.cancel_batch_handler
+            if method == "POST" and action == "retry":
+                return adoption.retry_batch_handler
+            return None
+        return None
+
+    if family == "adoptionEntry":
+        if not rest and method == "GET":
+            return adoption.list_entries_handler
+        if len(rest) == 1 and method == "GET":
+            return adoption.get_entry_handler
+        return None
+
     # family == "callbacks"
     if len(rest) == 1 and rest[0] == "inventory-sync" and method == "POST":
         return callback.callback_handler
+    return None
+
+
+def _installed_base_type(segment: str) -> str | None:
+    """The inventory type of an ``installedBase/{type}Inventory`` segment."""
+    for inventory_type in _INSTALLED_BASE_TYPES:
+        if segment == f"{inventory_type}Inventory":
+            return inventory_type
     return None
 
 

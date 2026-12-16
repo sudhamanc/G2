@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-16T07:44:52.467Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "Installed-base collection totals cannot pass through the hub seam (InvokeResult carries no target headers) — implemented exact-when-short / lower-bound-when-full, needs design sign-off",
+  "body": "Design/task assumption: installed-base collection reads report 'totals passthrough' (design D3 / task 3.1: '200 → entries stamped ... with totals passthrough'; spec scenario 'Collection read is paginated with totals' requires X-Total-Count/X-Result-Count 'consistent with the query'). CONSTRAINT: the hub seam's InvokeResult wire shape is fixed by ADR-0025 item 4 (InvokeRequest/InvokeResult untouched) and carries NO target response headers — the source's X-Total-Count cannot reach inventory-sync through the seam (the hub's RestTransport outcome drops headers; data is the target's body only). IMPLEMENTED (defensible interpretation, pinned by unit tests): inventory-sync derives the totals — X-Result-Count = len(entries) (exact); X-Total-Count = offset + len(entries) when the page is SHORT (the last page — exact), and the lower bound offset + limit when the page is FULL (the seam cannot know whether more entries exist). The spec scenario's observable behavior holds (at most limit entries returned; a client paging further sees the corrected total). ALTERNATIVES REJECTED: changing the InvokeResult wire shape (violates ADR-0025 item 4 + the delivered consumer-side adapter); a second probe call per full page (extra hub hop, still not exact); simulator-only body totals (breaks the live-TMF-system claim — the body must stay the published array shape). ASK (technical-designer): confirm the derived-totals interpretation, or rule on a contract change if exact totals on full pages are required. Non-blocking for the build gate; the thread stays open until answered.",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/design.md",
+    "openspec/changes/add-installed-base-read-and-adopt/tasks.md",
+    "services/inventory-sync/src/inventory_sync/installed_base.py",
+    "contracts/openapi/integration-hub.yaml"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1845"
+}

@@ -431,3 +431,34 @@ def test_outbox_files_are_one_statement_each() -> None:
         body = _strip_comments(path.read_text(encoding="utf-8"))
         assert body.count(";") == 1, f"{path.name}: expected one statement"
         assert body.endswith(";")
+
+
+def test_installed_base_columns_are_nullable_text_on_product_order_item() -> None:
+    """add-installed-base-read-and-adopt task 2.3: the four nullable
+    installed-base columns on ``product_order_item`` — text, not a foreign key
+    (the entry lives in another component's source of truth; the
+    ``product_specification_id`` precedent), no index (retrieval is always via
+    the order item)."""
+    all_sql = " ".join(_statements())
+    lowered = " ".join(all_sql.lower().split())
+    for column in (
+        "installed_base_entry_id",
+        "installed_base_inventory_type",
+        "installed_base_source_system",
+    ):
+        assert f"alter table product_order_item add column {column} text;" in lowered, (
+            f"{column} missing"
+        )
+    assert (
+        "alter table product_order_item add column installed_base_read_at "
+        "timestamptz;" in lowered
+    )
+    # No FK and no index on the new columns.
+    assert "foreign key" not in lowered
+    index_statements = [
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith(("create index", "create unique index"))
+    ]
+    for stmt in index_statements:
+        assert "installed_base" not in stmt

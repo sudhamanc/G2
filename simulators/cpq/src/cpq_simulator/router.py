@@ -340,6 +340,7 @@ TEMPLATE_FIELDS_ALLOWLIST: dict[str, frozenset[str] | None] = {
     "name": None,
     "description": None,
     "productOrder": _PRODUCT_ORDER_PROPS,
+    "adoptionBatch": None,
     "createdAt": None,
 }
 SUBMISSION_FIELDS_ALLOWLIST: dict[str, frozenset[str] | None] = {
@@ -689,15 +690,21 @@ def _list_scenarios(request: TmfRequest) -> TmfResponse:
 
 def _template_resource(item: dict[str, Any]) -> dict[str, Any]:
     template_id = str(item["id"])
-    return {
+    resource = {
         "id": template_id,
         "href": f"{config.API_BASE_PATH}/templates/{template_id}",
         "@type": "OrderTemplate",
         "name": item.get("name"),
         "description": item.get("description"),
         "productOrder": item.get("productOrder"),
+        # The migration-adoption demo payload (add-installed-base-read-and-
+        # adopt task 6.4): the template record carries no ``productOrder`` —
+        # the demo reads this template and POSTs its ``adoptionBatch`` to
+        # inventory-sync's ``/adoptionBatch``.
+        "adoptionBatch": item.get("adoptionBatch"),
         "createdAt": item.get("createdAt"),
     }
+    return resource
 
 
 def _list_templates(request: TmfRequest) -> TmfResponse:

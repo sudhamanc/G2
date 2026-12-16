@@ -103,6 +103,37 @@ def _clean(item: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _characteristic_value(characteristics: Any, name: str) -> str:
+    """One named characteristic's value (the read surface's customer filter —
+    the ``galaxyCustomerId`` characteristic stamped at apply)."""
+    if not isinstance(characteristics, list):
+        return ""
+    for characteristic in characteristics:
+        if isinstance(characteristic, dict) and characteristic.get("name") == name:
+            value = characteristic.get("value")
+            return str(value) if value is not None else ""
+    return ""
+
+
+def _place_id(item: dict[str, Any]) -> str:
+    """The item's ``place`` id (the read surface's site filter; ``place`` is
+    a list for product/service and singular for resource)."""
+    place = item.get("place")
+    if isinstance(place, list) and place and isinstance(place[0], dict):
+        return str(place[0].get("id", ""))
+    if isinstance(place, dict):
+        return str(place.get("id", ""))
+    return ""
+
+
+def _spec_id(specification: Any) -> str:
+    """The item's specification ref ``id`` (the read surface's
+    ``specificationId`` filter)."""
+    if isinstance(specification, dict):
+        return str(specification.get("id", ""))
+    return ""
+
+
 class InventorySimulatorStore:
     """The simulator's run-state store (one boto3 DynamoDB resource)."""
 
@@ -315,6 +346,79 @@ class InventorySimulatorStore:
         if order_item_id is not None:
             items = [item for item in items if item.get("orderItemId") == order_item_id]
         items.sort(key=lambda item: str(item.get("createdAt", "")), reverse=True)
+        return items[offset : offset + limit], len(items)
+
+    def read_items(
+        self,
+        inventory_type: str,
+        *,
+        customer_id: str | None = None,
+        site_id: str | None = None,
+        specification_id: str | None = None,
+        state: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """The installed-base read surface (add-installed-base-read-and-adopt
+        — design › Simulator read surface): the held items of one type,
+        filtered in code (scan — demo-scale volumes), side-effect-free and
+        idempotent (repeated reads identical, state unchanged).
+
+        Filter semantics (the contract › list{Type}Inventory):
+
+        - ``customerId`` — the held item's customer reference: the
+          ``galaxyCustomerId`` characteristic (stamped at apply by the
+          adoption/instruction create) or a seeded item's ``customerId``;
+        - ``siteId`` — the item's ``place`` id;
+        - ``specificationId`` — the type's specification ref ``id``;
+        - ``state`` — ``status`` (product) / ``state`` (service) /
+          ``usageState`` (resource).
+
+        The filter values are **matched in code** — they never enter the
+        DynamoDB key/index construction (TM-17 injection hygiene)."""
+        spec_key = {
+            "product": "productSpecification",
+            "service": "serviceSpecification",
+            "resource": "resourceSpecification",
+        }[inventory_type]
+        state_key = {
+            "product": "status",
+            "service": "state",
+            "resource": "usageState",
+        }[inventory_type]
+        items = [
+            _decode(item)
+            for item in self._scan_entity("ITEM")
+            if item.get("inventoryType") == inventory_type
+        ]
+        if customer_id is not None:
+            items = [
+                item
+                for item in items
+                if item.get("customerId") == customer_id
+                or _characteristic_value(
+                    item.get(
+                        {
+                            "product": "productCharacteristic",
+                            "service": "serviceCharacteristic",
+                            "resource": "resourceCharacteristic",
+                        }[inventory_type]
+                    ),
+                    "galaxyCustomerId",
+                )
+                == customer_id
+            ]
+        if site_id is not None:
+            items = [item for item in items if _place_id(item) == site_id]
+        if specification_id is not None:
+            items = [
+                item
+                for item in items
+                if _spec_id(item.get(spec_key)) == specification_id
+            ]
+        if state is not None:
+            items = [item for item in items if item.get(state_key) == state]
+        items.sort(key=lambda item: str(item.get("createdAt", "")))
         return items[offset : offset + limit], len(items)
 
     # -- update records -----------------------------------------------------------

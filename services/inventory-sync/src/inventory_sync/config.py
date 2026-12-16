@@ -22,7 +22,14 @@ from dataclasses import dataclass
 
 from galaxy_common.auth import AuthConfig
 
-__all__ = ["API_BASE_PATH", "RetryConfig", "auth_config", "retry_config"]
+__all__ = [
+    "API_BASE_PATH",
+    "RetryConfig",
+    "adoption_chunk",
+    "adoption_max_entries",
+    "auth_config",
+    "retry_config",
+]
 
 #: Base path of the deployed inventory-sync HTTP API (contract › servers).
 API_BASE_PATH = "/tmf-api/inventorySyncManagement/v5"
@@ -97,3 +104,26 @@ def retry_config() -> RetryConfig:
         ),
         dispatch_grace_s=_float_env("GALAXY_INVENTORY_DISPATCH_GRACE", 30.0),
     )
+
+
+#: The batch-size ceiling (add-installed-base-read-and-adopt; the contract
+#: pins the platform maximum 200 — a deployment may lower it via the env).
+ADOPTION_MAX_ENTRIES_ENV = "GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES"
+DEFAULT_ADOPTION_MAX_ENTRIES = 200
+
+#: The inline dispatch chunk size (sequential within an invocation; the
+#: undispatched entries stay ``pending`` for the sweeper).
+ADOPTION_CHUNK_ENV = "GALAXY_INVENTORY_ADOPTION_CHUNK"
+DEFAULT_ADOPTION_CHUNK = 10
+
+
+def adoption_max_entries() -> int:
+    """The batch-size ceiling (``GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES``,
+    default 200 — the contract pins the platform maximum)."""
+    return _int_env(ADOPTION_MAX_ENTRIES_ENV, DEFAULT_ADOPTION_MAX_ENTRIES)
+
+
+def adoption_chunk() -> int:
+    """The inline dispatch chunk size (``GALAXY_INVENTORY_ADOPTION_CHUNK``,
+    default 10)."""
+    return _int_env(ADOPTION_CHUNK_ENV, DEFAULT_ADOPTION_CHUNK)

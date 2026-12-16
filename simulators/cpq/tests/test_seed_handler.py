@@ -217,3 +217,71 @@ def test_failure_raises_a_generic_error_without_internal_detail(
     assert "CPQ simulator seed failed" in str(excinfo.value)
     assert "CPQ_STATE_TABLE_NAME" not in str(excinfo.value)
     assert excinfo.value.__cause__ is None
+
+
+# ===========================================================================
+# Installed-base lifecycle change-order demo templates
+# (add-installed-base-read-and-adopt, task 6.4)
+# ===========================================================================
+
+
+def test_lifecycle_change_order_templates_carry_the_installed_base_reference() -> None:
+    """The three change-order demo templates: a change order referencing an
+    active seeded entry (the accept path), one referencing an unknown entry
+    (the 400 path), one referencing a terminated entry (the 400-state path) —
+    each item carries the ``installedBaseReference`` (entry id + inventory
+    type) under its lifecycle action."""
+    from cpq_simulator.seed import (
+        DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
+        DEMO_INSTALLED_BASE_TERMINATED_ENTRY_ID,
+        SEED_TEMPLATES,
+    )
+
+    active = SEED_TEMPLATES["tpl-lifecycle-change-active"]
+    item = active["productOrder"]["productOrderItem"][0]
+    assert item["action"] == "modify"
+    assert item["installedBaseReference"] == {
+        "id": DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
+        "inventoryType": "service",
+    }
+
+    unknown = SEED_TEMPLATES["tpl-lifecycle-change-unknown"]
+    item = unknown["productOrder"]["productOrderItem"][0]
+    assert item["action"] == "modify"
+    assert item["installedBaseReference"]["id"] == "ib-unknown-999"
+
+    terminated = SEED_TEMPLATES["tpl-lifecycle-change-terminated"]
+    item = terminated["productOrder"]["productOrderItem"][0]
+    assert item["action"] == "delete"
+    assert (
+        item["installedBaseReference"]["id"] == DEMO_INSTALLED_BASE_TERMINATED_ENTRY_ID
+    )
+
+
+def test_migration_adoption_payload_has_fifty_entries() -> None:
+    """The 50-entry migration adoption payload for the demo story: one
+    adoptionBatch of 50 existing service entries (no product order, service
+    order, orchestration plan or fulfillment instruction)."""
+    from cpq_simulator.seed import SEED_TEMPLATES, _migration_adoption_payload
+
+    template = SEED_TEMPLATES["tpl-adoption-migration-50"]
+    assert "productOrder" not in template
+    payload = template["adoptionBatch"]
+    assert payload["@type"] == "AdoptionBatch"
+    assert len(payload["entries"]) == 50
+    entry = payload["entries"][0]
+    assert entry["inventoryType"] == "service"
+    assert entry["customerId"]
+    assert entry["inventory"]["@type"] == "ServiceInventoryInput"
+    # The payload builder is deterministic (the demo replays the same estate).
+    assert _migration_adoption_payload(50) == payload
+
+
+def test_adoption_template_seeds_and_reads_back(seeded_env: Any) -> None:
+    """The adoption demo payload rides the template record (seeded + readable
+    through the template endpoint)."""
+    lambda_handler({"RequestType": "Create"}, None)
+    item = seeded_env.get_template("tpl-adoption-migration-50")
+    assert item is not None
+    assert item["adoptionBatch"]["entries"]
+    assert item.get("productOrder") is None

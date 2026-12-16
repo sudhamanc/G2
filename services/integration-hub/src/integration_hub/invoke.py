@@ -18,6 +18,13 @@ call. Ordered steps:
    and substitutes; a missing/empty value → ``missing-path-param``
    (non-retryable) with **no request sent**; operations without ``pathParams``
    are untouched;
+4c. query-parameter substitution (ADR-0025) — when the operation declares
+   ``queryParams``, each declared parameter whose payload field is **present
+   and non-empty** is appended as ``name=urlEncode(value)`` (the integer
+   ``0`` counts as present — ``offset=0`` is appended, the falsy-zero trap,
+   SR-TM-2; missing/``null``/empty-string fields are omitted — there is no
+   ``missing-query-param`` failure mode); the SSRF guard below validates the
+   **fully-built URL**; operations without ``queryParams`` are untouched;
 5. active-mapping resolution — a referenced mapping with no active version
    → ``mapping-not-active`` (non-retryable);
 6. SSRF guard — validates the **fully-substituted** URL (registered-host
@@ -218,6 +225,22 @@ def run_invoke(
     else:
         substituted_path = operation_path
 
+    # -- Step 4c: query-parameter substitution (ADR-0025). Append each
+    # declared query parameter whose payload field is **present and non-empty**
+    # — the integer ``0`` counts as present (``offset=0`` is the first page;
+    # the falsy-zero trap, SR-TM-2); only missing/``null``/empty-string fields
+    # are omitted, so one operation serves filtered, partially filtered and
+    # unfiltered reads (there is no ``missing-query-param`` failure mode).
+    # Values are URL-encoded (``quote(value, safe="")``) and the SSRF guard
+    # below validates the **fully-built URL** (step 6). Operations without
+    # ``queryParams`` keep the verbatim ``base_url + path``.
+    query_params = operation.get("queryParams")
+    query_string = ""
+    if query_params:
+        query_string = _build_query_string(
+            query_params=query_params, payload=request.payload
+        )
+
     # -- Step 5: active-mapping resolution (no cache, D6). ----------------
     timeout_ms = deps.get_config().mapping_timeout_ms
     try:
@@ -238,10 +261,12 @@ def run_invoke(
         )
 
     # -- Step 6: SSRF guard (no network request when blocked). The guard
-    # validates the **fully-substituted** URL (ADR-0018): registered-host
-    # pinning is unchanged, so a substituted value can never redirect the call.
+    # validates the **fully-substituted** URL (ADR-0018) including the
+    # query string built in step 4c (ADR-0025): registered-host pinning is
+    # unchanged, so a substituted or query value can never redirect the call
+    # or inject a parameter.
     base_url = str(system["base_url"])
-    target_url = base_url.rstrip("/") + substituted_path
+    target_url = base_url.rstrip("/") + substituted_path + query_string
     try:
         ssrf.validate_url(
             target_url,
@@ -420,6 +445,53 @@ def run_invoke(
         )
     # Step 12: the result envelope.
     return ConnectorResult(status="accepted", externalRef=external_ref)
+
+
+def _build_query_string(
+    *, query_params: dict[str, Any], payload: dict[str, Any]
+) -> str:
+    """ADR-0025 query-parameter substitution (a pure string operation on data).
+
+    For each declared ``name -> payload field`` mapping, appends
+    ``name=urlEncode(payload[field])`` when the payload field is **present and
+    non-empty**:
+
+    - the **integer ``0`` counts as present** — ``offset=0`` is the first page
+      and IS appended (the falsy-zero trap, SR-TM-2);
+    - only **missing, ``null`` or empty-string** fields are omitted (and a
+      non-scalar — dict/list — cannot form a query value; it is omitted too —
+      there is no ``missing-query-param`` failure mode, ADR-0025 item 3);
+    - values are URL-encoded (``quote(value, safe="")``), so a value can never
+      inject a parameter (``&``/``=`` are percent-encoded) or break out of the
+      query string;
+    - booleans are omitted (not a pinned query-value class; ``isinstance(True,
+      int)`` would otherwise sneak them in as ``1``/``0``).
+
+    Names are sorted for a deterministic query string. The caller appends the
+    result to the target URL **before** the SSRF guard validates it.
+    """
+    parts: list[str] = []
+    for name in sorted(query_params):
+        field = query_params[name]
+        if not isinstance(field, str) or not field:
+            # Save-time validation rejects this shape; omit defensively.
+            continue
+        value = payload.get(field)
+        if value is None:
+            continue
+        if isinstance(value, str):
+            if value == "":
+                continue
+            encoded = quote(value, safe="")
+        elif isinstance(value, bool):
+            continue
+        elif isinstance(value, int | float):
+            # The falsy-zero pin: 0 and 0.0 are present values.
+            encoded = quote(str(value), safe="")
+        else:
+            continue  # dict/list — cannot form a query value; omitted.
+        parts.append(f"{name}={encoded}")
+    return ("?" + "&".join(parts)) if parts else ""
 
 
 def _resolve_path_params(

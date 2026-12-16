@@ -105,13 +105,17 @@ _LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 _ITEM_COLUMNS = (
     "id, order_id, item_key, action, quantity, product_specification_id, "
-    "product_specification_version, item_payload, created_at"
+    "product_specification_version, item_payload, installed_base_entry_id, "
+    "installed_base_inventory_type, installed_base_source_system, "
+    "installed_base_read_at, created_at"
 )
 _INSERT_ITEM = (
     "INSERT INTO product_order_item "
     "(id, order_id, item_key, action, quantity, product_specification_id, "
-    "product_specification_version, item_payload) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+    "product_specification_version, item_payload, installed_base_entry_id, "
+    "installed_base_inventory_type, installed_base_source_system, "
+    "installed_base_read_at) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_ITEMS = (
     "SELECT " + _ITEM_COLUMNS + " FROM product_order_item "
@@ -273,7 +277,11 @@ def _item_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "product_specification_id": str(row[5]),
         "product_specification_version": row[6],
         "item_payload": row[7] if isinstance(row[7], dict) else {},
-        "created_at": _iso(row[8]),
+        "installed_base_entry_id": row[8],
+        "installed_base_inventory_type": row[9],
+        "installed_base_source_system": row[10],
+        "installed_base_read_at": _iso(row[11]),
+        "created_at": _iso(row[12]),
     }
 
 
@@ -510,12 +518,19 @@ def insert_item(
     product_specification_id: str,
     product_specification_version: str | None,
     item_payload: dict[str, Any],
+    installed_base_entry_id: str | None = None,
+    installed_base_inventory_type: str | None = None,
+    installed_base_source_system: str | None = None,
+    installed_base_read_at: datetime | None = None,
 ) -> str:
     """Insert one order item; return its row id.
 
     ``UNIQUE(order_id, item_key)``: a duplicate caller-supplied item id
     raises ``UniqueViolation`` — the caller maps it to a 400 naming the item
-    (design §3.4 step 5).
+    (design §3.4 step 5). The four ``installed_base_*`` columns record the
+    validated installed-base reference on a lifecycle item (add-installed-
+    base-read-and-adopt task 5.3 — written in the same transaction as the
+    order).
     """
     item_id = str(uuid.uuid4())
     conn.execute(
@@ -529,6 +544,10 @@ def insert_item(
             product_specification_id,
             product_specification_version,
             json.dumps(item_payload),
+            installed_base_entry_id,
+            installed_base_inventory_type,
+            installed_base_source_system,
+            installed_base_read_at,
         ),
     )
     return item_id

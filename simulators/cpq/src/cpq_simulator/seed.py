@@ -188,6 +188,105 @@ def _lifecycle_order(
     }
 
 
+# -- installed-base lifecycle change-order demo data
+# (add-installed-base-read-and-adopt, task 6.4) ------------------------------
+
+#: The installed-base entry ids the demo seeds into the inventory simulator
+#: (design › Test design hooks: ``svc-seed-0001`` — the active lifecycle-accept
+#: target for ``cust-1``/``site-1``; the terminated entry for the 400-state
+#: scenario). The inventory simulator's seed control
+#: (``POST /_sim/inventory/seed``) holds these ids.
+DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID = "svc-seed-0001"
+DEMO_INSTALLED_BASE_TERMINATED_ENTRY_ID = "svc-seed-terminated-0001"
+
+
+def _installed_base_change_order(
+    template_id: str,
+    name: str,
+    description: str,
+    *,
+    action: str,
+    entry_id: str,
+    inventory_type: str = "service",
+) -> dict[str, Any]:
+    """One lifecycle change-order demo template: the delivered template shape
+    with an item under the given lifecycle ``action`` carrying the
+    ``installedBaseReference`` (the Galaxy extension — contract ›
+    ProductOrderItemCreate; the platform reads the entry live by id at intake
+    and records the validated reference). The same ``externalId``/
+    ``Idempotency-Key`` identity rides the sync and async channels (the
+    delivered ``{{externalId}}`` placeholder)."""
+    product_order: dict[str, Any] = {
+        "@type": "ProductOrder",
+        "category": "enterprise",
+        "externalId": [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": "{{externalId}}",
+            }
+        ],
+        "productOrderItem": [
+            {
+                "id": "1",
+                "action": action,
+                "quantity": 1,
+                "product": _lifecycle_product(),
+                "installedBaseReference": {
+                    "id": entry_id,
+                    "inventoryType": inventory_type,
+                },
+            }
+        ],
+        "place": [_place("Site A", "site-a")],
+        "relatedParty": [
+            {
+                "role": "customer",
+                "partyOrPartyRole": {
+                    "@type": "PartyRef",
+                    "id": "customer-a",
+                    "name": "Acme Enterprises",
+                },
+            }
+        ],
+        "billingAccount": {"@type": "BillingAccountRef", "id": "ba-acme"},
+        "requestedStartDate": "2026-12-15T00:00:00Z",
+        "requestedCompletionDate": "2027-01-15T00:00:00Z",
+    }
+    return {
+        "id": template_id,
+        "name": name,
+        "description": description,
+        "productOrder": product_order,
+    }
+
+
+def _migration_adoption_payload(count: int = 50) -> dict[str, Any]:
+    """The migration adoption payload for the demo story (design › Demo
+    story): ``count`` existing service entries for the demo customers,
+    submitted as ONE adoptionBatch — per-entry results, no product order,
+    service order, orchestration plan or fulfillment instruction."""
+    entries: list[dict[str, Any]] = []
+    for index in range(count):
+        entries.append(
+            {
+                "@type": "AdoptionEntry",
+                "inventoryType": "service",
+                "customerId": f"cust-{(index % 5) + 1}",
+                "siteId": f"site-{index + 1}",
+                "inventory": {
+                    "@type": "ServiceInventoryInput",
+                    "serviceSpecification": {
+                        "id": f"7d2e3f4a-0000-4000-8000-{index + 1:012d}",
+                        "version": "1",
+                    },
+                },
+            }
+        )
+    return {"@type": "AdoptionBatch", "entries": entries}
+
+
 def _agreement_reference(agreement_id: str) -> dict[str, str]:
     """The TMF651 ``agreementReference`` extension on an agreement-path order
     (contract › AgreementReference; the platform resolves by ``id`` only — the
@@ -541,6 +640,48 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
         action="add",
         revision=True,
     ),
+    # -- installed-base lifecycle change-order demo templates
+    # (add-installed-base-read-and-adopt, task 6.4) -------------------------
+    "tpl-lifecycle-change-active": _installed_base_change_order(
+        "tpl-lifecycle-change-active",
+        "Lifecycle demo — change order referencing an active entry",
+        "Change order (action modify) referencing the active seeded installed-base entry "
+        f"'{DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID}'; accepted 201 with the validated reference recorded.",
+        action="modify",
+        entry_id=DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
+    ),
+    "tpl-lifecycle-change-unknown": _installed_base_change_order(
+        "tpl-lifecycle-change-unknown",
+        "Lifecycle demo — change order referencing an unknown entry",
+        "Change order (action modify) referencing an installed-base entry the platform does not "
+        "know; rejected 400 naming the item and the unknown entry, no order created.",
+        action="modify",
+        entry_id="ib-unknown-999",
+    ),
+    "tpl-lifecycle-change-terminated": _installed_base_change_order(
+        "tpl-lifecycle-change-terminated",
+        "Lifecycle demo — change order referencing a terminated entry",
+        "Change order (action delete) referencing the terminated seeded installed-base entry "
+        f"'{DEMO_INSTALLED_BASE_TERMINATED_ENTRY_ID}'; rejected 400 naming the item, the entry and its state.",
+        action="delete",
+        entry_id=DEMO_INSTALLED_BASE_TERMINATED_ENTRY_ID,
+    ),
+    # The 50-entry migration adoption payload for the demo story (design ›
+    # Demo story): submitted as ONE adoptionBatch — no product order, service
+    # order, orchestration plan or fulfillment instruction is created. The
+    # record carries no ``productOrder`` (the CPQ submission surface is for
+    # TMF622 orders); the demo reads this template and POSTs its
+    # ``adoptionBatch`` to inventory-sync's ``/adoptionBatch``.
+    "tpl-adoption-migration-50": {
+        "id": "tpl-adoption-migration-50",
+        "name": "Migration adoption — 50 existing service entries",
+        "description": (
+            "The 50-entry migration adoption payload for the demo story: existing service "
+            "entries for the demo customers, submitted as one adoptionBatch (per-entry "
+            "results, no fulfillment work)."
+        ),
+        "adoptionBatch": _migration_adoption_payload(50),
+    },
 }
 
 
@@ -628,7 +769,11 @@ def seed_all(store: CpqSimulatorStore, *, restore_config: bool = False) -> SeedS
             "id": template["id"],
             "name": template["name"],
             "description": template["description"],
-            "productOrder": template["productOrder"],
+            "productOrder": template.get("productOrder"),
+            # The migration-adoption demo payload rides the template record
+            # (no ``productOrder`` — the CPQ submission surface is for TMF622
+            # orders; the demo POSTs this payload to inventory-sync).
+            "adoptionBatch": template.get("adoptionBatch"),
             "createdAt": _now_iso(),
             "created_at": _now_ms(),
         }

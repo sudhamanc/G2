@@ -189,6 +189,11 @@ class Operation(BaseModel):
     #: and is rejected ``400`` naming the offending operation, instead of a
     #: generic schema error.
     pathParams: dict[str, Any] | None = None
+    #: ADR-0025: maps each query-parameter name to the payload field name the
+    #: hub reads the value from at invoke time. Typed ``Any`` so a non-string
+    #: value reaches the save-time check (``_check_query_params``) and is
+    #: rejected ``400`` naming the offending operation.
+    queryParams: dict[str, Any] | None = None
     completion: Literal["sync", "callback", "poll"]
     requestMapping: str | None = None
     responseMapping: str | None = None
@@ -364,6 +369,44 @@ def _check_path_params(operation: Operation, *, where: str) -> None:
             )
 
 
+#: ADR-0025 / SR-TM-2: a ``queryParams`` **name** — names enter the URL raw,
+#: so the charset and length are bounded at save time (defense-in-depth).
+_QUERY_PARAM_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _check_query_params(operation: Operation, *, where: str) -> None:
+    """ADR-0025 save-time validation of an operation's ``queryParams``,
+    mirroring :func:`_check_path_params`. Rejects ``400 InvalidInput`` naming
+    the offending operation when:
+
+    - a ``queryParams`` value is not a non-empty payload field name;
+    - a ``queryParams`` **name** does not match ``^[A-Za-z0-9._-]{1,64}$``
+      (names enter the URL raw — the SR-TM-2 charset bound; dotted names like
+      ``productSpecification.id`` remain expressible);
+    - ``queryParams`` is declared on an operation with no path (queue
+      transport).
+
+    Operations that declare no ``queryParams`` are untouched (backward
+    compatible)."""
+    if operation.queryParams is None:
+        return
+    if operation.path is None:
+        raise _invalid(
+            where, "queryParams requires an operation path (rest transport only)"
+        )
+    for name, field in operation.queryParams.items():
+        if not _QUERY_PARAM_NAME_RE.match(name):
+            raise _invalid(
+                where,
+                f"queryParams name '{name}' must match "
+                "^[A-Za-z0-9._-]{1,64}$ (names enter the URL raw)",
+            )
+        if not isinstance(field, str) or not field:
+            raise _invalid(
+                where, f"queryParams '{name}' must be a non-empty payload field name"
+            )
+
+
 def validate_entry_payload(
     payload: dict[str, Any],
     *,
@@ -473,12 +516,23 @@ def validate_entry_payload(
             _check_path_params(
                 operation, where=f"operations.{operation.name}.pathParams"
             )
+            # ADR-0025: queryParams names/fields are save-time validated
+            # (names enter the URL raw — the SR-TM-2 charset bound).
+            _check_query_params(
+                operation, where=f"operations.{operation.name}.queryParams"
+            )
         else:
             # A queue transport has no path; pathParams is meaningless there.
             if operation.pathParams is not None:
                 raise _invalid(
                     f"operations.{operation.name}.pathParams",
                     "pathParams requires a rest operation with a path",
+                )
+            # ADR-0025: a queue transport may not declare queryParams.
+            if operation.queryParams is not None:
+                raise _invalid(
+                    f"operations.{operation.name}.queryParams",
+                    "queryParams requires a rest operation with a path",
                 )
             if entry.queue is None:
                 raise _invalid(

@@ -46,6 +46,14 @@ _UNIQUE_KEYS: dict[str, tuple[tuple[str, ...], ...]] = {
     "inventory_projection": (
         ("order_id", "order_item_id", "site_id", "inventory_type"),
     ),
+    # The adoption tables (add-installed-base-read-and-adopt): the batch's
+    # UNIQUE(idempotency_key) is the cross-entry, cross-principal resubmission
+    # guard; the entry's is the per-entry key (<batchId>#e<index>).
+    "adoption_batch": (("idempotency_key",),),
+    "adoption_entry": (
+        ("idempotency_key",),
+        ("batch_id", "entry_index"),
+    ),
 }
 
 _INSERT_RE = re.compile(
@@ -246,6 +254,12 @@ class FakeDSQL:
 
     def _enforce_unique(self, table: str, row: dict[str, Any]) -> None:
         for columns in _UNIQUE_KEYS.get(table, ()):
+            # Real unique indexes treat NULLs as distinct (the adoption-grain
+            # projection rows carry NULL order refs — the grain CHECK, not the
+            # unique key, pins them); a row with a NULL in the key columns can
+            # never collide.
+            if any(row.get(col) is None for col in columns):
+                continue
             existing = self.tables.get(table, [])
             for other in existing:
                 if all(str(other.get(col)) == str(row.get(col)) for col in columns):

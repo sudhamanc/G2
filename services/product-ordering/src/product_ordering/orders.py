@@ -294,6 +294,19 @@ def _item_resource(
     ]
     if rel_entries:
         body["productOrderItemRelationship"] = rel_entries
+    # The validated installed-base reference is retrievable from the order
+    # (add-installed-base-read-and-adopt task 5.3 — the typed columns; the
+    # contract › ProductOrderItem.installedBaseReference).
+    if item.get("installed_base_entry_id"):
+        reference: dict[str, Any] = {
+            "id": item["installed_base_entry_id"],
+            "inventoryType": item.get("installed_base_inventory_type"),
+        }
+        if item.get("installed_base_source_system"):
+            reference["sourceSystem"] = item["installed_base_source_system"]
+        if item.get("installed_base_read_at"):
+            reference["readAt"] = item["installed_base_read_at"]
+        body["installedBaseReference"] = reference
     return body
 
 
