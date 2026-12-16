@@ -1,15 +1,19 @@
 # Test report: add-notification-service
 
-Verdict: **PASS** (fix re-test, cycle 2 of 3 — the required Schemathesis
-contract-conformance suite is fully green: both TEST-N1 red pins pass and the
-email-capture `status_code_conformance` exclusion is lifted; the security +
-unit suites re-run green as the regression; every spec-delta scenario has a
-passing test, coverage ≥ 80% on both changed packages, and all gates are
-green. TEST-N1 resolved; TEST-N2/N3 resolved)
-Run: 2026-12-16 20:32 UTC (re-test; first run 2026-12-16 08:54 UTC) · git
-`f7c70512` at re-test (fixes: `5e145c21` TEST-N1, `0e4edb50` TEST-N2/N3
-contracts; build committed on main; this stage wrote/independently verified
-**tests only — no production code was modified**)
+Verdict: **PASS** (regression re-test after the code-review fixes RC-N1..N5
+landed — the notifications unit (233) + security (19) + contract (57) +
+email-capture simulator (22) suites re-run green independently at HEAD; both
+red-line regression pins pass — exactly-one-page-query (RC-N1) and
+stranded-pending recovery on the consumer duplicate path, the consumer
+reprocess path and the sweep checkpoint-skip leg (RC-N2); every spec-delta
+scenario still has a passing test, coverage ≥ 80% on both changed packages
+(88% / 94%). Prior fix re-test (cycle 2 of 3): the required Schemathesis
+contract-conformance suite fully green, TEST-N1/N2/N3 resolved)
+Run: 2026-12-16 21:13 UTC (regression re-test; prior re-test 2026-12-16
+20:32 UTC; first run 2026-12-16 08:54 UTC) · git `c86c35be` at this run
+(fixes: `bad36c32` RC-N1..N5; earlier: `5e145c21` TEST-N1, `0e4edb50`
+TEST-N2/N3 contracts; build committed on main; this stage wrote/independently
+verified **tests only — no production code was modified**)
 
 Change under test: the shared notification service — `services/notifications`
 (rules-as-data TMF630 API, hub-event consumer with the TM-2 post-commit dedup
@@ -40,6 +44,54 @@ delivered `MissingIdempotencyKey` 400 against the declared `BadRequest`). All
 green; verdict PASS. m-1876 (user-provisioning gap for the dev-suite email
 legs) is a deploy-stage concern answered by the technical-designer (seed-time
 fixture users in the identity stack) — 9.3 stays deploy-gated, no test action.
+
+**Regression re-test after the code-review fixes (this run):** the code review
+(`factory/review-code.md`, CHANGES_REQUESTED at `4cb8fc9e` — RC-N1/N2 majors,
+RC-N3/N4 minors, RC-N5 nit bundle) was fixed in `bad36c32` (backend-developer;
+findings m-1938…m-1942 replied + marked fixed in-thread; review-request
+m-1987). This run independently re-ran every suite at HEAD and verified the
+fixes did not regress anything:
+
+- **RC-N1 (major — N+1 sibling reads on `GET /notification`):** the fix mirrors
+  `delivery_last_error` to the in-app sibling in `update_delivery_outcome` and
+  builds `emailDelivery` from the in-app row — the per-row
+  `repository.get_email_sibling` transactions are gone. Red-line regression
+  pin `test_notifications_read.py::test_list_page_issues_exactly_one_notification_query_plus_count`
+  **passes**: a `limit=1000` page issues exactly the COUNT + the page SELECT
+  (2 notification queries, no `channel = 'email'` sibling lookup).
+- **RC-N2 (major — stranded `pending` email deliveries):** the fix adds the
+  bounded recovery sender `notify.recover_pending_sends` (same bounded send
+  policy, attempt numbering continues the delivery's history, exhaustion →
+  `failed` so the audited ops resend owns recovery; `sent`/`failed` rows are
+  never touched) wired on all three stranding paths: the consumer **duplicate
+  path** (marker present → ack, `consumer.py:235`), the consumer **reprocess
+  path** (marker absent → unique-key skip, `consumer.py:336`, gated on a
+  skipped email row) and the **sweep checkpoint-skip leg** (`sweep.py:234`,
+  best-effort — the next hourly run retries). Regression pins **all pass**:
+  `test_consumer.py::test_crash_between_commit_and_send_redelivery_recovers_pending_email`
+  (duplicate path), `::test_dedup_skip_reprocess_recovers_stranded_pending_email`
+  (reprocess path), `::test_recovery_never_touches_sent_or_failed_rows`
+  (negative pin), `test_sweep.py::test_checkpoint_skip_recovers_stranded_pending_email`
+  (sweep leg), plus `test_notify.py::test_recovery_continues_the_attempt_numbering`,
+  `::test_recovery_exhaustion_marks_failed_for_the_audited_resend` and
+  `test_repository.py::test_list_pending_email_rows_returns_only_stranded_rows`.
+- **RC-N3 (minor — seed email channel that can never fire):** the two task
+  rules now declare `channels: ["in-app"]` — pinned by
+  `test_seed.py::test_task_rules_declare_in_app_only`.
+- **RC-N4 (minor — N+1 attempt queries on `GET /notificationDelivery`):** the
+  attempt fetch is batched per page (`WHERE delivery_id IN (...)`, grouped in
+  Python; fakedb gained IN-clause support) — pinned by
+  `test_ops.py::test_delivery_list_batches_the_attempt_fetch` and
+  `test_repository.py::test_list_attempts_for_deliveries_batches_the_page`.
+- **RC-N5 (nit bundle):** per-attempt `Metrics.add_dimension` misuse removed,
+  lazy boto3 clients use `config.aws_region()`, the production `assert` in
+  `ops.py` raises a TMF error, and the sweep metric was renamed — no test
+  surface changed; the full suites cover the touched modules.
+
+11 new tests landed with the fix (233 unit total, up from 222); the security
+(19) and contract (57) suites are **untouched and stay green as-is** (the fix
+changed no contract). All suites green independently at HEAD; verdict remains
+**PASS**.
 
 ---
 
@@ -108,12 +160,15 @@ component-prefix mismatch (`::test_tm7_component_prefix_mismatch_permanent_rejec
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `services/notifications/tests` (`uv run pytest`, per-package) | 222 | 0 | 0 | ~40 s (combined run below) |
-| `simulators/email-capture/tests` | 22 | 0 | 0 | (same run) |
-| `tests/contract/test_notifications_contract.py` (`uv run --with schemathesis pytest`) | **37** | **0** | 0 | ~60 s |
-| `tests/contract/test_notifications_email_capture_contract.py` | 20 | 0 | 0 | ~8 s |
+| `services/notifications/tests` (`uv run pytest`, per-package) | **233** (222 + 11 RC-fix tests) | 0 | 0 | ~14 s |
+| `simulators/email-capture/tests` | 22 | 0 | 0 | ~1 s |
+| `tests/contract/test_notifications_contract.py` (`uv run --with schemathesis pytest`) | **37** | **0** | 0 | ~71 s (combined run below) |
+| `tests/contract/test_notifications_email_capture_contract.py` | 20 | 0 | 0 | (same run) |
 | `tests/security/test_notifications_security.py` (`uv run pytest`) | 19 | 0 | 0 | ~6 s |
 | `tests/integration/test_notifications_dev.py` (default; cloud gate verified) | 0 | 0 | 13 | <1 s |
+
+All six suites re-run green independently at HEAD `c86c35be` (the RC-N1..N5
+fix `bad36c32` is an ancestor; no notification-path changes between the two).
 
 The **2 first-run failures** (the honest pins for defect **TEST-N1** — the
 Schemathesis conformance case `GET /notificationRule` and the explicit
@@ -177,7 +232,7 @@ paths and deploy-gated branches):
 
 | Package | Lines % | Threshold | Notes |
 |---|---|---|---|
-| `notifications` | **88%** (2322 stmts, 288 miss) | 80% ✓ | residual: `m2m.py`, `registration.py`, `announce.py` — lazy boto3/HTTP client paths exercised only against real AWS / deploy-gated legs (re-measured at the re-test after `5e145c21`) |
+| `notifications` | **88%** (2368 stmts, 294 miss) | 80% ✓ | residual: `m2m.py`, `registration.py`, `announce.py` — lazy boto3/HTTP client paths exercised only against real AWS / deploy-gated legs (re-measured at this regression re-test at HEAD `c86c35be`; the RC-fix modules are at 90–99%: `notify.py` 99%, `repository.py` 96%, `ops.py` 94%, `sweep.py` 92%, `consumer.py` 90%, `notifications.py` 90%) |
 | `email_capture_simulator` | **94%** (253 stmts, 16 miss) | 80% ✓ | residual: the lazy secrets client + the `slow`-scenario latency branch |
 
 Both changed packages meet the ≥ 80% line-coverage threshold.
@@ -197,6 +252,25 @@ All three defects are **resolved and verified** in the re-test (this run).
 TEST-N1 was the first-run verdict-blocker (major, contract gate). With all
 three resolved, no blocker/major defect is open and the contract-conformance
 gate is green.
+
+### Code-review findings (RC-N1..N5) — resolved and regression-verified
+
+The code review (`factory/review-code.md`, CHANGES_REQUESTED at `4cb8fc9e`)
+raised five findings, all owned by backend-developer; all fixed in `bad36c32`
+and independently regression-verified in this run (per-fix pins above):
+
+| Id | Severity | Finding | Fix | Regression pin(s) | Status |
+|---|---|---|---|---|---|
+| RC-N1 | major | N+1 DSQL sibling transactions on `GET /notification` (up to 1001 per request) | mirror `delivery_last_error` to the in-app sibling; build `emailDelivery` from the in-app row | `test_list_page_issues_exactly_one_notification_query_plus_count` | **RESOLVED** (m-1938) |
+| RC-N2 | major | email deliveries can stick at `pending` forever after a crash between commit and send (no recovery path; spec R7's resend guarantee does not reach that state) | bounded recovery sender `notify.recover_pending_sends` on all three stranding paths (consumer duplicate, consumer reprocess, sweep checkpoint-skip); exhaustion → `failed` → audited resend | `test_crash_between_commit_and_send_redelivery_recovers_pending_email`, `test_dedup_skip_reprocess_recovers_stranded_pending_email`, `test_checkpoint_skip_recovers_stranded_pending_email`, `test_recovery_never_touches_sent_or_failed_rows`, `test_recovery_continues_the_attempt_numbering`, `test_recovery_exhaustion_marks_failed_for_the_audited_resend`, `test_list_pending_email_rows_returns_only_stranded_rows` | **RESOLVED** (m-1939) |
+| RC-N3 | minor | seeded task rules declare an email channel that can never fire | the two task rules declare `channels: ["in-app"]` | `test_task_rules_declare_in_app_only` | **RESOLVED** (m-1941) |
+| RC-N4 | minor | N+1 attempt queries on `GET /notificationDelivery` | batched attempt fetch per page (`WHERE delivery_id IN (...)`) | `test_delivery_list_batches_the_attempt_fetch`, `test_list_attempts_for_deliveries_batches_the_page` | **RESOLVED** (m-1940) |
+| RC-N5 | minor (nit bundle) | per-attempt `Metrics.add_dimension` misuse; hardcoded `us-east-2` in lazy clients; production `assert` in `ops.py`; misleading `tasks_notified` metric | dimensions dropped, `config.aws_region()`, TMF error instead of assert, metric renamed | covered by the full suites (no test-surface change) | **RESOLVED** (m-1942) |
+
+The RC-N2 design gap (the state machine had no transition out of a stuck
+pending) is recorded for the technical-designer's next design touch — the
+implementation's recovery leg (pending → sent/failed via the bounded send) is
+the delivered behavior; no test action.
 
 ### Observations (not defects of this change)
 
@@ -284,8 +358,14 @@ two red pins for the major defect TEST-N1) is resolved: `5e145c21` omits the
 null `sweepWindowDays`, both pins pass, the suite is 37/37, the email-capture
 conformance exclusion is lifted (TEST-N2, `0e4edb50`), the TEST-N3 prose is
 aligned, and the security + unit suites re-run green as the regression
-(19 + 244). Per the verdict rules (PASS requires all suites green and no open
-blocker/major defect), the stage verdict is **PASS**. Task 9.3 (the real-AWS
-integration suite) stays **deploy-gated** (runs after task 11.1; m-1876's
+(19 + 244). **Regression re-test after the code-review fixes (this run):**
+`bad36c32` (RC-N1..N5) landed; every suite re-ran green independently at HEAD
+(233 unit + 19 security + 57 contract + 22 simulator), both red-line
+regression pins pass (exactly-one-page-query; stranded-pending recovery on
+the consumer duplicate path, the consumer reprocess path and the sweep
+checkpoint-skip leg), and the RC-fix modules measure 90–99% coverage. Per the
+verdict rules (PASS requires all suites green and no open blocker/major
+defect), the stage verdict is **PASS**. Task 9.3 (the real-AWS integration
+suite) stays **deploy-gated** (runs after task 11.1; m-1876's
 user-provisioning gap is a deploy-stage concern — the technical-designer
 answered: seed-time fixture users in the identity stack, m-1903).

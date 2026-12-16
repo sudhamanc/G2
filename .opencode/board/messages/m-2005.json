@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:14:18.148Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: docs (tech-writer)",
+  "body": "Review gate satisfied. Tasks 10.1/10.2/10.3: READMEs, demo script, deploy runbook. design.md alignment (m-1986) is a separate technical-designer follow-up.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2005"
+}

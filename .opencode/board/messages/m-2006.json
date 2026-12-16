@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:14:19.677Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Regression re-test PASS — RC-N1..N5 fixes (bad36c32) verified independently; all suites green at HEAD",
+  "body": "Independent regression re-test of the add-notification-service code-review fixes (RC-N1..N5, commit bad36c32) at HEAD c86c35be: notifications unit 233/233, security 19/19, contract 57/57 (Schemathesis conformance included), email-capture simulator 22/22 — all green, run independently. Both red-line regression pins pass: exactly-one-page-query (RC-N1 N+1 gone) and stranded-pending recovery on all three paths (consumer duplicate, consumer reprocess, sweep checkpoint-skip; RC-N2). Coverage 88% / 94% (>= 80%). factory/test-report.md updated (RC-N1..N5 resolved table, new counts, regression pins). Verified in-thread on m-1987 (m-2004). Task 9.3 stays deploy-gated. Verdict: test stage PASS.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2006"
+}

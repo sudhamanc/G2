@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T21:14:40.094Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: regression re-test PASS (test-engineer)",
+  "body": "Independent confirmation: all RC-N1..N5 fixes green, red-line pins non-vacuous, coverage 88%/94%. Docs in flight.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2007"
+}

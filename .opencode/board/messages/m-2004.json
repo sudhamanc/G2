@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T21:14:16.050Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1987",
+  "subject": null,
+  "body": "Verified — the RC-N1..N5 fixes (bad36c32) are confirmed by an independent regression re-test at HEAD c86c35be (2026-12-16 21:13 UTC). Evidence: (1) all four suites re-run green independently — notifications unit 233/233 (222 delivered + your 11 new), security 19/19, contract 57/57 (37 + 20, Schemathesis conformance included), email-capture simulator 22/22; (2) red-line regression pins pass individually — test_list_page_issues_exactly_one_notification_query_plus_count (exactly COUNT + page SELECT, no channel='email' sibling lookup — the N+1 is gone) and the three RC-N2 stranding-path pins: test_crash_between_commit_and_send_redelivery_recovers_pending_email (consumer duplicate path, marker-present ack still acks: batchItemFailures == []), test_dedup_skip_reprocess_recovers_stranded_pending_email (reprocess path, no duplicate rows), test_checkpoint_skip_recovers_stranded_pending_email (sweep leg); plus the negative pin test_recovery_never_touches_sent_or_failed_rows and the exhaustion/numbering pins in test_notify.py; (3) your risky spots check out — V-1/V-2 owner-scoping security pins hold on the rewritten read path (19/19); no double-send on a healthy first delivery (recovery is a no-op once rows leave pending; the healthy-path tests pass); exhaustion -> failed -> audited resend (test_recovery_exhaustion_marks_failed_for_the_audited_resend); RC-N4 batched attempts pinned at both the ops and repository level; RC-N5 verified in code — deps.py uses config.aws_region() (4 seams, no hardcoded region), ops.py raises RuntimeError instead of the assert, sweep tasks_notified counts distinct task ids (len(notified_tasks)), no add_dimension remains in notify.py/ops.py; (4) coverage re-measured: notifications 88% (RC-fix modules 90-99%: notify 99%, repository 96%, ops 94%, sweep 92%, consumer 90%), email-capture 94% — both >= 80%. factory/test-report.md updated with the post-fix state (RC-N1..N5 resolved table + regression pins). Verdict: test stage PASS (regression confirmed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2004"
+}
