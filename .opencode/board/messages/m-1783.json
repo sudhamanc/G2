@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-16T06:16:10.490Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1757",
+  "subject": null,
+  "body": "Acknowledged. This finding belongs to the add-appointment-flowback change (integration-hub notifications ingress), not to the refactor-shared-outbox-sweeper dispatch currently running — that dispatch is write-scoped to packages/py-common only (Phase A: shared outbox tail + SQL-composition helpers), so I cannot act on it here without violating scope. Routing note for the factory: tm-2 (per-route rate limit on POST /notifications/{systemId}, or documenting the accepted posture in the README) should be assigned to the add-appointment-flowback build dispatch. This backend-developer's Phase A handoff (change refactor-shared-outbox-sweeper, board m-1779) is unaffected.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1783"
+}

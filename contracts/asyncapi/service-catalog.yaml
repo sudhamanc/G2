@@ -3,16 +3,19 @@ info:
   title: Galaxy Service Catalog — state-change events
   version: 1.0.0
   description: |
-    The `service-catalog` component's event contract: three state-change events, each
-    emitted **exactly once per successful lifecycle transition**; a rejected change, a
-    resource creation, a draft edit, a pattern attach/detach and a pattern dry run publish
-    nothing.
+    The `service-catalog` component's event contract: four state-change events.
+    The three catalog events are emitted **exactly once per successful lifecycle
+    transition**; a rejected change, a resource creation, a draft edit, a pattern
+    attach/detach and a pattern dry run publish nothing. `ReferenceDataStateChangeEvent`
+    is emitted **exactly once per successful reference-data create or retirement**;
+    a rejected create/retirement and a reference-data content edit publish nothing.
 
     | `type` | Subject | Emitted when |
     |---|---|---|
     | `galaxy.service-catalog.ServiceSpecificationStateChangeEvent` | service specification version id | `draft→test`, `test→active`, `active→retired` |
     | `galaxy.service-catalog.DecompositionRuleStateChangeEvent` | rule version id | rule version `draft→active` and `active→retired`; **two** events when an activation retires its predecessor (one `active`, one `retired`) |
     | `galaxy.service-catalog.FulfillmentPatternStateChangeEvent` | pattern version id | `draft→test`, `test→published`, `published→retired` |
+    | `galaxy.service-catalog.ReferenceDataStateChangeEvent` | reference data entry id | successful reference-data create (status `active`) and retirement (status `retired`) |
 
     The envelope is the **platform event contract** in `contracts/asyncapi/event-hub.yaml`
     (CloudEvents 1.0, enforced at the hub boundary `POST /tmf-api/event/v4/publish`,
@@ -63,6 +66,18 @@ channels:
     messages:
       FulfillmentPatternStateChangeEvent:
         $ref: "#/components/messages/FulfillmentPatternStateChangeEvent"
+  referenceDataStateChange:
+    address: galaxy-events
+    title: Reference data entry state changes
+    messages:
+      ReferenceDataStateChangeEvent:
+        $ref: "#/components/messages/ReferenceDataStateChangeEvent"
+  promotionStateChange:
+    address: galaxy-events
+    title: Promotion request state changes
+    messages:
+      PromotionStateChangeEvent:
+        $ref: "#/components/messages/PromotionStateChangeEvent"
 operations:
   publishServiceSpecificationStateChange:
     action: send
@@ -97,6 +112,38 @@ operations:
     description: Published on every pattern version lifecycle transition; never on dry run.
     messages:
       - $ref: "#/channels/fulfillmentPatternStateChange/messages/FulfillmentPatternStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishReferenceDataStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/referenceDataStateChange"
+    title: Publish a reference data state-change event
+    description: >
+      One event per successful reference-data create (status `active`) or retirement
+      (status `retired`), written to the outbox in the same transaction and published
+      through `galaxy_common.events.HubPublisher` with the component's M2M token; a
+      publish failure never affects the API response and the sweeper republishes.
+      Rejections and content edits publish nothing.
+    messages:
+      - $ref: "#/channels/referenceDataStateChange/messages/ReferenceDataStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPromotionStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/promotionStateChange"
+    title: Publish a promotion state-change event
+    description: >
+      One event per promotion state change — creation (`pendingApproval`), approval
+      (`promoted`), rejection (`rejected`), cancellation (`cancelled`) and rollback
+      (`rolledBack`) — written to the outbox in the same transaction and published
+      through `galaxy_common.events.HubPublisher` with the component's M2M token; a
+      publish failure never affects the API response and the sweeper republishes.
+      Rejected attempts publish nothing — the outbox row is written only inside the
+      committing transaction.
+    messages:
+      - $ref: "#/channels/promotionStateChange/messages/PromotionStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
 components:
@@ -289,6 +336,153 @@ components:
                     serviceSpecificationId: "5a1c2d3e-0000-4000-8000-000000000001"
                     versionNumber: 1
                     lifecycleStatus: "published"
+    ReferenceDataStateChangeEvent:
+      name: ReferenceDataStateChangeEvent
+      title: Reference data entry state change (CloudEvents 1.0)
+      contentType: application/json
+      payload:
+        type: object
+        required: [specversion, id, source, type, subject, datacontenttype, correlationid, data]
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: Event id; equals `data.eventId` and the outbox row id (dedupe key).
+          source:
+            type: string
+            const: urn:galaxy:service-catalog
+          type:
+            type: string
+            const: galaxy.service-catalog.ReferenceDataStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The reference data entry id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ReferenceDataStateChange"
+        examples:
+          - name: creation
+            payload:
+              specversion: "1.0"
+              id: "5e2d3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+              source: "urn:galaxy:service-catalog"
+              type: "galaxy.service-catalog.ReferenceDataStateChangeEvent"
+              subject: "8d4e5f6a-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-1"
+              data:
+                eventId: "5e2d3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a"
+                eventTime: "2026-12-14T09:10:00Z"
+                eventType: "ReferenceDataStateChangeEvent"
+                correlationId: "corr-1"
+                event:
+                  referenceData:
+                    id: "8d4e5f6a-0000-4000-8000-000000000003"
+                    type: "jeopardyCode"
+                    code: "UNDERLAY_SLIP"
+                    name: "Underlay connectivity slipping past committed date"
+                    status: "active"
+          - name: retirement
+            payload:
+              specversion: "1.0"
+              id: "6f3e4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b"
+              source: "urn:galaxy:service-catalog"
+              type: "galaxy.service-catalog.ReferenceDataStateChangeEvent"
+              subject: "8d4e5f6a-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-2"
+              data:
+                eventId: "6f3e4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b"
+                eventTime: "2026-12-14T09:20:00Z"
+                eventType: "ReferenceDataStateChangeEvent"
+                correlationId: "corr-2"
+                event:
+                  referenceData:
+                    id: "8d4e5f6a-0000-4000-8000-000000000003"
+                    type: "jeopardyCode"
+                    code: "UNDERLAY_SLIP"
+                    name: "Underlay connectivity slipping past committed date"
+                    status: "retired"
+    PromotionStateChangeEvent:
+      name: PromotionStateChangeEvent
+      title: Promotion request state change (CloudEvents 1.0)
+      contentType: application/json
+      payload:
+        type: object
+        required: [specversion, id, source, type, subject, datacontenttype, correlationid, data]
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:service-catalog
+          type:
+            type: string
+            const: galaxy.service-catalog.PromotionStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The promotion request id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PromotionStateChange"
+        examples:
+          - name: approved
+            payload:
+              specversion: "1.0"
+              id: "9d2e3f4a-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+              source: "urn:galaxy:service-catalog"
+              type: "galaxy.service-catalog.PromotionStateChangeEvent"
+              subject: "6b1c2d3e-0000-4000-8000-0000000000a1"
+              datacontenttype: "application/json"
+              correlationid: "corr-promo-456"
+              data:
+                eventId: "9d2e3f4a-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+                eventTime: "2026-12-14T10:05:00Z"
+                eventType: "PromotionStateChangeEvent"
+                correlationId: "corr-promo-456"
+                event:
+                  promotionRequest:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    sourceType: "decompositionRule"
+                    familyKey: "6b1c2d3e-0000-4000-8000-000000000001"
+                    sourceVersionId: "8c1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "promoted"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    approverId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    appliedVersionId: "8c1c2d3e-0000-4000-8000-000000000003"
+                    rollbackPointVersionId: "8c1c2d3e-0000-4000-8000-000000000002"
   schemas:
     ServiceSpecificationStateChange:
       type: object
@@ -346,3 +540,76 @@ components:
             lifecycleStatus:
               type: string
               enum: [test, published, retired]
+    ReferenceDataStateChange:
+      type: object
+      description: >
+        The `event` body of a `ReferenceDataStateChangeEvent`: identifies the
+        reference data entry and reports its new `status`. A subset of the
+        `ReferenceData` resource in `contracts/openapi/service-catalog.yaml`.
+        Published exactly once per successful create (status `active`) and
+        retirement (status `retired`), through the transactional outbox;
+        content edits and every rejection publish nothing.
+      required: [referenceData]
+      properties:
+        referenceData:
+          type: object
+          required: [id, type, code, status]
+          properties:
+            id:
+              type: string
+              description: The entry id (also the envelope `subject`).
+            type:
+              type: string
+              enum: [milestoneCode, jeopardyCode]
+              description: The entry's reference data type.
+            code:
+              type: string
+              description: The entry code (unique within the type).
+            name:
+              type: string
+              description: The entry name (convenience for consumers; not required).
+            status:
+              type: string
+              enum: [active, retired]
+              description: The new status after the create or retirement.
+    PromotionStateChange:
+      type: object
+      required: [promotionRequest]
+      properties:
+        promotionRequest:
+          type: object
+          required: [id, sourceType, familyKey, sourceVersionId, targetEnvironment, state, requesterId]
+          properties:
+            id:
+              type: string
+              description: The promotion request id (also the envelope `subject`).
+            sourceType:
+              type: string
+              enum: [specification, decompositionRule]
+              description: The type of the promoted source version.
+            familyKey:
+              type: string
+              description: The promotion family (service spec family slug, or product spec version id for rules).
+            sourceVersionId:
+              type: string
+              description: The id of the source version being promoted.
+            targetEnvironment:
+              type: string
+              enum: [test, prod]
+              description: The target environment of the promotion.
+            state:
+              type: string
+              enum: [pendingApproval, promoted, rejected, cancelled, rolledBack]
+              description: The new promotion state after the change.
+            requesterId:
+              type: string
+              description: The Cognito sub of the requester.
+            approverId:
+              type: string
+              description: The Cognito sub of the approver (once decided).
+            appliedVersionId:
+              type: string
+              description: The applied target-environment version (once promoted).
+            rollbackPointVersionId:
+              type: string
+              description: The retired predecessor kept as the rollback point (once promoted).

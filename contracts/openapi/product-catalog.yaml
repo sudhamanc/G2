@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Galaxy Product Catalog Management API
   summary: TMF620 v5 productSpecification management — versioned product specifications, enforced lifecycle, typed characteristics and service-specification links
-  version: 1.0.0
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -11,8 +11,11 @@ info:
     served by the `Galaxy-dev-ProductCatalog` stack. It is the platform's
     product-catalog anchor: change 2 (service-catalog) links service specs
     **from** product specification versions, and change 4 (product-ordering)
-    validates orders **against** active versions and their characteristic
-    constraints.
+    validates orders **against** published versions and their characteristic
+    constraints — a version in state `retired` stays readable with its content
+    unchanged and its `lifecycleStatus` exposed, and may be referenced only by
+    lifecycle order items (`modify`/`delete`), never by new-sales items
+    (`add`/`noChange`).
 
     - **TMF620 v5-shaped `productSpecification` resource** following the
       TMF630 conventions: `id` / `href` / `@type` identity fields, `offset` /
@@ -41,6 +44,41 @@ info:
       `RFS`), stored and readable on the specification. Existence checking of
       the referenced service spec arrives with the service catalog (change 2);
       until then links are shape-validated only.
+    - **Reference data (Galaxy extension, TMF630-style custom resource
+      family):** an operational vocabulary registry — `vendor`, `accessProvider`
+      and `reasonCode` entries — maintained by order operations without a code
+      release. The type set is fixed in code; entries within a type are pure
+      data. Catch-all placeholder values are rejected (OM-CAT-19), `code` is
+      unique within a type (`UNIQUE (type, code)`), retirement (`active →
+      retired`) is the only deactivation — entries are never deleted and never
+      reactivated — creation is idempotent via `Idempotency-Key`, and
+      mutations require the `order-operations` or `admin` role (Cedar
+      `manageReferenceData`, fail closed) while reads are auth-only.
+    - **Effective dates and environments (additive):** specification versions
+      carry optional `validFrom` / `validTo` effective dates (ISO 8601
+      date-times; absent = unbounded) and belong to an `environment`
+      (`dev` / `test` / `prod`, defaults `dev`, immutable after creation). A
+      version cannot transition to `active` before its `validFrom` (a TMF
+      `409` naming the date), and an `active` version past its `validTo` is
+      retired by a scheduled maintenance sweep (publishing the same
+      `ProductSpecificationStateChangeEvent` as a manual retirement).
+      Configuration is authored directly only in `dev` (a creation or update
+      naming `test`/`prod` is a `403`); `test` and `prod` receive content
+      exclusively through approved promotions.
+    - **Promotion requests (Galaxy extension, TMF630-style):** a governed,
+      approval-gated move of a specification version to the *next* environment
+      (`dev → test`, `test → prod`). A request starts `pendingApproval`; an
+      independent platform admin approves or rejects it (self-approval is a
+      `409`); approval applies the configuration synchronously and atomically
+      (a new version of the same family, immediately `active`, retiring the
+      target-environment predecessor as the rollback point). The most recent
+      promotion per family and target environment can be rolled back once,
+      with a reason. Every promotion state change publishes a
+      `PromotionStateChangeEvent`.
+    - **Configuration-change audit (Galaxy extension, read-only):** every
+      successful configuration change writes an immutable audit record; the
+      `auditRecord` collection is read-only (a write method is a TMF-shaped
+      `405`) and requires a valid token to read.
     - **The security scheme** declared below (`cognitoBearer`) is the standard
       security scheme every Galaxy component contract references: a
       Cognito-issued JWT access token (RS256), from the authorization-code +
@@ -56,9 +94,11 @@ info:
     (no customer-scoping dimension exists), so a read decision could only ever
     be "allow".
 
-    This capability emits one event — `ProductSpecificationStateChangeEvent`
-    per successful lifecycle transition — contracted in
-    `contracts/asyncapi/product-catalog.yaml`.
+    This capability emits `ProductSpecificationStateChangeEvent` per successful
+    lifecycle transition (including the activation gate and the expiry sweep),
+    `ReferenceDataStateChangeEvent` per successful reference-data create or
+    retirement, and `PromotionStateChangeEvent` per promotion state change —
+    all contracted in `contracts/asyncapi/product-catalog.yaml`.
 servers:
   - url: /tmf-api/productCatalogManagement/v5
     description: >
@@ -71,6 +111,20 @@ tags:
     description: >
       TMF620 v5 product specifications — versioned resources with an enforced
       lifecycle, typed characteristics and service-specification links.
+  - name: referenceData
+    description: >
+      Galaxy operational reference-data registry (TMF630-style custom resource
+      family): `vendor`, `accessProvider` and `reasonCode` entries — pure data,
+      maintainable by order operations without a code release.
+  - name: promotionRequest
+    description: >
+      Galaxy extension (TMF630-style): approval-gated promotion of a
+      specification version to the next environment (`dev → test`,
+      `test → prod`), with single-step most-recent-only rollback.
+  - name: auditRecord
+    description: >
+      Galaxy extension (TMF630-style): the immutable, read-only
+      configuration-change audit trail for this component.
 paths:
   /productSpecification:
     get:
@@ -79,8 +133,9 @@ paths:
       description: >
         Returns a paginated list of product specification versions. Supports
         `offset` / `limit` paging, `fields=` attribute selection and filtering
-        by `lifecycleStatus` and `name` (exact match). Authentication only —
-        any caller with a valid access token may read the catalog.
+        by `lifecycleStatus`, `name` (exact match) and `environment` (exact
+        match). Authentication only — any caller with a valid access token may
+        read the catalog.
       tags: [productSpecification]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -89,6 +144,7 @@ paths:
         - $ref: "#/components/parameters/Fields"
         - $ref: "#/components/parameters/LifecycleStatusFilter"
         - $ref: "#/components/parameters/NameFilter"
+        - $ref: "#/components/parameters/EnvironmentFilter"
       responses:
         "200":
           description: A page of product specifications.
@@ -522,6 +578,901 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /referenceData:
+    get:
+      operationId: listReferenceData
+      summary: List reference data entries
+      description: >
+        Returns a paginated list of reference data entries. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by `type`
+        and `status` (exact match; both may be combined). Authentication only —
+        any caller with a valid access token may read the registry. Retired
+        entries remain readable and appear in unfiltered retrieval (history is
+        a feature); filter by `status=active` for the active-only view.
+      tags: [referenceData]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ReferenceDataFields"
+        - $ref: "#/components/parameters/ReferenceDataTypeFilter"
+        - $ref: "#/components/parameters/ReferenceDataStatusFilter"
+      responses:
+        "200":
+          description: >
+            A page of reference data entries. `X-Total-Count` is the total
+            number of entries **matching the active filters** (not the whole
+            collection), `X-Result-Count` the number in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferenceDataCollection"
+              examples:
+                list:
+                  summary: Two active vendors
+                  value:
+                    - id: "7c3d4e5f-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productCatalogManagement/v5/referenceData/7c3d4e5f-0000-4000-8000-000000000001"
+                      "@type": "ReferenceData"
+                      type: "vendor"
+                      code: "ACME-FIBER"
+                      name: "Acme Fiber Co"
+                      description: "Fiber last-mile vendor for enterprise sites."
+                      status: "active"
+                      attributes:
+                        country: "US"
+                        tier: 2
+                      createdAt: "2026-12-14T09:00:00Z"
+                      updatedAt: "2026-12-14T09:00:00Z"
+                    - id: "7c3d4e5f-0000-4000-8000-000000000002"
+                      href: "/tmf-api/productCatalogManagement/v5/referenceData/7c3d4e5f-0000-4000-8000-000000000002"
+                      "@type": "ReferenceData"
+                      type: "vendor"
+                      code: "FIBRA-LINK"
+                      name: "Fibra Link"
+                      status: "active"
+                      createdAt: "2026-12-14T09:05:00Z"
+                      updatedAt: "2026-12-14T09:05:00Z"
+        "400":
+          $ref: "#/components/responses/ReferenceDataBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createReferenceData
+      summary: Create a reference data entry (always starts `active`)
+      description: >
+        Creates a reference data entry of a **fixed** type. The creation
+        payload does **not** accept `status` (a request carrying it is rejected
+        with a TMF `400`; every entry starts `active` and retirement is reached
+        only through `PATCH`). The `type` must be one of `vendor`,
+        `accessProvider`, `reasonCode` — an unknown or missing `type` is
+        rejected with a TMF `400` naming the offending value.
+
+        **Catch-all rejection (OM-CAT-19).** A `code` or `name` that matches a
+        reserved catch-all placeholder — case-insensitively `Generic`,
+        `Unknown`, `N/A`, `None`, `Other`, `Misc`, `TBD`, `Various`,
+        `Multiple`, `All`, `Default` — is rejected with a TMF `400` naming the
+        offending value; nothing is stored and no event is published.
+
+        **Uniqueness.** `code` is unique within a type, **irrespective of
+        status**, matched exactly and **case-sensitively** (no normalization).
+        A duplicate `(type, code)` is rejected with a TMF `409` (`StateConflict`)
+        naming the existing entry; the same `code` under a different type is
+        accepted.
+
+        Requires an `Idempotency-Key`; a duplicate submission with the same key
+        returns the original result (same status and resource id) and creates
+        exactly one entry. Requires the `order-operations` or `admin` role
+        (Cedar `manageReferenceData`, fail closed → `503` when the policy
+        service is unavailable). Every successful create publishes exactly one
+        `ReferenceDataStateChangeEvent` (transactional outbox); a rejected
+        create publishes nothing.
+      tags: [referenceData]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReferenceDataCreate"
+            examples:
+              createReasonCode:
+                summary: A new fallout reason code
+                value:
+                  type: "reasonCode"
+                  code: "SITE_ACCESS_DENIED"
+                  name: "Site access denied at the customer premises"
+                  description: "The technician could not access the customer site."
+                  attributes:
+                    autoNotify: true
+              createVendor:
+                summary: A new vendor with typed attributes
+                value:
+                  type: "vendor"
+                  code: "ACME-FIBER"
+                  name: "Acme Fiber Co"
+                  attributes:
+                    country: "US"
+                    tier: 2
+      responses:
+        "201":
+          description: >
+            The created entry (`status` `active`). The `Location` header carries
+            the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferenceData"
+              examples:
+                created:
+                  summary: Created reason code
+                  value:
+                    id: "7c3d4e5f-0000-4000-8000-000000000003"
+                    href: "/tmf-api/productCatalogManagement/v5/referenceData/7c3d4e5f-0000-4000-8000-000000000003"
+                    "@type": "ReferenceData"
+                    type: "reasonCode"
+                    code: "SITE_ACCESS_DENIED"
+                    name: "Site access denied at the customer premises"
+                    description: "The technician could not access the customer site."
+                    status: "active"
+                    attributes:
+                      autoNotify: true
+                    createdAt: "2026-12-14T09:10:00Z"
+                    updatedAt: "2026-12-14T09:10:00Z"
+        "400":
+          $ref: "#/components/responses/ReferenceDataBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ReferenceDataForbidden"
+        "409":
+          $ref: "#/components/responses/ReferenceDataConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /referenceData/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ReferenceDataId"
+    get:
+      operationId: getReferenceData
+      summary: Read a reference data entry
+      description: >
+        Returns the entry with the given id. Unknown ids (and malformed ids)
+        return a TMF-shaped `404`. Retired entries remain readable with their
+        `status` exposed. Authentication only.
+      tags: [referenceData]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ReferenceDataFields"
+      responses:
+        "200":
+          description: The entry.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferenceData"
+              examples:
+                item:
+                  summary: A retired reason code
+                  value:
+                    id: "7c3d4e5f-0000-4000-8000-000000000003"
+                    href: "/tmf-api/productCatalogManagement/v5/referenceData/7c3d4e5f-0000-4000-8000-000000000003"
+                    "@type": "ReferenceData"
+                    type: "reasonCode"
+                    code: "SITE_ACCESS_DENIED"
+                    name: "Site access denied at the customer premises"
+                    status: "retired"
+                    createdAt: "2026-12-14T09:10:00Z"
+                    updatedAt: "2026-12-14T09:20:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ReferenceDataNotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: patchReferenceData
+      summary: Merge-patch a reference data entry (content edits and retirement)
+      description: >
+        Applies an `application/merge-patch+json` update. The payload is
+        **closed** against the mutable-field allow-list `{name, description,
+        attributes, status}`: any other key — including the immutable `type`
+        and `code` — is rejected with a TMF `400` (`InvalidInput`) naming the
+        offending key; `null` values are rejected; keys are never silently
+        ignored. Content edits (`name`, `description`, `attributes`) publish no
+        event.
+
+        **`status` transitions (the complete state machine).**
+        `active → retired` (retirement): `200`, one
+        `ReferenceDataStateChangeEvent`. `active → active` and
+        `retired → retired` (no-op re-application): `200`, **no event** — the
+        command is idempotent by domain design. `retired → active`
+        (reactivation): `409` (`StateConflict`), state unchanged, no event —
+        retirement is final. A new `name` is checked against the reserved
+        catch-all tokens (case-insensitive) before anything is stored: a
+        reserved name is a TMF `400`, the entry unchanged.
+
+        **Detection order.** (1) key allow-list / `null` values → `400`;
+        (2) immutable `type`/`code` present → `400` (a payload-validity fault
+        in every state); (3) catch-all `name` → `400`; (4) entry lookup →
+        `404`; (5) `status` transition rules → `409`. Step (2) therefore wins
+        over step (5): a patch carrying both `code` and `status: "active"` on
+        a retired entry is a `400`.
+
+        Requires the `order-operations` or `admin` role (Cedar
+        `manageReferenceData`, fail closed). `Idempotency-Key` is optional (the
+        command is state-idempotent by design).
+      tags: [referenceData]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ReferenceDataUpdate"
+            examples:
+              retire:
+                summary: Retirement
+                value:
+                  status: "retired"
+              rename:
+                summary: Content edit (no event)
+                value:
+                  name: "Acme Fiber Company"
+                  description: "Renamed after the acquisition."
+      responses:
+        "200":
+          description: >
+            The updated entry. For a retirement, `status` is `retired` and one
+            `ReferenceDataStateChangeEvent` was written to the outbox in the
+            same transaction; for a content edit or a no-op, no event.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferenceData"
+              examples:
+                retired:
+                  summary: Retired entry
+                  value:
+                    id: "7c3d4e5f-0000-4000-8000-000000000003"
+                    href: "/tmf-api/productCatalogManagement/v5/referenceData/7c3d4e5f-0000-4000-8000-000000000003"
+                    "@type": "ReferenceData"
+                    type: "reasonCode"
+                    code: "SITE_ACCESS_DENIED"
+                    name: "Site access denied at the customer premises"
+                    status: "retired"
+                    createdAt: "2026-12-14T09:10:00Z"
+                    updatedAt: "2026-12-14T09:20:00Z"
+        "400":
+          $ref: "#/components/responses/ReferenceDataBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ReferenceDataForbidden"
+        "404":
+          $ref: "#/components/responses/ReferenceDataNotFound"
+        "409":
+          $ref: "#/components/responses/ReferenceDataConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /promotionRequest:
+    get:
+      operationId: listPromotionRequest
+      summary: List promotion requests
+      description: >
+        Returns a paginated list of promotion requests. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by
+        `state`, `targetEnvironment` and `familyKey` (all exact match;
+        combinable). Authentication only — any caller with a valid access
+        token may read promotion requests. Newest first by `createdAt`.
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PromotionRequestFields"
+        - $ref: "#/components/parameters/PromotionStateFilter"
+        - $ref: "#/components/parameters/TargetEnvironmentFilter"
+        - $ref: "#/components/parameters/PromotionFamilyFilter"
+      responses:
+        "200":
+          description: A page of promotion requests.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequestCollection"
+              examples:
+                list:
+                  summary: One pending request
+                  value:
+                    - id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                      href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                      "@type": "PromotionRequest"
+                      familyKey: "ott-security-dia-bundle"
+                      sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                      targetEnvironment: "test"
+                      state: "pendingApproval"
+                      requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                      reason: "new bundle pricing"
+                      createdAt: "2026-12-14T10:00:00Z"
+                      updatedAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      operationId: createPromotionRequest
+      summary: Create a promotion request (starts `pendingApproval`)
+      description: >
+        Raises a promotion request for a specification version to the **next**
+        environment only (`dev → test`, `test → prod`): any other target is
+        rejected with a TMF `400` naming the allowed environments, and an
+        unknown source version is a TMF `404`. The request starts
+        `pendingApproval`; a same-family pending request blocks new ones with a
+        TMF `409` (`PendingPromotionExists`, the message names the open
+        request). Requires an `Idempotency-Key` — a duplicate submission with
+        the same key returns the original result and creates exactly one
+        request. Requires the `catalogManager` role (Cedar, fail closed); the
+        requester is recorded from the caller's token. On success exactly one
+        `PromotionStateChangeEvent` (state `pendingApproval`, subject = the
+        request id) is published through the transactional outbox.
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromotionRequestCreate"
+            examples:
+              create:
+                summary: Promote a dev version to test
+                value:
+                  sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                  targetEnvironment: "test"
+                  reason: "new bundle pricing"
+      responses:
+        "201":
+          description: >
+            The created request (state `pendingApproval`). The `Location`
+            header carries the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequest"
+              examples:
+                created:
+                  summary: Created pending request
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                    "@type": "PromotionRequest"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "pendingApproval"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    reason: "new bundle pricing"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /promotionRequest/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PromotionRequestId"
+    get:
+      operationId: getPromotionRequest
+      summary: Read one promotion request
+      description: >
+        Returns the promotion request with the given id, including its state,
+        requester, approver, reason, and the applied / rollback-point version
+        ids once decided. An unknown (or non-UUID) id is a TMF `404`.
+        Authentication only.
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The promotion request.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequest"
+              examples:
+                promoted:
+                  summary: An applied promotion
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                    "@type": "PromotionRequest"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "promoted"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    approverId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    reason: "new bundle pricing"
+                    appliedVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    rollbackPointVersionId: "6b1c2d3e-0000-4000-8000-000000000002"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:05:00Z"
+                    decidedAt: "2026-12-14T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /promotionRequest/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/PromotionRequestId"
+    post:
+      operationId: approvePromotionRequest
+      summary: Approve a pending promotion request (platform admin only)
+      description: >
+        Approves a `pendingApproval` request and **applies the promotion
+        synchronously and atomically in one transaction**: the source
+        configuration (and its child rows) is copied into the target
+        environment as a new version of the same family — continuing the
+        version numbering there — immediately `active`; the target
+        environment's active predecessor (if any) is retired in the same
+        transaction and recorded as the rollback point; the request reaches
+        terminal `promoted`. Guards, first failure wins, nothing stored: only
+        a platform admin may approve (Cedar action `approveCatalogPromotion`,
+        permitted only via the admin blanket — every other role is a `403`);
+        the requester may not approve their own request (`409`
+        `SelfApprovalDisallowed`); the request must be `pendingApproval`
+        (`409` `NotPendingApproval`); approval while the source's `validFrom`
+        is in the future is `409` `NotYetEffective` naming the date (the
+        request stays pending). Any application failure aborts everything:
+        the request stays `pendingApproval` and the target environment is
+        unchanged. On success exactly one `PromotionStateChangeEvent`
+        (`promoted`) plus the applied version's and the retired predecessor's
+        state-change events are published. The `Idempotency-Key` header is
+        optional (the state guards make replays a clean `409`).
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The request, now `promoted`, with the applied and rollback-point version ids.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequest"
+              examples:
+                approved:
+                  summary: Applied into test
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                    "@type": "PromotionRequest"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "promoted"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    approverId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    reason: "new bundle pricing"
+                    appliedVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    rollbackPointVersionId: "6b1c2d3e-0000-4000-8000-000000000002"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:05:00Z"
+                    decidedAt: "2026-12-14T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /promotionRequest/{id}/reject:
+    parameters:
+      - $ref: "#/components/parameters/PromotionRequestId"
+    post:
+      operationId: rejectPromotionRequest
+      summary: Reject a pending promotion request (platform admin only, reason required)
+      description: >
+        Rejects a `pendingApproval` request, reaching terminal `rejected` with
+        the reason stored. Same authorization as approval (platform admin
+        only; self-rejection is a `409` `SelfApprovalDisallowed`; a non-pending
+        request is a `409` `NotPendingApproval`). A non-empty `reason` is
+        required (a missing or empty reason is a `400` `InvalidInput`). A later
+        approval attempt is refused with `409`. Exactly one
+        `PromotionStateChangeEvent` (`rejected`) is published on success; a
+        rejected attempt publishes nothing.
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromotionRejection"
+            examples:
+              reject:
+                summary: Rejection with a reason
+                value:
+                  reason: "needs re-pricing"
+      responses:
+        "200":
+          description: The request, now `rejected`, with the rejection reason stored.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequest"
+              examples:
+                rejected:
+                  summary: Rejected
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                    "@type": "PromotionRequest"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "rejected"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    approverId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    reason: "new bundle pricing"
+                    rejectionReason: "needs re-pricing"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:05:00Z"
+                    decidedAt: "2026-12-14T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /promotionRequest/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/PromotionRequestId"
+    post:
+      operationId: cancelPromotionRequest
+      summary: Cancel a pending promotion request (requester only)
+      description: >
+        Cancels a `pendingApproval` request, reaching terminal `cancelled`.
+        Only the **requester** may cancel (any other caller is a `403`
+        `Forbidden`); a non-pending request is a `409` `NotPendingApproval`,
+        so a later approval attempt after cancellation is refused with `409`.
+        Requires the `catalogManager` role (Cedar, fail closed). Exactly one
+        `PromotionStateChangeEvent` (`cancelled`) is published on success.
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      responses:
+        "200":
+          description: The request, now `cancelled`.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequest"
+              examples:
+                cancelled:
+                  summary: Cancelled by the requester
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                    "@type": "PromotionRequest"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "cancelled"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    reason: "new bundle pricing"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T10:03:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /promotionRequest/{id}/rollback:
+    parameters:
+      - $ref: "#/components/parameters/PromotionRequestId"
+    post:
+      operationId: rollbackPromotionRequest
+      summary: Roll back the most recent promotion of its family (reason required)
+      description: >
+        Rolls back an applied promotion in **one step**: the recorded rollback
+        point becomes `active` again and the promoted version is retired; with
+        no rollback point (the family's first promotion in that environment)
+        the promoted version is retired, leaving none `active`. Guards, first
+        failure wins, nothing changed: the request must be `promoted` (an
+        already-rolled-back request is a `409` `AlreadyRolledBack`; any other
+        state is a `409` `StateConflict`); only the **most recent** promotion
+        of the family in the target environment can be rolled back (an older
+        one is a `409` `NotMostRecentPromotion` naming the newer request); a
+        non-empty `reason` is required (a missing or empty reason is a `400`
+        `InvalidInput`). Requires the `catalogManager` role (Cedar action
+        `rollbackCatalogPromotion`, author role + admin, fail closed). The
+        rollback point's `retired → active` re-activation is an internal
+        promotion operation — never a client lifecycle `PATCH` (retired stays
+        terminal for clients). The request reaches terminal `rolledBack`; an
+        audit record is written and `PromotionStateChangeEvent` (`rolledBack`)
+        plus the affected versions' state-change events are published.
+      tags: [promotionRequest]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromotionRollbackRequest"
+            examples:
+              rollback:
+                summary: Rollback with a reason
+                value:
+                  reason: "wrong characteristic default"
+      responses:
+        "200":
+          description: The request, now `rolledBack`; the version states are swapped.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PromotionRequest"
+              examples:
+                rolledBack:
+                  summary: Rolled back
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    href: "/tmf-api/productCatalogManagement/v5/promotionRequest/6b1c2d3e-0000-4000-8000-0000000000a1"
+                    "@type": "PromotionRequest"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "rolledBack"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    approverId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    reason: "new bundle pricing"
+                    appliedVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    rollbackPointVersionId: "6b1c2d3e-0000-4000-8000-000000000002"
+                    createdAt: "2026-12-14T10:00:00Z"
+                    updatedAt: "2026-12-14T11:00:00Z"
+                    decidedAt: "2026-12-14T10:05:00Z"
+                    rolledBackAt: "2026-12-14T11:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /auditRecord:
+    get:
+      operationId: listAuditRecord
+      summary: List configuration-change audit records (read-only)
+      description: >
+        Returns a paginated page of immutable configuration-change audit
+        records, newest first by `recordedAt`. Supports `offset` / `limit`
+        paging, `fields=` attribute selection and filtering by `entityId`,
+        `entityType`, `action`, `actorId` and `environment` (all exact match;
+        combinable). An unknown `entityId` yields an empty page (this
+        component's audit contract has no entity-existence 404). Reading
+        requires a valid access token (authentication only — matching the
+        catalog's read model); a missing or invalid token is a TMF `401`.
+        **Read-only by construction:** no write operation exists on this
+        collection — entries are append-only and are written exclusively by
+        the state-change transactions. A `POST`, `PUT`, `PATCH` or `DELETE`
+        against this path is refused with a TMF-shaped `405`
+        (`MethodNotAllowed`) and the entry set is unchanged; the operation is
+        deliberately absent from this contract.
+      tags: [auditRecord]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AuditRecordFields"
+        - $ref: "#/components/parameters/AuditEntityIdFilter"
+        - $ref: "#/components/parameters/AuditEntityTypeFilter"
+        - $ref: "#/components/parameters/AuditActionFilter"
+        - $ref: "#/components/parameters/AuditActorIdFilter"
+        - $ref: "#/components/parameters/AuditEnvironmentFilter"
+      responses:
+        "200":
+          description: A page of audit records.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditRecordCollection"
+              examples:
+                list:
+                  summary: An update record with prior and new values
+                  value:
+                    - id: "6b1c2d3e-0000-4000-8000-0000000000c1"
+                      href: "/tmf-api/productCatalogManagement/v5/auditRecord/6b1c2d3e-0000-4000-8000-0000000000c1"
+                      "@type": "AuditRecord"
+                      entityType: "productSpecification"
+                      entityId: "6b1c2d3e-0000-4000-8000-000000000001"
+                      action: "updated"
+                      actorId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                      actorType: "human"
+                      environment: "dev"
+                      correlationId: "corr-9"
+                      oldValues:
+                        description: "old"
+                      newValues:
+                        description: "new"
+                      recordedAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /auditRecord/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AuditRecordId"
+    get:
+      operationId: getAuditRecord
+      summary: Read one audit record
+      description: >
+        Returns the audit record with the given id. An unknown (or non-UUID)
+        id is a TMF `404`. Reading requires a valid access token
+        (authentication only). **Read-only by construction:** a `POST`,
+        `PUT`, `PATCH` or `DELETE` against this path is refused with a
+        TMF-shaped `405` (`MethodNotAllowed`) and the record is unchanged;
+        the operation is deliberately absent from this contract.
+      tags: [auditRecord]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The audit record.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditRecord"
+              examples:
+                record:
+                  summary: A promotion-approval record
+                  value:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000c2"
+                    href: "/tmf-api/productCatalogManagement/v5/auditRecord/6b1c2d3e-0000-4000-8000-0000000000c2"
+                    "@type": "AuditRecord"
+                    entityType: "promotionRequest"
+                    entityId: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    action: "promotionApproved"
+                    actorId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    actorType: "human"
+                    environment: "dev"
+                    correlationId: "corr-10"
+                    oldValues:
+                      state: "pendingApproval"
+                    newValues:
+                      state: "promoted"
+                      appliedVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    recordedAt: "2026-12-14T10:05:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     cognitoBearer:
@@ -641,6 +1592,183 @@ components:
       schema:
         type: string
         minLength: 1
+    EnvironmentFilter:
+      name: environment
+      in: query
+      required: false
+      description: >
+        Filter the collection by environment (exact match). Every returned item
+        reports this environment; no item in another environment is returned.
+      schema:
+        type: string
+        enum: [dev, test, prod]
+    PromotionRequestId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The promotion request id. A malformed (non-UUID) id is answered as a
+        TMF `404` — there is no resource at that id.
+      schema:
+        type: string
+        minLength: 1
+    PromotionRequestFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `state,targetEnvironment`. The
+        allow-list is every attribute of the `PromotionRequest` schema; an
+        unknown attribute is rejected with a TMF `400`.
+      schema:
+        type: string
+    PromotionStateFilter:
+      name: state
+      in: query
+      required: false
+      description: >
+        Filter the collection by promotion state (exact match). Every returned
+        item reports this state; no item in another state is returned.
+      schema:
+        type: string
+        enum: [pendingApproval, promoted, rejected, cancelled, rolledBack]
+    TargetEnvironmentFilter:
+      name: targetEnvironment
+      in: query
+      required: false
+      description: >
+        Filter the collection by promotion target environment (exact match).
+      schema:
+        type: string
+        enum: [test, prod]
+    PromotionFamilyFilter:
+      name: familyKey
+      in: query
+      required: false
+      description: >
+        Filter the collection by specification family (exact match, the internal
+        family slug — the same value returned on the promotion request).
+      schema:
+        type: string
+        minLength: 1
+    AuditRecordId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The audit record id. A malformed (non-UUID) id is answered as a TMF
+        `404` — there is no record at that id.
+      schema:
+        type: string
+        minLength: 1
+    AuditRecordFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `action,actorId`. The allow-list is
+        every attribute of the `AuditRecord` schema; an unknown attribute is
+        rejected with a TMF `400`.
+      schema:
+        type: string
+    AuditEntityIdFilter:
+      name: entityId
+      in: query
+      required: false
+      description: >
+        Filter the collection by target resource id (exact match) — the product
+        specification version id or the promotion request id. An unknown
+        entity id yields an empty page (there is no entity-existence 404 in
+        this component's audit contract).
+      schema:
+        type: string
+        minLength: 1
+    AuditEntityTypeFilter:
+      name: entityType
+      in: query
+      required: false
+      description: Filter the collection by target resource type (exact match).
+      schema:
+        type: string
+        enum: [productSpecification, promotionRequest]
+    AuditActionFilter:
+      name: action
+      in: query
+      required: false
+      description: >
+        Filter the collection by audit action (exact match). The vocabulary is
+        the component's fixed set (see the `AuditRecord.action` enum).
+      schema:
+        type: string
+        enum: [created, updated, lifecycleTransition, deleted, expiryRetired,
+               promotionCreated, promotionApproved, promotionRejected,
+               promotionCancelled, promotionApplied, promotionRolledBack]
+    AuditActorIdFilter:
+      name: actorId
+      in: query
+      required: false
+      description: >
+        Filter the collection by actor id (exact match) — a Cognito user sub,
+        the M2M client id, or a component service identity (e.g.
+        `product-catalog-sweep` for scheduled retirements).
+      schema:
+        type: string
+        minLength: 1
+    AuditEnvironmentFilter:
+      name: environment
+      in: query
+      required: false
+      description: Filter the collection by the environment of the audited change (exact match).
+      schema:
+        type: string
+        enum: [dev, test, prod]
+    ReferenceDataId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The reference data entry id. A malformed (non-UUID) id is answered as a
+        TMF `404` — there is no resource at that id.
+      schema:
+        type: string
+        minLength: 1
+    ReferenceDataFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each item (TMF630
+        attribute selection), for example `code,status`. The allow-list is
+        every top-level attribute of the `ReferenceData` schema (`id`, `href`,
+        `@type`, `type`, `code`, `name`, `description`, `status`, `attributes`,
+        `createdAt`, `updatedAt`); an unknown attribute is rejected with a TMF
+        `400`.
+      schema:
+        type: string
+    ReferenceDataTypeFilter:
+      name: type
+      in: query
+      required: false
+      description: >
+        Filter the collection by reference data type (exact match). Every
+        returned item reports this type; no entry of another type is returned.
+        The type set is fixed in code for this component.
+      schema:
+        type: string
+        enum: [vendor, accessProvider, reasonCode]
+    ReferenceDataStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: >
+        Filter the collection by entry status (exact match). `active` yields
+        the active-only view consumers enforce references against; omit the
+        filter to include retired entries (history stays readable).
+      schema:
+        type: string
+        enum: [active, retired]
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -768,7 +1896,26 @@ components:
           `active`; the specification still exists and is readable.
         - **Version conflict** — reason `AlreadyProcessed`: an explicitly
           supplied `version` already exists in the family (the `UNIQUE
-          (family_key, version_number)` guard).
+          (family_key, environment, version_number)` guard).
+        - **Not yet effective** — reason `NotYetEffective`: the `test → active`
+          transition is requested before the version's `validFrom` (the message
+          names the date); the state remains unchanged and no event is
+          published.
+        - **Self-approval** — reason `SelfApprovalDisallowed`: the approver is
+          the requester of the promotion request (409 on approve/reject); the
+          request remains `pendingApproval`.
+        - **Pending promotion exists** — reason `PendingPromotionExists`: a
+          `pendingApproval` promotion request for the same family already
+          exists (the message names its id); no second request is stored.
+        - **Not pending approval** — reason `NotPendingApproval`: an
+          approve/reject/cancel command targets a request that is not
+          `pendingApproval`.
+        - **Not the most recent promotion** — reason `NotMostRecentPromotion`:
+          the rollback targets a promotion that is not the family's most recent
+          in the target environment (the message names the newer request);
+          nothing changes.
+        - **Already rolled back** — reason `AlreadyRolledBack`: the rollback
+          targets a request already in state `rolledBack`; nothing changes.
       content:
         application/json:
           schema:
@@ -800,7 +1947,42 @@ components:
               value:
                 code: "409"
                 reason: AlreadyProcessed
-                message: "Version 2 already exists for family 'ott-security-dia-bundle'"
+                message: "Version 2 already exists for family 'ott-security-dia-bundle' in environment 'dev'"
+                status: "409"
+            notYetEffective:
+              summary: Activation before validFrom
+              value:
+                code: "409"
+                reason: NotYetEffective
+                message: "Version is not effective until 2027-03-01T00:00:00Z"
+                status: "409"
+            selfApproval:
+              summary: Self-approval refused
+              value:
+                code: "409"
+                reason: SelfApprovalDisallowed
+                message: "The requester cannot approve or reject their own promotion request"
+                status: "409"
+            pendingExists:
+              summary: A pending promotion already exists for the family
+              value:
+                code: "409"
+                reason: PendingPromotionExists
+                message: "Promotion request 6b1c2d3e-0000-4000-8000-0000000000aa is already pendingApproval for this family"
+                status: "409"
+            notMostRecent:
+              summary: Out-of-order rollback refused
+              value:
+                code: "409"
+                reason: NotMostRecentPromotion
+                message: "Only the most recent promotion of the family in the target environment can be rolled back (newer request 6b1c2d3e-0000-4000-8000-0000000000bb)"
+                status: "409"
+            alreadyRolledBack:
+              summary: Double rollback refused
+              value:
+                code: "409"
+                reason: AlreadyRolledBack
+                message: "This promotion request has already been rolled back"
                 status: "409"
     InternalServerError:
       description: >
@@ -838,6 +2020,120 @@ components:
                 reason: PolicyServiceUnavailable
                 message: "Authorization decision unavailable; request denied"
                 status: "503"
+    ReferenceDataBadRequest:
+      description: >
+        Reference-data validation failure. TMF-shaped `400` with non-empty
+        `code` and `reason` (reason `InvalidInput`, or `MissingIdempotencyKey`
+        for a create without its required `Idempotency-Key` header); the error
+        message names the offending value. The cases: a `type` outside the
+        component's fixed set or missing (the message names the offending
+        value); a `code` or `name` matching a reserved catch-all token —
+        case-insensitively `Generic`, `Unknown`, `N/A`, `None`, `Other`,
+        `Misc`, `TBD`, `Various`, `Multiple`, `All`, `Default` (OM-CAT-19);
+        empty `code` or `name`; a create payload carrying `status` (entries
+        always start `active`); a PATCH key outside the allow-list
+        `{name, description, attributes, status}` — including the immutable
+        `type` and `code` (the message names the offending key); a `null`
+        patch value; a `code` outside the pinned pattern
+        `^[A-Za-z0-9._-]{1,128}$` (threat-model F-3); a `description` longer
+        than 2000 characters or `attributes` serializing beyond 16384 bytes
+        (threat-model F-2); an `X-Correlation-Id` longer than 128 characters.
+        Nothing is stored, nothing is changed, and no event is published.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unknownType:
+              summary: Type outside the fixed set
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Unknown reference data type 'carrierPigeon'; allowed: vendor, accessProvider, reasonCode"
+                status: "400"
+            catchAll:
+              summary: Reserved catch-all value (OM-CAT-19)
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Reserved catch-all value 'GENERIC' is not permitted for code or name"
+                status: "400"
+            immutableKey:
+              summary: Immutable field in a PATCH
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Reference data fields 'code' and 'type' are immutable; allowed patch keys: name, description, attributes, status"
+                status: "400"
+    ReferenceDataForbidden:
+      description: >
+        The policy service returned an explicit deny for this caller (for
+        example a caller without the `order-operations` or `admin` role
+        attempting a mutation), or the policy service was unavailable and the
+        decision **failed closed** — an unavailable policy service is a `503`
+        (reason `PolicyServiceUnavailable`), never access. TMF-shaped `403`
+        with non-empty `code` and `reason`; nothing is changed and no event is
+        published. The denial is audited.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              summary: Policy denial
+              value:
+                code: "403"
+                reason: Forbidden
+                message: "Access denied by policy: order-operations or admin role required"
+                status: "403"
+    ReferenceDataNotFound:
+      description: >
+        The reference data entry does not exist (unknown or malformed id).
+        TMF-shaped `404` with non-empty `code` and `reason`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notFound:
+              summary: Not found
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Resource not found"
+                status: "404"
+    ReferenceDataConflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with
+        reason `StateConflict`; nothing is stored, nothing is changed, and no
+        event is published. The states this resource produces:
+
+        - **Duplicate code within a type** (create) — an entry with the same
+          `(type, code)` pair already exists, irrespective of status; the
+          message names the existing entry. The same `code` under a different
+          type is not a conflict.
+        - **Reactivation refused** (PATCH) — the entry is `retired` and the
+          patch requests `status: "active"`; retirement is final and the state
+          remains `retired`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            duplicateCode:
+              summary: Duplicate (type, code)
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Reference data entry of type 'reasonCode' with code 'SITE_ACCESS_DENIED' already exists (id 7c3d4e5f-0000-4000-8000-000000000003)"
+                status: "409"
+            reactivation:
+              summary: Reactivation refused
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Reference data entry is retired and cannot be reactivated"
+                status: "409"
   schemas:
     Error:
       type: object
@@ -927,7 +2223,36 @@ components:
           description: >
             The specification family this version belongs to (defaults to `name`
             on creation). All versions of a family share it; the internal
-            `family_key` (a slug of the family name) is not exposed.
+            `family_key` (a slug of the family name) is not exposed. Version
+            numbering is per `(family, environment)`.
+        environment:
+          type: string
+          enum: [dev, test, prod]
+          description: >
+            The environment this version belongs to. Assigned at creation
+            (defaults to `dev`), **immutable** afterwards (a patch naming it is
+            a `400`). Configuration is authored directly only in `dev`;
+            `test` and `prod` receive content exclusively through approved
+            promotions. Filterable on the collection.
+        validFrom:
+          type: string
+          format: date-time
+          description: >
+            Optional lower effective bound (ISO 8601 date-time; absent =
+            unbounded). Settable at creation and changeable only while the
+            version is not `active`. The transition to `active` is refused with
+            a TMF `409` naming this date while the current time is before it.
+            Copied verbatim by a promotion.
+        validTo:
+          type: string
+          format: date-time
+          description: >
+            Optional upper effective bound (ISO 8601 date-time; absent =
+            unbounded). Settable at creation and changeable only while the
+            version is not `active`. A `validTo` at or before `validFrom` is
+            rejected with a TMF `400`. An `active` version past this bound is
+            retired by the scheduled maintenance sweep. Copied verbatim by a
+            promotion.
         characteristics:
           type: array
           description: >
@@ -965,12 +2290,14 @@ components:
         (a request carrying it is rejected with a TMF `400`; lifecycle states
         are reached only through the enforced transitions). The payload is
         **closed** (`additionalProperties: false`): any key outside
-        `{name, description, familyName, version, characteristics,
-        serviceLinks}` — including `lifecycleStatus`, `id`, `href`, `createdAt`
-        and `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming
-        the offending key; keys are never silently ignored. `familyName`
-        defaults to `name`; `version` is server-assigned (`max + 1` in the
-        family) when omitted.
+        `{name, description, familyName, version, environment, validFrom,
+        validTo, characteristics, serviceLinks}` — including `lifecycleStatus`,
+        `id`, `href`, `createdAt` and `updatedAt` — is rejected with a TMF
+        `400` (`InvalidInput`) naming the offending key; keys are never
+        silently ignored. `familyName` defaults to `name`; `version` is
+        server-assigned (`max + 1` in the family) when omitted; `environment`
+        defaults to `dev` and naming `test`/`prod` is rejected with a `403`
+        (direct authoring is dev-only).
       required:
         - name
       additionalProperties: false
@@ -995,6 +2322,29 @@ components:
             Optional explicit version number. When omitted the server assigns
             `max(version) + 1` within the family. A conflict with an existing
             version is rejected with a TMF `409` (`AlreadyProcessed`).
+        environment:
+          type: string
+          enum: [dev, test, prod]
+          default: dev
+          description: >
+            The environment this version belongs to (defaults to `dev`).
+            Naming `test` or `prod` is rejected with a TMF `403` — configuration
+            is authored directly only in `dev`; `test`/`prod` receive content
+            exclusively through approved promotions. Immutable after creation.
+        validFrom:
+          type: string
+          format: date-time
+          description: >
+            Optional lower effective bound (ISO 8601 date-time; absent =
+            unbounded). A `validTo` at or before `validFrom` is rejected with a
+            TMF `400`. Changeable only while the version is not `active`.
+        validTo:
+          type: string
+          format: date-time
+          description: >
+            Optional upper effective bound (ISO 8601 date-time; absent =
+            unbounded). A `validTo` at or before `validFrom` is rejected with a
+            TMF `400`. Changeable only while the version is not `active`.
         characteristics:
           type: array
           description: Typed characteristic definitions (validated at authoring time).
@@ -1010,18 +2360,23 @@ components:
       description: >
         Merge-patch payload (`application/merge-patch+json`). The payload is
         **closed** (`additionalProperties: false`) against the explicit
-        mutable-field allowlist `{name, description, characteristics,
-        serviceLinks, lifecycleStatus}`: any other key — including the
-        immutable-after-creation fields `familyName`, `version`, `id`, `href`,
-        `createdAt`, `updatedAt` — is rejected with a TMF `400`
-        (`InvalidInput`) naming the offending key, in **every** lifecycle
-        state; keys are never silently ignored, so a client cannot assume a
-        key applied. Content fields (`name`, `description`, `characteristics`,
-        `serviceLinks`) are editable only while the version is `draft` or
-        `test`; arrays are replaced wholesale when present; `null` values are
-        rejected with a TMF `400`. `lifecycleStatus` carries the lifecycle
-        transition (allowed set: `draft → test`, `test → active`,
-        `active → retired`).
+        mutable-field allowlist `{name, description, validFrom, validTo,
+        characteristics, serviceLinks, lifecycleStatus}`: any other key —
+        including the immutable-after-creation fields `familyName`, `version`,
+        `environment`, `id`, `href`, `createdAt`, `updatedAt` — is rejected
+        with a TMF `400` (`InvalidInput`) naming the offending key, in **every**
+        lifecycle state; keys are never silently ignored, so a client cannot
+        assume a key applied. Content fields (`name`, `description`,
+        `characteristics`, `serviceLinks`) and the effective dates (`validFrom`,
+        `validTo`) are editable only while the version is `draft` or `test`; a
+        change to `validFrom`/`validTo` on an `active` (or `retired`) version is
+        rejected with a TMF `409` and the stored dates are unchanged; arrays
+        are replaced wholesale when present; `null` values are rejected with a
+        TMF `400`. `lifecycleStatus` carries the lifecycle transition (allowed
+        set: `draft → test`, `test → active`, `active → retired`); the
+        `test → active` transition is refused with a TMF `409` naming the
+        `validFrom` date while the current time is before it (state unchanged,
+        no event published).
       additionalProperties: false
       properties:
         name:
@@ -1031,6 +2386,22 @@ components:
         description:
           type: string
           description: Human-readable description (content edit).
+        validFrom:
+          type: string
+          format: date-time
+          description: >
+            The new lower effective bound (content edit; editable only while
+            the version is `draft` or `test`). A `validTo` at or before
+            `validFrom` is rejected with a TMF `400`; a change on an `active`
+            version is a TMF `409`.
+        validTo:
+          type: string
+          format: date-time
+          description: >
+            The new upper effective bound (content edit; editable only while
+            the version is `draft` or `test`). A `validTo` at or before
+            `validFrom` is rejected with a TMF `400`; a change on an `active`
+            version is a TMF `409`.
         characteristics:
           type: array
           description: >
@@ -1181,3 +2552,427 @@ components:
         "@type":
           type: string
           description: The referenced resource's type (for example `ServiceSpecification`).
+    ReferenceData:
+      type: object
+      description: >
+        An operational reference data entry (Galaxy extension, TMF630-style
+        custom resource). Pure data maintained by order operations without a
+        code release: the `type` set is fixed in code, entries within a type
+        are vocabulary. `code` is unique within a type (exact,
+        **case-sensitive** matching — no normalization is applied), and neither
+        `code` nor `name` may be a reserved catch-all token (case-insensitive;
+        OM-CAT-19). Entries move `active → retired` only — never deleted,
+        never reactivated — so history stays readable and consumers enforce
+        active-only references via the exposed `status`.
+      required:
+        - id
+        - href
+        - "@type"
+        - type
+        - code
+        - name
+        - status
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the entry (also the event `subject`).
+        href:
+          type: string
+          description: Unique URI used to access the entry.
+        "@type":
+          type: string
+          description: The resource type, `ReferenceData`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        type:
+          type: string
+          enum: [vendor, accessProvider, reasonCode]
+          description: >
+            The reference data type. Fixed in code for this component; an
+            unknown or missing `type` on create is a TMF `400`. Adding a type
+            is a code change; entries within a type are pure data.
+        code:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[A-Za-z0-9._-]{1,128}$"
+          description: >
+            The entry code, unique within its type (irrespective of status).
+            Matched exactly and case-sensitively; immutable; must not be a
+            reserved catch-all token (case-insensitive). The charset is pinned
+            (threat-model F-3): `^[A-Za-z0-9._-]{1,128}$`.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: >
+            The human-readable name. Editable while the entry exists; must not
+            be a reserved catch-all token (case-insensitive).
+        description:
+          type: string
+          maxLength: 2000
+          description: >
+            Human-readable description (optional, editable). Bounded at 2000
+            characters (threat-model F-2); an oversized value is a TMF `400`.
+        status:
+          type: string
+          enum: [active, retired]
+          description: >
+            The entry status. `active` on creation; `retired` via PATCH only.
+            Retirement is final (reactivation is a `409`) and entries are never
+            deleted. Consumers enforce active-only references via this field.
+        attributes:
+          type: object
+          description: >
+            Typed key-value attributes (any JSON value type per key). Stored
+            and returned with values and value shapes preserved; never
+            filtered or sorted on. Optional. The serialized size is capped at
+            16384 bytes at the API boundary (threat-model F-2); an oversized
+            value is a TMF `400` naming `attributes`.
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    ReferenceDataCollection:
+      type: array
+      description: A page of reference data entries.
+      items:
+        $ref: "#/components/schemas/ReferenceData"
+    ReferenceDataCreate:
+      type: object
+      description: >
+        Payload to create a reference data entry. The entry always starts in
+        status `active`; `status` is **not** accepted (a request carrying it is
+        rejected with a TMF `400`). The payload is **closed**
+        (`additionalProperties: false`): any key outside `{type, code, name,
+        description, attributes}` — including `status`, `id`, `href`,
+        `createdAt`, `updatedAt` — is rejected with a TMF `400` (`InvalidInput`)
+        naming the offending key; keys are never silently ignored. `type` must
+        be one of the component's fixed types; `code` and `name` must be
+        non-empty and must not be reserved catch-all tokens (case-insensitive,
+        OM-CAT-19). A duplicate `(type, code)` is a TMF `409`.
+      required:
+        - type
+        - code
+        - name
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [vendor, accessProvider, reasonCode]
+          description: The reference data type (fixed set, validated).
+        code:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: "^[A-Za-z0-9._-]{1,128}$"
+          description: >
+            The entry code, unique within its type (exact, case-sensitive;
+            irrespective of status). Immutable after creation. The charset is
+            pinned (threat-model F-3): `^[A-Za-z0-9._-]{1,128}$` — a code
+            outside the pattern is a TMF `400` naming the field.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The human-readable name (not a reserved catch-all token).
+        description:
+          type: string
+          maxLength: 2000
+          description: >
+            Human-readable description (optional). Bounded at 2000 characters
+            (threat-model F-2); an oversized value is a TMF `400`.
+        attributes:
+          type: object
+          description: >
+            Typed key-value attributes (optional; preserved as-is). The
+            serialized size is capped at 16384 bytes at the API boundary
+            (threat-model F-2); an oversized value is a TMF `400` naming
+            `attributes`.
+          additionalProperties: true
+    ReferenceDataUpdate:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the mutable-field
+        allow-list `{name, description, attributes, status}`: any other key —
+        including the immutable `type` and `code` — is rejected with a TMF
+        `400` (`InvalidInput`) naming the offending key, and `null` values are
+        rejected; keys are never silently ignored. `name` is checked against
+        the reserved catch-all tokens (case-insensitive) before anything is
+        stored. `status` carries the retirement transition: `active → retired`
+        succeeds (200, one event); `active → active` and `retired → retired`
+        are idempotent no-ops (200, no event); `retired → active` (reactivation)
+        is a TMF `409`, state unchanged.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The new name (content edit; must not be a reserved catch-all token).
+        description:
+          type: string
+          maxLength: 2000
+          description: >
+            The new description (content edit). Bounded at 2000 characters
+            (threat-model F-2); an oversized value is a TMF `400`.
+        attributes:
+          type: object
+          description: >
+            The full replacement set of typed key-value attributes. The
+            serialized size is capped at 16384 bytes at the API boundary
+            (threat-model F-2); an oversized value is a TMF `400` naming
+            `attributes`.
+          additionalProperties: true
+        status:
+          type: string
+          enum: [active, retired]
+          description: >
+            The target status. Only `retired` (on an `active` entry) changes
+            state; re-application of the current status is a no-op;
+            reactivation of a retired entry is a TMF `409`.
+    PromotionRequest:
+      type: object
+      description: >
+        A promotion request (Galaxy extension, TMF630-style): an
+        approval-gated request to move a specification version into the next
+        environment. States: `pendingApproval → promoted | rejected |
+        cancelled | rolledBack` (all terminal). `appliedVersionId` and
+        `rollbackPointVersionId` are populated once `promoted` (or
+        `rolledBack`).
+      required:
+        - id
+        - href
+        - "@type"
+        - familyKey
+        - sourceVersionId
+        - targetEnvironment
+        - state
+        - requesterId
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the promotion request (also the event `subject`).
+        href:
+          type: string
+          description: Unique URI used to access the promotion request.
+        "@type":
+          type: string
+          description: The resource type, `PromotionRequest`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        familyKey:
+          type: string
+          minLength: 1
+          description: >
+            The specification family the source version belongs to (the
+            internal family slug). One pending request per family is allowed.
+        sourceVersionId:
+          type: string
+          description: The id of the specification version being promoted.
+        targetEnvironment:
+          type: string
+          enum: [test, prod]
+          description: >
+            The target environment. Only next-environment moves are accepted
+            (`dev → test`, `test → prod`); any other target is a `400`.
+        state:
+          type: string
+          enum: [pendingApproval, promoted, rejected, cancelled, rolledBack]
+          description: The promotion state.
+        requesterId:
+          type: string
+          description: The Cognito sub of the caller who raised the request.
+        approverId:
+          type: string
+          description: The Cognito sub of the platform admin who approved or rejected (once decided).
+        reason:
+          type: string
+          description: The requester's reason (optional at creation).
+        rejectionReason:
+          type: string
+          description: The approver's reason (present once `rejected`).
+        rollbackPointVersionId:
+          type: string
+          description: >
+            The target-environment predecessor retired by the promotion, kept
+            as the rollback point (null when the promotion had no predecessor).
+        appliedVersionId:
+          type: string
+          description: The new target-environment version created by the promotion (once applied).
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+        decidedAt:
+          type: string
+          format: date-time
+          description: When the request was approved or rejected (once decided).
+        rolledBackAt:
+          type: string
+          format: date-time
+          description: When the promotion was rolled back (once `rolledBack`).
+    PromotionRequestCollection:
+      type: array
+      description: A page of promotion requests.
+      items:
+        $ref: "#/components/schemas/PromotionRequest"
+    PromotionRequestCreate:
+      type: object
+      description: >
+        Payload to raise a promotion request. The payload is **closed**
+        (`additionalProperties: false`): any key outside
+        `{sourceVersionId, targetEnvironment, reason}` — including `state`,
+        `requesterId`, `approverId`, `id`, `href`, `createdAt` — is rejected
+        with a TMF `400` (`InvalidInput`) naming the offending key. The request
+        always starts `pendingApproval`; the requester is recorded from the
+        caller's token. Only next-environment targets are accepted.
+      required:
+        - sourceVersionId
+        - targetEnvironment
+      additionalProperties: false
+      properties:
+        sourceVersionId:
+          type: string
+          minLength: 1
+          description: The id of the specification version to promote. An unknown id is a `404`.
+        targetEnvironment:
+          type: string
+          enum: [test, prod]
+          description: >
+            The target environment. Only the next environment from the source
+            is accepted (`dev → test`, `test → prod`); any other target is a
+            `400` naming the allowed environments.
+        reason:
+          type: string
+          maxLength: 1000
+          description: Optional reason for the promotion.
+    PromotionRejection:
+      type: object
+      description: Payload to reject a promotion request. A non-empty `reason` is required.
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The approver's rejection reason.
+    PromotionRollbackRequest:
+      type: object
+      description: Payload to roll back a promotion. A non-empty `reason` is required.
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: The rollback reason.
+    AuditRecord:
+      type: object
+      description: >
+        An immutable configuration-change audit record (Galaxy extension,
+        TMF630-style, read-only). Written in the same transaction as every
+        successful configuration change; rejected operations write nothing.
+        `oldValues` / `newValues` carry the changed fields for updates;
+        `context` carries non-filtered detail (reason, applied/rollback ids).
+      required:
+        - id
+        - href
+        - "@type"
+        - entityType
+        - entityId
+        - action
+        - actorId
+        - actorType
+        - environment
+        - correlationId
+        - recordedAt
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the audit record.
+        href:
+          type: string
+          description: Unique URI used to access the audit record.
+        "@type":
+          type: string
+          description: The resource type, `AuditRecord`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        entityType:
+          type: string
+          enum: [productSpecification, promotionRequest]
+          description: The type of the audited target resource.
+        entityId:
+          type: string
+          description: The id of the audited target resource (a version id or a promotion request id).
+        action:
+          type: string
+          enum: [created, updated, lifecycleTransition, deleted, expiryRetired,
+                 promotionCreated, promotionApproved, promotionRejected,
+                 promotionCancelled, promotionApplied, promotionRolledBack]
+          description: The configuration-change action.
+        actorId:
+          type: string
+          description: >
+            The actor — a Cognito user sub, the M2M client id, or a component
+            service identity (e.g. `product-catalog-sweep` for scheduled
+            retirements). Never anonymous.
+        actorType:
+          type: string
+          enum: [human, system, agent]
+          description: The actor type.
+        environment:
+          type: string
+          enum: [dev, test, prod]
+          description: The environment of the audited change.
+        correlationId:
+          type: string
+          description: The request/event correlation id (§8.5).
+        oldValues:
+          type: object
+          description: Prior values of the changed fields (updates/transitions). Never filtered on.
+          additionalProperties: true
+        newValues:
+          type: object
+          description: New values of the changed fields (updates/transitions). Never filtered on.
+          additionalProperties: true
+        context:
+          type: object
+          description: Non-filtered detail (reason, applied/rollback version ids).
+          additionalProperties: true
+        recordedAt:
+          type: string
+          format: date-time
+          description: Append time; the sort key (newest first).
+    AuditRecordCollection:
+      type: array
+      description: A page of audit records.
+      items:
+        $ref: "#/components/schemas/AuditRecord"

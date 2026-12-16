@@ -3,11 +3,15 @@ info:
   title: Galaxy Product Catalog — ProductSpecificationStateChangeEvent
   version: 1.0.0
   description: |
-    The `product-catalog` component's event contract. It emits exactly one
-    event per **successful** lifecycle transition of a product specification
-    version (`draft → test`, `test → active`, `active → retired`); a rejected
-    transition publishes nothing, and creation publishes nothing (creation is
-    not a transition).
+    The `product-catalog` component's event contract. It emits two events:
+    one `ProductSpecificationStateChangeEvent` per **successful** lifecycle
+    transition of a product specification version (`draft → test`,
+    `test → active`, `active → retired`) — a rejected transition publishes
+    nothing, and specification creation publishes nothing (creation is not a
+    transition); and one `ReferenceDataStateChangeEvent` per **successful**
+    reference-data create (status `active`) or retirement (status `retired`) —
+    every rejected create/retirement publishes nothing, and reference-data
+    content edits (name/description/attributes) publish nothing.
 
     The envelope is the **platform event contract** defined in
     `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
@@ -67,6 +71,32 @@ channels:
     messages:
       ProductSpecificationStateChangeEvent:
         $ref: "#/components/messages/ProductSpecificationStateChangeEvent"
+  referenceDataStateChange:
+    address: galaxy-events
+    title: Reference data entry state changes
+    description: |
+      One message per successful reference-data create (status `active`) or
+      retirement (status `retired`). Consumers read the EventBridge event JSON
+      whose `detail` is exactly the CloudEvents envelope below (delivered
+      unchanged, see `contracts/asyncapi/event-hub.yaml` › channels ›
+      galaxyEvents) and deduplicate on `detail.data.eventId`.
+    messages:
+      ReferenceDataStateChangeEvent:
+        $ref: "#/components/messages/ReferenceDataStateChangeEvent"
+  promotionStateChange:
+    address: galaxy-events
+    title: Promotion request state changes
+    description: |
+      One message per promotion state change — creation (`pendingApproval`),
+      approval (`promoted`), rejection (`rejected`), cancellation
+      (`cancelled`) and rollback (`rolledBack`). Consumers read the
+      EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below (delivered unchanged, see
+      `contracts/asyncapi/event-hub.yaml` › channels › galaxyEvents) and
+      deduplicate on `detail.data.eventId`.
+    messages:
+      PromotionStateChangeEvent:
+        $ref: "#/components/messages/PromotionStateChangeEvent"
 operations:
   publishProductSpecificationStateChange:
     action: send
@@ -84,6 +114,48 @@ operations:
       delivery; consumers deduplicate on `data.eventId`.
     messages:
       - $ref: "#/components/messages/ProductSpecificationStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishReferenceDataStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/referenceDataStateChange"
+    title: Publish a reference data state-change event
+    summary: product-catalog publishes one envelope per successful create or retirement
+    description: |
+      Called by the `product-catalog` component after the create/retirement
+      transaction commits: the outbox row (written in the same transaction in
+      `product_catalog_outbox`) is published through
+      `galaxy_common.events.HubPublisher` to the hub-boundary publish endpoint
+      with the component's dedicated M2M token (ADR-0003). On publish failure
+      the API response is unaffected (the change already committed) and the hub
+      outbox sweeper republishes the row — at-least-once delivery; consumers
+      deduplicate on `data.eventId`. Rejected creates/retirements (400/403/409/
+      503) and reference-data content edits publish nothing.
+    messages:
+      - $ref: "#/components/messages/ReferenceDataStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPromotionStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/promotionStateChange"
+    title: Publish a promotion state-change event
+    summary: product-catalog publishes one envelope per promotion state change
+    description: |
+      Called by the `product-catalog` component after each promotion state
+      change commits (creation, approval, rejection, cancellation, rollback):
+      the outbox row (written in the same transaction in
+      `product_catalog_outbox`) is published through
+      `galaxy_common.events.HubPublisher` to the hub-boundary publish endpoint
+      with the component's dedicated M2M token (ADR-0003). On publish failure
+      the API response is unaffected (the state change already committed) and
+      the hub outbox sweeper republishes the row — at-least-once delivery;
+      consumers deduplicate on `data.eventId`. Rejected attempts (400/401/403/
+      404/409/503) publish nothing — the outbox row is written only inside the
+      committing transaction.
+    messages:
+      - $ref: "#/components/messages/PromotionStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
 components:
@@ -181,6 +253,196 @@ components:
                     version: 1
                     familyName: "OTT Security + DIA Bundle"
                     lifecycleStatus: "active"
+    ReferenceDataStateChangeEvent:
+      name: ReferenceDataStateChangeEvent
+      title: Reference data entry state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One successful reference-data create (status `active`) or retirement
+        (status `retired`). The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        concrete body below — a subset of the `ReferenceData` resource defined
+        in `contracts/openapi/product-catalog.yaml` (the identifying fields
+        plus the new status).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_catalog_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-catalog
+          type:
+            type: string
+            const: galaxy.product-catalog.ReferenceDataStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The reference data entry id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the create/retire PATCH's
+              `X-Correlation-Id`), preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ReferenceDataStateChange"
+        examples:
+          - name: creation
+            summary: create, published with the acting request's correlation id
+            payload:
+              specversion: "1.0"
+              id: "9c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+              source: "urn:galaxy:product-catalog"
+              type: "galaxy.product-catalog.ReferenceDataStateChangeEvent"
+              subject: "7c3d4e5f-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-1"
+              data:
+                eventId: "9c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+                eventTime: "2026-12-14T09:10:00Z"
+                eventType: "ReferenceDataStateChangeEvent"
+                correlationId: "corr-1"
+                event:
+                  referenceData:
+                    id: "7c3d4e5f-0000-4000-8000-000000000003"
+                    type: "reasonCode"
+                    code: "SITE_ACCESS_DENIED"
+                    name: "Site access denied at the customer premises"
+                    status: "active"
+          - name: retirement
+            summary: retire, status retired
+            payload:
+              specversion: "1.0"
+              id: "ad3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"
+              source: "urn:galaxy:product-catalog"
+              type: "galaxy.product-catalog.ReferenceDataStateChangeEvent"
+              subject: "7c3d4e5f-0000-4000-8000-000000000003"
+              datacontenttype: "application/json"
+              correlationid: "corr-2"
+              data:
+                eventId: "ad3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"
+                eventTime: "2026-12-14T09:20:00Z"
+                eventType: "ReferenceDataStateChangeEvent"
+                correlationId: "corr-2"
+                event:
+                  referenceData:
+                    id: "7c3d4e5f-0000-4000-8000-000000000003"
+                    type: "reasonCode"
+                    code: "SITE_ACCESS_DENIED"
+                    name: "Site access denied at the customer premises"
+                    status: "retired"
+    PromotionStateChangeEvent:
+      name: PromotionStateChangeEvent
+      title: Promotion request state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One promotion state change. The envelope is the platform contract
+        (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries the
+        concrete body below — a subset of the `PromotionRequest` resource
+        defined in `contracts/openapi/product-catalog.yaml` (the fields that
+        identify the request, its family and source, and report its new
+        state). The `orderid` extension is **omitted** (a non-order event).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `product_catalog_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:product-catalog
+          type:
+            type: string
+            const: galaxy.product-catalog.PromotionStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The promotion request id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the command's
+              `X-Correlation-Id`), preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PromotionStateChange"
+        examples:
+          - name: approved
+            summary: a pendingApproval request applied, published with the acting request's correlation id
+            payload:
+              specversion: "1.0"
+              id: "9d2e3f4a-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+              source: "urn:galaxy:product-catalog"
+              type: "galaxy.product-catalog.PromotionStateChangeEvent"
+              subject: "6b1c2d3e-0000-4000-8000-0000000000a1"
+              datacontenttype: "application/json"
+              correlationid: "corr-promo-123"
+              data:
+                eventId: "9d2e3f4a-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+                eventTime: "2026-12-14T10:05:00Z"
+                eventType: "PromotionStateChangeEvent"
+                correlationId: "corr-promo-123"
+                event:
+                  promotionRequest:
+                    id: "6b1c2d3e-0000-4000-8000-0000000000a1"
+                    familyKey: "ott-security-dia-bundle"
+                    sourceVersionId: "6b1c2d3e-0000-4000-8000-000000000001"
+                    targetEnvironment: "test"
+                    state: "promoted"
+                    requesterId: "a1b2c3d4-0000-4000-8000-0000000000r1"
+                    approverId: "a1b2c3d4-0000-4000-8000-0000000000r2"
+                    appliedVersionId: "6b1c2d3e-0000-4000-8000-000000000003"
+                    rollbackPointVersionId: "6b1c2d3e-0000-4000-8000-000000000002"
   schemas:
     ProductSpecificationStateChange:
       type: object
@@ -216,3 +478,91 @@ components:
               type: string
               enum: [draft, test, active, retired]
               description: The new lifecycle state after the transition.
+    ReferenceDataStateChange:
+      type: object
+      description: >
+        The `event` body of a `ReferenceDataStateChangeEvent`: identifies the
+        reference data entry and reports its new `status`. A subset of the
+        `ReferenceData` resource in `contracts/openapi/product-catalog.yaml`
+        (the identifying fields plus the new state). Published exactly once
+        per successful create (status `active`) and retirement (status
+        `retired`), through the transactional outbox; content edits and every
+        rejection publish nothing.
+      required:
+        - referenceData
+      properties:
+        referenceData:
+          type: object
+          required:
+            - id
+            - type
+            - code
+            - status
+          properties:
+            id:
+              type: string
+              description: The entry id (also the envelope `subject`).
+            type:
+              type: string
+              enum: [vendor, accessProvider, reasonCode]
+              description: The entry's reference data type.
+            code:
+              type: string
+              description: The entry code (unique within the type).
+            name:
+              type: string
+              description: The entry name (convenience for consumers; not required).
+            status:
+              type: string
+              enum: [active, retired]
+              description: The new status after the create or retirement.
+    PromotionStateChange:
+      type: object
+      description: >
+        The `event` body of a `PromotionStateChangeEvent`: identifies the
+        promotion request, its family and source version, and reports its new
+        `state` (plus the applied / rollback-point version ids once decided).
+        A subset of the `PromotionRequest` resource in
+        `contracts/openapi/product-catalog.yaml`.
+      required:
+        - promotionRequest
+      properties:
+        promotionRequest:
+          type: object
+          required:
+            - id
+            - familyKey
+            - sourceVersionId
+            - targetEnvironment
+            - state
+            - requesterId
+          properties:
+            id:
+              type: string
+              description: The promotion request id (also the envelope `subject`).
+            familyKey:
+              type: string
+              description: The specification family the source version belongs to.
+            sourceVersionId:
+              type: string
+              description: The id of the specification version being promoted.
+            targetEnvironment:
+              type: string
+              enum: [test, prod]
+              description: The target environment of the promotion.
+            state:
+              type: string
+              enum: [pendingApproval, promoted, rejected, cancelled, rolledBack]
+              description: The new promotion state after the change.
+            requesterId:
+              type: string
+              description: The Cognito sub of the requester.
+            approverId:
+              type: string
+              description: The Cognito sub of the approver (once decided).
+            appliedVersionId:
+              type: string
+              description: The applied target-environment version (once promoted).
+            rollbackPointVersionId:
+              type: string
+              description: The retired predecessor kept as the rollback point (once promoted).

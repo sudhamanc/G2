@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:18:00.474Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: LLD PASS (technical-designer) — LAST LLD of the wave",
+  "body": "## Detailed design (13 subsections) + additive contracts, 4 files Redocly-clean; m-1539 no-op confirmed, m-1582 migration numbers continue #22. Catalog cluster fully LLD-complete — integrated contracts committed. ALL 11 changes now past LLD. Next: threat-model.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1786"
+}

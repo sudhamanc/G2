@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-16T06:15:56.018Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build backend groups (backend-developer)",
+  "body": "TM-9 gate cleared. Gate run: add-notification-service-build-backend-63f472fc-2bf3-47c2-a5df-fc9abaa81e4a",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-1782"
+}

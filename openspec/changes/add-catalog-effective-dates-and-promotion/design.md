@@ -642,3 +642,866 @@ Questions the technical designer must answer (none changes the specs):
    self-approval, out-of-order rollback, double rollback, second-pending and
    approval-of-non-pending (TMF `code` values), consistent with the delivered
    catalogs' error conventions.
+
+## Detailed design
+
+<!-- LLD for add-catalog-effective-dates-and-promotion (technical-designer).
+     Implements HLD decisions D1–D10 and ADR-0026/0027; resolves the nine
+     "For detailed design" questions above (mapped in › Resolved HLD open
+     questions). Strictly additive vs the parallel catalog cluster (#22, #28;
+     archive order #28 → #22 → #21 per m-1476): no MODIFIED/REMOVED deltas,
+     no edits to their contract blocks. DSQL statements verified against the
+     current Aurora DSQL user guide (ALTER TABLE page) at LLD time. -->
+
+### Contracts
+
+All contract changes are **strictly additive**; `info.version` bumps
+1.0.0 → 1.1.0 on the four touched files (additive-delta convention). The
+`referenceData` blocks (parallel change #22) and any #28 additions are left
+untouched — this design adds paths, parameters, schemas and channels only.
+
+**`contracts/openapi/product-catalog.yaml`**
+
+- Extended schemas: `ProductSpecification` gains `validFrom`, `validTo`
+  (ISO 8601 `date-time`, optional, absent = unbounded) and `environment`
+  (enum `dev|test|prod`, always present, defaults `dev`);
+  `ProductSpecificationCreate` gains `environment`, `validFrom`, `validTo`
+  (closed payload — `environment` naming `test`/`prod` is a 403 via the Cedar
+  forbid, D1); `ProductSpecificationUpdate` gains `validFrom`/`validTo` in
+  the closed mutable-field allowlist (editable while `draft`/`test`; 409 once
+  `active`). `environment` is **not** patchable (immutable after creation —
+  a patch naming it is a 400 `InvalidInput` like any other immutable key).
+- New query parameters: `EnvironmentFilter` (added to the
+  `/productSpecification` list operation), plus `PromotionRequestId`,
+  `PromotionStateFilter`, `TargetEnvironmentFilter`, `PromotionRequestFields`,
+  `AuditRecordId`, `AuditRecordFields`, `AuditEntityIdFilter`,
+  `AuditEntityTypeFilter`, `AuditActionFilter`, `AuditActorIdFilter`,
+  `AuditEnvironmentFilter`.
+- New resource families (new tags `promotionRequest`, `auditRecord`):
+  - `promotionRequest` — `GET /promotionRequest` (list; filters `state`,
+    `targetEnvironment`, `familyKey`; paging + `fields=`),
+    `POST /promotionRequest` (create; `Idempotency-Key` **required**),
+    `GET /promotionRequest/{id}`, and the four command sub-resources
+    `POST /promotionRequest/{id}/approve`, `.../reject` (body
+    `{reason}` required), `.../cancel` (requester only), `.../rollback`
+    (body `{reason}` required). Commands return `200` with the updated
+    request (the delivered `/serviceLink` sub-resource precedent — chosen over
+    a generic "decision" POST so each command has its own authZ action,
+    request body and error examples). Schemas: `PromotionRequest`,
+    `PromotionRequestCollection`, `PromotionRequestCreate`,
+    `PromotionRejection`, `PromotionRollbackRequest`.
+  - `auditRecord` (read-only) — `GET /auditRecord` (filters `entityId`,
+    `entityType`, `action`, `actorId`, `environment`; paging + `fields=`;
+    newest first by `recordedAt`) and `GET /auditRecord/{id}`. **Write
+    operations are deliberately absent from the contract** and the `405`
+    refusal is documented in the GET descriptions — the delivered
+    `add-entity-audit-trail` precedent (product-ordering/project-management/
+    orchestration `auditRecord` collections) — while the runtime router
+    answers any write method on these paths with a TMF-shaped `405`
+    (`MethodNotAllowed`); no DML path exists (ADR-0022 pattern).
+    Schemas: `AuditRecord`, `AuditRecordCollection`.
+- The shared `Conflict` response description gains the new 409 reasons
+  (› Error model) with examples. The `405` refusal needs **no** response
+  component — the write operations are absent from the contract (the delivered
+  `add-entity-audit-trail` precedent) and the refusal is documented in the GET
+  descriptions. Every operation keeps `X-Correlation-Id`, the TMF `Error`
+  schema, and the delivered `400/401/403/404/409/500/503` response set.
+
+**`contracts/openapi/service-catalog.yaml`**
+
+- `ServiceSpecification` + create/update payloads: `validFrom`/`validTo`/
+  `environment` exactly as product-catalog. `DecompositionRule` +
+  `DecompositionRuleCreate` gain `environment` only (**no** effective dates —
+  rules inherit effective behavior through promotion, spec);
+  `DecompositionRuleUpdate` is unchanged (environment immutable).
+- `EnvironmentFilter` added to the service-specification and
+  decomposition-rule list operations.
+- `promotionRequest` family: same operations, plus `sourceType`
+  (`specification` | `decompositionRule`) on `PromotionRequestCreate` and
+  `PromotionRequest` (product-catalog has no `sourceType` — specifications
+  only). `auditRecord` family: same read-only shape (entity types
+  `serviceSpecification`, `decompositionRule`, `promotionRequest`; action
+  vocabulary includes `ruleActivated`/`ruleRetired` via
+  `lifecycleTransition` — see › Error model).
+
+**`contracts/asyncapi/product-catalog.yaml`** — new channel
+`promotionStateChange` + message + operation for
+`galaxy.product-catalog.PromotionStateChangeEvent`; payload schema
+`PromotionStateChange` (fields pinned in › Workflows B). Envelope invariants
+documented as for the delivered state-change events: `subject` = promotion
+request id, `correlationid` extension, **no** `orderid`, `data.eventId` ==
+envelope `id` (dedupe), outbox row written in the same transaction,
+at-least-once publication via the delivered sweeper.
+
+**`contracts/asyncapi/service-catalog.yaml`** — the same channel/message for
+`galaxy.service-catalog.PromotionStateChangeEvent`.
+
+**Versioning notes:** TMF major versions unchanged (the new families are
+Galaxy extensions under the existing `/v5` base paths, TMF630-style); the
+minor `info.version` bump records the additive delta; generated clients
+(`packages/api-clients`) regenerate from the bumped contracts with no breaking
+change. Contract lint: `npx --yes @redocly/cli lint` clean on all four files.
+
+### Data model
+
+Aurora DSQL, per AGENTS.md §8.4: UUID PKs (`gen_random_uuid()`), typed
+columns for everything filtered/sorted, `text`+`CHECK` enums (no `CREATE
+TYPE`), `CREATE INDEX ASYNC`, one DDL statement per migration file, no
+`TRUNCATE`, parameterized SQL only. Migration files continue each component's
+ledger (`services/<catalog>/migrations/NNNN_*.sql`, applied by the delivered
+custom-resource runner). **Numbering** (board m-1582, #22's LLD decision):
+#22 claimed product-catalog `0008–0010` and service-catalog `0022–0024`, so
+this change continues at **product-catalog `0011+`** and **service-catalog
+`0025+`**; the build renumbers only if the ledger has moved again by then
+(archive order #28 → #22 → #21 makes the split safe). Every `ALTER TABLE`/`DROP CONSTRAINT`/`VALIDATE
+CONSTRAINT`/`RENAME TO` statement used here is verified against the current
+DSQL `ALTER TABLE` user-guide page; note the two subset limits that shape the
+plan: `ALTER TABLE` cannot **add** a primary key, and cannot `SET NOT NULL`,
+so `environment` is added nullable-with-default plus a validated `CHECK`, and
+the rule-head re-key is a copy-swap (below).
+
+#### product-catalog (continues at 0011+ — #22 claimed 0008–0010)
+
+The `-- NNNN —` labels in the SQL blocks below are **relative sequence
+placeholders** (they pin the one-DDL-per-file order), not final file numbers:
+at build time the first statement lands as `0011_*` and each subsequent
+statement increments by one (product-catalog); the service-catalog block
+starts at `0025_*`.
+
+Columns on `product_specification` (all existing rows are `dev`, so the
+`DEFAULT 'dev'` backfills exactly — ADR-0026 decision 1):
+
+```sql
+-- 0008 — environment column (nullable at DDL level; CHECK pins the enum)
+ALTER TABLE product_specification ADD COLUMN environment text DEFAULT 'dev';
+-- 0009 — backfill (DML-only file; idempotent — no-op when ADD COLUMN already backfilled)
+UPDATE product_specification SET environment = 'dev' WHERE environment IS NULL;
+-- 0010 — enum + not-null CHECK, added NOT VALID (the only supported ADD-constraint form)
+ALTER TABLE product_specification
+  ADD CONSTRAINT ck_product_spec_environment NOT VALID
+  CHECK (environment IS NOT NULL AND environment IN ('dev', 'test', 'prod'));
+-- 0011 — async validation job (runner waits — see migration-runner note below)
+ALTER TABLE ASYNC product_specification VALIDATE CONSTRAINT ck_product_spec_environment;
+-- 0012/0013 — effective dates (typed timestamptz: the gate and the sweep filter on them)
+ALTER TABLE product_specification ADD COLUMN valid_from timestamptz;
+ALTER TABLE product_specification ADD COLUMN valid_to timestamptz;
+-- 0014/0015 — window consistency (app rejects validTo <= validFrom with 400 first; the CHECK is the backstop)
+ALTER TABLE product_specification
+  ADD CONSTRAINT ck_product_spec_valid_window NOT VALID
+  CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to > valid_from);
+ALTER TABLE ASYNC product_specification VALIDATE CONSTRAINT ck_product_spec_valid_window;
+-- 0016 — version numbering becomes per (family, environment): new unique index FIRST
+CREATE UNIQUE INDEX ASYNC uq_product_spec_family_env_version
+  ON product_specification (family_key, environment, version_number);
+-- 0017 — then drop the delivered constraint (DSQL: DROP CONSTRAINT drops the underlying index)
+ALTER TABLE product_specification DROP CONSTRAINT uq_product_spec_family_version;
+-- 0018/0019 — filter + sweep indexes
+CREATE INDEX ASYNC idx_product_spec_environment ON product_specification (environment);
+CREATE INDEX ASYNC idx_product_spec_expiry ON product_specification (lifecycle_status, valid_to);
+```
+
+Ordering rationale: the new unique index is created **before** the old
+constraint is dropped, so version-creation uniqueness is never unguarded;
+while every row is `dev` the two constraints are equivalent, so behaviour of
+delivered endpoints is bit-for-bit unchanged (HLD Risks). The unique **index**
+enforces the invariant; no named constraint is re-created (the `UNIQUE USING
+INDEX` variant exists but adds nothing here).
+
+New tables:
+
+```sql
+-- promotion requests (D3): typed columns for EVERY filtered field
+CREATE TABLE product_promotion_request (
+  id                        uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  family_key                text NOT NULL,
+  source_version_id         uuid NOT NULL,
+  target_environment        text NOT NULL
+                              CHECK (target_environment IN ('test', 'prod')),
+  state                     text NOT NULL DEFAULT 'pendingApproval'
+                              CHECK (state IN ('pendingApproval', 'promoted',
+                                               'rejected', 'cancelled', 'rolledBack')),
+  requester_id              text NOT NULL,
+  approver_id               text,
+  reason                    text,
+  rejection_reason          text,
+  rollback_point_version_id uuid,
+  applied_version_id        uuid,
+  row_version               integer NOT NULL DEFAULT 0,
+  created_at                timestamptz NOT NULL DEFAULT now(),
+  updated_at                timestamptz NOT NULL DEFAULT now(),
+  decided_at                timestamptz,
+  rolled_back_at            timestamptz
+);
+-- write-skew serializer for family-scoped operations (one row per family;
+-- the delivered rule_head guard-row technique, D9)
+CREATE TABLE product_promotion_family_guard (
+  family_key text PRIMARY KEY,
+  row_version integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- immutable audit records (ADR-0021 shape + environment; NO order_id — catalogs have no orders)
+CREATE TABLE product_catalog_audit_record (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_type    text NOT NULL
+                   CHECK (entity_type IN ('productSpecification', 'promotionRequest')),
+  entity_id      text NOT NULL,
+  action         text NOT NULL
+                   CHECK (action IN ('created', 'updated', 'lifecycleTransition', 'deleted',
+                                     'expiryRetired', 'promotionCreated', 'promotionApproved',
+                                     'promotionRejected', 'promotionCancelled',
+                                     'promotionApplied', 'promotionRolledBack')),
+  actor_id       text NOT NULL,
+  actor_type     text NOT NULL CHECK (actor_type IN ('human', 'system', 'agent')),
+  environment    text NOT NULL CHECK (environment IN ('dev', 'test', 'prod')),
+  correlation_id text NOT NULL,
+  old_values     jsonb NOT NULL DEFAULT '{}'::jsonb,   -- never filtered on (legal jsonb)
+  new_values     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  context        jsonb NOT NULL DEFAULT '{}'::jsonb,   -- reason, applied/rollback ids
+  recorded_at    timestamptz NOT NULL DEFAULT now()    -- the sort key
+);
+-- async indexes
+CREATE INDEX ASYNC idx_product_promotion_family_state
+  ON product_promotion_request (family_key, state);
+CREATE INDEX ASYNC idx_product_promotion_recency
+  ON product_promotion_request (family_key, target_environment, state, decided_at);
+CREATE INDEX ASYNC idx_product_audit_entity
+  ON product_catalog_audit_record (entity_type, entity_id, recorded_at);
+CREATE INDEX ASYNC idx_product_audit_actor
+  ON product_catalog_audit_record (actor_id, recorded_at);
+```
+
+Collection filters beyond the indexed hot paths (`state`, `action` alone) are
+predicates over ≤ 10^3-row tables at showcase volumes — ADR-0022's accepted
+pattern; extra async indexes are a cheap later addition.
+
+#### service-catalog (continues at 0025+ — #22 claimed 0022–0024)
+
+Identical treatment for `service_catalog_spec` (environment, `valid_from`,
+`valid_to`, window CHECK, unique re-key to
+`uq_sc_spec_family_env_version (family_key, environment, version_number)`
+dropping `uq_sc_spec_family_version`, `idx_sc_spec_environment`,
+`idx_sc_spec_expiry`) and for `service_catalog_rule` (**environment only** —
+no effective dates; unique re-key to
+`uq_sc_rule_psv_env_version (product_spec_id, environment, version_number)`
+dropping `uq_sc_rule_psv_version`; `idx_sc_rule_environment`).
+
+**Rule-head re-key** (ADR-0026 decision 6; HLD question 8). DSQL cannot
+`ADD PRIMARY KEY`, and `DROP NOT NULL`-style fixes cannot widen a key, so the
+re-key on the live guard table is a **copy-swap** — four migration files, each
+one statement, all documented DDL/DML forms:
+
+```sql
+-- N+0 — replacement table with the widened key (one CREATE statement)
+CREATE TABLE service_catalog_rule_head_v2 (
+  product_spec_id text NOT NULL,
+  environment     text NOT NULL DEFAULT 'dev'
+                    CHECK (environment IN ('dev', 'test', 'prod')),
+  active_rule_id  uuid,
+  row_version     integer NOT NULL DEFAULT 0,
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (product_spec_id, environment)
+);
+-- N+1 — backfill every live head row into environment 'dev' (DML-only file;
+--       preserves the guard state exactly — no active-rule pointer is lost)
+INSERT INTO service_catalog_rule_head_v2
+  (product_spec_id, environment, active_rule_id, row_version, updated_at)
+SELECT product_spec_id, 'dev', active_rule_id, row_version, updated_at
+FROM service_catalog_rule_head;
+-- N+2 — drop the old guard table (no FKs reference it; active_rule_id is a plain uuid)
+DROP TABLE service_catalog_rule_head;
+-- N+3 — take the delivered name (code references only this name)
+ALTER TABLE service_catalog_rule_head_v2 RENAME TO service_catalog_rule_head;
+```
+
+New tables mirror product-catalog: `service_catalog_promotion_request` (same
+columns **plus** `source_type text NOT NULL CHECK (source_type IN
+('specification', 'decompositionRule'))`), `service_catalog_promotion_family_guard`,
+`service_catalog_audit_record` (entity_type CHECK gains `serviceSpecification`
+and `decompositionRule`; same action vocabulary). Same index set with
+`idx_sc_*` prefixes.
+
+#### Outbox, DynamoDB, OCC hot spots
+
+- **Outbox:** unchanged — `product_catalog_outbox` / `service_catalog_outbox`
+  (delivered, already in the hub sweeper's `GALAXY_OUTBOX_TABLES` registry;
+  no registry change — D9). New event types flow through
+  `galaxy_common.events.OutboxWriter` verbatim; `assert_no_secrets` runs
+  before every row.
+- **DynamoDB:** **no new tables.** Promotion creation keys are
+  principal-scoped records on the shared `galaxy-idempotency` table via the
+  delivered `IdempotencyGateway` (all five verbs already granted on the API
+  function roles — the m-0028 lesson). No callback-correlation table exists
+  (this change has no callbacks).
+- **OCC hot spots and retry strategy** (delivered whole-transaction jittered
+  retry, 5 attempts, exhaustion → 503 — `galaxy_common.db.transaction()`):
+  - *family version `max+1`* (apply): serialized by the family-guard upsert;
+    the widened unique index is the backstop (a lost race becomes a clean
+    retry, never a duplicate version);
+  - *rule-head row* (activation, rule apply): `row_version` bump on upsert —
+    the delivered G1 serialization, now per `(product_spec_id, environment)`;
+  - *predecessor retirement* (apply/rollback): single-row conditional UPDATE
+    with `row_version + 1`;
+  - *write skew — two pending creations for one family:* both would pass the
+    "no pending" re-check under snapshot isolation; the family-guard upsert
+    (same row) forces a `40001` on one, which retries from step 1 and meets
+    the now-visible pending request → 409 `PendingPromotionExists`. The guard
+    row also serializes rollback vs a newer promotion (loser re-validates the
+    most-recent check → 409 `NotMostRecentPromotion`);
+  - *sweep conditional UPDATE:* a `40001` here means a concurrent manual
+    retire/activation — the row's small transaction retries (5 attempts) and
+    the conditional `WHERE lifecycle_status = 'active'` still yields at most
+    one retirement and one event.
+- **Migration-runner note (build check):** `ALTER TABLE ASYNC ... VALIDATE
+  CONSTRAINT` is an async DDL job (`sys.jobs`), like `CREATE INDEX ASYNC`.
+  The delivered runner waits for async **index** jobs; the build must confirm
+  it also waits for VALIDATE jobs (or poll `sys.jobs`) before the swap-style
+  migrations that depend on validated constraints. Local Postgres accepts more
+  than DSQL — the dev-DSQL cloud run is the source of truth (galaxy-dsql
+  skill).
+
+### Workflows
+
+**No durable executions exist in this change** — no plan coordinator, no
+plan items, no `wait_for_callback`, no jeopardy timers, no PONR, no 1-year
+rollover guard (those belong to orchestration; a plan item's wait/rollover
+rules are untouched). The invocation-type and qualified-alias requirements of
+§8.3 do not apply. The three unit-of-work shapes below run inside the
+delivered OCC retry wrapper as plain synchronous DSQL transactions; each is
+pinned as ordered **named steps** so tests and the build have one vocabulary.
+
+#### A. Expiry sweep run (per component; EventBridge Scheduler → sweep Lambda — ADR-0027)
+
+1. **`query-batch`** — keyset-paginated selection (typed columns +
+   `idx_*_expiry`; batch size 500; loop until empty):
+
+   ```sql
+   SELECT id, family_key, family_name, version_number, name, environment
+   FROM product_specification
+   WHERE lifecycle_status = 'active'
+     AND valid_to IS NOT NULL AND valid_to <= now()
+     AND id > $cursor
+   ORDER BY id
+   LIMIT 500;
+   ```
+
+   (service-catalog: same against `service_catalog_spec`.)
+2. **`reference-guard`** *(service-catalog only)* — skip a candidate **if**
+   an active decomposition rule version in the **same environment** targets
+   it (mirrors the delivered retire-while-referenced rule; ADR-0027 §3):
+
+   ```sql
+   SELECT 1
+   FROM service_catalog_rule r
+   JOIN service_catalog_rule_target t ON t.rule_id = r.id
+   WHERE t.spec_id = $candidate_id
+     AND r.lifecycle_status = 'active'
+     AND r.environment = $candidate_environment
+   LIMIT 1;
+   ```
+
+3. **`retire-one`** — **one small transaction per candidate**:
+
+   ```sql
+   UPDATE product_specification
+   SET lifecycle_status = 'retired', updated_at = now(), row_version = row_version + 1
+   WHERE id = $1 AND lifecycle_status = 'active';
+   ```
+
+   - 0 rows updated → **skip** (a re-run, an overlapping run, or a manual
+     retirement in between is a no-op: *exactly one retirement, exactly one
+     event* — correctness rests on this conditional update, not on schedule
+     timing);
+   - 1 row updated → write the **audit** row (`expiryRetired`,
+     `actor_id = '<component>-sweep'`, `actor_type = 'system'`, environment =
+     the version's environment, `correlation_id` = the invocation's) **and
+     the outbox** row reusing the **delivered** event type
+     `ProductSpecificationStateChangeEvent` /
+     `ServiceSpecificationStateChangeEvent` with `lifecycleStatus: retired`,
+     `subject` = version id (D9 — no new retirement event type). Commit.
+   - Retirement never alters content (no child-row writes) — in-flight orders
+     and decompositions remain on the exact version they started with.
+4. **`publish`** — after all commits, publish the collected outbox rows
+   through the delivered hub publish boundary (dedicated M2M token). Publish
+   failure is logged + counted (`PublishFailures`) and never fails the run —
+   the hub outbox sweeper republishes (layered retry ownership, §2.4).
+5. Metrics: `ExpirySweepBatch` (duration), `ExpiredRetirements` (count),
+   `ExpirySweepSkipped` (reference-guard hits). Structured logs carry the
+   run's correlation id.
+
+Retry/non-retryable: only the OCC wrapper retries (40001/OC000); CHECK/
+constraint violations are non-retryable and never expected (the conditional
+update makes double-retirement impossible). No compensation (retirement is
+idempotent and content-preserving). **No on-demand trigger endpoint** in this
+change (ADR-0027 §5 — tests invoke the function directly).
+
+#### B. Promotion apply (approve) — one atomic DSQL transaction
+
+All steps below run in **one transaction** under the OCC retry wrapper. Any
+failure aborts everything: the request stays `pendingApproval`, the target
+environment is unchanged, nothing is audited or published (steps 1–2 failures
+write nothing at all — "rejected operations write nothing" is structural).
+
+1. **`load-request`** — load the request row (404 unknown; non-UUID id →
+   404). Guards, first failure wins: state must be `pendingApproval` (else
+   409 `NotPendingApproval`); `approver ≠ requester` (else 409
+   `SelfApprovalDisallowed` — application check; Cedar cannot see the row);
+   load the source version row (404); re-validate the next-environment move
+   from the **stored** source environment (400 `InvalidInput` if stale —
+   naming the allowed target); source `valid_from` must have passed (else 409
+   `NotYetEffective` naming the date — D6; request stays pending, nothing
+   written).
+2. **`guard`** — upsert the family guard row:
+
+   ```sql
+   INSERT INTO product_promotion_family_guard (family_key, row_version, updated_at)
+   VALUES ($family_key, 1, now())
+   ON CONFLICT (family_key)
+   DO UPDATE SET row_version = product_promotion_family_guard.row_version + 1,
+                 updated_at = now();
+   ```
+
+   Serializes every same-family operation (creation, apply, rollback);
+   concurrent violators collide (40001) and the whole transaction retries
+   from step 1 (write-skew resolution — › Data model).
+3. **`next-version`** —
+   `SELECT COALESCE(MAX(version_number), 0) + 1 FROM product_specification
+   WHERE family_key = $1 AND environment = $2` — the widened unique index is
+   the backstop.
+4. **`copy-version`** — INSERT the target version: same `family_key`,
+   `family_name`, `name`, `description`; `environment` = target;
+   `lifecycle_status = 'active'` **directly** (safe because step 1 enforced
+   the `validFrom` gate — the copy lands consistent, D6); `valid_from` /
+   `valid_to` copied (they are content); `row_version = 0`.
+5. **`copy-children`** — child rows with **new UUID PKs**, payloads verbatim:
+   - product-catalog: `product_characteristic` rows (`name`, `value_type`,
+     `required`, `min_cardinality`, `max_cardinality`, `value_constraints` —
+     `UNIQUE(specification_id, name)` holds against the new parent id);
+     `product_service_link` rows (reference id/href + role verbatim —
+     existence of the referenced service spec is *not* re-checked: the link is
+     copied content, and cross-component consistency at promotion time is out
+     of scope — HLD Risks);
+   - service-catalog specs: `service_catalog_characteristic` rows verbatim;
+     `fulfillment_pattern_id` pointer copied verbatim (pattern content is
+     global; pattern promotion deferred — HLD Risks);
+   - service-catalog rules: the `service_catalog_rule` row (`condition` jsonb
+     and `condition_version` verbatim) **plus** `service_catalog_rule_target`
+     rows (`position`, `spec_id`, `service_role`, `multiplicity`, `mappings`,
+     `product_link_check` verbatim — `UNIQUE(rule_id, spec_id)` and
+     `UNIQUE(rule_id, position)` hold against the new rule id; **target order
+     preserved**), then the **head upsert** for the target environment
+     (step 5b): the applied rule is `active`, so
+
+     ```sql
+     INSERT INTO service_catalog_rule_head
+       (product_spec_id, environment, active_rule_id, row_version, updated_at)
+     VALUES ($product_spec_id, $target_env, $new_rule_id, 1, now())
+     ON CONFLICT (product_spec_id, environment)
+     DO UPDATE SET active_rule_id = EXCLUDED.active_rule_id,
+                   row_version = service_catalog_rule_head.row_version + 1,
+                   updated_at = now();
+     ```
+
+     (delivered G1 guard-row technique, now keyed `(product_spec_id,
+     environment)`).
+6. **`retire-predecessor`** — `SELECT` the `active` version(s) of
+   `(family_key, target_environment)` (`FOR UPDATE`); if any, conditional
+   UPDATE each to `retired` (`row_version + 1`); record the **most recently
+   created** (`created_at DESC, id DESC` tiebreak) as
+   `rollback_point_version_id`. Edge (documented): the delivered model does
+   not forbid several `active` versions per family — if that state exists,
+   all are retired and the newest becomes the rollback point.
+7. **`mark-request`** — `UPDATE ... SET state = 'promoted', approver_id = $approver,
+   applied_version_id = $new_id, rollback_point_version_id = $predecessor,
+   decided_at = now(), row_version = row_version + 1, updated_at = now()`
+   (state-guarded: `WHERE id = $1 AND state = 'pendingApproval'` — 0 rows →
+   409 `NotPendingApproval`).
+8. **`audit`** — same-transaction rows: `promotionApproved` (entity
+   `promotionRequest`, actor = approver/`human`, `new_values` `{state,
+   appliedVersionId, rollbackPointVersionId}`); `promotionApplied` (entity =
+   the new version, `new_values` `{version, environment, lifecycleStatus}`);
+   `lifecycleTransition` for the retired predecessor (`old_values`/`new_values`
+   `{lifecycleStatus}`).
+9. **`outbox`** — same-transaction rows: `PromotionStateChangeEvent` (state
+   `promoted`, `subject` = request id) + the applied version's
+   `ProductSpecificationStateChangeEvent` (`active`) /
+   `ServiceSpecificationStateChangeEvent` or
+   `DecompositionRuleStateChangeEvent` (`active`, per `sourceType`) + the
+   predecessor's state-change event (`retired`).
+10. **`publish`** — commit, then publish the outbox rows (failures absorbed;
+    sweeper recovers).
+
+#### C. Rollback — one atomic DSQL transaction
+
+1. **`load-request`** — 404 unknown; state `rolledBack` → 409
+   `AlreadyRolledBack`; any other non-`promoted` state → 409 `StateConflict`.
+2. **`validate-reason`** — non-empty `reason` (400 `InvalidInput`) **before
+   any write** (spec: no reason → 400, states unchanged).
+3. **`most-recent`** —
+   `SELECT id FROM product_promotion_request WHERE family_key = $1 AND
+   target_environment = $2 AND state = 'promoted' ORDER BY decided_at DESC
+   LIMIT 1` (uses `idx_product_promotion_recency`) — must equal this request,
+   else 409 `NotMostRecentPromotion` naming the newer request id (spec
+   scenario: out-of-order rollback changes nothing).
+4. **`guard`** — family-guard upsert (as B step 2; serializes against a
+   racing newer promotion — the loser retries and re-validates step 3).
+5. **`swap-states`** — conditional, state-guarded UPDATEs with `row_version +
+   1`: if `rollback_point_version_id` is set → rollback point
+   `retired → active` (0 rows → 409 `StateConflict`; an internal invariant
+   break that is never expected) **and** the applied version
+   `active → retired`; if null → the applied version `active → retired` only,
+   **leaving the family with no `active` version in the target environment**
+   (spec scenario). The `retired → active` re-activation is the **internal
+   promotion operation** (D5/ADR-0026 §5): it is never a client `PATCH`, the
+   delivered client transition set (`retired` terminal for clients) is
+   untouched, and the path is state-guarded + audited.
+6. **`mark-request`** — `state = 'rolledBack', rolled_back_at = now(),
+   row_version + 1` (state-guarded on `promoted`).
+7. **`audit`** — `promotionRolledBack` (entity request, actor = requester,
+   `context.reason`) + `lifecycleTransition` rows for each version whose state
+   changed (old/new).
+8. **`outbox`** — `PromotionStateChangeEvent` (`rolledBack`) + state-change
+   events for the swapped versions (rollback point `active`, applied version
+   `retired`).
+9. **`publish`** — commit, publish.
+
+#### Promotion state machine and eligibility (the "coordinator" logic)
+
+The request row is its own state machine — there is no coordinator:
+`pendingApproval → promoted | rejected | cancelled | rolledBack` (all
+terminal). Rejection (admin, reason required) and cancellation (requester
+only) are single-transaction guards + state updates + one audit row + one
+`PromotionStateChangeEvent` (`rejected`/`cancelled`) — no version rows are
+touched. Eligibility rules, pinned: **create** — source exists, source is in
+`dev`/`test`, target is the next environment, no pending request for the
+family; **approve/reject** — `pendingApproval` + independent approver +
+(`validFrom` passed, approve only); **cancel** — `pendingApproval` +
+requester; **rollback** — `promoted` + most-recent-of-family-in-target +
+reason.
+
+### Handlers
+
+Both components keep **one router Lambda + one HTTP API**; the new routes are
+additional `tmf_handler` registrations in the delivered router (handler-side
+auth, the delivered pattern). New modules per service: `promotions.py`
+(`PromotionService` — the B/C transactions and the list/get/cancel/reject
+paths), `audit.py` (local ADR-0021-shaped record writer: build → redact →
+`assert_no_secrets` → insert on the caller's connection — `galaxy_common.audit`
+does not exist at LLD time; if `add-entity-audit-trail` lands first, the
+shared module is reused without spec impact), `sweep.py`
+(`<component>.sweep.handler`); `events.py` gains the promotion `EventSpec`
+builder + outbox writer reusing `OutboxWriter`/`HubPublisher`.
+
+**product-catalog routes** (service-catalog mirrors with `serviceDesigner`,
+rule sources and the `sourceType` discriminator):
+
+| Route | operationId | Cedar action (context.environment) | Idempotency-Key | Events on success |
+|---|---|---|---|---|
+| `GET /promotionRequest` | `listPromotionRequest` | none (auth-only read) | — | — |
+| `POST /promotionRequest` | `createPromotionRequest` | `manageProductSpecification` (`"dev"` constant — the request row is dev-side configuration; the forbid never fires, ADR-0026 §2) | **required** | `PromotionStateChangeEvent` (`pendingApproval`) |
+| `GET /promotionRequest/{id}` | `getPromotionRequest` | none (auth-only) | — | — |
+| `POST .../{id}/approve` | `approvePromotionRequest` | `approveCatalogPromotion` (no env context; admin-only via the `adminFullAccess` blanket — **no permit policy exists**, implicit deny otherwise) | optional | `PromotionStateChangeEvent` (`promoted`) + version state events (`active` applied, `retired` predecessor) |
+| `POST .../{id}/reject` | `rejectPromotionRequest` | `approveCatalogPromotion` | optional | `PromotionStateChangeEvent` (`rejected`) |
+| `POST .../{id}/cancel` | `cancelPromotionRequest` | `manageProductSpecification` (`"dev"`) **+ requester check** (403 `Forbidden`, "only the requester may cancel") | optional | `PromotionStateChangeEvent` (`cancelled`) |
+| `POST .../{id}/rollback` | `rollbackPromotionRequest` | `rollbackCatalogPromotion` (author role + admin) | optional | `PromotionStateChangeEvent` (`rolledBack`) + version state events |
+| `GET /auditRecord`, `GET /auditRecord/{id}` | `listAuditRecord`, `getAuditRecord` | none (auth-only — matches catalog reads, D8) | — | — |
+| `POST`/`PUT`/`PATCH`/`DELETE` on both audit paths | (router fallthrough refuse) | — | — | **405 `MethodNotAllowed`** — the operations are absent from the contract (delivered `add-entity-audit-trail` precedent); the router refuses any write method on the audit paths; no DML code path exists (structural immutability) |
+
+**Existing routes — context attachment (HLD question 6).** Every evaluation of
+the authoring action now carries `environment` in `extra_context`:
+create → the payload's `environment` (default `dev`); patch / serviceLink
+add / delete → a **read-only pre-read** of the stored version's environment
+(unknown id → `"dev"`, so `authorize` passes and the transactional load
+returns 404 — the delivered validation order is preserved). Validation order
+becomes: **pre-read (context fetch) → `fields=` (400) → authorize
+(403/503) → transactional load/guard (404/409)**. Promotion create/cancel
+carry the `"dev"` constant; approve/reject/rollback set no environment (their
+own actions — the forbid targets the authoring actions only).
+
+**Activation gate wiring (existing PATCH route).** The `test → active`
+transition transaction re-checks `valid_from` (loaded with the row): `now() <
+valid_from` → 409 `NotYetEffective` naming the date, state unchanged, **no
+event** (D6). Effective-date patching on the same route: `valid_from` /
+`valid_to` editable while `draft`/`test`; a patch changing them on an
+`active` (or `retired`) version → 409 `StateConflict` (delivered immutability
+vocabulary); `valid_to <= valid_from` → 400 `InvalidInput` storing nothing.
+
+**service-catalog specifics.** `RuleService` changes: head upsert keyed
+`(product_spec_id, environment)`; rule create accepts `environment`
+(default `dev`; non-dev → 403 via the forbid); **evaluate / decomposition
+head resolution** becomes the highest-environment-with-active-rule query
+(preserves today's dev-only behaviour bit-for-bit until the first promotion):
+
+```sql
+SELECT r.id, r.version_number, r.condition
+FROM service_catalog_rule r
+WHERE r.product_spec_id = $1 AND r.lifecycle_status = 'active'
+ORDER BY CASE r.environment WHEN 'prod' THEN 3 WHEN 'test' THEN 2 ELSE 1 END DESC
+LIMIT 1;
+```
+
+Rule promotion (`sourceType = decompositionRule`) runs apply transaction B
+with the rule/target copies + head upsert (B step 5) and emits
+`DecompositionRuleStateChangeEvent` variants; spec promotion emits
+`ServiceSpecificationStateChangeEvent` variants. The sweep handler (both
+components): no inbound auth (IAM-only invocation), Powertools logger/tracer/
+metrics, bounded run per › Workflows A.
+
+### Integration
+
+No external systems, connectors, mappings, simulators or callbacks are
+involved (proposal scope — environments are catalog data, not deployments).
+The two integrations in play:
+
+| Integration | Direction | Transport | Auth | Behavior |
+|---|---|---|---|---|
+| **EventBridge Scheduler → sweep Lambda** [new] | inbound trigger | `Schedule` (flexible rate, default `rate(15 minutes)`) → `lambda:InvokeFunction` | IAM only (scheduler execution role; **no JWT** — the sweep's authority is its role) | one schedule per catalog stack (`galaxy-dev-<component>-expiry-sweep`); interval via stack context (› Configuration) |
+| **Hub publish boundary** (delivered) | outbound | sync HTTP post-commit via `HubPublisher` | dedicated M2M client credentials (delivered) | new emitters (promotion + sweep + promotion-induced version transitions) reuse it unchanged; failures absorbed by the sweeper |
+
+Simulator scenarios needed: **none** (no external system is called). Tests
+invoke the sweep function directly (no on-demand endpoint — ADR-0027 §5).
+
+### MCP and agents
+
+None in this change (proposal scope). Seams recorded for later changes: the
+updated contracts (including `promotionRequest` and the read-only
+`auditRecord`) are the future AgentCore Gateway tool surface; any agent
+exposed to promotion approval must **inherit the caller's own token** so the
+Cedar approval separation holds; no model-profile work is added.
+
+### UI
+
+None required (proposal scope) — the Studio catalog designer and operations
+cockpit expose promotion/audit views in a later change. No AppSync Events
+channels, no routes, no authorization rules are added here; the audit
+collection's auth-only read model means a future audit UI inherits the
+delivered catalog read posture.
+
+### Security and IAM
+
+- **Sweep function role** (per stack, least privilege): `dsql:DbConnect` +
+  `dsql:DbConnectAdmin` on the cluster ARN (the delivered ICA-12 pattern);
+  `secretsmanager:GetSecretValue` confined to the component's M2M client
+  secret path (hub publish). **No** `verifiedpermissions:IsAuthorized`, **no**
+  Cognito/JWKS grants, **no** DynamoDB (a scheduled invocation carries no JWT
+  and no idempotency key), no SQS/S3. The scheduled invocation's authority is
+  the role, scoped to exactly the expired-retirement writes (the sweep code
+  performs only › Workflows A statements).
+- **Scheduler execution role**: `lambda:InvokeFunction` on the sweep function
+  ARN only; the schedule holds no other permission. `cdk-nag` clean; both
+  Lambdas use the delivered `GalaxyPythonFunction` construct inside the
+  existing stacks.
+- **Router function roles**: unchanged — the delivered grants (DSQL cluster,
+  VP store, idempotency five verbs, M2M secret) already cover the new routes.
+- **Cedar (additive `CfnPolicy`s in each component stack, `GalaxyIdentity::
+  Action` namespace, `name/`-prefixed VP names — the delivered pattern):**
+  1. `<Component>DevOnlyAuthoringForbid`:
+     `forbid(principal, action == GalaxyIdentity::Action::"manageProductSpecification", resource)
+     when { context.environment != "dev" };` (service variant:
+     `manageServiceCatalog`). Fail-closed by construction: the key is present
+     on **every** authoring evaluation (› Handlers context matrix — including
+     the `"dev"` constant on promotion create/cancel), so no evaluation
+     error, and a VP outage still yields 503, never access. This is what
+     makes `test`/`prod` writes promotion-only even under policy-store
+     flakiness (D1).
+  2. `<Component>RollbackPromotion`:
+     `permit(principal, action == GalaxyIdentity::Action::"rollbackCatalogPromotion", resource)
+     when { principal is User && principal.roles.contains("catalogManager") };`
+     (service variant: `serviceDesigner`). Admin rides the `adminFullAccess`
+     blanket.
+  3. `approveCatalogPromotion`: **no permit policy is added** — the delivered
+     `adminFullAccess` blanket (`permit(principal, action, resource) when {
+     principal is User && principal.roles.contains("admin") }`) covers every
+     action for platform admins; every other role denies implicitly → 403.
+     Documented here so a future edit does not "fix" the absence.
+- **Approval independence**: role separation is Cedar (admin-only action);
+  **self-approval is an application check** (409 `SelfApprovalDisallowed`)
+  because Cedar cannot see the requester on the request row; cancel's
+  requester restriction is also an application check (403).
+- **Audit immutability**: no update/delete route, no DML code path, no
+  inbound FK — 405 is structural (the write operations are absent from the
+  contract per the delivered `add-entity-audit-trail` precedent and the
+  router refuses any write method on the audit paths; ADR-0022 approach). Promoted versions in `test`/`prod` are unreachable by authoring
+  writes (forbid + the delivered active-version immutability).
+- **Secrets / PII**: no new secrets; the M2M client secret stays in Secrets
+  Manager (delivered name pattern `galaxy/dev/<component>/m2m-client-secret`).
+  Audit records carry Cognito subs and reasons — internal, non-sensitive
+  (same classification as the delivered audit trails); the redaction
+  classification list + `assert_no_secrets` run before every audit/outbox row
+  (delivered fail-closed pattern).
+- **Input validation**: `validFrom`/`validTo` parsed at the boundary (Pydantic
+  v2) with the window check (400); `environment` enum-validated; `reason` /
+  `rejectionReason` capped at 1000 characters; path ids via the delivered
+  `require_uuid_or_404`; all SQL parameterized; **no caller-supplied URL is
+  fetched anywhere in this change** (no SSRF surface).
+
+### Configuration
+
+- **Stack context** (per catalog stack): `expirySweepIntervalMinutes`
+  (default `15`) → the Scheduler schedule's rate expression.
+- **Sweep Lambda environment**: `GALAXY_DSQL_HOST`, `GALAXY_DSQL_REGION`,
+  `GALAXY_DSQL_USER` (`admin`, ICA-12), `GALAXY_HUB_PUBLISH_URL`,
+  `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT` (delivered derivation)
+  — **no** `GALAXY_AUTH_ISSUER`/`JWKS_URL`/`AUDIENCE` (no inbound tokens), no
+  `IDEMPOTENCY_TABLE_NAME`, no `GALAXY_VP_POLICY_STORE_ID`.
+- **Router Lambdas**: no new environment variables (the new routes live in
+  the existing function).
+- No SSM parameters, no feature flags, no new secrets. `cdk destroy` removes
+  the schedules, Lambdas and policies with the stacks; the new tables/columns
+  are inert if the code is reverted (the widened constraints accept the old
+  dev-only traffic unchanged — HLD Migration Plan 4).
+
+### Error model
+
+TMF `Error` throughout; `code` mirrors the HTTP status (delivered convention);
+delivered reasons unchanged, new reasons pinned here (HLD question 9):
+
+| Branch | Status | `reason` | Notes |
+|---|---|---|---|
+| `valid_to <= valid_from` (create/patch) | 400 | `InvalidInput` | message names both dates; nothing stored |
+| promotion target not the next environment | 400 | `InvalidInput` | message names the allowed target (`test` from `dev`, `prod` from `test`) |
+| rollback/reject without a non-empty reason | 400 | `InvalidInput` | states unchanged |
+| unknown PATCH/create key (incl. `environment` on patch) | 400 | `InvalidInput` | delivered closed-payload rule |
+| create without `Idempotency-Key` | 400 | `MissingIdempotencyKey` | delivered |
+| missing/invalid/expired token | 401 | delivered set (`MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`) | delivered |
+| non-dev authoring (create/patch/link/delete on `test`/`prod`) | 403 | `Forbidden` | message: "test and prod accept configuration only through promotion" (spec scenario) |
+| non-admin approve/reject; non-role promotion create; non-requester cancel | 403 | `Forbidden` | Cedar deny / application check |
+| unknown spec/rule/promotion-request/audit id | 404 | `NotFound` | delivered |
+| invalid lifecycle transition; effective-date change on an `active` version; delete guards; rollback on a non-`promoted` request; rollback-point invariant break (unexpected) | 409 | `StateConflict` | delivered reason vocabulary |
+| activation or promotion approval before `validFrom` | 409 | **`NotYetEffective`** | message names the `validFrom` date; state/request unchanged; **no event** |
+| self-approval / self-rejection | 409 | **`SelfApprovalDisallowed`** | request stays `pendingApproval` |
+| second pending request for the family | 409 | **`PendingPromotionExists`** | message names the open request id |
+| approve/reject/cancel on a non-`pendingApproval` request | 409 | **`NotPendingApproval`** | |
+| rollback of a promotion that is not the family's most recent in the target environment | 409 | **`NotMostRecentPromotion`** | message names the newer request id; nothing changes |
+| rollback of an already-rolled-back request | 409 | **`AlreadyRolledBack`** | |
+| explicit `version` conflict | 409 | `AlreadyProcessed` | delivered (now per `(family, environment)`) |
+| any write method on an audit path | 405 | **`MethodNotAllowed`** | structural; record unchanged |
+| policy service outage | 503 | `PolicyServiceUnavailable` | fail closed — never access |
+| concurrent duplicate command in progress | 503 | `CommandInProgress` | delivered idempotency gateway |
+| OCC retries exhausted / database unavailable | 503 | `ServiceUnavailable` | delivered convention; request stays `pendingApproval`, target unchanged; retry safe |
+
+Downstream mapping: there are **no external downstreams** in this change —
+the only outbound call is the hub publish, which never gates an outcome
+(post-commit; the sweeper recovers). A failed apply aborts the transaction
+before any response is committed, so no partial state ever maps to an error.
+
+### Test design hooks
+
+- **Seed data** (idempotent, deterministic — delivered seed-module pattern):
+  a `dev` spec family with (a) v1 `active` and `valid_to` already past (sweep
+  target), (b) v2 `draft` with a future `valid_from` (gate), (c) a `test`
+  predecessor `active` version (apply/rollback pair), (d) a rule + targets for
+  the rule-promotion path and an active rule targeting an expired spec (the
+  service-catalog sweep guard). Tests invoke `sweep.handler` directly.
+- **Simulator controls**: none needed (no external system).
+- **Contract tests** (Schemathesis): the updated contracts — promotion and
+  audit paths, `405` on audit writes, closed payloads reject `environment` on
+  PATCH, `validTo <= validFrom` 400, next-environment 400.
+- **Security tests**: Cedar forbid (non-dev create/patch → 403; VP-down →
+  503 fail closed), admin-only approval (non-admin → 403), self-approval
+  409, requester-only cancel, audit reads auth-only (401 without a token).
+- **Concurrency tests** (delivered `concurrentdb` fake pattern): two
+  concurrent promotion creations for one family → exactly one 201 + one 409
+  `PendingPromotionExists`; rollback racing a newer promotion → one succeeds,
+  the other 409 `NotMostRecentPromotion`; overlapping sweep runs → exactly one
+  retirement and one event per version; apply failing mid-transaction →
+  request stays pending, target unchanged.
+- **DSQL subset check**: the ADD COLUMN / NOT VALID / VALIDATE / DROP
+  CONSTRAINT / DROP TABLE / RENAME statements are exercised against the **dev
+  DSQL cluster** in the cloud integration run (local Postgres accepts more
+  than DSQL — the DSQL run is the source of truth); the migration runner's
+  VALIDATE-job waiting is verified there too.
+- **Event tests**: a hub-registered listener receives exactly one
+  `PromotionStateChangeEvent` per state change (subject = request id,
+  `correlationid` present, **no** `orderid`); rejected attempts publish
+  nothing (assert the outbox table has no row for the rejected request);
+  sweep retirement republishes the delivered state-change event with exactly
+  one occurrence.
+
+### Resolved HLD open questions
+
+1. **DDL under the DSQL subset** — pinned in › Data model: `ADD COLUMN`
+   (CREATE-TABLE syntax) + nullable-with-default + `ADD CONSTRAINT ... NOT
+   VALID` + `ALTER TABLE ASYNC VALIDATE CONSTRAINT` for `environment` (DSQL
+   cannot `SET NOT NULL`); new unique index **before** dropping the old
+   constraint; `DROP CONSTRAINT`/`RENAME TO`/`DROP TABLE` verified on the
+   current user-guide page. Fallbacks recorded: unique index alone (no named
+   constraint) if constraint work misbehaves; the copy-swap for the rule head.
+   Migration numbers continue #22's claims (m-1582): product-catalog
+   `0011+`, service-catalog `0025+` (relative labels in the blocks above).
+2. **Contracts** — operation shapes pinned in › Contracts: promotion commands
+   are POST action sub-resources returning `200` (the delivered
+   `/serviceLink` precedent); audit is a flat read-only collection with
+   contract-omitted write ops with the router refusing them (`405`);
+   filters: `environment` (spec + rule
+   collections), `state`/`targetEnvironment`/`familyKey` (promotion list),
+   `entityId`/`entityType`/`action`/`actorId`/`environment` (audit);
+   `fields=` allowlists per schema. **Decision:** `validFrom`/`validTo` are
+   readable but **not** collection-filterable (no spec requirement; the sweep
+   uses the composite index internally) — a filter addition later is
+   additive.
+3. **Audit diff capture** — the handler computes the merge-patch diff
+   **before** the transaction: inside the transaction the row is loaded, the
+   patch applied in memory, and top-level keys diffed (arrays compared
+   wholesale); `old_values`/`new_values` carry `{field: {old, new}}`;
+   lifecycle transitions record `{lifecycleStatus: {old, new}}`.
+   `galaxy_common.audit` does **not** exist at LLD time → the local
+   ADR-0021-shaped writer is the plan; if `add-entity-audit-trail` lands
+   first, the shared module is reused (same shape, no spec impact). Action
+   vocabulary pinned in the DDL CHECKs (product) and mirrored for service
+   (`entityType` covers spec/rule/promotion).
+4. **Child-row copy mechanics** — › Workflows B step 5: new UUID PKs with
+   parent re-point (child UNIQUE constraints hold), payloads verbatim,
+   target `position`/order preserved, `row_version` 0 on new rows / `+1` on
+   touched rows, `max+1` SQL under the widened unique index with the family
+   guard as serializer.
+5. **One-pending and most-recent guards** — the per-component
+   `*_promotion_family_guard` table + upsert in every same-family write
+   transaction (create, apply, rollback); re-validate-on-retry is inherent
+   (the whole transaction retries); conflict map pinned in › Data model OCC
+   hot spots. Partial unique indexes remain rejected (DSQL subset support
+   undocumented — HLD D3).
+6. **Cedar wiring** — context-attachment matrix in › Handlers (which
+   handlers set `environment`, the `"dev"` constant for promotion
+   create/cancel, the pre-read for patch/link/delete); forbid + rollback
+   policy texts pinned in › Security and IAM; validation order
+   pre-read → `fields=` → authorize → transactional load.
+7. **Sweep specifics** — › Workflows A: keyset pagination (id cursor,
+   LIMIT 500), per-row small transactions, the conditional UPDATE SQL, the
+   service-catalog same-environment active-rule guard query, Scheduler
+   `rate(15 minutes)` stack-context configurable, IAM statements pinned.
+8. **Rule-head re-key** — copy-swap migration (four files, › Data model;
+   `ADD PRIMARY KEY` unsupported); evaluate/head resolution SQL with
+   `prod > test > dev` ORDER BY pinned in › Handlers (bit-for-bit identical
+   to today until the first promotion).
+9. **Error model** — full table pinned in › Error model (new 409 reasons
+   `NotYetEffective`, `SelfApprovalDisallowed`, `PendingPromotionExists`,
+   `NotPendingApproval`, `NotMostRecentPromotion`, `AlreadyRolledBack`; 405
+   `MethodNotAllowed`; delivered reasons unchanged).
+
+HLD "Open Questions" section: on-demand sweep trigger — deferred (ADR-0027
+§5, tests invoke the function); audit action vocabulary — pinned (Q3);
+promotion-collection filters — pinned to `state`/`targetEnvironment`/
+`familyKey` (Q2).
+
+### Cross-change coordination
+
+- **#28 (`allow-retired-versions-for-lifecycle-orders`)** — the board m-1539
+  check, resolved: rollback's internal `retired → active` re-activation does
+  **not** break #28's reference-eligibility rule. That rule keys on the
+  version's `lifecycleStatus` **at order time**; a re-activated version reads
+  `lifecycleStatus = active` and is treated exactly like any other active
+  version (new-sales references allowed, lifecycle items allowed). The
+  re-activation is never a client `PATCH` and writes no client-visible state
+  beyond the state itself. Expiry retirement likewise flows into #28's rules
+  unchanged (an expired version becomes `retired` like any other; #28 decides
+  which orders may reference it — proposal Assumptions). Confirmed in-thread
+  on m-1539; no edit to #28's folder.
+- **#22 (`add-reference-data-management`)** — no behavioral contact point: the
+  reference-data tables/resources are untouched by this design. The only shared
+  surface is the migration ledger: #22's LLD (board m-1582) claims
+  product-catalog `0008–0010` and service-catalog `0022–0024`, so this change
+  continues at `0011+` / `0025+` (› Data model). #22 is LLD-complete and its
+  `referenceData` contract blocks are final on disk; this change's additions
+  are strictly additive alongside them.
+- **Archive order** #28 → #22 → #21 (m-1476) honored: this change archives
+  last; nothing here assumes #22/#28 spec blocks exist.
