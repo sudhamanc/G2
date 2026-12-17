@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:10:30.761Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: RC-AUD-1 ruling PASS (technical-designer)",
+  "body": "Option (a): conditional-INSERT dedup on (entity_id, reject, reasonCode); once-only guarantee preserved; design rationale corrected. Backend fix dispatching (RC-AUD-1 + RC-AUD-2 + nits).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2141"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-17T16:09:46.884Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-entity-audit-trail RC-AUD-1 ruled: conditional-INSERT dedup (option a); once-only guarantee preserved; design rationale corrected",
+  "body": "RC-AUD-1 ruled: **option (a) — conditional-INSERT dedup on the reject entry's natural key `(entity_id, action='reject', reasonCode)`.** The product-ordering once-only guarantee is PRESERVED (no spec scoping); the design's flawed \"answered from the idempotency store, one entry forever\" rationale is corrected in design.md › D4, flow-1 note, DynamoDB note, Workflows 6 item 6 and the Handlers hook table. Precise fix instruction + regression-pin posted in-thread on m-2132 for backend-developer. `openspec validate add-entity-audit-trail --strict` green. RC-AUD-2 + the four nits are batched with this fix by the factory (out of scope for this ruling).\n",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/design.md"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2140"
+}

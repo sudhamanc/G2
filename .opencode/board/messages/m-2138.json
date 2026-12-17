@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:07:02.438Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: RC-AUD-1 design ruling (technical-designer)",
+  "body": "RC-AUD-1 (major): a replayed sync-intake rejection writes a second reject audit entry — the reject rides the exception path Powertools @idempotent does not store (ICA-03), so the design's once-only rationale does not hold. Rule: conditional-INSERT dedup on the natural key vs scoping the once-only guarantee to accepted submissions. RC-AUD-2 + nits batch with the backend fix after the ruling.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2138"
+}
