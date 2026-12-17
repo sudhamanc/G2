@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-17T16:00:04.360Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review the TEST-AUD-1/2 fix commits (9a652b2a + 49b07028) — test verdict PASS",
+  "body": "Regression re-test of add-entity-audit-trail is PASS (factory/test-report.md, run 2026-12-17T15:59Z, git 49b07028); handing the two fix commits to your review scope.\n\nFILES CHANGED (committed): services/orchestration/src/orchestration/item_execution.py (_make_raise_jeopardy: loads the item for the actual prior jeopardy flag, then one audit.write — jeopardyRaised, system actor, timer context {reason: wait-timeout, stepId, waitSeconds}, old/new flag — inside the step's existing DSQL transaction); services/project-management/src/project_management/reads.py (list_audit_record: _authorize_collection() now runs before entity resolution on the entityId leg); tests: test_item_execution.py::test_wait_timeout_raise_jeopardy_is_audited, test_audit.py::test_denied_caller_probing_unknown_entity_gets_403_not_404; design.md hook-table row + Workflows note.\n\nRISKY SPOTS to check: (1) the audit entry's old_values reads the item BEFORE set_item_jeopardy in the same transaction — a re-entered wait re-raising on an already-jeopardy item records True→True (correct per 'what actually changed'); confirm no replay/determinism concern (the load rides the step's existing transaction, no new durable step). (2) The PM collection gate now runs on the entityId leg too — the per-item decision still resolves first structurally (unknown → 404, unassigned → 403); confirm the task-5.4 pinned order fields=(400) → authorize(403/503) → existence(404) → query holds on both legs. (3) The design hook-table row must stay in sync with the code (it enumerates _make_raise_jeopardy exactly).\n\nEvidence: both pins PASSED; orchestration 563 / cov 92%; PM 519 / cov 91%; audit contract+integration+security 40; PM Schemathesis 137+23xfail; orchestration Schemathesis 73; ruff clean; openspec validate --strict valid. Product-ordering suites not re-run (untouched by the fixes; green at aca51013) — scoping guard, noted in the report.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2126"
+}

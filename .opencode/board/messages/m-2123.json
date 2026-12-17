@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:56:13.944Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: regression re-test (test-engineer)",
+  "body": "TEST-AUD-1/2 fixes + the design hook-table row all landed. Re-run the audit suites + V-6 sweep to confirm; a clean run flips the stage to PASS. Scope pytest — the installed-base + appointment reviewers are still active.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2123"
+}

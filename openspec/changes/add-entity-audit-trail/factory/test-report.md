@@ -1,16 +1,35 @@
 # Test report: add-entity-audit-trail
 
-Verdict: **CHANGES_REQUESTED**
-Run: 2026-12-17T15:38Z · git aca51013 (main)
+Verdict: **PASS**
+Run: 2026-12-17T15:59Z (regression re-test) · git 49b07028 (main)
+Prior run: 2026-12-17T15:38Z · git aca51013 — CHANGES_REQUESTED (TEST-AUD-1 major,
+TEST-AUD-2 minor)
+
+**Regression re-test (this run):** both defects are **confirmed fixed** and the
+verdict flips to **PASS**.
+
+- **TEST-AUD-1 (major) — RESOLVED.** `item_execution._make_raise_jeopardy` now
+  writes one `jeopardyRaised` audit entry (system actor via `audit.system_actor()`,
+  timer context `{reason: wait-timeout, stepId, waitSeconds}`, old/new jeopardy
+  flag from the **actual prior state**) inside the step's existing DSQL
+  transaction (commit 9a652b2a). The design hook-table row enumerates the site
+  (commit 49b07028), so the V-6 sweep now classifies it as **hooked** — zero
+  unenumerated mutating sites remain (§2). Pinned by
+  `services/orchestration/tests/workflows/test_item_execution.py::test_wait_timeout_raise_jeopardy_is_audited`
+  (real durable handler through the DurableFunctionTestRunner — PASSED here).
+- **TEST-AUD-2 (minor) — RESOLVED.** `reads.list_audit_record` (project-management)
+  now makes the collection-level `readProjectData` decision **before** entity
+  resolution, so a policy-denied caller probing an unknown `entityId` gets **403,
+  not 404** — the existence oracle is gone (commit 9a652b2a). Pinned by
+  `services/project-management/tests/test_audit.py::test_denied_caller_probing_unknown_entity_gets_403_not_404`
+  (PASSED here); the existing 404 (PM + unknown entity) and 403 (PM + unassigned
+  customer) ordering legs are unchanged and still pass.
 
 The build (groups 4–6: orchestration, project-management, product-ordering audit
 tables + write hooks + read surfaces) is **functionally complete and high
 quality**: all 36 spec-delta scenarios trace to passing tests, every suite is
 green, coverage is ≥ 80% on all four changed packages, and lint / contract lint /
-`openspec validate --strict` pass. The V-6 completeness sweep (task 8.1) found
-**one major defect** — a reachable jeopardy-raise path that writes no audit entry,
-violating an explicit spec SHALL — plus one minor ordering deviation. The change
-is one trivial hook away from PASS; see Defects.
+`openspec validate --strict` pass. No open blocker or major defects remain.
 
 ---
 
@@ -62,7 +81,7 @@ task 8.1. Every scenario maps to ≥ 1 **passing** test.
 | 3 | Plan/plan-item changes › **Entries cannot be modified or deleted** | `test_entries_cannot_be_modified_or_deleted`; `tests/contract/test_entity_audit_trail_contract.py::test_orchestration_audit_record_write_methods_are_tmf_405[POST/PUT/PATCH/DELETE]` | ✅ |
 | 4 | Fallout + jeopardy › **An operator retry is auditable** | `test_operator_retry_is_auditable` (actor `ops-1`/human, failure-reason reference, actual delivered states) | ✅ |
 | 5 | Fallout + jeopardy › **A skip is auditable** | `test_skip_is_auditable_with_actual_states` (records `fallout → skipped` — the spec's "old state `failed`" is the item's condition; the delivered state enum is `fallout`, m-1555 correspondence) | ✅ |
-| 6 | Fallout + jeopardy › **System-raised jeopardy is auditable** | `test_system_raised_jeopardy_is_auditable` (sweeper path: system actor, timer context, no human named); `test_jeopardy_clear_is_auditable`. **Note:** the durable wait-timeout raise path writes no entry — defect **TEST-AUD-1** (below); the scenario itself passes via the sweeper (the "jeopardy timer"). | ✅ (scenario) / ⚠️ TEST-AUD-1 |
+| 6 | Fallout + jeopardy › **System-raised jeopardy is auditable** | `test_system_raised_jeopardy_is_auditable` (sweeper path: system actor, timer context, no human named); `test_jeopardy_clear_is_auditable`; **both** jeopardy-raise paths now audited — the durable wait-timeout raise is pinned by `test_wait_timeout_raise_jeopardy_is_audited` (TEST-AUD-1 fix, regression-verified 2026-12-17T15:59Z). | ✅ |
 | 7 | Fallout + jeopardy › **A replayed fallout action does not duplicate the entry** | `test_replayed_fallout_action_does_not_duplicate_the_entry` (`key-4` → original result, exactly one `retry`); `tests/integration/test_entity_audit_trail_local.py::test_orchestration_fallout_replay_produces_one_retry_entry` | ✅ |
 | 8 | Amendment diffs › **A pre-PONR amendment is auditable** | `test_pre_ponr_amendment_is_auditable` (amended entry with changed fields old/new + added entry for `pi-5`, both naming the submitting actor, both referencing the new generation) | ✅ |
 | 9 | Amendment diffs › **A post-PONR change is audited as rejected** | `test_post_ponr_change_is_audited_as_rejected` (reason + generation + actor) | ✅ |
@@ -105,8 +124,11 @@ task 8.1. Every scenario maps to ≥ 1 **passing** test.
 
 Every `db.transaction(` / `conn.transaction(` call site across the three services
 was enumerated (AST sweep) and classified: **hooked**, **read-only**, or a
-**documented non-mutating / non-audited-entity site**. Result: **one unenumerated
-state-mutating site** (TEST-AUD-1); everything else is accounted for.
+**documented non-mutating / non-audited-entity site**. The first sweep (prior
+run) found **one unenumerated state-mutating site** (TEST-AUD-1); the fix
+(commit 9a652b2a) hooked it and the design hook-table row (commit 49b07028)
+enumerates it, so the sweep now re-runs with **zero unenumerated mutating sites**
+— everything is accounted for.
 
 ### Hooked (the design's 10 hook points + the m-2087 durable-execution row)
 
@@ -124,7 +146,10 @@ state-mutating site** (TEST-AUD-1); everything else is accounted for.
   row** (`item_execution.py` complete-item, finalize-failed, fallout, skip,
   operator-window-expired, compensation finalize, 1-year rollover,
   rollover-resume, jeopardy clear — each rides the step's existing DSQL
-  transaction).
+  transaction), plus the **wait-timeout raise-jeopardy** site
+  (`item_execution._make_raise_jeopardy` — `jeopardyRaised`, system actor,
+  timer context; enumerated in the design hook table since commit 49b07028,
+  TEST-AUD-1 fix).
 
 ### Read-only / non-mutating (no hook required)
 
@@ -162,11 +187,16 @@ state-mutating site** (TEST-AUD-1); everything else is accounted for.
   `invoke_system()` (`external_refs` / `callback_id` metadata),
   `update_callback()` (`callback_id` metadata).
 
-### The one unenumerated mutating site — **TEST-AUD-1**
+### The former unenumerated mutating site — **TEST-AUD-1, now resolved**
 
 `item_execution._make_raise_jeopardy` (wired at the wait-timeout leg,
-`item_execution.py:662`) sets the item's jeopardy flag and writes the
-`jeopardyRaised` outbox event **but writes no audit entry**. See Defects.
+`item_execution.py:662`) previously set the item's jeopardy flag and wrote the
+`jeopardyRaised` outbox event **without an audit entry**. The fix (commit
+9a652b2a) adds the `AuditWriter.write()` inside the step's existing transaction
+and the design hook-table row (commit 49b07028) enumerates it — the site is now
+**hooked** (above), and the regression test
+`test_wait_timeout_raise_jeopardy_is_audited` pins the entry. **Zero unenumerated
+mutating sites remain.**
 
 ---
 
@@ -195,6 +225,30 @@ the matching `caller_injection()` context manager (the m-0200 lesson) so they
 neither depend on nor leak into other modules' runs. A clean full-repo run is
 recommended once the parallel reviews land (the factory may re-dispatch for it);
 nothing in this change's result depends on it.
+
+### Regression re-run (2026-12-17T15:59Z · git 49b07028)
+
+The two targeted regression tests first, then the full suites of the two
+affected packages + the affected contract/integration/security suites, scoped
+per the same guard (the installed-base / appointment reviewers were still
+reading `services/product-ordering` / `services/project-management`; the
+**product-ordering** suites were **not** re-run — the fix commits 9a652b2a /
+49b07028 touch no product-ordering file, and its suites were green at aca51013
+in the prior run):
+
+| Suite | Passed | Failed | Skipped/xfailed | Duration |
+|---|---|---|---|---|
+| `test_item_execution.py::test_wait_timeout_raise_jeopardy_is_audited` (TEST-AUD-1 pin) | 1 | 0 | 0 | ~2.6s |
+| `test_audit.py::test_denied_caller_probing_unknown_entity_gets_403_not_404` (TEST-AUD-2 pin) | 1 | 0 | 0 | (same run) |
+| `services/orchestration` (full, `--cov=orchestration`) | 563 (+1) | 0 | 0 | ~51s |
+| `services/project-management` (full, `--cov=project_management`) | 519 (+1) | 0 | 0 | ~30s |
+| `tests/contract/test_entity_audit_trail_contract.py` + `tests/integration/test_entity_audit_trail_local.py` + `tests/security/test_entity_audit_trail_security.py` | 40 | 0 | 0 | ~6s |
+| `tests/contract/test_project_management_contract.py` (Schemathesis — the reads.py change) | 137 | 0 | 23 xfail | ~43s |
+| `tests/contract/test_orchestration_contract.py` (Schemathesis) | 73 | 0 | 0 | ~12s |
+
+Coverage on re-run: `orchestration` **92%** lines, `project_management` **91%**
+lines — both ≥ 80%. `ruff check` + `ruff format --check` clean on the four
+changed files; `npx openspec validate add-entity-audit-trail --strict` valid.
 
 ---
 
@@ -228,12 +282,19 @@ All four changed packages clear the 80% line threshold; every per-component
 
 ## 6. Defects
 
-| Id | Severity | Scenario / requirement | Repro | Expected | Observed | Suspected file | Owner |
-|---|---|---|---|---|---|---|---|
-| **TEST-AUD-1** | **major** | orchestration › "Fallout operator actions and jeopardy changes are recorded…" — *"jeopardy changes (raised, cleared) SHALL each produce an audit entry … the failure or timer context for system-raised jeopardy"* | Stage a plan item whose wait step carries `jeopardyAfter`; let the wait time out (the `raise-jeopardy` durable step fires, `item_execution.py:662` → `_make_raise_jeopardy`) | one `jeopardyRaised` audit entry (system actor, timer context) | the jeopardy flag is set and the `jeopardyRaised` outbox event is written, but **no audit entry** — a silent audit gap | `services/orchestration/src/orchestration/item_execution.py` (`_make_raise_jeopardy`, ~L1323) | `backend-developer` (+ `technical-designer` to amend the hook table) |
-| **TEST-AUD-2** | minor | project-management › "Project-side audit history is queryable and scoped…" — task 5.4's pinned validation order `fields= (400) → authorize (403) → existence (404) → query` | `GET /tmf-api/projectManagement/v5/auditRecord?entityId=<unknown>` as a caller the policy denies | 403 (authorize before existence) | **404** — the handler resolves entity existence before the authorization decision, so a denied caller probing an unknown entity learns it does not exist (an existence oracle; no entry content is disclosed — V-2 holds) | `services/project-management/src/project_management/reads.py` (`list_audit_record`) | `backend-developer` |
+| Id | Severity | Status | Scenario / requirement | Repro | Expected | Observed | Suspected file | Owner |
+|---|---|---|---|---|---|---|---|---|
+| **TEST-AUD-1** | **major** | ✅ **RESOLVED** (commits 9a652b2a + 49b07028; verified 2026-12-17T15:59Z, board m-2106) | orchestration › "Fallout operator actions and jeopardy changes are recorded…" — *"jeopardy changes (raised, cleared) SHALL each produce an audit entry … the failure or timer context for system-raised jeopardy"* | Stage a plan item whose wait step carries `jeopardyAfter`; let the wait time out (the `raise-jeopardy` durable step fires, `item_execution.py:662` → `_make_raise_jeopardy`) | one `jeopardyRaised` audit entry (system actor, timer context) | ~~the jeopardy flag is set and the `jeopardyRaised` outbox event is written, but **no audit entry** — a silent audit gap~~ → **fixed:** the step now writes one `jeopardyRaised` entry (system actor, timer context, actual prior flag) in its existing transaction; pinned by `test_wait_timeout_raise_jeopardy_is_audited` (PASSED); the design hook table enumerates the site | `services/orchestration/src/orchestration/item_execution.py` (`_make_raise_jeopardy`, ~L1323) | `backend-developer` (+ `technical-designer` hook-table row — both landed) |
+| **TEST-AUD-2** | minor | ✅ **RESOLVED** (commit 9a652b2a; verified 2026-12-17T15:59Z, board m-2107) | project-management › "Project-side audit history is queryable and scoped…" — task 5.4's pinned validation order `fields= (400) → authorize (403) → existence (404) → query` | `GET /tmf-api/projectManagement/v5/auditRecord?entityId=<unknown>` as a caller the policy denies | 403 (authorize before existence) | ~~**404** — the handler resolves entity existence before the authorization decision (an existence oracle; no entry content disclosed — V-2 held)~~ → **fixed:** the collection-level `readProjectData` decision now runs before entity resolution — denied caller probing an unknown `entityId` gets **403**; pinned by `test_denied_caller_probing_unknown_entity_gets_403_not_404` (PASSED); the PM+unknown → 404 and PM+unassigned → 403 legs unchanged | `services/project-management/src/project_management/reads.py` (`list_audit_record`) | `backend-developer` |
 
-### TEST-AUD-1 detail (the major)
+### TEST-AUD-1 detail (the major) — RESOLVED
+
+> **Resolution (2026-12-17):** the fix landed as described below — one
+> `AuditWriter.write()` in `_make_raise_jeopardy`'s existing transaction (commit
+> 9a652b2a) + the design hook-table row (commit 49b07028) — and is pinned by
+> `test_wait_timeout_raise_jeopardy_is_audited`. Verified in the regression
+> re-test; board thread m-2106 closed by the raiser. The detail below is kept as
+> the original finding record.
 
 The orchestration spec requirement names **both** jeopardy directions:
 *"jeopardy changes (raised, cleared) SHALL each produce an audit entry naming …
@@ -268,7 +329,14 @@ the factory weighs the unexercised-path nuance differently, it may downgrade to
 minor (which would flip the verdict to PASS); the spec violation itself is not
 in dispute.
 
-### TEST-AUD-2 detail (the minor)
+### TEST-AUD-2 detail (the minor) — RESOLVED
+
+> **Resolution (2026-12-17):** the fix direction below was implemented —
+> `_authorize_collection()` runs before entity resolution on the `entityId` leg
+> (commit 9a652b2a) — pinned by
+> `test_denied_caller_probing_unknown_entity_gets_403_not_404`. Verified in the
+> regression re-test; board thread m-2107 closed by the raiser. The detail below
+> is kept as the original finding record.
 
 `reads.list_audit_record` (project-management) resolves the entity's customer
 (404 when unknown) **before** the per-item `readProjectData` decision, so a
@@ -354,20 +422,25 @@ obligations for those changes, not this one.
 
 ---
 
-## 11. Verdict rationale
+## 11. Verdict rationale (regression re-test, 2026-12-17T15:59Z)
 
-- 36/36 scenarios trace to passing tests; all suites green; coverage ≥ 80% on
-  all four changed packages; lint / contract lint / `openspec validate --strict`
-  pass.
-- **One open major defect (TEST-AUD-1)** — a reachable jeopardy-raise path that
-  writes no audit entry, violating an explicit spec SHALL in a change whose core
-  promise is "no silent audit gaps". Per the verdict rules (PASS requires no open
-  blocker or major defects), the verdict is **CHANGES_REQUESTED**, not PASS.
-- The fix is one `AuditWriter.write()` call + a hook-table row; TEST-AUD-2 is a
-  minor ordering fix. After both land (TEST-AUD-1 required, TEST-AUD-2
-  recommended), a re-test of the affected suites + the full suites of the
-  affected packages should flip the verdict to PASS.
+- 36/36 scenarios trace to passing tests; all suites green on re-run (both
+  affected full package suites +1 test each, the audit contract/integration/
+  security suites, and the two affected Schemathesis contract suites); coverage
+  ≥ 80% on all four changed packages (orchestration 92%, project_management 91%
+  re-measured); lint / contract lint / `openspec validate --strict` pass.
+- **TEST-AUD-1 (major) resolved and verified:** the wait-timeout raise-jeopardy
+  step writes its `jeopardyRaised` audit entry (pinned by the durable-runner
+  regression test), and the design hook table enumerates the site — the V-6
+  completeness sweep now finds **zero unenumerated mutating sites**.
+- **TEST-AUD-2 (minor) resolved and verified:** PM `list_audit_record` authorizes
+  at collection level before entity resolution (403 before 404; pinned).
+- Per the verdict rules (PASS requires every scenario traced to a passing test,
+  green suites, ≥ 80% coverage, and no open blocker or major defects), the
+  verdict is **PASS**.
 
-**Recommended next:** `backend-developer` fixes TEST-AUD-1 (and TEST-AUD-2),
-`technical-designer` amends the design hook table to enumerate the wait-timeout
-jeopardy-raise hook; then re-dispatch `test-engineer` for the regression re-test.
+**Recommended next:** `code-reviewer` (the fixes are small and in its review
+scope) → docs → deploy (task 10.2 smoke, deploy-gated). The product-ordering
+suites were not re-run in this regression (untouched by the fix commits; green
+at aca51013); a clean full-repo run remains recommended once the parallel
+reviewers land, per the scoping guard note in §3.

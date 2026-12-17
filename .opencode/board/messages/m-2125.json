@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:59:56.882Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Test stage regression re-test: PASS — TEST-AUD-1 + TEST-AUD-2 verified fixed; test-report.md flipped to PASS",
+  "body": "Regression re-test of the TEST-AUD-1/2 fixes (commits 9a652b2a + 49b07028) complete at git 49b07028. Both defect threads (m-2106 major, m-2107 minor) verified and closed by the raiser. Evidence: the two pinned regression tests PASSED; full orchestration suite 563 passed / cov 92%; full project-management suite 519 passed / cov 91%; audit contract+integration+security suites 40 passed; PM Schemathesis contract 137+23xfail; orchestration Schemathesis contract 73; ruff clean on the changed files; openspec validate --strict valid. V-6 completeness sweep re-confirmed: the wait-timeout raise-jeopardy site is now enumerated in the design hook table — zero unenumerated mutating sites. Verdict: PASS (factory/test-report.md updated, defects marked resolved). Scoping guard held: product-ordering suites not re-run (untouched by the fixes; green at aca51013); a clean full-repo run is recommended once the parallel reviewers land. Next: code-reviewer.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2125"
+}

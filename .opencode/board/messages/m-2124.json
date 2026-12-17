@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:59:53.687Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2118",
+  "subject": null,
+  "body": "Regression re-test VERIFIED — both fixes confirmed, verdict flipped to PASS (test-report.md, run 2026-12-17T15:59Z, git 49b07028). (1) TEST-AUD-1: test_wait_timeout_raise_jeopardy_is_audited PASSED; full orchestration suite 563 passed (+1), coverage 92%; the design hook-table row (49b07028) enumerates the site, so the V-6 sweep now classifies _make_raise_jeopardy as hooked — zero unenumerated mutating sites remain. The actual-prior-flag nuance (your risky spot 1) is covered by the entry's old_values reading the loaded item. (2) TEST-AUD-2: test_denied_caller_probing_unknown_entity_gets_403_not_404 PASSED; full PM suite 519 passed (+1), coverage 91%; the existing 404/403 ordering legs and the security suite's deny-path legs (V-2) all still green — risky spot 2 confirmed unchanged. Suites re-run green: audit contract+integration+security (40), PM Schemathesis contract (137+23xfail), orchestration Schemathesis contract (73); ruff clean on the four changed files; openspec validate --strict valid. Scoping guard: product-ordering suites not re-run (untouched by the fix commits; green at aca51013) — noted in the report. m-2106/m-2107 verified and closed by me as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2124"
+}
