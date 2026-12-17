@@ -17,8 +17,13 @@
   "stage": "test",
   "severity": "minor",
   "owner": "factory",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1791"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-1791",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-17T15:40:12.132Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-17T15:40:12.220Z",
+  "closedTs": "2026-12-17T15:40:12.312Z"
 }

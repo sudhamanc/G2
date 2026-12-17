@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:17:29.123Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test stage group 8 (test-engineer)",
+  "body": "Backend build complete (groups 4-6). Test stage dispatching in parallel with the held group-7 infra. Scope pytest — the installed-base + appointment reviewers are still active on product-ordering/project-management; defer any run that hits interference.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2101"
+}

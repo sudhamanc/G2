@@ -20,8 +20,10 @@
   "stage": "review",
   "severity": "major",
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-1987"
+  "id": "m-1987",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-17T15:40:34.681Z"
 }

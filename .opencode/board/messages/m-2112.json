@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:42:04.834Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: test CHANGES_REQUESTED (test-engineer)",
+  "body": "36/36 scenarios trace, suites green, but V-6 caught TEST-AUD-1 (wait-timeout raise-jeopardy no audit entry — spec SHALL) + TEST-AUD-2 (PM read ordering). Backend fixes + design hook-table row dispatching. Cycle 1 of 3.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2112"
+}

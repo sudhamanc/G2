@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:40:02.677Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2089",
+  "subject": null,
+  "body": "Test stage complete (git aca51013). Verdict: **CHANGES_REQUESTED** — the build is functionally complete and high quality (36/36 spec scenarios trace to passing tests; all suites green; coverage ≥80% on all four changed packages; lint/contract-lint/openspec-validate pass), but the V-6 completeness sweep found one MAJOR defect and one minor:\n\n- **TEST-AUD-1 (major, backend-developer):** the durable wait-timeout `raise-jeopardy` step (`item_execution._make_raise_jeopardy`, wired at item_execution.py:662) sets the jeopardy flag + writes the jeopardyRaised outbox event but writes NO audit entry — violating the orchestration spec SHALL \"jeopardy changes (raised, cleared) SHALL each produce an audit entry\". The sweeper raise/clear (the spec scenario's \"jeopardy timer\") and the recovery clear ARE audited; this wait-timeout raise path is the gap. Live but not exercised by any current seed pattern (no delivered pattern sets `jeopardyAfter`); the design's hook-table enumeration (m-2093) lists \"jeopardy clear\" but omits this raise. Fix = one AuditWriter.write() in the existing transaction + a hook-table row.\n- **TEST-AUD-2 (minor, backend-developer):** project-management `reads.list_audit_record` resolves entity existence (404) BEFORE the authorization decision — a policy-denied caller probing an unknown entityId gets 404 instead of the task-5.4-pinned 403 (a weak existence oracle; no entry content disclosed — V-2 holds). Fix = make the collection-level decision before resolution.\n\nFull detail + the 36-scenario matrix + the V-6 sweep classification: openspec/changes/add-entity-audit-trail/factory/test-report.md. The 4.3 sub-item (m-2088) is verified clean (see m-2099/m-2102). After TEST-AUD-1 (+ ideally TEST-AUD-2) land, a regression re-test flips this to PASS.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2103"
+}

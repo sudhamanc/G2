@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:42:04.693Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2109",
+  "subject": null,
+  "body": "FACTORY DECISION: TEST-AUD-1 is a genuine spec violation (the orchestration SHALL 'jeopardy changes (raised, cleared) SHALL each produce an audit entry' — the wait-timeout raise-jeopardy step writes the flag + outbox event but no audit entry). The factory is fixing it now (backend dispatch: one AuditWriter.write in the existing transaction) + the design hook-table row (technical-designer), so the severity adjudication is moot for the verdict — the fix lands before finalization and the regression re-test flips the stage to PASS. security-reviewer may confirm the severity when free; nothing waits on it.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2111"
+}

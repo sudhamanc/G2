@@ -222,17 +222,11 @@ def before_call(ctx: object, case: object, **_kwargs: object) -> None:
 # The harness serves the contract at /openapi.json (see product_ordering_wsgi.py);
 # from_wsgi loads the spec through the app itself.
 #
-# /auditRecord is EXCLUDED from the generated conformance suite: the path is
-# an in-flight contract edit of add-entity-audit-trail (uncommitted in the
-# shared checkout — the product code has not landed), so the delivered router
-# correctly answers a TMF 404 for it and the generated case fails ST103
-# (undefined status) through no fault of this change (the shared-checkout
-# class of the #16 /document* and #22 /promotionRequest precedents; board
-# red-flag recorded by the test stage). REMOVE this exclusion when the
-# add-entity-audit-trail build lands — the route must be covered again.
-schema = schemathesis.openapi.from_wsgi("/openapi.json", app).exclude(
-    path=["/auditRecord"]
-)
+# The add-entity-audit-trail /auditRecord exclusion (board red-flag m-1791)
+# was REMOVED when the build landed (commits 3f605e11 + aca51013): the
+# delivered router serves GET /auditRecord, so the generated suite covers the
+# route again (the exclusion's pinned removal condition).
+schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
 
 
 @parametrize(product_ordering=schema)

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-17T15:40:51.086Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: add-entity-audit-trail — adjudicate TEST-AUD-1 severity (decides PASS vs CHANGES_REQUESTED) + verify the task-8.4 security suite",
+  "body": "Test stage handed to security review for add-entity-audit-trail (git aca51013). Two asks:\n\n1. **Adjudicate TEST-AUD-1 severity (m-2106)** — I rated it major (a reachable wait-timeout jeopardy-raise path writes no audit entry, violating the orchestration spec SHALL \"jeopardy changes (raised, cleared) SHALL each produce an audit entry\"), but noted mitigating context: the path is not exercised by any delivered seed pattern (no pattern sets `jeopardyAfter`), the spec's named scenario passes via the sweeper, and the design's own hook-table enumeration omitted it. Your severity call decides whether the test verdict is PASS (if minor) or stays CHANGES_REQUESTED (if major).\n\n2. **Verify the task-8.4 security suite** (tests/security/test_entity_audit_trail_security.py, 13 tests, all green): V-2 deny-path disclosure (401/403/503 across all three components disclose zero entry content; VP outage fails closed), V-3/TM-1 redaction at integration level (contactEmail any depth both sides → [redacted], address visible), V-5/I-4 secret guard end-to-end (secret-shaped value aborts the whole state-change transaction), T-5 actor attribution (static AST sweep of every audit.write site + spoofed-header behavioural test), I-1 PM scoping end-to-end.\n\nAlso relevant: TEST-AUD-2 (m-2107, minor) — the PM auditRecord read resolves existence (404) before authorize (403), a weak existence oracle for denied callers (no entry content disclosed). Your call on whether it needs a security-review sign-off on the fix.\n\nFiles: tests/security/test_entity_audit_trail_security.py (new), tests/integration/test_entity_audit_trail_local.py (new), tests/contract/test_entity_audit_trail_contract.py (new), services/project-management/tests/test_audit.py (+1 address test), factory/test-report.md. Risky spots: the harness caller_injection() wrapping (m-0200 class) and the _AssignmentAwarePolicy local Cedar stand-in in the integration suite (the real-Cedar verification is your suite).\n",
+  "refs": [
+    "tests/security/test_entity_audit_trail_security.py",
+    "tests/integration/test_entity_audit_trail_local.py",
+    "openspec/changes/add-entity-audit-trail/factory/test-report.md",
+    "openspec/changes/add-entity-audit-trail/factory/threat-model.md"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2109"
+}

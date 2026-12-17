@@ -48,9 +48,12 @@ sys.path.insert(0, str(ROOT / "services" / "health" / "src"))
 #      operation count to the contract's final number.
 # Do NOT delete the contract paths or the tests — the owning change's test
 # stage lifts the pins.
+# NOTE: "GET /tmf-api/projectManagement/v5/auditRecord" was removed from this
+# set when the add-entity-audit-trail build landed (the PM router serves the
+# route — services/project-management/src/project_management/router.py; the
+# owning change's test stage lifts its own pin per the note above).
 _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL = frozenset(
     {
-        "GET /tmf-api/projectManagement/v5/auditRecord",
         "GET /tmf-api/projectManagement/v5/document",
         "POST /tmf-api/projectManagement/v5/document",
         "POST /tmf-api/projectManagement/v5/document/uploadIntent",

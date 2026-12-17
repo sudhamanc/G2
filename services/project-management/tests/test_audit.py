@@ -376,6 +376,69 @@ def test_readiness_change_is_auditable(dsql: Any, publisher: Any) -> None:
     assert rows[0]["correlation_id"] == "corr-readiness"
 
 
+def test_address_change_is_auditable(dsql: Any, publisher: Any) -> None:
+    """Spec scenario "An address change is auditable" (PM req 1): a site
+    address change produces exactly one ``update`` entry with the changed
+    address field's old/new values — and the address values are **visible**
+    (the no-address-redaction demo requirement; addresses are deliberately
+    NOT redacted, design › Shared library). Staged through the site-writer
+    seam (sites are read-only over REST; the seam is the delivered write
+    path until change #9's enrichment writes land) with the spec's human
+    actor."""
+    site_id = str(uuid.uuid4())
+    dsql.seed(
+        "project_site",
+        [
+            {
+                "id": site_id,
+                "customer_project_id": "proj-1",
+                "site_code": "site-a",
+                "site_name": "Site A",
+                "place_ref": {
+                    "addressLine1": "1 Old Main St",
+                    "city": "Springfield",
+                },
+                "rolled_up_status": "pending",
+                "created_at": datetime.now(UTC),
+                "updated_at": datetime.now(UTC),
+            }
+        ],
+    )
+
+    def work(conn: Any) -> None:
+        projection.write_site(
+            conn,
+            site_id=site_id,
+            changes={
+                "place_ref": {
+                    "addressLine1": "2 New Main St",
+                    "city": "Springfield",
+                }
+            },
+            actor=audit.actor_for(PM),  # the spec's human actor (pm-1)
+            correlation_id="corr-address",
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "update"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["entity_type"] == "projectSite"
+    assert row["entity_id"] == site_id
+    assert row["actor_id"] == PM.subject
+    assert row["actor_type"] == "human"
+    assert row["correlation_id"] == "corr-address"
+    # The changed address field old/new — and the values are VISIBLE (the
+    # demo requirement: addresses are not redacted).
+    assert row["old_values"]["placeRef"]["addressLine1"] == "1 Old Main St"
+    assert row["new_values"]["placeRef"]["addressLine1"] == "2 New Main St"
+    assert "1 Old Main St" in json.dumps(row)
+    assert "2 New Main St" in json.dumps(row)
+    # The timestamp is the DDL's ``recorded_at … DEFAULT now()`` (proven by
+    # the migration schema test); the in-memory fake does not materialise
+    # column defaults, so the write path does not assert it here.
+
+
 # --------------------------------------------------------------------------
 # Task 5.4 — the read surface (ICA-09 scoping, 405 refusal, row-filter)
 # --------------------------------------------------------------------------

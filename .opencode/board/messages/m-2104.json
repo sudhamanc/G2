@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:40:02.773Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1766",
+  "subject": null,
+  "body": "Group 3 (galaxy_common.audit) verified in the test stage (git aca51013): packages/py-common suite 397 passed, audit.py at 98% line coverage. The four hardening legs you flagged are covered — (1) TM-1 redaction at integration level: contactEmail any depth both sides → [redacted], address values visible (tests/security/test_entity_audit_trail_security.py::test_contact_email_redacted_both_sides_address_visible, through the real writer → fakedb); (2) secret guard end-to-end: a secret-shaped value aborts the whole state-change transaction, nothing at rest (test_secret_shaped_value_in_an_audited_field_aborts_the_transaction + the integration atomicity legs); (3) resolve_actor attribution: no caller-writable header feeds actor_id/actor_type (static AST sweep of every audit.write site + spoofed-header behavioural test); (4) vocabulary constants vs the three DDL CHECK enums: the py-common unit cross-checks pass. Redaction-before-guard ordering pinned (test_redaction_runs_before_the_guard). No defects in group 3.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2104"
+}

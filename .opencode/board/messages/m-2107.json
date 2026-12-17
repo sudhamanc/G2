@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-17T15:40:20.132Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: add-entity-audit-trail TEST-AUD-2 (minor) — PM auditRecord read resolves existence (404) before authorize (403), deviating from the task-5.4 pinned order",
+  "body": "@backend-developer — minor ordering deviation found while writing the task-8.4 security suite.\n\nREQUIREMENT: task 5.4 pins the project-management auditRecord validation order \"fields= (400) → authorize (403) → existence (404) → query\" (same as product-ordering/orchestration, design › Handlers).\n\nDEFECT: `services/project-management/src/project_management/reads.py` `list_audit_record` resolves the entity's customer (404 when unknown) BEFORE the per-item `readProjectData` decision. Repro: `GET /tmf-api/projectManagement/v5/auditRecord?entityId=<unknown>` as a policy-denied caller → **404** instead of the pinned 403. A denied caller probing an unknown entityId learns it does not exist — a weak existence oracle (entity ids are UUIDs). NO entry content is disclosed on any deny path (V-2 holds — the security suite proves 403/503/401 disclose zero entries); this is ordering + a mild oracle, not a content leak.\n\nFIX DIRECTION: make the collection-level decision (`_authorize_collection`, resource=ProjectCollection) before resolution, so a caller without `readProjectData` is refused 403 before the existence check. The per-item decision then still resolves first (it structurally needs the entity's customer) — which the design's PM description accepts (\"unknown → 404\").\n\nDetail: openspec/changes/add-entity-audit-trail/factory/test-report.md §6 (TEST-AUD-2). Minor — does not block PASS on its own, but recommended alongside TEST-AUD-1.\n",
+  "refs": [
+    "services/project-management/src/project_management/reads.py",
+    "openspec/changes/add-entity-audit-trail/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2107"
+}

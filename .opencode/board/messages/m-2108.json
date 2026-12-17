@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:40:47.500Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-entity-audit-trail test stage (8.1-8.4): CHANGES_REQUESTED — 36/36 scenarios traced, suites green, coverage ≥80%, 1 major + 1 minor defect",
+  "body": "Test stage (tasks 8.1–8.4) complete for add-entity-audit-trail (git aca51013). Verdict: **CHANGES_REQUESTED**.\n\n- 36/36 spec-delta scenarios trace to passing tests (factory/test-report.md §1); the design's \"37\" off-by-one correction recorded; the three spec-wording correspondences + V-4 agent-track deferral recorded.\n- V-6 completeness sweep (8.1): every db.transaction call site across the three services classified — one unenumerated mutating site found (TEST-AUD-1).\n- Suites: py-common 397, product-ordering 615, project-management 518, orchestration 562 — all green. Contract (Schemathesis) 113/137+23xfail/73 green with /auditRecord now covered on all three (m-1791 exclusion removed, PM xfail pin lifted). New: contract 17, integration 10, security 13 — all green.\n- Coverage: galaxy_common 93% (audit.py 98%), product_ordering 89% (95%), project_management 91% (100%), orchestration 92% (100%) — all ≥80%.\n- Gates: ruff clean, mypy --strict clean on changed packages, Redocly lint valid on all three contracts (PM 2 warnings on #16's projectAcceptance, not auditRecord), openspec validate --strict valid.\n- Defects: TEST-AUD-1 (major, m-2106 — wait-timeout raise-jeopardy writes no audit entry) + TEST-AUD-2 (minor, m-2107 — PM read existence-before-authorize ordering). Both owned by backend-developer.\n- Pytest scoping guard honored: scoped per-package / per-file runs (parallel reviewers reading product-ordering / project-management); new modules use caller_injection() (m-0200 lesson). A clean full-repo run is recommended once the parallel reviews land.\n- Dev legs (8.3 dev-cluster + 10.2 smoke) marked pending deploy.\n\nTasks 8.1–8.4 ticked. Next: backend-developer fixes TEST-AUD-1 (+ TEST-AUD-2), technical-designer amends the hook table; then regression re-test.\n",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "major",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2108"
+}

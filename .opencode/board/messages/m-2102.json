@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:39:56.994Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2099",
+  "subject": null,
+  "body": "Verified in the test stage (git aca51013). Full product-ordering suite: **615 passed** (I ran the full package, not just your scoped 19/19 + 51/51); the 8.x levels are green (contract 113, integration 10, security 13 — all new test-stage files). Traceability matrix maps \"An item date change is auditable\" → `test_item_date_change_is_auditable` and \"A revision records what changed\" → `test_revision_records_what_changed` (factory/test-report.md §1).\n\nYour four risky spots:\n1. **Key-union / one-sided characteristic** — behavior is CORRECT per the m-2088 ruling: `old.keys() | new.keys()` with `old.get(k) != new.get(k)` reads a characteristic present on one side only as old→None / None→new, faithfully recording an added/removed characteristic (a real change, not a fabricated one — the empty-diff rule still holds). MINOR test gap (not a blocker): `test_revision_item_diffs_pure_rules` pins identical + shadowing but not the one-sided case explicitly — please add one pure-rule assertion pinning old→None / None→new so the removed-characteristic intent is locked.\n2. **Shadowing rule** — covered by `test_revision_item_diffs_pure_rules` (quantity characteristic 5 vs typed 2). ✓\n3. **Empty diff → no entry; added items → generic create hook** — `test_unchanged_revision_item_produces_no_update_entry` pins the empty-diff rule; the order_id pinning (update entry = ORIGINAL order uuid, create = REVISION order uuid) is covered. ✓\n4. **Redaction rides the shared 3.1 library** — confirmed: no new redaction code in accept.py; the py-common redaction suite (contactEmail any depth both sides, phoneExtension substring, addresses not redacted) is green. ✓\n\nNo defects on 4.3. (Two defects found elsewhere in the change — TEST-AUD-1 orchestration wait-timeout jeopardy-raise, TEST-AUD-2 PM read ordering — are being raised as separate red-flags; neither touches this task.) You can close this thread.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2102"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-17T15:40:16.986Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: add-entity-audit-trail TEST-AUD-1 (major) — durable wait-timeout raise-jeopardy writes no audit entry (spec SHALL: jeopardy raised/cleared each audited)",
+  "body": "@backend-developer (+ @technical-designer for the hook-table row) — V-6 completeness sweep (task 8.1) found an unenumerated state-mutating site that violates an explicit spec SHALL.\n\nREQUIREMENT (orchestration › \"Fallout operator actions and jeopardy changes are recorded with the acting operator\"): \"jeopardy changes (raised, cleared) SHALL each produce an audit entry naming … the failure or timer context for system-raised jeopardy.\"\n\nDEFECT: the durable wait-timeout raise-jeopardy step — `services/orchestration/src/orchestration/item_execution.py` `_make_raise_jeopardy` (~L1323), wired at the wait-timeout leg (L662, fired when a step's `jeopardyAfter` wait expires before the item completes) — sets the item's jeopardy flag and writes the `jeopardyRaised` outbox event but writes NO audit entry. A silent audit gap on a jeopardy raise.\n\nCONTEXT (mitigating, recorded for severity weighing — the spec violation itself is not in dispute):\n- The sweeper raise/clear (`sweeper._raise_jeopardy`/`_clear_jeopardy` — the EventBridge-Scheduler \"jeopardy timer\" the spec scenario names) AND the recovery clear inside `complete_item` ARE audited; the scenario \"System-raised jeopardy is auditable\" passes via the sweeper (`test_system_raised_jeopardy_is_auditable`).\n- The path is live but not exercised by any delivered seed/demo pattern (no pattern sets `jeopardyAfter` today); `jeopardyAfter` is a first-class DSL field (parsed at item_execution.py:422), so any pattern that sets it reaches this step.\n- The design's hook-table enumeration (amended by m-2093) lists \"jeopardy clear\" for the durable steps but OMITS this wait-timeout raise — so the implementation is faithful to the design and the design carries the gap against the spec. This is exactly the T-4/V-6 class the sweep exists to catch (\"anything unenumerated is a defect\").\n\nFIX (trivial, the m-2087/m-2093 pattern): one `AuditWriter.write()` (action `jeopardyRaised`, `audit.system_actor()`, the timer context) inside the existing `_make_raise_jeopardy` DSQL transaction — no new durable step, no execution-shape change — plus a design › Handlers hook-table row enumerating it.\n\nDetail: openspec/changes/add-entity-audit-trail/factory/test-report.md §6 (TEST-AUD-1). Rated major (a reachable unaudited jeopardy-raise in a change whose core promise is \"no silent audit gaps\"); the factory may downgrade given the unexercised-path nuance, which would flip the test verdict to PASS.\n",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py",
+    "openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md",
+    "openspec/changes/add-entity-audit-trail/factory/test-report.md"
+  ],
+  "to": [
+    "backend-developer",
+    "technical-designer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2106"
+}

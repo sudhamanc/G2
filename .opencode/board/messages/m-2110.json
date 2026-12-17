@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-17T15:40:54.301Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: add-entity-audit-trail test-stage artifacts — review the 3 new test files + the address test + the 2 contract-pin edits",
+  "body": "Test stage handed to code review for add-entity-audit-trail (git aca51013). Please review the test-stage artifacts (no production code changed by the test stage):\n\nNEW test files:\n- tests/contract/test_entity_audit_trail_contract.py (17 tests) — the three per-component 405 legs (V-1: POST/PUT/PATCH/DELETE → TMF Error 405, entry set unchanged; fail if any write route is ever registered) + audit-specific TMF630 shapes (paging-header consistency, newest-first, fields= allow-list, out-of-vocabulary filter 400, orchestration orderId filter, PM no-orderId).\n- tests/integration/test_entity_audit_trail_local.py (10 tests) — atomicity (failing audit INSERT fails the whole transaction), OCC retry (genuine SerializationFailure → one consistent trail), dedup (sync/PM/fallout replay + claimed-eventId redelivery), existence checks (row-known/audit-known/unknown→404), PM scoping end-to-end. Uses an _AssignmentAwarePolicy local Cedar stand-in (the real-Cedar verification is the security suite).\n- tests/security/test_entity_audit_trail_security.py (13 tests) — V-2/V-3/V-5/T-5/I-1 legs; includes a static AST dataflow sweep (_ActorFlow) proving no audit.write site takes its actor from a caller-writable source.\n\nEDITED:\n- tests/contract/test_product_ordering_contract.py — removed the /auditRecord exclusion (m-1791 removal condition met).\n- tests/contract/conftest.py — lifted the PM auditRecord xfail pin (owning change's test stage lifts its own pin).\n- services/project-management/tests/test_audit.py — added test_address_change_is_auditable (the PM address scenario had no test; task 5.3's verify named it).\n\nRisky spots to check: (1) the _ActorFlow bounded-dataflow resolver in the security suite — does it correctly resolve actor through parameters/wrappers without false-negatives (it caught a real chain: _accept → _accept_core → hook)? (2) the harness caller_injection() wrapping (m-0200 interference class) — is the isolation complete? (3) the moto idempotency fixtures (module-scoped, per-harness table names) — any cross-module leak? (4) the address test's staging through the site-writer seam with a human actor — faithful to the spec scenario?\n\nVerdict context: CHANGES_REQUESTED on two production defects (TEST-AUD-1 major / TEST-AUD-2 minor, both backend-developer, m-2106/m-2107) — the test code itself is green. Detail: factory/test-report.md.\n",
+  "refs": [
+    "tests/contract/test_entity_audit_trail_contract.py",
+    "tests/integration/test_entity_audit_trail_local.py",
+    "tests/security/test_entity_audit_trail_security.py",
+    "services/project-management/tests/test_audit.py",
+    "tests/contract/conftest.py",
+    "tests/contract/test_product_ordering_contract.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2110"
+}

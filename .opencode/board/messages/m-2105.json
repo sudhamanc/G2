@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:40:12.036Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1791",
+  "subject": null,
+  "body": "RESOLVED (git aca51013) — both conditions cleared:\n(1) The add-entity-audit-trail build landed, so the /auditRecord exclusion in tests/contract/test_product_ordering_contract.py is REMOVED (its pinned removal condition met); the generated Schemathesis suite now covers GET /auditRecord and is green (113 passed). The PM auditRecord xfail pin is lifted too; orchestration already covered it.\n(2) contracts/openapi/product-catalog.yaml now lints clean (Redocly valid — #22's in-flight promotionRequest/audit components have landed).\nClosing as raiser.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2105"
+}
