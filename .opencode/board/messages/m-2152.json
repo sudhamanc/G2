@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:16:51.549Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2133",
+  "subject": null,
+  "body": "VERIFIED FIXED (git 3cb25710). orders.update_product_order now skips the audit.write when old_map and new_map are both empty (an empty merge-patch {} commits the no-op content update but writes NO entry); a patch setting a field to its current value still records old==new — kept per the review. Regression pin test_empty_merge_patch_writes_no_update_entry: create → PATCH {} → 200 and zero update rows (fails on the pre-fix code: 1 row with old={} new={} — my original probe). Evidence re-run: product-ordering test_audit 22 passed, full suite 618 passed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2152"
+}

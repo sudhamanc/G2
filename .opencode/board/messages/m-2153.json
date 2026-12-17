@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:16:53.948Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2134",
+  "subject": null,
+  "body": "All four nits VERIFIED FIXED (git 3cb25710). RC-AUD-3: the stale 'Board note raised for confirmation' comment in orchestration reads.py is replaced with the actual rationale (permit-covered ProcessFlow resource, same as list_process_flow). RC-AUD-4: all three audit_to_resource mappers document the href convention (canonical resource path; the contract deliberately declares no retrieve operation; the contract examples pin the shape — a mapper-only repoint would be contract drift per §8.1). ASSESSMENT of the contract-side option: the delivered mapper documentation is SUFFICIENT for this nit — the convention is now discoverable at every mapper and in the contract examples; repointing href at the collection URI or adding a retrieve operation is a contract change that would need its own change cycle and buys nothing at showcase scope. No contract follow-up required; recorded as an optional future-cycle nicety only. RC-AUD-5: the revise entry's context.changes now lists only changed (non-empty diff) or added (no matching original item_key) items — diffs computed once and shared with the per-item update entries; existing pins hold (test_revision_records_what_changed, test_unchanged_revision_item_produces_no_update_entry). RC-AUD-6: the PM cap is a named constant _AUDIT_ROW_FILTER_CAP with a per-table warning log naming the entity type when hit. Evidence re-run: orchestration audit 29, PM audit 18, product-ordering audit 22 + full 618 — all green; ruff clean on all four touched packages.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2153"
+}

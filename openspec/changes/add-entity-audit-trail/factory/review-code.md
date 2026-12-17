@@ -1,163 +1,152 @@
 # Code review: add-entity-audit-trail
 
-Verdict: **CHANGES_REQUESTED** (1 major, 1 minor, 4 nits)
-Reviewer: code-reviewer · 2026-12-17 · git 08ddf33a (main)
+Verdict: **PASS** (re-review; all prior findings verified fixed)
+Reviewer: code-reviewer · 2026-12-17 · re-review at git 3cb25710 (main)
+First review: 2026-12-17 at git 08ddf33a — CHANGES_REQUESTED (1 major, 1 minor, 4 nits).
 Scope: groups 4–6 (the shared `galaxy_common.audit` library + the orchestration,
 project-management and product-ordering audit tables, write hooks and read
-surfaces), plus the test-stage artifacts handed over on m-2110/m-2126.
-**Group 7 (additive infra — the `viewProductOrderData` Cedar registration, IAM,
-config) is held behind the migration-CR fix and NOT yet built; it is noted as
-pending below and covered by a follow-up review — it does not affect this
-verdict.**
+surfaces), plus the RC-AUD-1/2 + nit fix commits (dbf58dd3 design ruling,
+3cb25710 code fix). **Group 7 (additive infra — the `viewProductOrderData`
+Cedar registration, IAM, config) is held behind the migration-CR fix and NOT
+yet built; it is noted as pending below and covered by a follow-up review —
+it does not affect this verdict.**
 
 Inputs: proposal.md, specs/** (36 scenarios), design.md (incl. the m-2088
-ruling + the Workflows 6 hook table), tasks.md, factory/test-report.md (PASS),
-factory/threat-model.md; the build commits 3f605e11 → 08ddf33a.
+ruling, the m-2139 RC-AUD-1 ruling and the corrected D4/Workflows-6/
+DynamoDB-note/hook-table rationale), tasks.md, factory/test-report.md (PASS),
+factory/threat-model.md; the build commits 3f605e11 → 08ddf33a and the fix
+commits dbf58dd3 + 3cb25710.
 
 ---
 
-## Summary
+## Re-review summary (2026-12-17)
 
-The build is a high-quality, faithful implementation of the design. The shared
-library is correct and genuinely reusable; the write hooks ride the existing
-transactions exactly as the m-2087/m-2093 pattern requires (no new durable
-steps, no execution-shape change); the read surfaces implement the four-level
-audit model, the pinned validation order, paging and the 403/404 posture; the
-m-2088 ruling is implemented exactly (typed fields + `requestedCompletionDate`
-characteristic by name, empty diff → no entry, entry keyed on `item_key` with
-the ORIGINAL order's uuid + `context{revisionOrderId}`); the migrations obey
-every DSQL rule checked (ASYNC indexes, text+CHECK enums, parameterized SQL,
-correct per-component numbering); and the test-stage artifacts are well-built
-(verified by running the scoped suites: py-common audit 32, orchestration
-audit+wait-timeout 30, PM audit 18, product-ordering audit 19, contract+
-integration+security 40 — all green; ruff clean; `openspec validate --strict`
-valid).
+Every prior finding was verified fixed against the delivered code — not just
+claimed on the board. The RC-AUD-1 fix follows the m-2139 ruling exactly
+(conditional-INSERT fold on the reject entry's natural key; the once-only
+guarantee PRESERVED, no spec scoping), the RC-AUD-2 fix is the trivial skip,
+and all four nits are delivered. The regression pins are genuine and
+sensitive: `test_replayed_rejection_folds_into_one_entry` reproduces the
+original 2-row probe (it would fail on the pre-fix code), and the test fake's
+`_insert_if_absent` faithfully applies the `NOT EXISTS` predicate over the
+fold table rather than papering over the shape.
 
-The one major finding is a **spec violation the test stage structurally could
-not catch**: the once-only guarantee does not hold for the sync **rejection**
-path, because the reject entry is written on the exception path that the
-delivered idempotency layer (correctly, per ICA-03) does not protect. It was
-found by code reading and **empirically confirmed** with a probe over the
-delivered test fakes.
+**Gates re-run during this re-review (all green):**
+`services/product-ordering tests/test_audit.py` 22 passed + full suite 618
+passed; `packages/py-common tests/test_audit.py` 34 passed;
+`services/orchestration tests/test_audit.py` 29 passed;
+`services/project-management tests/test_audit.py` 18 passed;
+`tests/contract/test_entity_audit_trail_contract.py` +
+`tests/integration/test_entity_audit_trail_local.py` +
+`tests/security/test_entity_audit_trail_security.py` 40 passed; ruff clean on
+all four touched packages; `npx openspec validate add-entity-audit-trail
+--strict` valid.
 
 ---
 
-## Findings
+## Findings — resolution status
 
-### RC-AUD-1 — major — replayed sync intake rejection writes a SECOND `reject` entry
+### RC-AUD-1 — major — replayed sync intake rejection wrote a SECOND `reject` entry — **RESOLVED**
 
-- **File:** `services/product-ordering/src/product_ordering/accept.py`
-  (`_accept` / `_record_intake_rejection`); design rationale in
-  `openspec/changes/add-entity-audit-trail/design.md` › Workflows 6;
-  interaction with `packages/py-common/src/galaxy_common/handler.py` (ICA-03).
-- **Board:** m-2132 (red-flag, owner backend-developer + technical-designer).
-- **Problem:** the product-ordering spec requirement "Audit entries cover sync
-  and async intake once and only once" says a duplicate submission — replayed
-  with the same idempotency key — "MUST return the original result and MUST
-  NOT produce a second audit entry". A replayed **rejected** submission on the
-  sync entry (same `Idempotency-Key`, same rejected payload) produces a second
-  `reject` entry. **Empirically verified** during this review (probe over the
-  delivered test fakes: two `create_handler` calls with the same key on a
-  catalog-rejected body → 2 reject rows).
-- **Root cause:** the design's stated rationale — "sync replays are answered
-  from the idempotency store without re-entering (one entry, forever)" — does
-  not hold on the exception path. The delivered idempotency layer deliberately
-  DELETES the IN_PROGRESS record on any raised exception (ICA-03: a 4xx/5xx
-  must not poison the key, so a client can fix and resubmit), and the reject
-  entry is written in `_accept`'s `except TmfApiError(VALIDATION)` path before
-  the re-raise. No COMPLETE record is ever stored for a rejected submission,
-  so every same-key replay re-enters `_accept_core`, is rejected again, and
-  writes another entry. The realistic reachable case: a client that timed out
-  waiting for the 400 retries with the same key.
-  - The routing-rejected path is **safe** (it returns the 400, which IS stored
-    and answered from the store).
-  - The async path is **safe** (permanent failures are acked; no redelivery).
-  - The pinned scenario passes because it replays the SUCCESS path only.
-- **Why it matters:** this change's core promise is an exactly-once entity
-  audit trail; the one entry written on a FAILURE path is the one entry the
-  idempotency layer cannot protect. A MUST-level spec requirement is violated
-  on a reachable path.
-- **Suggested fix (needs a design decision — D4 ruled out new dedup
-  machinery):**
-  - (a) code fix: make `_record_intake_rejection` idempotent on the natural
-    key — a conditional INSERT (`WHERE NOT EXISTS` a reject row for the same
-    `entity_id` + `reasonCode` in the same short transaction), accepting that a
-    genuine later re-rejection of the same order with the same reason folds
-    into the first entry; or
-  - (b) design/spec ruling: under the delivered ICA-03 semantics a same-key
-    resubmission after a 400 IS a new submission (the key is not consumed), so
-    scope the requirement's once-only guarantee to accepted (stored)
-    submissions and record the correspondence (spec-delta amendment).
-- **Owner:** backend-developer (code) / technical-designer (ruling); factory
-  arbitrates which path.
+- **Board:** m-2132 (verified + closed; ruling m-2139; fix answer m-2143; re-review answer m-2151).
+- **Fix (git 3cb25710, per the m-2139 ruling — option (a), conditional-INSERT
+  dedup, once-only guarantee preserved, no spec scoping):**
+  - `packages/py-common/src/galaxy_common/audit.py` — additive
+    `AuditWriter.write_if_absent(conn, entry, fold_sql, fold_params)`: the
+    shared row pipeline is extracted into `_guarded_row` so the conditional
+    variant runs the **same** vocabulary validation → redact →
+    `assert_no_secrets` → parameterized INSERT ordering (the guard runs over
+    the full row before the INSERT — verified by the new unit tests: a
+    secret-shaped value aborts before any SQL; no value is interpolated into
+    the SQL text; 14 params in order), then issues
+    `INSERT … SELECT %s… WHERE NOT EXISTS (fold_sql)` in one statement.
+  - `services/product-ordering/src/product_ordering/audit.py` — new
+    `write_reject(...)` folds on `(entity_id, action='reject',
+    context->>'reasonCode')` via the existing 0025 index prefix; the
+    `reasonCode` jsonb extraction runs over that entity's rows only (no new
+    index, no new table); `correlation_id` deliberately excluded from the
+    fold key; **no** unique constraint added (D4 honored).
+  - `services/product-ordering/src/product_ordering/accept.py` —
+    `_record_intake_rejection` calls `audit.write_reject` inside the existing
+    short `db.transaction`, so BOTH call sites (the `_accept` exception path
+    and the routing-rejection return path) share the fold; the false
+    "sync replays are answered from the idempotency store without re-entering
+    (one entry, forever)" claim is replaced everywhere (docstrings + the
+    routing-path comment) with the fold semantics.
+  - Concurrency: DSQL serializable isolation + the existing OCC retry
+    (40001/OC000) — two concurrent replays conflict, one retries, sees the
+    committed row and folds.
+- **Design corrected (git dbf58dd3, per m-2139):** D4 rewritten (the
+  exception path is the one gap the two layers do not cover; the fold is a
+  surgical correction of D4's falsified premise, not the rejected third
+  layer), the flow-1 note, the DynamoDB note, Workflows 6 item 6 and the
+  hook-table row all carry the corrected rationale — **and match the code
+  exactly** (fold key, correlation_id exclusion, no unique constraint, both
+  call sites, accepted fold cost).
+- **Regression pins (genuine and sensitive):**
+  `test_replayed_rejection_folds_into_one_entry` — two `create_handler` calls
+  with the same Idempotency-Key on a catalog-rejected body (my original
+  probe) → both 400, exactly ONE reject row; fails on the pre-fix code (2
+  rows). `test_different_reason_rejection_is_still_recorded` — the fold is
+  reason-scoped, not entity-scoped: a different-`reasonCode` rejection for
+  the same entity IS recorded ("every rejection with its reason" honored).
+  The test fake learned the conditional-INSERT shape and `col->>'key'`
+  extraction faithfully (the `NOT EXISTS` predicate is applied over the fold
+  table's rows with the statement's trailing params).
+- **Verdict: genuinely resolved — not papered over.**
 
-### RC-AUD-2 — minor — empty merge-patch writes an `update` entry with empty old/new maps
+### RC-AUD-2 — minor — empty merge-patch wrote an `update` entry with empty old/new maps — **RESOLVED**
 
-- **File:** `services/product-ordering/src/product_ordering/orders.py`
-  (`update_product_order`, the `audit.write` after `update_order_content`).
-- **Board:** m-2133 (red-flag, owner backend-developer).
-- **Problem:** the `update` audit entry is written unconditionally. A PATCH
-  with body `{}` (accepted by the closed model — all fields optional, so
-  `present = body.model_fields_set` is empty) commits a no-op content update
-  and writes one `update` entry with empty old/new maps. **Empirically
-  verified** (probe: create → PATCH `{}` → 200 + one update row with
-  `old={} new={}`).
-- **Why it matters:** a fabricated no-change entry — the same change applies
-  the opposite rule everywhere else (empty revision diff → NO entry per the
-  m-2088 ruling; `revisionUntouched` carries no fabricated field changes). It
-  erodes the entry shape's "changed fields with old and new values" contract.
-- **Suggested fix:** skip the `audit.write` when `old_map` and `new_map` are
-  both empty. (A patch setting a field to its current value still records
-  old==new — a real change request, fine to keep.)
-- **Owner:** backend-developer.
+- **Board:** m-2133 (verified + closed; fix answer m-2144; re-review answer m-2152).
+- **Fix (git 3cb25710):** `orders.update_product_order` skips the `audit.write`
+  when `old_map` and `new_map` are both empty; a patch setting a field to its
+  current value still records old==new (kept, per the review). Pinned by
+  `test_empty_merge_patch_writes_no_update_entry` (create → PATCH `{}` → 200,
+  zero update rows; fails on the pre-fix code).
+- **Verdict: resolved.**
 
-### RC-AUD-3 — nit — stale "Board note raised for confirmation" comment
+### RC-AUD-3 — nit — stale "Board note raised for confirmation" comment — **RESOLVED**
 
-- **File:** `services/orchestration/src/orchestration/reads.py`
-  (`_AUDIT_VIEW_RESOURCE`).
-- **Board:** m-2134 (message, follow-up).
-- **Problem:** the comment claims a board note was raised for confirmation of
-  the `ProcessFlow` resource choice; no such thread exists (searched — open
-  and closed). The choice itself is correct (`viewOrchestrationData` on the
-  permit-covered `ProcessFlow` resource — exactly the delivered
-  `list_process_flow` posture, design › Handlers).
-- **Fix:** correct the comment or post the note. **Owner:** backend-developer.
+- **Board:** m-2134 (re-review answer m-2153).
+- **Fix:** the comment in `orchestration/reads.py` `_AUDIT_VIEW_RESOURCE` now
+  states the actual rationale (the read rides the permit-covered `ProcessFlow`
+  resource — the same one `list_process_flow` is gated on; design › Handlers).
+  No board note was posted — correct: the choice was already right and the
+  review itself confirmed it.
 
-### RC-AUD-4 — nit — entry `href` points at an unrouted `/auditRecord/{id}`
+### RC-AUD-4 — nit — entry `href` points at an unrouted `/auditRecord/{id}` — **RESOLVED (documentation option; assessment below)**
 
-- **File:** all three `audit_to_resource` mappers + the three contract
-  examples.
 - **Board:** m-2134.
-- **Problem:** TMF630 convention is that `href` resolves; the router serves
-  the collection only (a GET on the subpath 404s). The contracts deliberately
-  declare no retrieve operation and the examples pin this shape, so this is a
-  conformance wart, not a defect.
-- **Fix (optional):** point `href` at the collection URI or document the
-  entry-point convention. **Owner:** backend-developer (contract-side:
-  technical-designer).
+- **Fix:** all three `audit_to_resource` mappers (product-ordering `orders.py`,
+  orchestration `reads.py`, project-management `reads.py`) document that
+  `href` is the entry's canonical resource path, that the contract deliberately
+  declares no retrieve operation (collection-only; the subpath 404s), and that
+  pointing `href` at the collection URI instead is a contract-side decision.
+- **Assessment of the contract-side option (per the re-review dispatch):**
+  the delivered mapper documentation is **sufficient**. The contract examples
+  pin the current shape (verified: `contracts/openapi/product-ordering.yaml`
+  examples carry `/auditRecord/{id}` hrefs), so a mapper-only repoint would be
+  contract drift (§8.1) — the developer was right to leave it. Repointing at
+  the collection URI or adding a retrieve operation is a contract change that
+  would need its own change cycle and buys nothing at showcase scope. **No
+  contract follow-up required**; recorded as an optional future-cycle nicety.
 
-### RC-AUD-5 — nit — `revise` context `changes` lists every revision item
+### RC-AUD-5 — nit — `revise` context `changes` listed every revision item — **RESOLVED**
 
-- **File:** `services/product-ordering/src/product_ordering/accept.py`
-  (the `revise` entry's `change_list`).
 - **Board:** m-2134.
-- **Problem:** the list carries every revision item with its TMF item action
-  (all `"add"` — a TMF622 revision resubmits the full item list), including
-  items the diff leaves unchanged; the key name `changes` over-promises. The
-  real old/new diffs live in the per-item `update` entries (correct).
-- **Fix (optional):** filter to changed/added items or rename the key (e.g.
-  `items`). **Owner:** backend-developer.
+- **Fix:** the `revise` entry's `context.changes` now lists ONLY items that
+  actually changed (non-empty diff) or were added (no matching original
+  `item_key`); the per-item diffs are computed once in the transaction and
+  shared with the per-item `update` entries. Existing pins hold
+  (`test_revision_records_what_changed`; an unchanged-only revision now
+  carries `changes: []` — honest).
 
-### RC-AUD-6 — nit — PM collection row-filter caps at 10000 per table
+### RC-AUD-6 — nit — PM collection row-filter capped at 10000 per table — **RESOLVED**
 
-- **File:** `services/project-management/src/project_management/repository.py`
-  (`audit_entity_ids_under_projects`).
 - **Board:** m-2134.
-- **Problem:** beyond 10000 entities per table the collection read silently
-  truncates — fail-closed (entries hidden, never leaked) and documented in the
-  code; fine at showcase volumes.
-- **Fix (optional):** log/metric when the cap is hit so truncation is
-  observable. **Owner:** backend-developer.
+- **Fix:** the cap is a named constant (`_AUDIT_ROW_FILTER_CAP`) and hitting
+  it logs a warning per table naming the entity type, so the fail-closed
+  truncation is observable.
 
 ---
 
@@ -175,85 +164,60 @@ delivered test fakes.
 - **Deploy-gated legs:** the task 8.3 dev-cluster legs and the task 10.2 smoke
   (per test-report §9).
 
-## What was done well
+## What was done well (first review, still true; re-review additions)
 
 - **The shared library is exactly right:** frozen record shape, constructor-
-  validated table name (`fullmatch` — the trailing-newline trap pinned),
-  vocabulary validation before any SQL, redact → secret-guard → parameterized
-  INSERT ordering, injectable classifier for change #9, `resolve_actor` that
-  can never be anonymous. Every component module is a thin, identical wrapper
-  — no duplication of library functionality.
+  validated table name, vocabulary validation before any SQL, redact →
+  secret-guard → parameterized INSERT ordering, injectable classifier,
+  `resolve_actor` that can never be anonymous. Every component module is a
+  thin, identical wrapper.
 - **The write hooks are faithful to the m-2087 pattern:** every audit write
-  rides an existing DSQL transaction; the durable-execution hooks add no steps,
-  callbacks, waits or saga changes; prior-state reads (`load_item` before the
-  state write) record what actually changed; the wait-timeout raise-jeopardy
-  fix (TEST-AUD-1) is pinned by a real durable-runner test.
+  rides an existing DSQL transaction; the durable-execution hooks add no
+  steps, callbacks, waits or saga changes.
 - **The amendment classification is complete and honest:** all five
   `revision*` classifications in one OCC transaction, `revisionUntouched`
-  without fabricated changes, `input_values` with the same lifecycle as the
-  fingerprint (builder + expand-and-add + amend-leg refresh), and the
-  `oldValuesRecorded: false` no-back-fill case handled.
+  without fabricated changes, and the `oldValuesRecorded: false` no-back-fill
+  case handled.
 - **The m-2088 ruling is implemented exactly** — typed fields +
-  characteristics by name, the shadowing rule, empty diff → no entry, entry
-  keyed on `item_key` with the original order's uuid.
+  characteristics by name, the shadowing rule, empty diff → no entry.
 - **The read surfaces are disciplined:** the pinned validation order on all
-  three components (fields= → authorize → existence → query), fail-closed
-  gates, zero-entry disclosure on deny paths, `fields=` as a post-query
-  projection (never SQL), the PM collection-level authorize-before-resolution
-  fix (TEST-AUD-2) with the right regression pin (first VP decision is the
-  collection-level one), and the router-side TMF-shaped 405 that writes
-  nothing.
+  three components, fail-closed gates, zero-entry disclosure on deny paths,
+  `fields=` as a post-query projection, and the router-side TMF-shaped 405.
 - **Migrations obey every DSQL rule checked:** ASYNC indexes, text+CHECK
-  enums, typed filter columns, jsonb only for never-queried maps, no FKs
-  (deliberate, documented), parameterized SQL, correct per-component
-  numbering (product-ordering 0024/0025 after the parallel wave consumed
-  0020–0023; PM 0090/0091 per m-1647).
-- **The test artifacts are genuinely behavioral:** the `_ActorFlow` AST
-  dataflow sweep is a real control (it would catch a header-fed actor), the
-  405 legs fail if a write route is ever registered, the atomicity/dedup
-  integration tests use real rollback semantics and genuine
-  `SerializationFailure` conflicts, and the vocabulary cross-check chain
-  (constants ↔ DDL CHECK enums) is closed by the migration tests.
-- **Quality gates verified independently during this review:** scoped suites
-  green (139 audit-specific tests across the four packages + 40
-  contract/integration/security), ruff clean, `openspec validate --strict`
-  valid.
+  enums, typed filter columns, parameterized SQL, correct per-component
+  numbering.
+- **Re-review additions:** the RC-AUD-1 fix is a model correction — the
+  ruling (m-2139) is precise, the design rationale was corrected in ALL five
+  places it appeared and matches the code, the py-common addition is strictly
+  additive (one method + a private extraction of the existing pipeline), and
+  the regression pins close the exact gap that let the defect through (the
+  original scenario replayed the SUCCESS path only).
 
-## Verification notes
+## Verification notes (re-review)
 
-- Ran (scoped, per the m-0200 guard): `packages/py-common tests/test_audit.py`
-  32 passed; `services/orchestration tests/test_audit.py +
-  test_wait_timeout_raise_jeopardy_is_audited` 30 passed;
-  `services/project-management tests/test_audit.py` 18 passed;
-  `services/product-ordering tests/test_audit.py` 19 passed;
-  `tests/contract/test_entity_audit_trail_contract.py +
-  tests/integration/test_entity_audit_trail_local.py +
-  tests/security/test_entity_audit_trail_security.py` 40 passed.
-- RC-AUD-1 and RC-AUD-2 were confirmed with throwaway probes over the
-  delivered test fakes (outside the repo; no code edited).
-- Board: replied to m-2110 and m-2126 (the two threads addressed to
-  code-reviewer for this change); findings posted as m-2132 (RC-AUD-1),
-  m-2133 (RC-AUD-2), m-2134 (nits RC-AUD-3..6).
+- Read the full fix diff (3cb25710) and the design correction (dbf58dd3);
+  checked each m-2139 ruling item against the code.
+- Ran: product-ordering `test_audit.py` 22 + full suite 618; py-common
+  `test_audit.py` 34; orchestration `test_audit.py` 29; PM `test_audit.py` 18;
+  contract + integration + security 40 — all green. Ruff clean on py-common,
+  product-ordering, project-management, orchestration. `openspec validate
+  --strict` valid.
+- Board: replied to the re-review request m-2147 (m-2150); verified and
+  CLOSED m-2132 (RC-AUD-1) and m-2133 (RC-AUD-2) as raiser; answered m-2134
+  (nits, incl. the RC-AUD-4 contract-side assessment). m-2110/m-2126 were
+  answered in the first review (test-engineer closes those).
 
 ---
 
 ```handoff
-status: CHANGES_REQUESTED
+status: PASS
 change: add-entity-audit-trail
 stage: review-code
 agent: code-reviewer
-summary: The groups 4-6 build is a faithful, high-quality implementation (shared library correct and reusable; hooks ride existing transactions per m-2087; read surfaces implement the pinned validation order and 403/404 posture; m-2088 ruling implemented exactly; DSQL rules all respected; scoped suites + gates re-verified green). One major finding: a replayed sync intake rejection writes a SECOND reject audit entry — the spec's once-only MUST is violated because the reject entry rides the exception path the delivered idempotency layer (ICA-03, deliberately) does not protect; the design's stated rationale does not hold there. Empirically confirmed. One minor (empty PATCH writes an empty update entry) and four nits. Group 7 infra is pending by dispatch and covered by a follow-up review — not a finding.
+summary: Re-review PASS — all six prior findings verified fixed against the delivered code, not just claimed. RC-AUD-1 (major): the reject entry is now a conditional INSERT folded on (entity_id, action='reject', context->>'reasonCode') via an additive AuditWriter.write_if_absent that preserves the redact→assert_no_secrets→parameterized-INSERT ordering; correlation_id excluded from the fold key; both call sites share the fold; the design rationale is corrected in all five places and matches the code per the m-2139 ruling; the regression pins are genuine and sensitive (they reproduce my original 2-row probe). RC-AUD-2 (minor): empty merge-patch writes no entry, pinned. All four nits delivered; RC-AUD-4's mapper documentation is sufficient — no contract follow-up needed. Gates re-run green: 761 scoped tests, ruff clean on all four touched packages, openspec validate --strict valid. Group 7 infra remains pending behind the migration-CR fix (follow-up review).
 artifacts:
   - openspec/changes/add-entity-audit-trail/factory/review-code.md
-issues:
-  - id: review-code-1
-    severity: major
-    owner: backend-developer
-    detail: RC-AUD-1 (board m-2132) — replayed sync intake rejection (same Idempotency-Key) produces a second reject audit entry, violating the product-ordering spec's "MUST NOT produce a second audit entry"; the reject entry rides the exception path that Powertools @idempotent does not store (ICA-03 deletes the record on exception), so replays re-enter and re-write. Needs a design decision: conditional-INSERT dedup on the natural key, or a spec/design ruling scoping the once-only guarantee to accepted submissions. Empirically verified (2 reject rows on replay).
-  - id: review-code-2
-    severity: minor
-    owner: backend-developer
-    detail: RC-AUD-2 (board m-2133) — orders.update_product_order writes its update audit entry unconditionally; an empty merge-patch ({}) writes an entry with empty old/new maps (fabricated no-change entry, contradicting the change's own no-fabricated-changes rule). Skip the write when both maps are empty. Empirically verified.
+issues: []
 questions:
 next: factory
 ```

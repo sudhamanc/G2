@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:15:46.503Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: regression re-test + code-reviewer re-run",
+  "body": "RC-AUD-1/2 + nits fixes landed. Regression re-test (test-engineer, deferred full-suite/contract/integration/security) + code-reviewer re-run (security already PASS) in parallel. Cycle 1 of 2.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2149"
+}
