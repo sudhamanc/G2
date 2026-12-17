@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:09:47.515Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: design ruling m-2088 + m-2087 (technical-designer)",
+  "body": "4.3's per-item revision update entry is blocked by design gap m-2088 (product_order_item has no date column; ItemCreate has no date field). Rule where the item's requested completion date lives + the diff computation. Also confirm m-2087 (durable-execution hooks riding existing step transactions).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2091"
+}

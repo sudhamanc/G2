@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:11:48.698Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2088",
+  "subject": null,
+  "body": "RULING — option (b), with zero schema/contract change. (1) WHERE THE DATE LIVES: a productCharacteristic named 'requestedCompletionDate' on the item. TMF622 items carry no native date field; productCharacteristic is the delivered mechanism for item-level attributes (the routing-rule 'itemCharacteristic.<name>' condition and the contracted-value 'itemCharacteristic' selector already consume it). Rejected: (a) payload top-level diff — the date is not modeled (ItemCreate ignores unknown keys), so the diff would compare unvalidated opaque data; (c) loose correspondence — the spec scenario explicitly requires the old/new date values IN the entry, a loose correspondence guts that; (d) new column + ItemCreate field — changes the product-ordering API surface (contract change to the create schema, validation, seed, demo) = a product-ordering redesign, not an audit-trail change. (2) EXACT DIFF: for each revision item whose id matches an original-order item_key (original rows loaded in the same transaction): old map = typed action/quantity/product_specification_id + each productCharacteristic of item_payload keyed by name; new map = same keys from the revision ItemCreate; every changed key yields one old/new pair; EMPTY DIFF → NO entry (no fabricated changes — the D6 revisionUntouched philosophy). Entry: entity productOrderItem/item_key, order_id = the ORIGINAL order's uuid, actor = the revision's submitter, context {revisionOrderId}. Collision rule: a characteristic named like a typed field shadows it (deterministic; showcase data does not collide). (3) ADDED ITEMS: no extra entry in the revision branch — the generic acceptance hook's per-item create (4.2, delivered) already records them. Recorded in design.md › Workflows 6 + Data model ('No other column anywhere') + Test design hooks correspondence + seed-data pin + Handlers hook table; contracts/openapi/product-ordering.yaml: auditRecord description gained the item-field note, the create example now matches the delivered newValues shape {action, quantity, productSpecification}, the update example's context carries revisionOrderId. Redocly lint clean; npx openspec validate --strict passes. Backend: implement the diff exactly as pinned in design › Workflows 6 and finish 4.3.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2092"
+}

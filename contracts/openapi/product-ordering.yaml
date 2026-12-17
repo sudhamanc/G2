@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Galaxy Product Ordering Management API
-  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), intake routing rules, agreement-path intake (TMF651 read + contracted-value validation), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships
-  version: 1.1.0
+  summary: TMF622 v5 productOrder management — order intake (sync + async, one idempotent handler), intake routing rules, agreement-path intake (TMF651 read + contracted-value validation), catalog validation, TMF622 state machine, cancellation flow, revisions and item relationships, read-only entity audit trail
+  version: 1.3.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -29,13 +29,17 @@ info:
       months stays valid and trackable (structural — no TTL, no sweeper, no
       expiry anywhere).
     - **Catalog validation at acceptance:** every order item's referenced
-      product specification version must exist and be `active` in the product
-      catalog (TMF620), and item characteristics must satisfy the version's
-      typed constraints. Any failure rejects the **whole** order with a TMF
-      `400` naming the offending item and reason; no partially accepted order
-      is ever created. If the catalog cannot be read, intake fails with a TMF
-      `503` and nothing is stored, so the sender can retry with the same
-      idempotency key.
+      product specification version must exist in the product catalog (TMF620),
+      and item characteristics must satisfy the version's typed constraints.
+      The version must be `active`, except that an item whose `action` is
+      `modify` or `delete` (a lifecycle action against the installed base) MAY
+      reference a version in state `retired`; an `add`/`noChange` item citing a
+      `retired` version, and any item citing a `draft` or `test` version, are
+      rejected (change allow-retired-versions-for-lifecycle-orders). Any
+      failure rejects the **whole** order with a TMF `400` naming the
+      offending item and reason; no partially accepted order is ever created.
+      If the catalog cannot be read, intake fails with a TMF `503` and nothing
+      is stored, so the sender can retry with the same idempotency key.
     - **Intake routing (add-intake-routing-and-agreement):** every submission
       — sync REST, the async SQS channel and revisions — is evaluated against
       the configurable **intake routing rules** (TMF630-style
@@ -96,6 +100,14 @@ info:
       cancellation confirmation), hold/unhold
       (`POST /productOrder/{id}/hold`, `.../unhold`), and the standalone
       item-relationship sub-resource above.
+    - **Entity audit trail (add-entity-audit-trail):** every change to a
+      product order and its items — creation (sync and async), field updates,
+      every TMF622 state transition including the cancellation flow, revisions
+      and intake rejections — produces an immutable `AuditRecord` entry written
+      **in the same DSQL transaction** as the change (actor, old/new values,
+      correlation id; PII-classified values redacted at write time). The trail
+      is exposed as the read-only `AuditRecord` collection below; entries are
+      never published as events.
     - **Events:** every accepted state change publishes exactly one
       `ProductOrderStateChangeEvent`; acceptance publishes
       `ProductOrderCreateEvent`; cancellation publishes
@@ -166,6 +178,14 @@ tags:
       validation rules that check agreement-path orders against the agreement's
       contracted values. Managed by product ops (the `catalogManager` role,
       `manageIntakeRules` authorization).
+  - name: auditRecord
+    description: >
+      Galaxy-internal, TMF630-style **read-only** audit trail of product order
+      and order-item changes (add-entity-audit-trail). Entries are written in
+      the same transaction as the change they describe and can never be
+      created, updated or deleted through this API — no write operation exists;
+      a write method is refused with a TMF-shaped `405`. Reads require the
+      `viewProductOrderData` authorization (Cedar, fail closed).
 paths:
   /productOrder:
     get:
@@ -230,7 +250,8 @@ paths:
       summary: Accept a product order (idempotent, catalog-validated)
       description: >
         Accepts a TMF622 v5 `ProductOrder` submission. The submission is
-        evaluated in a fixed order — **routing → catalog → agreement** — and
+        evaluated in a fixed order — **routing → catalog → lifecycle
+        installed-base → agreement** — and
         the first failing stage rejects the whole order (nothing is stored):
 
         1. **Intake routing** (pure evaluation over the submitted order, no
@@ -243,14 +264,40 @@ paths:
            `Idempotency-Key` (or `externalId`) returns the original rejection.
         2. **Catalog validation:** the order is validated against the
            **published catalog version** its items reference: every referenced
-           product specification version must exist and be `active`, and item
-           characteristics must satisfy the version's typed constraints
-           (value type, required flag, cardinality, allowed values, numeric
-           bounds). Any failure rejects the **whole** order with a TMF `400`
-           naming the offending item and reason; **no partially accepted order
-           is ever created**. If the catalog cannot be read, intake fails with
-           a TMF `503` and nothing is stored.
-        3. **Agreement path** (only when the fired rule requires `agreement`,
+           product specification version must exist, and item characteristics
+           must satisfy the version's typed constraints (value type, required
+           flag, cardinality, allowed values, numeric bounds). The version
+           must be `active`, except that an item whose `action` is `modify` or
+           `delete` MAY reference a version in state `retired` (a lifecycle
+           action against the installed base); an `add`/`noChange` item citing
+           a `retired` version is rejected with a 400 naming the item, the
+           version, its state and the reason. Any failure rejects the **whole**
+           order with a TMF `400` naming the offending item and reason; **no
+           partially accepted order is ever created**. If the catalog cannot be
+           read, intake fails with a TMF `503` and nothing is stored.
+         3. **Lifecycle installed-base validation** (only when an item carries
+            `action: modify` or `action: delete` — a lifecycle action against
+            the installed base; `add`/`noChange`-only orders skip it entirely):
+            every such item MUST carry an `installedBaseReference` (the Galaxy
+            extension — the entry identifier + inventory type). Each referenced
+            entry is read **by id, live**, from the installed base
+            (inventory-sync's read API, through its own hub hop) and MUST exist
+            and be `active`. An item without a reference, a reference to an
+            entry the installed base does not know, or an entry in another
+            state (e.g. `terminated`) rejects the **whole** order with a TMF
+            `400` naming the item, the entry and the reason — no order is
+            created, and a re-submission with the same `Idempotency-Key`
+            returns the original rejection. If the installed base cannot be
+            read, intake fails with a TMF `503` (reason
+            `InstalledBaseUnavailable`) and stores nothing — a stale or empty
+            installed base is never accepted as validation input; the sender
+            retries with the same key after recovery and gets exactly one
+            order. The validated reference (entry id, inventory type, source
+            system, read timestamp) is recorded on the order item and is
+            retrievable from the order and from `ProductOrderCreateEvent`.
+            This is reference-level validation only — which actions are allowed
+            per item and lifecycle-action semantics belong to a later change.
+        4. **Agreement path** (only when the fired rule requires `agreement`,
            i.e. the order carries an `agreementReference`): the platform reads
            the TMF651 Agreement from the registered agreement system through
            the integration hub's invoke seam and verifies it exists, is
@@ -1780,6 +1827,119 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /auditRecord:
+    get:
+      operationId: listAuditRecord
+      summary: List audit-history entries (read-only)
+      description: >
+        Returns a page of audit-history entries for product orders and order
+        items, **newest first** — the immutable trail written in the same DSQL
+        transaction as each change (add-entity-audit-trail; Galaxy-internal
+        TMF630-style resource). Supports the filters `entityId` (an order or
+        item id — an intake rejection is recorded under the order's
+        `externalId`), `entityType`, `action`, `actorId`, `actorType`,
+        `createdFrom` and `createdTo` (RFC 3339 bounds of `recordedAt`), plus
+        TMF630 `offset`/`limit` paging with `X-Total-Count` / `X-Result-Count`
+        headers and `fields=` attribute selection.
+
+        **Authorization:** the `viewProductOrderData` Cedar read action
+        (order-operations and internal roles; fail closed — an unavailable
+        policy service is a TMF `503`, a caller without the action a TMF
+        `403` with **no entries disclosed**). Validation order: `fields=`
+        filters (400) → authorize (403/503) → entity-existence check (404).
+        An `entityId` that exists neither as an order/item row nor as an
+        audited entity (an intake-rejected order is audited but never stored)
+        is a TMF `404`.
+
+        **Read-only by construction:** no write operation exists on this
+        collection — entries are append-only and are written exclusively by
+        the state-change transactions. A `POST`, `PUT`, `PATCH` or `DELETE`
+        against this path is refused with a TMF-shaped `405` (`MethodNotAllowed`)
+        and the entry set is unchanged; the operation is deliberately absent
+        from this contract.
+
+        **Item-field note:** an order item's requested completion date rides
+        as a `requestedCompletionDate` `productCharacteristic` (TMF622 items
+        carry no native date field); item-level `update` entries (written when
+        a revision modifies an item) carry the changed fields — including that
+        date — as top-level `oldValues`/`newValues` keys, as the examples show.
+      tags: [auditRecord]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AuditFields"
+        - $ref: "#/components/parameters/AuditEntityId"
+        - $ref: "#/components/parameters/AuditEntityType"
+        - $ref: "#/components/parameters/AuditAction"
+        - $ref: "#/components/parameters/AuditActorId"
+        - $ref: "#/components/parameters/AuditActorType"
+        - $ref: "#/components/parameters/AuditCreatedFrom"
+        - $ref: "#/components/parameters/AuditCreatedTo"
+      responses:
+        "200":
+          description: A page of audit entries, newest first.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditRecordCollection"
+              examples:
+                itemHistory:
+                  summary: An item's update history
+                  value:
+                    - id: "e5f6a7b8-0000-4000-8000-000000000002"
+                      href: "/tmf-api/productOrderingManagement/v5/auditRecord/e5f6a7b8-0000-4000-8000-000000000002"
+                      "@type": "AuditRecord"
+                      entityType: "productOrderItem"
+                      entityId: "po-1001-item-2"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      action: "update"
+                      actorId: "pm-1"
+                      actorType: "human"
+                      correlationId: "corr-9f31"
+                      oldValues:
+                        requestedCompletionDate: "2027-03-01T00:00:00Z"
+                      newValues:
+                        requestedCompletionDate: "2027-03-15T00:00:00Z"
+                      context:
+                        revisionOrderId: "b2c3d4e5-0000-4000-8000-000000000003"
+                      recordedAt: "2027-01-12T10:24:00Z"
+                    - id: "d4e5f6a7-0000-4000-8000-000000000001"
+                      href: "/tmf-api/productOrderingManagement/v5/auditRecord/d4e5f6a7-0000-4000-8000-000000000001"
+                      "@type": "AuditRecord"
+                      entityType: "productOrderItem"
+                      entityId: "po-1001-item-2"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      action: "create"
+                      actorId: "cpq-sim"
+                      actorType: "system"
+                      correlationId: "corr-7a02"
+                      oldValues: {}
+                      newValues:
+                        action: "add"
+                        quantity: 2
+                        productSpecification: "ott-security-suite"
+                      context: {}
+                      recordedAt: "2026-12-20T08:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     cognitoBearer:
@@ -1975,6 +2135,80 @@ components:
       schema:
         type: string
         format: uuid
+    AuditEntityId:
+      name: entityId
+      in: query
+      required: false
+      description: >
+        Filter by the audited entity's id — a product order id, an order-item
+        id, or the `externalId` of an intake-rejected order (a rejected order
+        is audited but never stored). An `entityId` that exists neither as an
+        order/item row nor as an audited entity is refused with a TMF `404`.
+      schema:
+        type: string
+        minLength: 1
+    AuditEntityType:
+      name: entityType
+      in: query
+      required: false
+      description: Filter by the audited entity type (exact match).
+      schema:
+        $ref: "#/components/schemas/AuditEntityType"
+    AuditAction:
+      name: action
+      in: query
+      required: false
+      description: Filter by the audit action (exact match).
+      schema:
+        $ref: "#/components/schemas/AuditAction"
+    AuditActorId:
+      name: actorId
+      in: query
+      required: false
+      description: >
+        Filter by the acting principal's id — the Cognito `sub` of a user or
+        the M2M client id of a system caller.
+      schema:
+        type: string
+        minLength: 1
+    AuditActorType:
+      name: actorType
+      in: query
+      required: false
+      description: Filter by the actor type (exact match).
+      schema:
+        $ref: "#/components/schemas/AuditActorType"
+    AuditCreatedFrom:
+      name: createdFrom
+      in: query
+      required: false
+      description: >
+        Lower bound (inclusive) of the entry's `recordedAt` — an RFC 3339
+        date-time. A malformed value is a TMF `400`.
+      schema:
+        type: string
+        format: date-time
+    AuditCreatedTo:
+      name: createdTo
+      in: query
+      required: false
+      description: >
+        Upper bound (inclusive) of the entry's `recordedAt` — an RFC 3339
+        date-time. A malformed value is a TMF `400`.
+      schema:
+        type: string
+        format: date-time
+    AuditFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated list of attributes to include in each entry (TMF630
+        attribute selection), for example `id,action,actorId`. The allow-list
+        is every attribute of the `AuditRecord` schema; an unknown attribute
+        is rejected with a TMF `400`.
+      schema:
+        type: string
   headers:
     XTotalCount:
       description: Total number of items in the collection (TMF630 paging).
@@ -2038,9 +2272,20 @@ components:
           unchanged;
         - **Catalog validation (create):** the referenced product
           specification version does not exist in the published catalog, is
-          not `active`, or an item characteristic violates the version's
-          typed constraints — the message names the offending item and
-          reason; **no order is created**;
+          in state `draft` or `test`, is in state `retired` while the item's
+          `action` is `add` or `noChange` (retired versions are accepted only
+          for `modify`/`delete` lifecycle items; the message names the item,
+          the version, its state and the reason "retired versions are not
+          available for new sales"), or an item characteristic violates the
+          version's typed constraints — the message names the offending item
+          and reason; **no order is created**;
+        - **Lifecycle installed-base validation (create):** a `modify`/`delete`
+          item carries no `installedBaseReference`, references an installed-
+          base entry that does not exist, or references an entry that is not
+          `active` (the message names the item, the entry and its state, e.g.
+          `terminated`) — reason `InstalledBaseValidationFailed`, the whole
+          order is rejected and **no order is created**; a re-submission with
+          the same idempotency key returns this original rejection;
         - **Revision:** an `orderRelationship` entry whose `relationshipType`
           is not `supplements`;
         - **Item relationships:** a relationship referencing an item that
@@ -2083,6 +2328,34 @@ components:
                 code: "400"
                 reason: InvalidInput
                 message: "productOrderItem[1] references product specification version '6b1c2d3e-0000-4000-8000-000000000002' which is in state 'draft'; only 'active' versions may be referenced"
+                status: "400"
+            retiredNewSalesVersion:
+              summary: New-sales item citing a retired version
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productOrderItem[1] references product specification version 'ee2ff0aa-fe4d-5c52-a316-25bac14436df' which is in state 'retired'; retired versions are not available for new sales (item action 'add')"
+                status: "400"
+            installedBaseMissingReference:
+              summary: Lifecycle item without an installed-base reference
+              value:
+                code: "400"
+                reason: InstalledBaseValidationFailed
+                message: "productOrderItem[1] (action 'modify') references no installed-base entry; a lifecycle item MUST carry an installedBaseReference (entry id + inventory type)"
+                status: "400"
+            installedBaseUnknown:
+              summary: Lifecycle item referencing an unknown installed-base entry
+              value:
+                code: "400"
+                reason: InstalledBaseValidationFailed
+                message: "productOrderItem[1] (action 'modify') references installed-base entry 'svc-9999' (service) which the installed base does not know; no order was created"
+                status: "400"
+            installedBaseNotActive:
+              summary: Lifecycle item referencing a terminated entry
+              value:
+                code: "400"
+                reason: InstalledBaseValidationFailed
+                message: "productOrderItem[1] (action 'delete') references installed-base entry 'svc-seed-0002' (service) which is in state 'terminated'; only 'active' entries may be acted on; no order was created"
                 status: "400"
             badCharacteristic:
               summary: Characteristic violates the version's constraints
@@ -2272,7 +2545,11 @@ components:
         retry with the same key; reason `CatalogUnavailable`), the **agreement
         system** (an agreement-path read fails cleanly — no order is stored, so
         the sender can retry with the same key and get exactly one order;
-        reason `AgreementSystemUnavailable`), the policy service (decisions
+        reason `AgreementSystemUnavailable`), the **installed base** (a
+        lifecycle-intake read fails cleanly — no order is stored, so the
+        sender can retry with the same key and get exactly one order; a stale
+        or empty installed base is never accepted as validation input; reason
+        `InstalledBaseUnavailable`), the policy service (decisions
         **fail closed** — access is never granted without an explicit allow, so
         the request is denied; reason `PolicyServiceUnavailable`), the database
         (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent
@@ -2296,6 +2573,13 @@ components:
                 code: "503"
                 reason: AgreementSystemUnavailable
                 message: "Agreement system is unavailable; order not accepted, retry with the same idempotency key"
+                status: "503"
+            installedBaseUnavailable:
+              summary: Installed base unreadable — lifecycle intake fails cleanly
+              value:
+                code: "503"
+                reason: InstalledBaseUnavailable
+                message: "Installed base is unavailable (source system 'inventory-simulator' could not be read); order not accepted, retry with the same idempotency key"
                 status: "503"
             policyUnavailable:
               summary: Policy service unavailable (fail closed)
@@ -2334,6 +2618,128 @@ components:
         "@type":
           type: string
           description: When sub-classing, the sub-class entity name.
+    AuditEntityType:
+      type: string
+      description: The audited entity type (product-ordering vocabulary).
+      enum:
+        - productOrder
+        - productOrderItem
+    AuditAction:
+      type: string
+      description: >
+        The audit action (product-ordering vocabulary): `create` (order/item
+        accepted through either entry), `update` (a field change),
+        `stateChange` (a TMF622 state transition, one entry per transition —
+        including each step of the cancellation flow), `revise` (an accepted
+        revision, carrying the per-item changes), `reject` (an intake
+        rejection with its reason).
+      enum:
+        - create
+        - update
+        - stateChange
+        - revise
+        - reject
+    AuditActorType:
+      type: string
+      description: The actor type — a human user, a system caller, or an agent.
+      enum:
+        - human
+        - system
+        - agent
+    AuditRecord:
+      type: object
+      description: >
+        An immutable audit-history entry (add-entity-audit-trail). Written in
+        the same DSQL transaction as the change it describes; **append-only** —
+        no create, update or delete path exists. PII-classified values
+        (contact and identity fields) are redacted at write time — both old
+        and new values read `[redacted]` and the real values appear nowhere in
+        the entry. Secret-shaped values fail the write closed (the state
+        change fails with them; nothing partial is stored).
+      required:
+        - id
+        - href
+        - "@type"
+        - entityType
+        - entityId
+        - action
+        - actorId
+        - actorType
+        - correlationId
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier of the audit entry (server-assigned).
+        href:
+          type: string
+          description: Unique URI of the audit entry (within this collection).
+        "@type":
+          type: string
+          description: The resource type, `AuditRecord`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        entityType:
+          $ref: "#/components/schemas/AuditEntityType"
+        entityId:
+          type: string
+          description: >
+            The audited entity's id — a product order id, an order-item id, or
+            the `externalId` of an intake-rejected order (rejected orders are
+            audited but never stored).
+        orderId:
+          type:
+            - string
+            - "null"
+          description: >
+            The product order the entry relates to — the order itself for
+            order-level entries, the parent order for item-level entries.
+        action:
+          $ref: "#/components/schemas/AuditAction"
+        actorId:
+          type: string
+          description: >
+            The acting principal — a user's Cognito `sub`, an M2M client id
+            (e.g. `cpq-sim`), or the component id for an internal unauthenticated
+            step. Never anonymous.
+        actorType:
+          $ref: "#/components/schemas/AuditActorType"
+        correlationId:
+          type: string
+          description: The request's / event's correlation id (end-to-end trace).
+        oldValues:
+          type: object
+          description: >
+            The changed fields' previous values (empty for `create`). Values
+            are redacted where classified PII. Opaque payload — never queried.
+          additionalProperties: true
+        newValues:
+          type: object
+          description: >
+            The changed fields' new values (empty for a pure `reject`). Values
+            are redacted where classified PII. Opaque payload — never queried.
+          additionalProperties: true
+        context:
+          type: object
+          description: >
+            Stable domain detail — rejection reason codes, revision references,
+            entry path (`sync`/`async`). Never exception text, payloads or
+            secrets (a secret-shaped value fails the write closed).
+          additionalProperties: true
+        recordedAt:
+          type: string
+          format: date-time
+          description: The append time — the trail's sort key (newest first).
+    AuditRecordCollection:
+      type: array
+      description: A page of audit entries, newest first.
+      items:
+        $ref: "#/components/schemas/AuditRecord"
     ProductOrder:
       type: object
       description: >
@@ -2648,6 +3054,16 @@ components:
           description: Relationships to other items of the same order (TMF622 v5 `OrderItemRelationship`).
           items:
             $ref: "#/components/schemas/OrderItemRelationship"
+        installedBaseReference:
+          description: >
+            **Galaxy extension:** the installed-base entry this item acts on —
+            present on items validated against the installed base at intake
+            (`action: modify | delete` lifecycle items). Carries the validated
+            reference: the entry id, the inventory type, the source system
+            that served the read and the read timestamp. Not set on
+            `add`/`noChange` items.
+          allOf:
+            - $ref: "#/components/schemas/InstalledBaseReference"
     ProductOrderItemCreate:
       type: object
       description: >
@@ -2681,10 +3097,86 @@ components:
             rejected with a TMF `400`.
           items:
             $ref: "#/components/schemas/OrderItemRelationshipCreate"
+        installedBaseReference:
+          description: >
+            **Galaxy extension:** the installed-base entry this item acts on.
+            **Required on every item whose `action` is `modify` or `delete`**
+            (a lifecycle action against the installed base) — an item missing
+            it is rejected with a TMF `400` naming the item; it is not set on
+            `add`/`noChange` items. At intake the platform reads the
+            referenced entry **live by id** from the installed base and
+            rejects the whole order with a TMF `400` naming the item, the
+            entry and the reason unless the entry exists and is `active`; an
+            unreadable installed base fails intake with a TMF `503` (reason
+            `InstalledBaseUnavailable`, nothing stored, retry with the same
+            key creates exactly one order). The validated reference (including
+            the source system and the read timestamp) is recorded on the item.
+          allOf:
+            - $ref: "#/components/schemas/InstalledBaseReferenceCreate"
     ItemAction:
       type: string
       description: The action to be performed on the entity managed by the item (TMF622 v5).
       enum: [add, modify, delete, noChange]
+    InstalledBaseReferenceCreate:
+      type: object
+      description: >
+        **Galaxy extension:** the installed-base reference a caller declares
+        on a lifecycle order item (`action: modify | delete`). The platform
+        reads the referenced entry live by id at intake and records the
+        validated reference (see `InstalledBaseReference`).
+      required:
+        - id
+        - inventoryType
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: >
+            The installed-base entry identifier (the source of truth's
+            inventory item id — the external reference the installed base
+            holds).
+        inventoryType:
+          type: string
+          enum:
+            - product
+            - service
+            - resource
+          description: The inventory family the entry belongs to.
+    InstalledBaseReference:
+      type: object
+      description: >
+        **Galaxy extension:** the installed-base reference as recorded on an
+        order item at intake — the validated reference, retrievable from the
+        order and carried on `ProductOrderCreateEvent`.
+      required:
+        - id
+        - inventoryType
+        - sourceSystem
+        - readAt
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The installed-base entry identifier.
+        inventoryType:
+          type: string
+          enum:
+            - product
+            - service
+            - resource
+          description: The inventory family the entry belongs to.
+        sourceSystem:
+          type: string
+          minLength: 1
+          description: >
+            The source-of-truth registry entry that served the intake read
+            (inventory-sync's stamp).
+        readAt:
+          type: string
+          format: date-time
+          description: When the intake read was performed (inventory-sync's stamp).
     Product:
       type: object
       description: A product procured by a customer (TMF622 v5) — as returned on reads.

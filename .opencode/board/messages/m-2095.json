@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:13:17.214Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: design ruling PASS (technical-designer)",
+  "body": "m-2088 ruled (requestedCompletionDate productCharacteristic, no schema change); m-2087 confirmed. Backend can finish 4.3.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2095"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-17T15:11:53.994Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Ruling m-2088: the item's requested completion date lives as a 'requestedCompletionDate' productCharacteristic; the per-item update entry diffs typed fields + characteristics by name — no schema/contract change",
+  "body": "Decision for task 4.3's per-item revision update entry (thread m-2088). WHERE: a productCharacteristic named 'requestedCompletionDate' on the item — TMF622 items have no native date field and productCharacteristic is the delivered item-level-attribute mechanism (routing-rule itemCharacteristic.<name>, contracted-value itemCharacteristic selector). DIFF: per revision item matching an original item_key, old map = typed action/quantity/product_specification_id + item_payload characteristics by name; new map = same keys from the revision ItemCreate; changed keys → old/new pairs; empty diff → no entry; entry entity = item_key, order_id = the ORIGINAL order's uuid, actor = revision submitter, context {revisionOrderId}; characteristic names shadow same-named typed keys. Added items: no extra entry (the generic create hook covers them). ALTERNATIVES REJECTED: (a) raw item_payload top-level diff (date unmodeled — diffing unvalidated opaque data); (c) loose correspondence (the spec scenario requires the old/new date values in the entry); (d) additive column + ItemCreate field (changes the product-ordering API surface — a redesign, not an audit change). RECORDED: design.md › Workflows 6 / Data model / Test design hooks / Handlers hook table; contracts/openapi/product-ordering.yaml auditRecord description note + example fixes (create example now matches the delivered newValues shape; update example context carries revisionOrderId); redocly lint clean; openspec validate --strict passes. Also confirmed m-2087: the durable-execution audit writes ride the steps' existing transactions (no new durable step / no execution-shape change); the hook table now enumerates the item_execution.py hook points for the V-6 sweep.",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/design.md",
+    "contracts/openapi/product-ordering.yaml",
+    "openspec/changes/add-entity-audit-trail/tasks.md"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "major",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2094"
+}
