@@ -25,12 +25,21 @@ Concurrency (design §2 OCC table):
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
 from galaxy_common.db import Executor, _rows_of
+
+logger = logging.getLogger(__name__)
+
+#: The per-table row-filter cap of :func:`audit_entity_ids_under_projects`
+#: (RC-AUD-6): beyond it the collection read truncates — fail-closed (entries
+#: hidden, never leaked). Hitting the cap is logged so the truncation is
+#: observable.
+_AUDIT_ROW_FILTER_CAP = 10000
 
 __all__ = [
     "audit_entity_exists",
@@ -1960,12 +1969,25 @@ def audit_entity_ids_under_projects(
     no project column; scoping resolves through the entity's parent project).
 
     Uses the existing per-table list queries with the ``project_ids`` row-filter
-    (parameterized); showcase volumes make the full id set small."""
+    (parameterized); showcase volumes make the full id set small. Each table is
+    capped at ``_AUDIT_ROW_FILTER_CAP`` rows — beyond it the read truncates,
+    fail-closed (entries hidden, never leaked); the cap hit is logged (RC-AUD-6)
+    so the truncation is observable."""
     entity_ids: list[str] = []
-    _t1, sites = list_sites(conn, project_ids=project_ids, offset=0, limit=10000)
-    entity_ids.extend(str(row["id"]) for row in sites)
-    _t2, tasks = list_tasks(conn, project_ids=project_ids, offset=0, limit=10000)
-    entity_ids.extend(str(row["id"]) for row in tasks)
-    _t3, ris = list_ra_items(conn, project_ids=project_ids, offset=0, limit=10000)
-    entity_ids.extend(str(row["id"]) for row in ris)
+    for entity, listing in (
+        ("projectSite", list_sites),
+        ("projectTask", list_tasks),
+        ("raItem", list_ra_items),
+    ):
+        _total, rows = listing(
+            conn, project_ids=project_ids, offset=0, limit=_AUDIT_ROW_FILTER_CAP
+        )
+        if len(rows) >= _AUDIT_ROW_FILTER_CAP:
+            logger.warning(
+                "audit row-filter hit the %d-row cap for %s — the collection "
+                "read is truncated (fail-closed: entries hidden, never leaked)",
+                _AUDIT_ROW_FILTER_CAP,
+                entity,
+            )
+        entity_ids.extend(str(row["id"]) for row in rows)
     return entity_ids

@@ -962,7 +962,15 @@ def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     """Map a ``project_audit_record`` row to the contract's ``AuditRecord``
     shape (add-entity-audit-trail — the read-only, Galaxy-internal TMF630-style
     resource). ``orderId`` is present only when the entry carries one (always
-    NULL for PM — PM entities are not order-keyed)."""
+    NULL for PM — PM entities are not order-keyed).
+
+    ``href`` (RC-AUD-4, documented convention): the entry's canonical
+    resource path ``/auditRecord/{id}``. The contract deliberately declares
+    NO retrieve operation — the collection is the routed surface and a GET on
+    the subpath answers 404 — so ``href`` names the entry's identity rather
+    than a routable link (the contract examples pin this shape; pointing it
+    at the collection URI instead is a contract-side decision, left to the
+    contract owner)."""
     recorded_at = row["recorded_at"]
     body: dict[str, Any] = {
         "id": row["id"],

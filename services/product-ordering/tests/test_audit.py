@@ -5,13 +5,16 @@ Covers the task verify scenarios + the spec scenarios:
 
 * **4.2** — intake ``create`` entries (sync + async; the async actor is the
   configured intake system), the replay no-duplicate leg, and the intake
-  ``reject`` entry (reason + validating actor; 503 produces none).
-* **4.3** — the order-level ``update`` entry (changed-field old/new), the
-  per-item revision ``update`` entry (m-2088 ruling: the date rides the
-  ``requestedCompletionDate`` ``productCharacteristic``; empty diff → no
-  entry; added items ride the generic ``create``), the cancellation
-  ``stateChange`` entries, and PII redaction (both sides
-  ``[redacted]`` via the shared 3.1 library).
+  ``reject`` entry (reason + validating actor; 503 produces none) — plus the
+  RC-AUD-1 regression pin: a replayed sync REJECTION folds into one entry
+  (the conditional-INSERT fold, m-2139 ruling), while a genuinely different
+  rejection (different ``reasonCode``) is still recorded.
+* **4.3** — the order-level ``update`` entry (changed-field old/new; an empty
+  merge-patch writes none — RC-AUD-2), the per-item revision ``update`` entry
+  (m-2088 ruling: the date rides the ``requestedCompletionDate``
+  ``productCharacteristic``; empty diff → no entry; added items ride the
+  generic ``create``), the cancellation ``stateChange`` entries, and PII
+  redaction (both sides ``[redacted]`` via the shared 3.1 library).
 * **4.4** — the read surface: filters, paging, newest-first, the
   ``viewProductOrderData`` authorization gate (403, zero entries), the entity
   existence check (404, incl. the reject-only order found by ``externalId``),
@@ -221,6 +224,78 @@ def test_catalog_unavailable_503_produces_no_reject_entry(
     assert _audit_rows(dsql) == []
 
 
+def test_replayed_rejection_folds_into_one_entry(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """RC-AUD-1 regression pin (m-2139 ruling): a replayed SYNC rejection —
+    same ``Idempotency-Key``, same rejected payload — folds into the FIRST
+    ``reject`` entry: exactly ONE row. The idempotency store does NOT protect
+    this path (ICA-03 deletes the record on exception, so the replay
+    re-enters and is rejected again); the reject entry's conditional-INSERT
+    fold on ``(entity_id, action='reject', context->>'reasonCode')`` is what
+    keeps the spec's once-only MUST holding (design D4)."""
+    event = make_api_event(
+        method="POST",
+        path=f"{BASE}/productOrder",
+        headers={"Idempotency-Key": "key-reject-replay"},
+        body=_create_body(external_id="po-3003", spec_id="unpublished-version"),
+    )
+    first = accept.create_handler(event, None)
+    second = accept.create_handler(event, None)
+    assert first["statusCode"] == 400
+    assert second["statusCode"] == 400
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "reject"]
+    assert len(rows) == 1  # the replay folded into the first entry
+    assert rows[0]["entity_id"] == "po-3003"
+    assert rows[0]["context"]["reasonCode"] == "InvalidInput"
+    # The order was never stored on either pass.
+    assert [r for r in _audit_rows(dsql) if r["action"] == "create"] == []
+
+
+def test_different_reason_rejection_is_still_recorded(
+    dsql: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+    installed_base: Any,
+) -> None:
+    """The RC-AUD-1 fold is reason-scoped, not entity-scoped: a genuinely
+    different rejection (different ``reasonCode``) for the same entity IS
+    recorded — "every rejection with its reason" stays honored. First a
+    catalog rejection (``InvalidInput``), then an installed-base rejection
+    (``InstalledBaseValidationFailed`` — a lifecycle item without an
+    installedBaseReference), same ``externalId``, different keys."""
+    first = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "key-reason-1"},
+            body=_create_body(external_id="po-5005", spec_id="unpublished-version"),
+        ),
+        None,
+    )
+    assert first["statusCode"] == 400
+    lifecycle_body = _create_body(external_id="po-5005")
+    lifecycle_body["productOrderItem"][0]["action"] = "modify"
+    second = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "key-reason-2"},
+            body=lifecycle_body,
+        ),
+        None,
+    )
+    assert second["statusCode"] == 400
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "reject"]
+    assert len(rows) == 2  # different reasonCode → a second row IS recorded
+    assert {r["context"]["reasonCode"] for r in rows} == {
+        "InvalidInput",
+        "InstalledBaseValidationFailed",
+    }
+    assert all(r["entity_id"] == "po-5005" for r in rows)
+
+
 # ==========================================================================
 # 4.3 — lifecycle write hooks
 # ==========================================================================
@@ -280,6 +355,27 @@ def test_order_update_is_auditable_with_old_new(
     assert row["new_values"]["priority"] == "high"
     assert row["actor_id"] == ORDER_OPERATIONS.subject
     assert row["order_id"] == order_id
+
+
+def test_empty_merge_patch_writes_no_update_entry(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """RC-AUD-2: an empty merge-patch (``{}`` — no patchable field present)
+    commits the no-op content update but writes NO ``update`` entry — an
+    entry with empty old/new maps would be a fabricated no-change entry, the
+    same rule the m-2088 empty-diff ruling applies everywhere else."""
+    as_caller(ORDER_OPERATIONS)
+    order_id = _seed_order(dsql)
+    result = orders.item_handler(
+        make_api_event(
+            method="PATCH",
+            path=f"{BASE}/productOrder/{order_id}",
+            body={},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert [r for r in _audit_rows(dsql) if r["action"] == "update"] == []
 
 
 def test_pii_bearing_field_is_redacted_not_stored(

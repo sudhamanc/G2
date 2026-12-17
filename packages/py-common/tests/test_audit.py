@@ -477,6 +477,102 @@ def test_write_validates_vocabularies_fail_closed() -> None:
     assert conn.executed == []
 
 
+# --------------------------------------------------------------------------
+# AuditWriter.write_if_absent — the conditional INSERT (RC-AUD-1 fold, m-2139)
+# --------------------------------------------------------------------------
+
+#: The reject entry's natural-key fold predicate (the product-ordering
+#: caller's shape — ``SELECT 1 FROM <table> WHERE …`` with %s placeholders).
+_FOLD_SQL = (
+    "SELECT 1 FROM audit_record "
+    "WHERE entity_type = %s AND entity_id = %s AND action = %s "
+    "AND context->>'reasonCode' = %s"
+)
+_FOLD_PARAMS = ("productOrder", "po-1001", "reject", "InvalidInput")
+
+
+def test_write_if_absent_issues_one_conditional_parameterized_insert() -> None:
+    """One statement: ``INSERT … SELECT %s… WHERE NOT EXISTS (fold)`` — the
+    row values first, the fold predicate's params after; no value is
+    interpolated into the SQL text."""
+    conn = FakeExecutor()
+    writer = _writer()
+    writer.write_if_absent(
+        conn,
+        _entry(
+            action="reject",
+            order_id=None,
+            context={"reasonCode": "InvalidInput"},
+        ),
+        fold_sql=_FOLD_SQL,
+        fold_params=_FOLD_PARAMS,
+    )
+    assert len(conn.executed) == 1
+    sql, params = conn.executed[0]
+    assert sql.startswith("INSERT INTO audit_record (")
+    assert "WHERE NOT EXISTS (" in sql
+    assert _FOLD_SQL in sql
+    assert params is not None
+    # 10 row values + 4 fold params, in order.
+    assert len(params) == 14
+    assert params[:7] == (
+        "productOrder",
+        "po-1001",
+        None,
+        "reject",
+        "user-1",
+        "human",
+        CORRELATION_ID,
+    )
+    assert json.loads(str(params[9])) == {"reasonCode": "InvalidInput"}
+    assert params[10:] == _FOLD_PARAMS
+    # No value is interpolated into the SQL text (§8.4 rule 10).
+    assert "po-1001" not in sql
+    assert "user-1" not in sql
+
+
+def test_write_if_absent_runs_the_same_guard_pipeline() -> None:
+    """The non-negotiable ordering holds for the conditional variant too:
+    redact → ``assert_no_secrets`` → parameterized INSERT. A secret-shaped
+    value aborts BEFORE any SQL; an out-of-vocabulary entry raises ValueError
+    before any SQL."""
+    writer = _writer()
+    conn = FakeExecutor()
+    with pytest.raises(SecretLeakError):
+        writer.write_if_absent(
+            conn,
+            _entry(action="reject", new_values={"note": "secret=SuperSecret123"}),
+            fold_sql=_FOLD_SQL,
+            fold_params=_FOLD_PARAMS,
+        )
+    with pytest.raises(ValueError):
+        writer.write_if_absent(
+            conn,
+            _entry(action="explode"),
+            fold_sql=_FOLD_SQL,
+            fold_params=_FOLD_PARAMS,
+        )
+    assert conn.executed == []
+    # Redaction still applies: a PII-classified key is [redacted] in the row.
+    conn2 = FakeExecutor()
+    writer.write_if_absent(
+        conn2,
+        _entry(
+            action="reject",
+            context={
+                "contactEmail": "person@example.com",
+                "reasonCode": "InvalidInput",
+            },
+        ),
+        fold_sql=_FOLD_SQL,
+        fold_params=_FOLD_PARAMS,
+    )
+    params = conn2.executed[0][1]
+    assert params is not None
+    assert "person@example.com" not in str(params)
+    assert REDACTED_VALUE in str(params[9])
+
+
 def test_entries_never_enter_the_outbox() -> None:
     """The writer's only statement is the audit INSERT — no outbox row."""
     conn = FakeExecutor()

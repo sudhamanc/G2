@@ -323,15 +323,30 @@ def _record_intake_rejection(
     correlation_id: str,
 ) -> None:
     """Write ONE ``reject`` audit entry for an intake rejection (add-entity-
-    audit-trail, design › Workflows 6, m-1555 item 2).
+    audit-trail, design › Workflows 6 item 6; RC-AUD-1 ruling, m-2139).
 
     A rejected order is **never stored** (the delivered behavior: nothing is
     written on a 400), so the entry cannot ride a state-change transaction —
     it rides its **own short transaction inside the idempotent handler body**.
-    Sync replays are answered from the idempotency store without re-entering
-    (one entry, forever); the async natural-key guard applies. The entity is
-    the order's ``externalId`` (the only identifier a rejected order ever
-    has); ``order_id`` is NULL (never stored). A keyless order (no
+
+    **Once-only comes from a conditional-INSERT fold, NOT the idempotency
+    store** (RC-AUD-1): the idempotency layer deliberately deletes its record
+    on any raised error (ICA-03 — a 4xx/5xx must not poison the key, so a
+    client can fix and resubmit), so a same-key replay of a **rejected**
+    submission re-enters this handler and would rewrite the entry. The
+    ``reject`` INSERT is therefore conditional on its natural key
+    ``(entity_id, action='reject', context->>'reasonCode')``
+    (:func:`product_ordering.audit.write_reject`): a replay of the same
+    submission (same payload → same ``reasonCode``) folds into the first
+    entry; a genuinely different rejection (different ``reasonCode``) is
+    still recorded. ``correlation_id`` is deliberately NOT part of the fold
+    key (a replay carries a new one). Concurrency is covered by DSQL
+    serializable isolation + the OCC retry. Both call sites (the exception
+    path and the routing-rejection return path) share this fold — on the
+    routing path the 400 IS stored, so the fold is a no-op there.
+
+    The entity is the order's ``externalId`` (the only identifier a rejected
+    order ever has); ``order_id`` is NULL (never stored). A keyless order (no
     ``externalId``) has no stable entity handle — no entry (documented edge).
     **503s are NOT rejections** (retryable, nothing stored, no entry) — the
     caller only invokes this for 400 outcomes."""
@@ -339,15 +354,12 @@ def _record_intake_rejection(
         return
 
     def work(conn: Any) -> None:
-        audit.write(
+        audit.write_reject(
             conn,
-            entity_type="productOrder",
             entity_id=external_id,
-            action="reject",
             actor=actor,
             correlation_id=correlation_id,
-            order_id=None,
-            context={"reasonCode": reason_code},
+            reason_code=reason_code,
         )
 
     db.transaction(work, provider=deps.get_provider())
@@ -367,9 +379,11 @@ def _accept(
     A 400 intake rejection (catalog / installed-base / agreement / contracted-
     value) writes ONE ``reject`` entry in its own short transaction before the
     error propagates — a rejected order is never stored, so the entry cannot
-    ride a state-change transaction; the in-handler placement is what makes
-    sync replays safe (answered from the idempotency store without re-entering)
-    and the async natural-key guard applies. **503s (catalog/agreement
+    ride a state-change transaction. Once-only on this path is NOT the
+    idempotency store (its record is deleted on exception, ICA-03 — a replay
+    re-enters): the ``reject`` entry's own conditional-INSERT fold on
+    ``(entity_id, reasonCode)`` is what keeps it once-only (RC-AUD-1 ruling,
+    m-2139; see :func:`_record_intake_rejection`). **503s (catalog/agreement
     unavailable) are NOT rejections** — retryable, nothing stored, no entry
     (only ``VALIDATION``-kind errors are recorded)."""
     try:
@@ -468,8 +482,9 @@ def _accept_core(
         # add-entity-audit-trail: the routing rejection is a 400 intake
         # rejection — ONE ``reject`` entry (entity = the order's externalId,
         # context {reasonCode}) in its own short transaction (the order is
-        # never stored). The sync replay is answered from the idempotency
-        # store without re-entering (one entry, forever).
+        # never stored). This path RETURNS the 400, so the idempotency store
+        # answers a same-key replay without re-entering; the shared fold
+        # (RC-AUD-1) is a no-op here.
         _record_intake_rejection(
             external_id,
             "IntakeRoutingRejected",
@@ -809,9 +824,29 @@ def _accept_core(
             # transaction. The submitting actor is the revision's submitter.
             original = repository.load_order(conn, original_order_id)
             original_external_id = original["external_id"] if original else None
+            # The per-item diffs, computed ONCE in this transaction (m-2088):
+            # the ``revise`` entry's ``changes`` list below and the per-item
+            # ``update`` entries share them. RC-AUD-5: a TMF622 revision
+            # resubmits the FULL item list (every action reads "add"), so
+            # ``changes`` lists only the items that actually CHANGED (a
+            # non-empty diff) or were ADDED (no matching original ``item_key``)
+            # — unchanged items are not changes (the real old/new diffs live
+            # in the per-item ``update`` entries).
+            diffs = (
+                revision_item_diffs(original["items"], body.productOrderItem)
+                if original is not None
+                else []
+            )
+            changed_keys = {diff.item_key for diff in diffs}
+            original_keys = (
+                {str(item["item_key"]) for item in original["items"]}
+                if original is not None
+                else set()
+            )
             change_list = [
                 {"itemKey": item.id, "action": item.action}
                 for item in body.productOrderItem
+                if item.id in changed_keys or item.id not in original_keys
             ]
             audit.write(
                 conn,
@@ -825,16 +860,14 @@ def _accept_core(
             )
             # add-entity-audit-trail (design › Workflows 6, m-2088 ruling):
             # the per-item ``update`` entries for MODIFIED items — the diff is
-            # computed here, in this same transaction, from the original item
+            # computed above, in this same transaction, from the original item
             # rows loaded above. An empty diff yields NO entry (no fabricated
             # changes) and added items ride the generic per-item ``create``
             # above. Entity = the ``item_key``, ``order_id`` = the ORIGINAL
             # order's uuid, actor = the revision's submitter, context
             # ``{revisionOrderId}``.
             if original is not None:
-                for diff in revision_item_diffs(
-                    original["items"], body.productOrderItem
-                ):
+                for diff in diffs:
                     audit.write(
                         conn,
                         entity_type="productOrderItem",

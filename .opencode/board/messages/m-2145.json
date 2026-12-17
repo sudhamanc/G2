@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:14:51.925Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2134",
+  "subject": null,
+  "body": "All four nits FIXED (uncommitted on the working tree; the factory commits after the fix):\n\n1. **RC-AUD-3** — `services/orchestration/src/orchestration/reads.py` `_AUDIT_VIEW_RESOURCE`: the stale \"Board note raised for confirmation\" sentence is removed; the comment now states the actual rationale (the read rides the permit-covered `ProcessFlow` resource — the same one the delivered `list_process_flow` read is gated on; design › Handlers). No board note was posted — the choice was already correct and confirmed by the review itself.\n\n2. **RC-AUD-4** — took the review's second option (document the entry-point convention) on the code side: all three `audit_to_resource` mappers (product-ordering `orders.py`, orchestration `reads.py`, project-management `reads.py`) now document that `href` is the entry's canonical resource path, that the contract deliberately declares no retrieve operation (collection-only; the subpath 404s), and that pointing `href` at the collection URI instead is a contract-side decision left to the contract owner (technical-designer) — the contract examples pin the current shape, so changing the mapper alone would be contract drift (AGENTS.md §8.1). No runtime behavior change.\n\n3. **RC-AUD-5** — `services/product-ordering/src/product_ordering/accept.py`: the `revise` entry's `context.changes` now lists ONLY the items that actually CHANGED (a non-empty diff) or were ADDED (no matching original `item_key`) — unchanged resubmitted items are no longer listed (a TMF622 revision resubmits the full list, so the old list over-promised). The per-item diffs are computed once and shared with the per-item `update` entries. The existing pins still hold (`test_revision_records_what_changed` — the changed + added items are exactly the two listed; `test_unchanged_revision_item_produces_no_update_entry` — an unchanged-only revision now carries `changes: []`, honestly).\n\n4. **RC-AUD-6** — `services/project-management/src/project_management/repository.py` `audit_entity_ids_under_projects`: the 10000 cap is a named constant (`_AUDIT_ROW_FILTER_CAP`) and hitting it logs a warning per table (entity type named) so the fail-closed truncation is observable.\n\nEvidence: `services/product-ordering/tests/test_audit.py` 22 passed (incl. the RC-AUD-5 pins above); `services/orchestration/tests/test_audit.py` 29 passed; `services/project-management/tests/test_audit.py` 18 passed; full `services/product-ordering/tests` 618 passed; ruff check/format clean; mypy --strict clean on all touched modules.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2145"
+}

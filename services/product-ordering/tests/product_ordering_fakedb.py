@@ -2,10 +2,12 @@
 
 Understands the fixed SQL vocabulary the repository issues (INSERT / SELECT
 with WHERE / ORDER BY (ASC|DESC) / LIMIT / OFFSET / COUNT / UPDATE with
-``now()`` literals / ``= ANY(%s)`` / ``IS [NOT] NULL``) so handler tests run
-with real read-your-write semantics and no AWS. Rows are stored as dicts and
-projected to positional tuples in the SELECT's column order (the repository
-maps rows positionally, as psycopg does).
+``now()`` literals / ``= ANY(%s)`` / ``IS [NOT] NULL`` / ``col->>'key'``
+jsonb extraction / the conditional ``INSERT … WHERE NOT EXISTS`` fold of the
+intake-reject audit entry — RC-AUD-1) so handler tests run with real
+read-your-write semantics and no AWS. Rows are stored as dicts and projected
+to positional tuples in the SELECT's column order (the repository maps rows
+positionally, as psycopg does).
 
 This is a test helper, not shipped surface. Comparison normalises values with
 ``str()`` so a ``uuid.UUID`` path id matches a stored uuid and a text sub
@@ -47,6 +49,18 @@ _INSERT_RE = re.compile(
     r"INSERT INTO (?P<table>\w+)\s*\((?P<cols>[^)]*)\)\s*VALUES\s*\((?P<ph>[^)]*)\)",
     re.IGNORECASE | re.DOTALL,
 )
+#: The conditional INSERT (the reject entry's natural-key fold — RC-AUD-1,
+#: design D4): ``INSERT INTO t (cols) SELECT %s, … WHERE NOT EXISTS (SELECT 1
+#: FROM t2 WHERE …)``. The row is inserted only when the fold predicate
+#: matches nothing; the statement's params are the row values first, the fold
+#: predicate's params after.
+_INSERT_SELECT_RE = re.compile(
+    r"INSERT INTO (?P<table>\w+)\s*\((?P<cols>[^)]*)\)\s*"
+    r"SELECT\s+(?P<ph>[^()]*?)\s*"
+    r"WHERE\s+NOT\s+EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+(?P<fold_table>\w+)"
+    r"\s+WHERE\s+(?P<fold_where>.+?)\s*\)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
@@ -66,11 +80,14 @@ _UPDATE_RE = re.compile(
     r"UPDATE\s+(?P<table>\w+)\s+SET\s+(?P<sets>.+?)\s+WHERE\s+(?P<where>.+?)\s*$",
     re.IGNORECASE | re.DOTALL,
 )
-#: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``, ``= ANY(%s)``)
-#: or ``col IS [NOT] NULL``. Conditions are joined with AND by the callers; the
+#: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``, ``= ANY(%s)``),
+#: ``col->>'key' op %s`` (a jsonb text extraction — the reject fold's
+#: ``context->>'reasonCode'`` predicate; queryable, not indexable) or
+#: ``col IS [NOT] NULL``. Conditions are joined with AND by the callers; the
 #: fake applies them in order.
 _WHERE_COND_RE = re.compile(
-    r"(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s)"
+    r"(?P<col>\w+)(?:\s*->>\s*'(?P<key>[^']+)')?"
+    r"\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s)"
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
@@ -131,7 +148,20 @@ def _apply_where(
         op = match.group("op")
         value = params[idx]
         idx += 1
-        if re.search(r"ANY", rhs, re.IGNORECASE):
+        key = match.group("key")
+        if key is not None:
+            # ``col->>'key'`` — a jsonb text extraction (the reject fold's
+            # ``context->>'reasonCode'`` predicate).
+            rows = [
+                row
+                for row in rows
+                if _compare(
+                    row.get(col).get(key) if isinstance(row.get(col), dict) else None,
+                    op,
+                    value,
+                )
+            ]
+        elif re.search(r"ANY", rhs, re.IGNORECASE):
             allowed = {str(item) for item in value}
             rows = [row for row in rows if str(row.get(col)) in allowed]
         else:
@@ -199,6 +229,10 @@ class FakeDSQL:
                 rows, _ = _apply_where(rows, where, params)
             return _Result([(len(rows),)])
 
+        conditional = _INSERT_SELECT_RE.match(body)
+        if conditional:
+            return self._insert_if_absent(conditional, params)
+
         insert = _INSERT_RE.match(body)
         if insert:
             return self._insert(insert, params)
@@ -239,6 +273,36 @@ class FakeDSQL:
                 for existing_row in existing
             ):
                 return _Result([])
+        self.tables.setdefault(table, []).append(row)
+        return _Result([])
+
+    def _insert_if_absent(
+        self, match: re.Match[str], params: tuple[Any, ...]
+    ) -> _Result:
+        """The conditional INSERT (RC-AUD-1 fold): insert the row only when
+        the ``NOT EXISTS`` fold predicate matches nothing — the fake applies
+        the predicate over the fold table's rows with the statement's trailing
+        params, exactly as the real DSQL would within the transaction."""
+        table = match.group("table")
+        cols = _split_cols(match.group("cols"))
+        value_exprs = [v.strip() for v in match.group("ph").split(",")]
+        assert all(expr == "%s" for expr in value_exprs), (
+            f"FakeDSQL: conditional INSERT expects %s placeholders, got {value_exprs!r}"
+        )
+        fold_table = match.group("fold_table")
+        fold_where = match.group("fold_where")
+        # The row's values come first, the fold predicate's params after.
+        row_params = params[: len(cols)]
+        fold_params = params[len(cols) :]
+        candidates = [dict(row) for row in self.tables.get(fold_table, [])]
+        matched, _ = _apply_where(candidates, fold_where, fold_params)
+        if matched:
+            return _Result([])  # the fold key exists — the insert folds away
+        row: dict[str, Any] = {}
+        for col, value in zip(cols, row_params):
+            if col in _JSONB_COLUMNS and isinstance(value, str):
+                value = json.loads(value)
+            row[col] = value
         self.tables.setdefault(table, []).append(row)
         return _Result([])
 

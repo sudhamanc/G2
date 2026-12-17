@@ -313,6 +313,46 @@ class AuditWriter:
         SQL) and :class:`~galaxy_common.secrets.SecretLeakError` for a
         secret-shaped value (the caller's transaction aborts with it).
         """
+        conn.execute(self._insert_sql, self._guarded_row(entry))
+
+    def write_if_absent(
+        self,
+        conn: Executor,
+        entry: AuditEntry,
+        *,
+        fold_sql: str,
+        fold_params: tuple[Any, ...],
+    ) -> None:
+        """Conditional insert — the row is written only when ``fold_sql``
+        matches nothing (add-entity-audit-trail RC-AUD-1 ruling, m-2139).
+
+        Runs the **same** vocabulary validation, redaction and fail-closed
+        secret guard as :meth:`write` (the guard ordering is non-negotiable:
+        redact → ``assert_no_secrets`` → parameterized INSERT), then issues
+        ``INSERT … SELECT … WHERE NOT EXISTS (fold_sql)`` in one statement —
+        the fold and the insert are atomic within the caller's transaction
+        (DSQL serializable isolation + the OCC retry settle concurrent
+        replays: the loser retries, sees the committed row and folds).
+
+        ``fold_sql`` is a caller-provided ``SELECT 1 FROM <this table> WHERE
+        …`` subquery with ``%s`` placeholders (its values in ``fold_params``)
+        — caller code, never user input (same trust level as the validated
+        table name). The fold key is the caller's decision; the library adds
+        no unique constraint (D4: a legitimate ``stateChange`` may repeat).
+        """
+        values = self._guarded_row(entry)
+        sql = (
+            f"INSERT INTO {self._table} (entity_type, entity_id, order_id, action, "
+            "actor_id, actor_type, correlation_id, old_values, new_values, "
+            f"context) SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s "
+            f"WHERE NOT EXISTS ({fold_sql})"
+        )
+        conn.execute(sql, (*values, *fold_params))
+
+    def _guarded_row(self, entry: AuditEntry) -> tuple[Any, ...]:
+        """Validate the vocabularies, redact and secret-guard one entry, and
+        return the INSERT's parameter tuple (shared by :meth:`write` and
+        :meth:`write_if_absent` — one pipeline, one guard ordering)."""
         if entry.entity_type not in self._entity_types:
             raise ValueError(
                 f"entity_type {entry.entity_type!r} outside the component vocabulary"
@@ -347,18 +387,15 @@ class AuditWriter:
         # aborts the whole state-change transaction — the audit write can
         # never be silently skipped.
         assert_no_secrets(row, context="audit entry")
-        conn.execute(
-            self._insert_sql,
-            (
-                row["entity_type"],
-                row["entity_id"],
-                row["order_id"],
-                row["action"],
-                row["actor_id"],
-                row["actor_type"],
-                row["correlation_id"],
-                json.dumps(old),
-                json.dumps(new),
-                json.dumps(context),
-            ),
+        return (
+            row["entity_type"],
+            row["entity_id"],
+            row["order_id"],
+            row["action"],
+            row["actor_id"],
+            row["actor_type"],
+            row["correlation_id"],
+            json.dumps(old),
+            json.dumps(new),
+            json.dumps(context),
         )

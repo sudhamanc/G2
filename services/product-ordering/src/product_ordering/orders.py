@@ -591,17 +591,24 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
             if field in present:
                 old_map[field] = old_payload.get(field)
                 new_map[field] = (payload or {}).get(field)
-        audit.write(
-            conn,
-            entity_type="productOrder",
-            entity_id=order["external_id"] or order_id,
-            action="update",
-            actor=actor,
-            correlation_id=correlation_id,
-            order_id=order_id,
-            old_values=old_map,
-            new_values=new_map,
-        )
+        # RC-AUD-2: an empty merge-patch (``{}`` — no patchable field present)
+        # commits a no-op content update but writes NO entry: an entry with
+        # empty old/new maps would be a fabricated no-change entry, the same
+        # rule the m-2088 empty-diff ruling applies everywhere else. (A patch
+        # that sets a field to its current value still records old==new — a
+        # real change request.)
+        if old_map or new_map:
+            audit.write(
+                conn,
+                entity_type="productOrder",
+                entity_id=order["external_id"] or order_id,
+                action="update",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values=old_map,
+                new_values=new_map,
+            )
 
     db.transaction(work, provider=deps.get_provider())
     order = db.transaction(
@@ -689,7 +696,15 @@ _AUDIT_LIMIT_MAX = 1000
 def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     """Map an ``audit_record`` row to the contract's ``AuditRecord`` shape
     (add-entity-audit-trail — the read-only, Galaxy-internal TMF630-style
-    resource). ``orderId`` is present only when the entry carries one."""
+    resource). ``orderId`` is present only when the entry carries one.
+
+    ``href`` (RC-AUD-4, documented convention): the entry's canonical
+    resource path ``/auditRecord/{id}``. The contract deliberately declares
+    NO retrieve operation — the collection is the routed surface and a GET on
+    the subpath answers 404 — so ``href`` names the entry's identity rather
+    than a routable link (the contract examples pin this shape; pointing it
+    at the collection URI instead is a contract-side decision, left to the
+    contract owner)."""
     body: dict[str, Any] = {
         "id": row["id"],
         "href": f"{API_BASE_PATH}/auditRecord/{row['id']}",

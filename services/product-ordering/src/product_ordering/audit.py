@@ -21,10 +21,12 @@ use:
 Every hook is one :func:`write` call inside an existing OCC-guarded
 transaction (the intake ``reject`` entry is the one deliberate exception — a
 rejected order is never stored, so its entry rides its own short transaction
-inside the idempotent handler body, m-1555 item 2). The vocabulary
-(``entity_type`` / ``action``) is the component's CHECK enum, validated by the
-writer before any SQL. Entries never enter the outbox and are never published
-(the trail is not an event).
+inside the idempotent handler body, m-1555 item 2 — and it is the one
+**conditional** write: :func:`write_reject` folds a replay onto the first
+entry via a natural-key ``WHERE NOT EXISTS`` INSERT, design D4 / RC-AUD-1
+ruling m-2139). The vocabulary (``entity_type`` / ``action``) is the
+component's CHECK enum, validated by the writer before any SQL. Entries never
+enter the outbox and are never published (the trail is not an event).
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ __all__ = [
     "async_actor",
     "system_actor",
     "write",
+    "write_reject",
 ]
 
 #: This component's audit table (the DDL replicates the shared shape —
@@ -129,3 +132,62 @@ def write(
         context=context or {},
     )
     _writer.write(conn, entry)
+
+
+def write_reject(
+    conn: Executor,
+    *,
+    entity_id: str,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+    reason_code: str,
+) -> None:
+    """Write ONE ``reject`` audit entry, **folded on its natural key**
+    (add-entity-audit-trail RC-AUD-1 ruling, m-2139; design D4).
+
+    The reject entry is the one entry that rides the exception path: a
+    rejected order is never stored and the idempotency layer deliberately
+    deletes its record on any raised error (ICA-03 — a 4xx must not poison
+    the key), so a same-key replay of a rejection **re-enters** the handler.
+    The once-only guarantee therefore comes from a conditional INSERT —
+    ``INSERT … WHERE NOT EXISTS`` a reject row for the same
+    ``(entity_id, action='reject', context->>'reasonCode')`` — in the same
+    short transaction:
+
+    - a replay of the same submission (same payload → same ``reasonCode``)
+      folds into the first entry — the spec's once-only MUST holds;
+    - a genuinely different rejection (different ``reasonCode``) is still
+      recorded — "every rejection with its reason" stays honored;
+    - the fold key deliberately **excludes** ``correlation_id`` (a replay
+      carries a new one) and adds **no** unique constraint (D4: a legitimate
+      ``stateChange`` may repeat).
+
+    The predicate runs over the typed columns (``entity_type`` / ``entity_id``
+    / ``action``) via the existing ``0025`` index prefix; the ``reasonCode``
+    jsonb extraction is queryable, not indexable (DSQL rule 5) — no new index,
+    no new table. Concurrency: DSQL serializable isolation + the OCC retry
+    (``40001``/``OC000``) — two concurrent replays conflict, one retries, sees
+    the committed row and folds. The shared writer's guard ordering is
+    preserved: redact → ``assert_no_secrets`` → parameterized INSERT.
+    """
+    actor_id, actor_type = actor
+    entry = AuditEntry(
+        entity_type="productOrder",
+        entity_id=entity_id,
+        action="reject",
+        actor_id=actor_id,
+        actor_type=actor_type,
+        correlation_id=correlation_id,
+        order_id=None,
+        context={"reasonCode": reason_code},
+    )
+    _writer.write_if_absent(
+        conn,
+        entry,
+        fold_sql=(
+            f"SELECT 1 FROM {AUDIT_TABLE} "
+            "WHERE entity_type = %s AND entity_id = %s AND action = %s "
+            "AND context->>'reasonCode' = %s"
+        ),
+        fold_params=("productOrder", entity_id, "reject", reason_code),
+    )

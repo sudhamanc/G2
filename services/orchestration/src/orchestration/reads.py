@@ -219,8 +219,8 @@ _AUDIT_IDENTITY_FIELDS = (
 #: the delivered plan-read action (D14/m-1129); its ``appliesTo.resourceTypes``
 #: is ``ProcessFlow | PlanItem | FalloutTask | OrderStatus`` (no audit type —
 #: task 7.1 registers none for orchestration), so the read rides the plan
-#: resource ``ProcessFlow`` (permit-covered, fail closed). Board note raised
-#: for confirmation.
+#: resource ``ProcessFlow`` — the same permit-covered resource the delivered
+#: ``list_process_flow`` read is gated on (design › Handlers; fail closed).
 _AUDIT_VIEW_RESOURCE = "ProcessFlow"
 
 
@@ -526,7 +526,15 @@ def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     """Map an ``orchestration_audit_record`` row to the contract's
     ``AuditRecord`` shape (add-entity-audit-trail — the read-only, Galaxy-
     internal TMF630-style resource). ``orderId`` is present only when the
-    entry carries one; the value maps are always present (default ``{}``)."""
+    entry carries one; the value maps are always present (default ``{}``).
+
+    ``href`` (RC-AUD-4, documented convention): the entry's canonical
+    resource path ``/auditRecord/{id}``. The contract deliberately declares
+    NO retrieve operation — the collection is the routed surface and a GET on
+    the subpath answers 404 — so ``href`` names the entry's identity rather
+    than a routable link (the contract examples pin this shape; pointing it
+    at the collection URI instead is a contract-side decision, left to the
+    contract owner)."""
     body: dict[str, Any] = {
         "id": row["id"],
         "href": f"{config.API_BASE_PATH}/auditRecord/{row['id']}",

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:10:34.027Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: RC-AUD-1/2 + nits fixes (backend-developer)",
+  "body": "RC-AUD-1: conditional-INSERT dedup on (entity_id, reject, reasonCode) per the m-2139 ruling. RC-AUD-2: skip the update entry when both maps are empty. RC-AUD-3..6 nits. Cycle 1 of 2; regression re-test + code-reviewer re-run after.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2142"
+}

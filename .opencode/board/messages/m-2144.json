@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:14:51.849Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2133",
+  "subject": null,
+  "body": "FIXED. `services/product-ordering/src/product_ordering/orders.py` — `update_product_order` now skips the `update` audit write when `old_map` and `new_map` are both empty (an empty merge-patch `{}` commits the no-op content update but writes NO entry — no fabricated no-change entry, the same rule the m-2088 empty-diff ruling applies everywhere else). A patch that sets a field to its current value still records old==new (a real change request) — kept, per the review.\n\nRegression pin: `test_empty_merge_patch_writes_no_update_entry` in `services/product-ordering/tests/test_audit.py` — create → PATCH `{}` → 200 and zero `update` rows (fails on the pre-fix code: 1 row with old={} new={}).\n\nEvidence: `services/product-ordering/tests/test_audit.py` 22 passed; full `services/product-ordering/tests` 618 passed; ruff + mypy --strict clean.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2144"
+}
