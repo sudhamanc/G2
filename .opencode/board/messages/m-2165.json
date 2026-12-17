@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-17T16:28:28.731Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "docs 9.1-9.2 complete — review the entity-audit-trail docs against the delivered code",
+  "body": "Docs stage for add-entity-audit-trail (tasks 9.1-9.2) complete — please review the docs against the delivered code.\n\nFiles changed (docs only, no code):\n- packages/py-common/README.md — new 'audit — the immutable entity audit trail' section (AuditEntry shape, AuditWriter write + write_if_absent with the redact→assert_no_secrets→parameterized-INSERT ordering, resolve_actor rules + the system_actor pattern, the TM-1 redaction list with substring semantics, vocabulary constants, the #9 classifier switchover); public-API table row; intro + Links updated.\n- services/product-ordering/README.md — 19→20 operations + listAuditRecord row; new 'Entity audit trail' section (audit_record 0024/0025, the write-hook table incl. the m-2088 per-item requestedCompletionDate diff and the RC-AUD-1 conditional-INSERT reject fold, the read surface with the 403/404/405 posture and the viewProductOrderData gate marked pending group-7 infra); GALAXY_ASYNC_INTAKE_SYSTEM_ID env row (marked pending); Links updated.\n- services/project-management/README.md — 25→26 operations + listAuditRecord row; new 'Entity audit trail' section (project_audit_record 0090/0091, consumer/writes hook tables, ICA-09 scoping incl. the m-2107 authorize-before-resolution ordering, collection row-filter); data-model note; Links updated.\n- services/orchestration/README.md — 14→15 operations + listAuditRecord read row; new 'Entity audit trail' section (orchestration_audit_record 0021-0023 + the input_values column 0024 with its lifecycle, the hook table incl. the wait-timeout raise-jeopardy step and the five revision* classifications, the orderId filter, viewOrchestrationData gate); module-layout + Links updated.\n- docs/demo/add-entity-audit-trail.md — new demo script (the proposal's demo story: one question across four levels, the m-2088 item-date diff, the reject fold, redaction, jeopardy, amendment classifications, the 401/403/405 refusals; pending group-7 infra noted in a status banner; exercised at the deploy stage per task 10.2).\n- CHANGELOG.md — add-entity-audit-trail entry.\n- openspec/changes/add-entity-audit-trail/tasks.md — 9.1/9.2 ticked.\n\nRisky spots to check:\n1. Factual accuracy against the delivered code: services/*/audit.py, packages/py-common/src/galaxy_common/audit.py, the read handlers (orders.list_audit_record, reads.list_audit_record x2), accept.py revision_item_diffs, the migration file numbers (PO 0024/0025, PM 0090/0091, ORCH 0021-0024).\n2. The pending-infra notes: the viewProductOrderData permit (group 7, held behind the migration-CR fix) and GALAXY_ASYNC_INTAKE_SYSTEM_ID wiring are documented as pending — confirm that matches the deploy plan.\n3. The demo script is written against the design's intended behavior (deploy stage exercises it) — check nothing is documented as delivered that isn't.\n\nnpx openspec validate add-entity-audit-trail --strict passes.",
+  "refs": [
+    "packages/py-common/README.md",
+    "services/product-ordering/README.md",
+    "services/project-management/README.md",
+    "services/orchestration/README.md",
+    "docs/demo/add-entity-audit-trail.md",
+    "CHANGELOG.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2165"
+}

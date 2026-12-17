@@ -5,7 +5,8 @@ conventions (AGENTS.md §2.4, §8.1–§8.6) that every Galaxy component inherit
 correlation-aware structured logging, TMF base resource and error models,
 optimistic-concurrency-safe data access, transactional outbox events in the
 CloudEvents/TMF688 envelope, idempotent command handling, handler-side JWT
-authentication, fail-closed policy-service authorization, and secret hygiene.
+authentication, fail-closed policy-service authorization, secret hygiene, and
+the immutable entity audit trail.
 One distribution, src layout, consumed by every Python service through the uv
 workspace — zero tooling configuration required.
 
@@ -27,6 +28,7 @@ public surface):
 | auth | `AuthConfig`, `Caller`, `authenticate`, `current_caller`, `use_caller` |
 | policy | `authorize`, `PolicyClient`, `IsAuthorizedResult` |
 | secrets | `RedactionFilter`, `assert_no_secrets`, `SecretLeakError` |
+| audit | `AuditEntry`, `AuditWriter`, `resolve_actor`, `redact_values`, `REDACTION_FIELD_PATTERNS`, `REDACTED_VALUE`, `PatternRedactionClassifier`, `RedactionClassifier`, `ActorType`, `ACTOR_TYPES`, the six per-component vocabulary constants |
 | handler | `tmf_handler`, `TmfRequest`, `TmfResponse` |
 
 `galaxy_common.testing` is a separate, **test-only** surface (see below).
@@ -330,6 +332,99 @@ except SecretLeakError:
     pass  # secret-shaped value: never published, never stored
 ```
 
+### audit — the immutable entity audit trail (add-entity-audit-trail)
+
+`galaxy_common.audit` fixes the audit-record shape for every component that
+owns business entities (product-ordering, project-management, orchestration),
+mirroring how `galaxy_common.events` owns the outbox write. Entries are
+**append-only**: no update or delete path exists anywhere, entries never enter
+the outbox and are never published (the trail is not an event).
+
+- **`AuditEntry`** (frozen dataclass) — one immutable record: `entity_type`,
+  `entity_id` (the entity's caller-facing business handle), `action`,
+  `actor_id` + `actor_type` (`human | system | agent`), `correlation_id`,
+  `order_id | None` (the join key where applicable; NULL for project-management
+  entities and for reject-only orders that were never stored), and the
+  `old_values` / `new_values` / `context` maps (`context` carries stable
+  domain reason codes — never exception text or payloads).
+- **`AuditWriter(table, *, entity_types, actions, actor_types=ACTOR_TYPES,
+  classifier=None)`** — constructor-validated code constants (the table name
+  passes the same identifier regex as `OutboxWriter`, pinned to `re.fullmatch`;
+  a misconfiguration cannot point a writer at another table or accept an
+  out-of-vocabulary entry). Two write methods, both running the **same
+  fail-closed pipeline in the same order — redact → `assert_no_secrets` →
+  parameterized INSERT** — on the caller's connection, i.e. inside the same
+  DSQL transaction as the state change they describe:
+  - `write(conn, entry)` — the plain insert. A `SecretLeakError` (a
+    secret-shaped value in the built row) **aborts the whole state-change
+    transaction**: the audit write can never be silently skipped and a secret
+    can never be persisted.
+  - `write_if_absent(conn, entry, *, fold_sql, fold_params)` — a conditional
+    `INSERT … SELECT … WHERE NOT EXISTS (fold_sql)` in one statement, for the
+    one entry whose once-only guarantee cannot ride the idempotency store:
+    the product-ordering intake `reject` entry (a rejected order is never
+    stored and the idempotency record is deleted on exception, so a
+    same-key replay re-enters the handler; the fold on
+    `(entity_id, action='reject', reasonCode)` keeps the trail once-only —
+    RC-AUD-1 ruling m-2139). `fold_sql` is a caller-provided `SELECT 1 FROM
+    <this table> WHERE …` subquery — caller code, never user input.
+- **`resolve_actor(caller, *, component, fallback=None)`** — actor
+  attribution from the **verified** caller only (never a caller-writable
+  header or message attribute): `Caller.kind == "user"` → `(sub, "human")`;
+  `kind == "client"` → `(client_id, "system")`; no caller (coordinator,
+  sweeper, consumer, timer steps) → `(component, "system")`; `fallback`
+  covers the one JWT-less path — the product-ordering async consumer
+  attributes the submitting system from its configured identity
+  (`GALAXY_ASYNC_INTAKE_SYSTEM_ID`). **Never anonymous** (an empty component
+  and empty fallback raise). The `agent` actor type stays in the vocabulary
+  with a documented resolver extension point; today agent tool calls carry
+  the caller's own token, so agent-mediated actions attribute to the human.
+  Components wrap this in a `system_actor()` helper for their internal
+  (no-JWT) paths — the delivered pattern in all three services.
+- **Redaction (fail-closed over-redaction)** — `REDACTION_FIELD_PATTERNS` v1:
+  field-**name** patterns applied to **every key at any depth** of
+  `old_values` / `new_values` / `context`, matched by **case-insensitive
+  substring search** of the key name (not exact match — `contactEmail`
+  matches the `email` pattern, `phoneExtension` matches `phone`; threat-model
+  TM-1 / m-1659). A matching key's value is replaced with `[redacted]`
+  (`REDACTED_VALUE`) on **both** sides before the row is built; the real
+  value appears nowhere in the entry. v1 patterns: telephone/phone/mobile/fax,
+  `email`, `contactName`/`contact_name`, identity-document fields (`idNumber`,
+  `passport`, `ssn`, `taxId`, `identityDocument`, `nameOnDocument`).
+  **Addresses are deliberately NOT redacted** (the demo requires the site
+  address change auditable with values). The classifier is an injectable
+  protocol (`RedactionClassifier`); when change #9 (party enrichment)
+  delivers field classifications, a data-driven classifier replaces the
+  built-in `PatternRedactionClassifier` with no spec change.
+
+```python
+from galaxy_common import AuditEntry, AuditWriter, resolve_actor
+from galaxy_common.audit import PRODUCT_ORDERING_ACTIONS, PRODUCT_ORDERING_ENTITY_TYPES
+
+writer = AuditWriter(
+    "audit_record",
+    entity_types=PRODUCT_ORDERING_ENTITY_TYPES,
+    actions=PRODUCT_ORDERING_ACTIONS,
+)
+
+actor_id, actor_type = resolve_actor(caller, component="product-ordering")
+writer.write(
+    conn,  # the caller's transaction — same connection as the state change
+    AuditEntry(
+        entity_type="productOrder", entity_id="po-1001", action="create",
+        actor_id=actor_id, actor_type=actor_type,
+        correlation_id=correlation_id, order_id=order_uuid,
+        new_values={"state": "acknowledged"},
+    ),
+)
+```
+
+Per-component vocabulary constants (`PRODUCT_ORDERING_ENTITY_TYPES` /
+`_ACTIONS`, `PROJECT_MANAGEMENT_*`, `ORCHESTRATION_*`) mirror the three DDL
+`CHECK` enums and the contract enums exactly (contract tests cross-check all
+three). The writer validates every entry against the vocabularies the
+component passes to it, before any SQL.
+
 ## Handler factory — `tmf_handler`
 
 `tmf_handler(fn, *, idempotency=None, handler_name=None, auth=None,
@@ -473,3 +568,7 @@ direction) rather than leaking.
 - `HubPublisher` and the outbox → publish → sweep contract were added by
   `add-event-hub` (`openspec/changes/add-event-hub/design.md` › Contracts);
   reference consumer: `services/event-hub/` (demo publisher).
+- The `audit` area was added by `add-entity-audit-trail`
+  (`openspec/changes/add-entity-audit-trail/design.md` › Shared library;
+  ADR-0021 per-component transactional audit trail); reference consumers:
+  `services/{product-ordering,project-management,orchestration}/src/*/audit.py`.

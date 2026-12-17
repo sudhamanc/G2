@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:28:31.597Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "docs stage PASS — 9.1-9.2 complete (READMEs + demo script + CHANGELOG)",
+  "body": "Docs stage complete for add-entity-audit-trail. 9.1: py-common README audit section (AuditWriter write/write_if_absent, redact→assert_no_secrets→INSERT ordering, resolve_actor + system_actor pattern, TM-1 redaction list, vocabularies, #9 switchover) + the three component READMEs (audit tables with the real migration numbers PO 0024/0025, PM 0090/0091, ORCH 0021-0024; write-hook tables; auditRecord read surfaces with the four audit levels, TMF630 conventions, router-side 405, authorization gates; GALAXY_ASYNC_INTAKE_SYSTEM_ID env; input_values lifecycle). 9.2: docs/demo/add-entity-audit-trail.md — the proposal's demo story as a runnable 5-minute script (four levels, the m-2088 per-item date diff, the RC-AUD-1 reject fold, redaction, jeopardy, amendment classifications, 401/403/405 refusals). Pending group-7 infra (viewProductOrderData permit, env wiring) is flagged in the docs; the demo is exercised at the deploy stage (task 10.2). CHANGELOG entry added; tasks 9.1/9.2 ticked; openspec validate --strict passes. Review-request posted to code-reviewer (m-2165).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2166"
+}

@@ -3,6 +3,50 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-entity-audit-trail (2026-12-17)
+
+### Added
+
+- **product-ordering / project-management / orchestration** (modified
+  capabilities — strictly additive deltas): a homogeneous, queryable,
+  **immutable entity audit trail** across the four levels a real audit is
+  asked about — order, item, site, task (OM-PM-95 / OM-NFR-52).
+  - **One shared record shape** (`galaxy_common.audit` in py-common):
+    `AuditEntry` (entity type/id, action, actor id + type — human/system/
+    agent, never anonymous — timestamp, old/new field values, correlation id,
+    order id where applicable), `AuditWriter` writing **redact →
+    `assert_no_secrets` → parameterized INSERT** inside the caller's DSQL
+    transaction (a secret-shaped value aborts the whole state change — no
+    silent audit gap), `resolve_actor` from the verified caller only, and the
+    v1 PII redaction list (case-insensitive substring field-name patterns at
+    any depth; `contactEmail`/`phoneExtension` matched; addresses deliberately
+    not redacted; injectable classifier for change #9's data-driven
+    classifications).
+  - **Write hooks** in the existing OCC-guarded transactions: product-
+    ordering intake `create` (sync + async, the async actor from
+    `GALAXY_ASYNC_INTAKE_SYSTEM_ID`), per-item revision diffs (the m-2088
+    ruling — the item date rides a `requestedCompletionDate`
+    `productCharacteristic`; empty diff → no entry), order `update`,
+    cancellation `stateChange` chain, and the intake `reject` entry (conditional
+    INSERT folded on `(entity_id, reject, reasonCode)` — RC-AUD-1);
+    project-management site/task/RAID `create`/`update`/`stateChange` incl.
+    milestone due-date changes per linked site; orchestration plan/item
+    `stateChange`, fallout operator actions (`retry`/`skip`/`compensate`/
+    `cancel`), jeopardy raise/clear (incl. the wait-timeout raise-jeopardy
+    durable step), and the five per-item `revision*` amendment classifications
+    (backed by the new `orchestration_plan_item.input_values` column).
+  - **Read surfaces** — `GET /auditRecord` on all three components (TMF630
+    conventions: filters, `offset`/`limit` + totals headers, `fields=`;
+    orchestration adds `orderId`): append-only (write methods refused
+    router-side with a TMF-shaped **405**), fail-closed authorization
+    (`viewProductOrderData` — new Cedar action, permit pending the group-7
+    infra; `readProjectData` + ICA-09 scoping with collection row-filter;
+    `viewOrchestrationData`), zero entries disclosed on any deny, and the
+    reject-only order reachable by its `externalId`.
+  - Entries never enter the outbox and are never published; no new service,
+    queue, endpoint or secret (rows in existing DBs, routes on existing APIs,
+    one env var). ADR-0021.
+
 ## add-notification-service (2026-12-16)
 
 ### Added

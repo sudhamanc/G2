@@ -35,7 +35,7 @@ Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/p
 Design: [`openspec/changes/archive/2026-12-06-add-product-ordering/design.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/design.md)
 and [`openspec/changes/add-intake-routing-and-agreement/design.md`](../../openspec/changes/add-intake-routing-and-agreement/design.md).
 
-## Resources — the 19-operation API surface
+## Resources — the 20-operation API surface
 
 Base path `/tmf-api/productOrderingManagement/v5`, dispatched by the single
 Lambda entry point `product_ordering.router.handler` (an unknown route gets a
@@ -63,6 +63,7 @@ marked.
 | `createContractedValueValidationRule` | `POST /contractedValueValidationRule` → `201` + `Location` (**Galaxy extension** — closed payload, selector/pairing validation) | **required** | `manageIntakeRules` |
 | `getContractedValueValidationRule` | `GET /contractedValueValidationRule/{id}` | n/a (read) | auth-only |
 | `updateContractedValueValidationRule` | `PATCH /contractedValueValidationRule/{id}` (merge-patch, closed allowlist) | optional | `manageIntakeRules` |
+| `listAuditRecord` | `GET /auditRecord` (**Galaxy extension** — read-only entity audit trail; write methods → TMF-shaped 405) | n/a (read) | `viewProductOrderData` (fail closed) |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -434,6 +435,77 @@ version cannot be deleted, only retired. A parity unit test pins the write
 shape; if the catalog later changes the table, this writer breaks loudly
 (constraint violation), never silently.
 
+## Entity audit trail (add-entity-audit-trail)
+
+Every change to a product order and its items is recorded as an immutable
+audit entry — append-only, written **in the same DSQL transaction** as the
+state change it describes (outbox-consistent), PII-redacted and
+secret-guarded by the shared `galaxy_common.audit` library (see
+`packages/py-common/README.md` › audit).
+
+- **Table:** `audit_record` (migrations `0024_audit_record.sql` +
+  `0025_idx_audit_record_entity.sql`; `CREATE INDEX ASYNC
+  (entity_type, entity_id, recorded_at)`). No foreign keys — a reject entry
+  references an order that was never stored, and a DSQL FK violation is
+  non-retryable: the trail must never fail a state change. Vocabularies:
+  `entityType` ∈ `productOrder | productOrderItem`, `action` ∈
+  `create | update | stateChange | revise | reject`, `actorType` ∈
+  `human | system | agent`. `entity_id` is the caller-facing business handle —
+  an order's `externalId`, an item's `item_key`; `order_id` is the internal
+  uuid (NULL only for reject-only entities).
+- **Write hooks** (`src/product_ordering/audit.py` — one `audit.write()` call
+  inside each existing OCC-guarded transaction; the reject entry is the one
+  deliberate exception):
+
+  | Transaction | Entry |
+  |---|---|
+  | `accept._accept` step-7 acceptance | `create` — one for the order (`newValues {state, intakePath}`) + one per item (`newValues {action, quantity, productSpecification}`) |
+  | `accept._accept` revision branch | `revise` on the **original** order (`context {revisionOrderId, changes}` — changed/added items only) + per-item `update` entries for **modified** items (m-2088 ruling below); added items ride the generic per-item `create` |
+  | `orders.update_product_order` PATCH | `update` with the changed-field old/new map (an empty merge-patch writes **no** entry — RC-AUD-2) |
+  | `reports.py` / `cancellation.py` transitions | `stateChange` per accepted transition (old/new state; the final cancellation entry carries the reason in `context`) |
+  | intake rejections (routing / catalog / agreement / contracted-value 400s) | ONE `reject` entry (`context {reasonCode}`) in its own short transaction inside the idempotent handler body — **conditional INSERT** (`write_if_absent`) folded on `(entity_id, action='reject', reasonCode)`: a same-payload replay folds into the first entry, a genuinely different rejection (different reason) is still recorded (RC-AUD-1 ruling m-2139). 503s are retryable, not rejections — no entry |
+
+- **The per-item revision diff (m-2088 ruling):** an item's requested
+  completion date lives as a `productCharacteristic` named
+  `requestedCompletionDate` inside `item_payload` — TMF622 items carry no
+  native date field, and no schema or contract change was made. The diff
+  (`accept.revision_item_diffs`, computed once in the acceptance transaction)
+  compares typed `action` / `quantity` / `product_specification_id` **plus
+  each `productCharacteristic` by name**; every changed key yields one
+  old/new pair, an **empty diff yields no entry** (no fabricated changes). A
+  characteristic whose name equals a typed field name shadows that typed key
+  (deterministic). The entry is keyed on `item_key` with the **original**
+  order's uuid and `context {revisionOrderId}`; the actor is the revision's
+  submitter.
+- **Actor attribution:** HTTP paths resolve from the **verified** caller
+  (`actor_for`); the JWT-less async intake consumer uses `async_actor()` —
+  the configured submitting-system identity (`GALAXY_ASYNC_INTAKE_SYSTEM_ID`,
+  a deploy-time constant; the intake queue is structurally pinned to the CPQ
+  simulator's IAM role), falling back to the component id. **Never anonymous.**
+- **Read surface:** `GET /auditRecord` (`listAuditRecord`, contract 1.3.0) —
+  `recorded_at` descending, filters `entityId` / `entityType` / `action` /
+  `actorId` / `actorType` / `createdFrom` / `createdTo`, TMF630 paging
+  (`offset`/`limit`, `X-Total-Count`/`X-Result-Count`, limit capped at 1000)
+  and `fields=` selection (post-query projection, never a SQL fragment).
+  **Write methods are refused router-side with a TMF-shaped 405**
+  (`MethodNotAllowed`, TMF `Error` body) — the contracts deliberately declare
+  GET only, so "no write operation exists anywhere" stays literally true.
+  Validation order: `fields=`/filter validation (400) → authorize (403/503) →
+  entity existence (404) → query (200). The existence check resolves an
+  `entityId` as a `product_order` row (by uuid **or** `externalId`), a
+  `product_order_item` row (by `item_key`) or **≥ 1 audit row for the entity**
+  (the reject-only case — an intake-rejected order is audited but never
+  stored, so its trail is still reachable by its `externalId`; the check runs
+  after authorization and leaks nothing).
+- **Authorization:** the new Cedar action **`viewProductOrderData`** (resource
+  type `ProductOrderAudit`) gates **only** the history read — order retrieval
+  stays auth-only (m-1555 item 1 / m-1662). Fail closed: no permit → 403, VP
+  outage → 503, **zero entries disclosed** on any deny. Permit: orderOperations
+  + integrationEngineer users; admin rides the `adminFullAccess` blanket; no
+  M2M grant. *Pending:* the infra registration (group 7) is held behind the
+  migration-CR fix — until the permit lands, the read gate **fails closed**
+  (every caller gets 403).
+
 ## Configuration
 
 Environment variables (set by the `Galaxy-dev-ProductOrdering` stack; no SSM
@@ -451,6 +523,7 @@ parameters, no secret values in config — design › §10):
 | `GALAXY_CATALOG_API_URL` | ✓ | ✓ | catalog read base URL (fixed — no SSRF surface) |
 | `GALAXY_M2M_CLIENT_ID` | ✓ | ✓ | the dedicated publisher/catalog client (consumed from ComponentIdentities, ADR-0004) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | ✓ | ✓ | client-credentials token exchange |
+| `GALAXY_ASYNC_INTAKE_SYSTEM_ID` | — | ✓ | the async intake consumer's actor identity for `create` entries (the CPQ simulator's registered system identity, demo `cpq-sim`; a deploy-time constant — fallback when unset is the component id, never anonymous). *Pending:* wired by the held group-7 infra task; until then the consumer falls back to the component id |
 | `GALAXY_POLICY_FORCE_FAIL` | never | never | **test-only** fail-closed toggle |
 
 The consumer retains the M2M/token/hub/catalog vars because the shared accept
@@ -511,16 +584,19 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 
 ## Links
 
-- Contracts: `contracts/openapi/product-ordering.yaml` (1.1.0),
+- Contracts: `contracts/openapi/product-ordering.yaml` (1.3.0 — includes the
+  read-only `auditRecord` collection),
   `contracts/asyncapi/product-ordering.yaml`
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
   `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
-  `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`
+  `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`,
+  `openspec/changes/add-entity-audit-trail/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
-  action-aware version-state rule)
+  action-aware version-state rule),
+  `openspec/changes/add-entity-audit-trail/` (the entity audit trail)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
@@ -530,10 +606,13 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/adr/0018-hub-invoke-path-parameter-substitution.md` (the agreement
   read's path-parameter substitution),
   `docs/adr/0019-intake-routing-rule-conditions.md` (the routing condition
-  vocabulary)
+  vocabulary),
+  `docs/adr/0021-per-component-transactional-audit-trail.md` (the audit
+  trail's per-component transactional store)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
 - Rule-configuration / agreement-system runbook:
   `docs/runbooks/intake-routing-and-agreement.md`
 - Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/demo/add-intake-routing-and-agreement.md`,
+  `docs/demo/add-entity-audit-trail.md`,
   `docs/demo/allow-retired-versions-for-lifecycle-orders.md`

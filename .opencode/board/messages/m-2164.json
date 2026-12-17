@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:23:01.768Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: docs group 9 (tech-writer)",
+  "body": "Review gate satisfied. Tasks 9.1 (READMEs) + 9.2 (demo script). Group 7 infra held behind the migration-CR fix.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2164"
+}

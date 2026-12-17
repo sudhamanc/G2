@@ -27,7 +27,7 @@ Design: [`openspec/changes/add-orchestration/design.md`](../../openspec/changes/
 ADR: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md).
 Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md).
 
-## API surface — 14 operations (base path `/tmf-api/processFlowManagement/v4`)
+## API surface — 15 operations (base path `/tmf-api/processFlowManagement/v4`)
 
 TMF701 **v4** (the published version): plans are `processFlow` resources and
 plan items `job` resources; `job`, `falloutTask` and `orderStatus` are
@@ -35,7 +35,7 @@ plan items `job` resources; `job`, `falloutTask` and `orderStatus` are
 follows TMF630 conventions (`id`/`href`/`@type`, TMF `Error` bodies,
 `offset`/`limit` + `X-Total-Count`/`X-Result-Count` on collections, `fields=`
 allow-list, TMF-shaped 404). Authentication is handler-side (Cognito JWT,
-RS256/JWKS) on **every** route; the **Cedar gate runs on all 14** and both
+RS256/JWKS) on **every** route; the **Cedar gate runs on all 15** and both
 gates **fail closed** (policy service unavailable → `503 ServiceUnavailable`,
 never access).
 
@@ -55,6 +55,7 @@ customer-scoped status comes from project-management projections, change
 | `listFalloutTask` | `GET /falloutTask` | the fallout queue |
 | `retrieveFalloutTask` | `GET /falloutTask/{id}` | failure reason, attempts, redacted payload |
 | `retrieveOrderStatus` | `GET /orderStatus/{orderId}` | the order-level roll-up projection (`orchestration_order_status`) |
+| `listAuditRecord` | `GET /auditRecord` (**Galaxy extension** — read-only audit trail of plans and plan items; write methods → TMF-shaped 405) | filters `entityId`/`entityType`/`action`/`actorId`/`actorType`/`createdFrom`/`createdTo` **+ `orderId`**; paging + totals headers; `fields=` allow-list |
 
 **Commands — gated by `orchestrationCommand`** (order-operations + admin;
 `Idempotency-Key` **required** — resubmission returns the original result;
@@ -241,6 +242,62 @@ crosses. A report whose transition the owning component's state machine
 disallows returns **409** — logged and retried via SQS redelivery, never fatal
 (a report never moves an order against its state machine).
 
+## Entity audit trail (add-entity-audit-trail)
+
+Plans and plan items carry the same immutable audit trail as the
+order-side entities — append-only, written **in the same DSQL transaction** as
+the state change, PII-redacted and secret-guarded by the shared
+`galaxy_common.audit` library (see `packages/py-common/README.md` › audit).
+Audit observes transitions; it never gates or alters them — the coordinator's
+roll-up rules, eligibility, PONR positions and the control-command matrix are
+unchanged.
+
+- **Tables:** `orchestration_audit_record` (migrations `0021`–`0023`: the
+  table + `CREATE INDEX ASYNC (entity_type, entity_id, recorded_at)` +
+  `CREATE INDEX ASYNC (order_id, recorded_at)` — the latter backs the spec'd
+  `orderId` filter) and one additive column
+  `orchestration_plan_item.input_values jsonb` (migration `0024`, nullable,
+  no DEFAULT — no back-fill). No foreign keys on the audit table.
+  Vocabularies: `entityType` ∈ `plan | planItem`, `action` ∈ the 12-value set
+  `stateChange | retry | skip | compensate | cancel | jeopardyRaised |
+  jeopardyCleared | revisionUntouched | revisionAdded | revisionAmended |
+  revisionCancelled | revisionRejected` (the `cancel` value audits the
+  delivered fourth fallout action), `actorType` ∈ `human | system | agent`.
+  `entity_id` is the resource uuid the APIs expose (plan = `processFlow` id,
+  item = `job` id); `order_id` mirrors `orchestration_plan_item.product_order_id`.
+- **`input_values` lifecycle:** the plan builder and the amendment
+  expand-and-add path write the item's build inputs with the **same lifecycle
+  as `input_fingerprint`** — including the amend leg's refresh
+  (`item_execution._run_amend`), so the next revision compares against the
+  amended inputs. The coordinator's revision transaction diffs the stored
+  values against the post-revision service-order-item characteristics to
+  compute the per-field old/new pairs for `revisionAmended`. Pre-existing
+  rows are NULL → old values read `{}` with `context {oldValuesRecorded:
+  false}`. The column is **never read-exposed by any API**.
+- **Write hooks** (`src/orchestration/audit.py` — one `audit.write()` call
+  inside each existing OCC-guarded transaction; no new durable steps, no
+  execution-shape change):
+
+  | Transaction | Entry |
+  |---|---|
+  | `coordinator.py` — `_plan_build_branch`, `_advance_plan` / `_advance_item_event`, `_cancellation_branch`, hold/unhold, roll-up plan-state changes | `stateChange` (plan + item; actor = component/`system` — no JWT on the event path; `order_id` populated). Event-redelivery dedup reuses the two delivered layers unchanged (`{consumer}#{eventId}` claim + the OCC state guard) — no third layer |
+  | `commands.apply_amendment` — the revision transaction (same one that increments the plan generation and stores the revision report) | one classification entry **per plan item**: `revisionUntouched` (no fabricated field changes), `revisionAdded`, `revisionAmended` (per-field old/new from `input_values`), `revisionCancelled` (removed pre-PONR items), `revisionRejected` (post-PONR, with the stable reason code the 409 report carries). HTTP amendment path records the **verified caller**; the event-driven `OrderRevisionReceived` path records the component as `system` with `context {amendmentTrigger: "event"}` |
+  | `commands.apply_fallout_action` | `retry` / `skip` / `compensate` / `cancel` — actor = the verified operator, `context {failureReason, falloutTaskId, comment}`; old/new item states are the **actual delivered states** (skip records `fallout → skipped`). `Idempotency-Key` replays return the original result without re-entering → one entry per accepted action |
+  | `sweeper.py` `_raise_jeopardy` / `_clear_jeopardy` | `jeopardyRaised` / `jeopardyCleared` per affected item — actor = component/`system` (no human named), `context` = the timer context and risk threshold (raise) or the recovery signal (clear) |
+  | `item_execution.py` durable-step transactions (complete-item, finalize-failed, fallout, skip, operator-window-expired, compensation finalize, 1-year rollover, rollover-resume, jeopardy clear, **wait-timeout raise-jeopardy** `_make_raise_jeopardy`) | item `stateChange` per transition; the wait-timeout raise-jeopardy step (fired when a step's `jeopardyAfter` wait expires before the item completes) writes `jeopardyRaised` — system actor, `context` = the expired wait (reason `wait-timeout`, step id, wait seconds), old/new jeopardy flag — riding the step's **existing** DSQL transaction (m-2087/m-2106). The retry-item leg is a documented non-mutating site (the coordinator's `apply_fallout_action` owns `fallout → running` and its entry) |
+
+- **Read surface:** `GET /auditRecord` (`listAuditRecord`, contract 1.1.0) —
+  `recorded_at` descending, filters `entityId` / `entityType` / `action` /
+  `actorId` / `actorType` / `createdFrom` / `createdTo` **+ `orderId`**
+  (served by the typed `(order_id, recorded_at)` index), TMF630 paging and
+  `fields=` selection (post-query projection). **Write methods are refused
+  router-side with a TMF-shaped 405** (`MethodNotAllowed`, TMF `Error` body).
+  Validation order: `fields=`/filter validation (400) → authorize (403/503) →
+  entity existence (404 — plan/job row, otherwise 404) → query (200).
+- **Authorization — inherited:** the delivered `viewOrchestrationData`
+  plan-read gate (fail closed — VP outage → 503, deny → 403, **zero entries
+  disclosed**). No new policy template, no new role.
+
 ## Configuration (environment variables, design › Configuration)
 
 Set by the `Galaxy-dev-Orchestration` stack; no SSM parameters, no secret
@@ -281,9 +338,10 @@ src/orchestration/
   config.py             env-var configuration (API base path, auth config)
   deps.py               injectable seams (DSQL provider, VP client, secrets,
                         publisher, hub/upstream/catalog clients, Lambda client)
-  router.py             path dispatch → per-route tmf_handlers (14 operations)
-  reads.py              the TMF701 read surface (plan graph, job, fallout, order status)
+  router.py             path dispatch → per-route tmf_handlers (15 operations)
+  reads.py              the TMF701 read surface (plan graph, job, fallout, order status, auditRecord)
   commands.py           command handlers (trigger, amendment, cancellation, hold, fallout actions)
+  audit.py              the audit-trail writer + actor helpers (add-entity-audit-trail)
   plan_builder.py       the shared idempotent plan-building module (D1)
   coordinator.py        the SQS ESM coordinator (envelope validation, TM-ORCH-04)
   item_execution.py     the plan-item durable execution (ADR-0020)
@@ -295,7 +353,7 @@ src/orchestration/
   upstream_client.py    service-ordering + product-ordering clients (reports)
   catalog_client.py     published-pattern resolution (cached, immutable)
   m2m.py                the dedicated M2M token provider
-migrations/             six orchestration_* tables + async indexes
+migrations/             six orchestration_* tables + the audit table + async indexes + the input_values column
 outbox/                 orchestration_outbox (derived from py-common OUTBOX_DDL)
 tests/                  unit tests; tests/workflows/ for the durable local runner
 ```
@@ -348,3 +406,12 @@ the control-callback legs (including invalid commands → no-op + audit) and the
 rollover guard. The integration suite (task 8.4, deploy-gated) seeds catalog
 and order data through the delivered APIs and exercises one hub-completed
 durable wait against the deployed stack.
+
+## Links
+
+- Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orchestration.yaml) (1.1.0 — includes the read-only `auditRecord` collection), [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
+- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md)
+- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/add-entity-audit-trail/design.md)
+- ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail)
+- Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)
+- Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)

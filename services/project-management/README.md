@@ -33,7 +33,7 @@ and
 Designs: [`openspec/changes/add-project-management-core/design.md`](../../openspec/changes/add-project-management-core/design.md)
 and [`openspec/changes/add-project-reporting-and-appointments/design.md`](../../openspec/changes/add-project-reporting-and-appointments/design.md).
 
-## Resources — the 25-operation API surface
+## Resources — the 26-operation API surface
 
 Five resources plus the appointment and status-report resources under
 `/tmf-api/projectManagement/v5`, dispatched by the single Lambda entry point
@@ -76,6 +76,12 @@ The nine operations added by change #7 (`add-project-reporting-and-appointments`
 | `generateStatusReport` | `POST /statusReport` (closed payload `{customerProjectId}`) | **required** | `readProjectData` per item |
 | `getStatusReport` | `GET /statusReport/{id}` | n/a (read) | `readProjectData` per item |
 | `exportStatusReport` | `POST /statusReport/{id}/export` (effect-free re-export — re-renders the same stored snapshot) | n/a | `readProjectData` per item |
+
+The operation added by `add-entity-audit-trail`:
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `listAuditRecord` | `GET /auditRecord` (**Galaxy extension** — read-only audit trail of sites, tasks and RAID items; write methods → TMF-shaped 405) | n/a (read) | `readProjectData` (collection) + ICA-09 scoping — see [Entity audit trail](#entity-audit-trail-add-entity-audit-trail) |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -343,6 +349,47 @@ envelope before the row write (participant names are display strings, never
 secrets; no presigned URL or credential rides any payload). Publish failure is
 absorbed post-commit (recovered by the sweeper — not an API error).
 
+## Entity audit trail (add-entity-audit-trail)
+
+Sites, tasks and RAID items carry the same immutable audit trail as the
+order-side entities — append-only, written **in the same DSQL transaction** as
+the state change, PII-redacted and secret-guarded by the shared
+`galaxy_common.audit` library (see `packages/py-common/README.md` › audit).
+
+- **Table:** `project_audit_record` (migrations `0090_project_audit_record.sql`
+  + `0091_idx_project_audit_record_entity.sql`; `CREATE INDEX ASYNC
+  (entity_type, entity_id, recorded_at)`). No foreign keys. Vocabularies:
+  `entityType` ∈ `projectSite | projectTask | raItem`, `action` ∈
+  `create | update | stateChange`, `actorType` ∈ `human | system | agent`.
+  `entity_id` is the entity's resource uuid (PM entities have no business
+  keys); the `order_id` column exists but is **always NULL** (PM entities are
+  not order-keyed — milestone order refs live in `context`).
+- **Write hooks** (`src/project_management/audit.py` — one `audit.write()`
+  call inside each existing OCC-guarded transaction):
+
+  | Transaction | Entry |
+  |---|---|
+  | `consumer.py` projection transactions | site `create` / `update` (attribute changes; actor = component/`system` on the event path — the site-writer seam attributes the submitting system once change #9's enrichment writes land); milestone due-date changes → one `update` entry **per site the milestone's order is delivered to** (join milestone → `project_order` → `project_order_site` → site; showcase single-site orders → exactly one entry), `context {milestoneId, orderId, field: "dueDate", oldValue, newValue}` |
+  | `writes.py` task/RAID command transactions | `create` (creation), `update` (patch incl. owner assignment — old value empty, new = assignee id; due-date change), `stateChange` (status transition, completion, closure, recall) — actor = the delivered `_actor()` (fail closed, never `"anonymous"`); `Idempotency-Key` replays are answered from the idempotency store without re-entering → no second entry |
+
+- **Read surface:** `GET /tmf-api/projectManagement/v5/auditRecord`
+  (`listAuditRecord`, contract 1.4.0) — `recorded_at` descending, filters
+  `entityId` / `entityType` / `action` / `actorId` / `actorType` /
+  `createdFrom` / `createdTo` (**no `orderId` filter** — PM entities are not
+  order-keyed), TMF630 paging and `fields=` selection. **Write methods are
+  refused router-side with a TMF-shaped 405** (`MethodNotAllowed`, TMF `Error`
+  body). Validation order: `fields=`/filter validation (400) → authorize
+  (403/503) → entity existence (404) → query (200).
+- **Authorization — inherited unchanged (ICA-09, ADR-0011):** a read with
+  `entityId` first makes the collection-level `readProjectData` decision (a
+  denied caller is refused **403 before any existence check** — probing an
+  unknown `entityId` is not an existence oracle, m-2107), then resolves
+  entity → parent project → `customer_external_id` and makes the per-item
+  decision: unassigned caller → **403 with no entries disclosed**, unknown
+  entity → 404. A collection read without `entityId` is **row-filtered to the
+  assigned projects** (the delivered `_collection_row_filter` pattern —
+  listing cannot leak other customers' entities either).
+
 ## Forward seams (delivered, inert until their producers/consumers land)
 
 - **Jeopardy producer — orchestration (skeleton #6, `add-orchestration`):**
@@ -402,6 +449,11 @@ plain `REFERENCES` FKs without CASCADE):
 No new platform tables: command idempotency (sync **and** async) uses the
 shared `galaxy-idempotency` table; consumer dedupe uses the platform
 event-dedupe table.
+
+`add-entity-audit-trail` adds one table (migrations `0090`–`0091`, inside the
+block allocated on the board, m-1647): **`project_audit_record`** — the
+append-only audit trail (shape and hooks: see
+[Entity audit trail](#entity-audit-trail-add-entity-audit-trail) above).
 
 ## Configuration (design › §8)
 
@@ -466,14 +518,16 @@ GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management
 ```
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3o, §5).
-Demo notes: `docs/demo/add-project-management-core.md` and
-`docs/demo/add-project-reporting-and-appointments.md`.
+Demo notes: `docs/demo/add-project-management-core.md`,
+`docs/demo/add-project-reporting-and-appointments.md` and
+`docs/demo/add-entity-audit-trail.md`.
 
 ## Links
 
 - Spec delta (#6 core): [`specs/project-management`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
 - Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md)
+- Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/add-entity-audit-trail/specs/project-management/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)
