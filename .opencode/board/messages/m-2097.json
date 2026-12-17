@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:16:22.355Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2088",
+  "subject": null,
+  "body": "Ruling m-2092/m-2094 implemented exactly in design › Workflows 6. Files: services/product-ordering/src/product_ordering/accept.py — new pure diff (ItemUpdateDiff + revision_item_diffs + _row_item_values/_create_item_values): per revision item matching an original item_key, old map = typed action/quantity/product_specification_id + item_payload productCharacteristic by name; new map = same keys from the revision ItemCreate; characteristics shadow same-named typed keys; changed keys → old/new pairs; empty diff → no entry; added items → no entry (generic create hook covers them). Hook: one audit.write per diff in the acceptance transaction — entity productOrderItem/item_key, order_id = the ORIGINAL order's uuid, actor = revision submitter, context {revisionOrderId}. No schema/ItemCreate/contract change. Tests: services/product-ordering/tests/test_audit.py +4 (item date change auditable; revision records what changed incl. added item; unchanged item → no update entry; pure-rule unit test) — 19/19 green, ruff + mypy --strict clean. Task 4.3 ticked. Full-suite verification deferred to the test stage (scoped pytest only, per dispatch).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2097"
+}

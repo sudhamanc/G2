@@ -73,9 +73,11 @@ from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
     "AcceptResult",
+    "ItemUpdateDiff",
     "accept_async",
     "create_handler",
     "create_product_order",
+    "revision_item_diffs",
 ]
 
 #: The item-relationship type enum (contract › ProductOrderItemRelationshipType).
@@ -203,6 +205,94 @@ class ProductOrderCreate(BaseModel):
     billingAccount: dict[str, Any] | None = None
     orderRelationship: list[OrderRelationshipCreate] | None = None
     agreementReference: AgreementReferenceCreate | None = None
+
+
+# --------------------------------------------------------------------------
+# Per-item revision diff (add-entity-audit-trail — design › Workflows 6,
+# m-2088 ruling: implement exactly)
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ItemUpdateDiff:
+    """One modified item of a revision: the **changed keys only** and their
+    old/new values. An empty diff produces no :class:`ItemUpdateDiff` at all —
+    no fabricated changes (the D6 ``revisionUntouched`` philosophy)."""
+
+    item_key: str
+    old_values: dict[str, Any]
+    new_values: dict[str, Any]
+
+
+def _row_item_values(item: dict[str, Any]) -> dict[str, Any]:
+    """The **old** map of a stored item row (m-2088): the typed
+    ``action`` / ``quantity`` / ``product_specification_id`` + each
+    ``productCharacteristic`` of ``item_payload``, keyed by characteristic
+    name. A characteristic whose name equals a typed field name shadows that
+    typed key (deterministic; showcase data does not collide)."""
+    values: dict[str, Any] = {
+        "action": item["action"],
+        "quantity": item["quantity"],
+        "product_specification_id": item["product_specification_id"],
+    }
+    payload = item.get("item_payload")
+    product = payload.get("product") if isinstance(payload, dict) else None
+    if isinstance(product, dict):
+        for characteristic in product.get("productCharacteristic") or []:
+            if isinstance(characteristic, dict) and isinstance(
+                characteristic.get("name"), str
+            ):
+                values[characteristic["name"]] = characteristic.get("value")
+    return values
+
+
+def _create_item_values(item: ItemCreate) -> dict[str, Any]:
+    """The **new** map of a revision ``ItemCreate`` — the same keys as
+    :func:`_row_item_values` (m-2088), including the same shadowing rule."""
+    values: dict[str, Any] = {
+        "action": item.action,
+        "quantity": item.quantity,
+        "product_specification_id": item.product.productSpecification.id,
+    }
+    for characteristic in item.product.productCharacteristic or []:
+        values[characteristic.name] = characteristic.value
+    return values
+
+
+def revision_item_diffs(
+    original_items: list[dict[str, Any]], revision_items: list[ItemCreate]
+) -> list[ItemUpdateDiff]:
+    """The per-item ``update`` diffs of one revision (design › Workflows 6,
+    m-2088 ruling — pinned, implement exactly).
+
+    For each revision item whose ``id`` matches an original-order ``item_key``
+    (the original rows are loaded in the same transaction): old map =
+    :func:`_row_item_values`, new map = :func:`_create_item_values`; every
+    changed key yields one old/new pair. An **empty diff yields no diff** (no
+    fabricated changes). Items whose key matches no original item are
+    **added** items — no diff here: the generic acceptance hook's per-item
+    ``create`` already records them (entity = ``item_key``, ``order_id`` =
+    the revision order's uuid)."""
+    originals = {str(item["item_key"]): item for item in original_items}
+    diffs: list[ItemUpdateDiff] = []
+    for item in revision_items:
+        original = originals.get(item.id)
+        if original is None:
+            continue  # an added item — the generic create hook covers it
+        old = _row_item_values(original)
+        new = _create_item_values(item)
+        changed_keys = [
+            key for key in old.keys() | new.keys() if old.get(key) != new.get(key)
+        ]
+        if changed_keys:
+            diffs.append(
+                ItemUpdateDiff(
+                    item_key=item.id,
+                    old_values={key: old.get(key) for key in changed_keys},
+                    new_values={key: new.get(key) for key in changed_keys},
+                )
+            )
+    return diffs
 
 
 # --------------------------------------------------------------------------
@@ -733,6 +823,30 @@ def _accept_core(
                 order_id=original_order_id,
                 context={"revisionOrderId": order_id, "changes": change_list},
             )
+            # add-entity-audit-trail (design › Workflows 6, m-2088 ruling):
+            # the per-item ``update`` entries for MODIFIED items — the diff is
+            # computed here, in this same transaction, from the original item
+            # rows loaded above. An empty diff yields NO entry (no fabricated
+            # changes) and added items ride the generic per-item ``create``
+            # above. Entity = the ``item_key``, ``order_id`` = the ORIGINAL
+            # order's uuid, actor = the revision's submitter, context
+            # ``{revisionOrderId}``.
+            if original is not None:
+                for diff in revision_item_diffs(
+                    original["items"], body.productOrderItem
+                ):
+                    audit.write(
+                        conn,
+                        entity_type="productOrderItem",
+                        entity_id=diff.item_key,
+                        action="update",
+                        actor=actor,
+                        correlation_id=correlation_id,
+                        order_id=original_order_id,
+                        old_values=diff.old_values,
+                        new_values=diff.new_values,
+                        context={"revisionOrderId": order_id},
+                    )
         # The create event — same transaction (exactly one per acceptance).
         # The agreement reference, the intake path and the validation results
         # ride the ProductOrder resource that is the event payload (D6).

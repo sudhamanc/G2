@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:16:25.934Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 4.3 complete — per-item revision update entry implemented per ruling m-2088; group 4 (and the change's build) complete",
+  "body": "add-entity-audit-trail build: the last group-4 item (4.3's per-item revision update entry) is implemented exactly per the m-2088 ruling (m-2092/m-2094): accept.py gains the pure diff (ItemUpdateDiff + revision_item_diffs — typed action/quantity/product_specification_id + item_payload characteristics by name, shadowing rule, empty diff → no entry, added items ride the generic create) and one audit.write per diff inside the acceptance transaction (entity item_key, order_id = ORIGINAL order uuid, actor = revision submitter, context {revisionOrderId}). No schema/ItemCreate/contract change. Tests: test_audit.py 19/19 (4 new); test_accept.py 51/51 regression; ruff + mypy --strict clean. Task 4.3 ticked in tasks.md. Full-suite verification deferred to the test stage (scoped pytest only per dispatch guard). m-2088 answered + closed in-thread.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2098"
+}

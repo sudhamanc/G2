@@ -7,7 +7,10 @@ Covers the task verify scenarios + the spec scenarios:
   configured intake system), the replay no-duplicate leg, and the intake
   ``reject`` entry (reason + validating actor; 503 produces none).
 * **4.3** — the order-level ``update`` entry (changed-field old/new), the
-  cancellation ``stateChange`` entries, and PII redaction (both sides
+  per-item revision ``update`` entry (m-2088 ruling: the date rides the
+  ``requestedCompletionDate`` ``productCharacteristic``; empty diff → no
+  entry; added items ride the generic ``create``), the cancellation
+  ``stateChange`` entries, and PII redaction (both sides
   ``[redacted]`` via the shared 3.1 library).
 * **4.4** — the read surface: filters, paging, newest-first, the
   ``viewProductOrderData`` authorization gate (403, zero entries), the entity
@@ -340,6 +343,308 @@ def test_cancellation_is_fully_traceable(
     assert row["new_values"] == {"state": "cancelled"}
     assert row["context"]["cancellationReason"] == "customer-requested"
     assert row["actor_id"] == ORDER_OPERATIONS.subject
+
+
+# -- 4.3 (cont.) — the per-item revision update entry (m-2088 ruling) ------
+
+
+def _seed_order_with_item(
+    dsql: Any,
+    *,
+    order_id: str = "a1b2c3d4-0000-4000-8000-000000000001",
+    external_id: str = "po-1001",
+    item_key: str = "item-1",
+    action: str = "add",
+    quantity: int | None = 2,
+    completion_date: str = "2027-03-01T00:00:00Z",
+) -> str:
+    """Seed a stored order (acknowledged) with one item whose ``item_payload``
+    carries the ``requestedCompletionDate`` ``productCharacteristic`` — the
+    m-2088 ruling's home for the item's requested completion date (no schema
+    change)."""
+    _seed_order(dsql, external_id=external_id)
+    dsql.seed(
+        "product_order_item",
+        [
+            {
+                "id": f"item-uuid-{item_key}",
+                "order_id": order_id,
+                "item_key": item_key,
+                "action": action,
+                "quantity": quantity,
+                "product_specification_id": ACTIVE_VERSION_ID,
+                "product_specification_version": "1",
+                "item_payload": {
+                    "@type": "ProductOrderItem",
+                    "id": item_key,
+                    "action": action,
+                    "product": {
+                        "@type": "Product",
+                        "productSpecification": {
+                            "id": ACTIVE_VERSION_ID,
+                            "version": "1",
+                        },
+                        "productCharacteristic": [
+                            {
+                                "name": "bandwidthMbps",
+                                "valueType": "integer",
+                                "value": 100,
+                            },
+                            {
+                                "name": "requestedCompletionDate",
+                                "valueType": "string",
+                                "value": completion_date,
+                            },
+                        ],
+                    },
+                },
+                "installed_base_entry_id": None,
+                "installed_base_inventory_type": None,
+                "installed_base_source_system": None,
+                "installed_base_read_at": None,
+                "created_at": "2027-01-01T00:00:00+00:00",
+            }
+        ],
+    )
+    return order_id
+
+
+def _revision_item(
+    *,
+    item_id: str = "item-1",
+    action: str = "add",
+    quantity: int | None = 2,
+    completion_date: str = "2027-03-15T00:00:00Z",
+) -> dict[str, Any]:
+    """A revision item staging the date as the ``requestedCompletionDate``
+    ``productCharacteristic`` (the design's pinned seed-data correspondence)."""
+    return {
+        "id": item_id,
+        "action": action,
+        "quantity": quantity,
+        "product": {
+            "@type": "Product",
+            "productSpecification": {
+                "id": ACTIVE_VERSION_ID,
+                "version": "1",
+                "@type": "ProductSpecificationRef",
+            },
+            "productCharacteristic": [
+                {"name": "bandwidthMbps", "valueType": "integer", "value": 100},
+                {
+                    "name": "requestedCompletionDate",
+                    "valueType": "string",
+                    "value": completion_date,
+                },
+            ],
+        },
+    }
+
+
+def _revision_body(
+    *, original_order_id: str, external_id: str, items: list[dict[str, Any]]
+) -> dict[str, Any]:
+    body = _create_body(external_id=external_id)
+    body["productOrderItem"] = items
+    body["orderRelationship"] = [
+        {"id": original_order_id, "relationshipType": "supplements"}
+    ]
+    return body
+
+
+def test_item_date_change_is_auditable(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """Spec scenario "An item date change is auditable" (design › Test design
+    hooks correspondence 1): item fields change only through revisions — the
+    revision stages the date as the ``requestedCompletionDate``
+    ``productCharacteristic`` (m-2088 ruling) and the item-level ``update``
+    entry carries the old/new dates as top-level keys, with ``order_id`` =
+    the ORIGINAL order's uuid and ``context {revisionOrderId}``."""
+    order_id = _seed_order_with_item(dsql)
+    result = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "rev-date-1"},
+            body=_revision_body(
+                original_order_id=order_id,
+                external_id="po-1001-rev1",
+                items=[_revision_item()],
+            ),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201
+    revision_order_id = _body(result)["id"]
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "update"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["entity_type"] == "productOrderItem"
+    assert row["entity_id"] == "item-1"
+    # The changed characteristic is a top-level old/new key (the contract's
+    # auditRecord example pins the shape).
+    assert row["old_values"] == {"requestedCompletionDate": "2027-03-01T00:00:00Z"}
+    assert row["new_values"] == {"requestedCompletionDate": "2027-03-15T00:00:00Z"}
+    assert row["order_id"] == order_id  # the ORIGINAL order's uuid
+    assert row["actor_id"] == ORDER_OPERATIONS.subject  # the revision's submitter
+    assert row["actor_type"] == "human"
+    assert set(row["context"]) == {"revisionOrderId"}
+    assert row["context"]["revisionOrderId"] == revision_order_id
+    # The ``revise`` entry on the original order accompanies it.
+    revise_rows = [r for r in _audit_rows(dsql) if r["action"] == "revise"]
+    assert len(revise_rows) == 1
+    assert revise_rows[0]["entity_id"] == "po-1001"
+
+
+def test_revision_records_what_changed(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """Spec scenario "A revision records what changed": the ``revise`` entry
+    on the original order + the per-item changes — the modified item gets an
+    ``update`` entry (old/new), the added item is covered by the generic
+    per-item ``create`` (no extra revision-branch entry), and an unchanged
+    item gets no ``update`` entry."""
+    order_id = _seed_order_with_item(dsql)
+    result = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "rev-changed-1"},
+            body=_revision_body(
+                original_order_id=order_id,
+                external_id="po-1001-rev2",
+                items=[
+                    # modified: quantity 2 → 3 (the date stays — only the
+                    # quantity key changes)
+                    _revision_item(quantity=3, completion_date="2027-03-01T00:00:00Z"),
+                    _revision_item(item_id="item-2", quantity=1),  # added
+                ],
+            ),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201
+    revision_order_id = _body(result)["id"]
+    rows = _audit_rows(dsql)
+    revise = [r for r in rows if r["action"] == "revise"]
+    assert len(revise) == 1
+    assert revise[0]["entity_id"] == "po-1001"
+    assert revise[0]["context"]["changes"] == [
+        {"itemKey": "item-1", "action": "add"},
+        {"itemKey": "item-2", "action": "add"},
+    ]
+    updates = [r for r in rows if r["action"] == "update"]
+    assert len(updates) == 1  # only the modified item
+    assert updates[0]["entity_id"] == "item-1"
+    assert updates[0]["old_values"] == {"quantity": 2}
+    assert updates[0]["new_values"] == {"quantity": 3}
+    assert updates[0]["order_id"] == order_id
+    # The added item: the generic acceptance hook's per-item ``create``
+    # records it (order_id = the revision order's uuid) — no extra entry.
+    added = [
+        r
+        for r in rows
+        if r["action"] == "create"
+        and r["entity_type"] == "productOrderItem"
+        and r["entity_id"] == "item-2"
+    ]
+    assert len(added) == 1
+    assert added[0]["order_id"] == revision_order_id
+
+
+def test_unchanged_revision_item_produces_no_update_entry(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """The empty-diff rule (m-2088): a revision that resubmits an item
+    unchanged yields NO ``update`` entry — no fabricated changes (the D6
+    ``revisionUntouched`` philosophy). The ``revise`` entry and the generic
+    per-item ``create`` still exist."""
+    order_id = _seed_order_with_item(dsql)
+    result = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "rev-empty-1"},
+            body=_revision_body(
+                original_order_id=order_id,
+                external_id="po-1001-rev3",
+                items=[_revision_item(completion_date="2027-03-01T00:00:00Z")],
+            ),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201
+    assert [r for r in _audit_rows(dsql) if r["action"] == "update"] == []
+    assert len([r for r in _audit_rows(dsql) if r["action"] == "revise"]) == 1
+
+
+def test_revision_item_diffs_pure_rules() -> None:
+    """The diff algorithm's pinned rules (m-2088), unit-level: a
+    characteristic whose name equals a typed field name shadows that typed
+    key; an empty diff yields no diff; an added item (no matching original
+    ``item_key``) yields no diff."""
+    original_items = [
+        {
+            "item_key": "item-1",
+            "action": "add",
+            "quantity": 2,
+            "product_specification_id": "spec-1",
+            "item_payload": {
+                "product": {
+                    "productCharacteristic": [
+                        {"name": "requestedCompletionDate", "value": "2027-03-01"}
+                    ]
+                }
+            },
+        }
+    ]
+    # Identical resubmission → no diff (empty-diff rule).
+    identical = accept.ItemCreate.model_validate(
+        {
+            "id": "item-1",
+            "action": "add",
+            "quantity": 2,
+            "product": {
+                "@type": "Product",
+                "productSpecification": {"id": "spec-1", "version": "1"},
+                "productCharacteristic": [
+                    {"name": "requestedCompletionDate", "value": "2027-03-01"}
+                ],
+            },
+        }
+    )
+    assert accept.revision_item_diffs(original_items, [identical]) == []
+    # A characteristic named like a typed field shadows the typed key:
+    # ``quantity`` characteristic 5 vs the row's typed quantity 2 (the date
+    # characteristic is carried unchanged so the diff is quantity-only).
+    shadowing = accept.ItemCreate.model_validate(
+        {
+            "id": "item-1",
+            "action": "add",
+            "quantity": None,
+            "product": {
+                "@type": "Product",
+                "productSpecification": {"id": "spec-1", "version": "1"},
+                "productCharacteristic": [
+                    {"name": "quantity", "value": 5},
+                    {"name": "requestedCompletionDate", "value": "2027-03-01"},
+                ],
+            },
+        }
+    )
+    diffs = accept.revision_item_diffs(original_items, [shadowing])
+    assert len(diffs) == 1
+    assert diffs[0].item_key == "item-1"
+    assert diffs[0].old_values == {"quantity": 2}
+    assert diffs[0].new_values == {"quantity": 5}
+    # An added item (unknown key) → no diff here.
+    assert (
+        accept.revision_item_diffs(
+            original_items, [shadowing.model_copy(update={"id": "item-9"})]
+        )
+        == []
+    )
 
 
 # ==========================================================================

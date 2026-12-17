@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:13:20.921Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: finish task 4.3 (backend-developer)",
+  "body": "Design ruling m-2088 landed (requestedCompletionDate productCharacteristic). Implement the per-item revision update entry per design › Workflows 6. Last group-4 item — completes the entity-audit-trail build gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2096"
+}

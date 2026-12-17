@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-17T15:16:28.473Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 4.3 per-item revision update entry (completes the entity-audit-trail build)",
+  "body": "Files changed: services/product-ordering/src/product_ordering/accept.py (ItemUpdateDiff + revision_item_diffs + _row_item_values/_create_item_values; hook in the revision branch of work()), services/product-ordering/tests/test_audit.py (+4 tests), openspec/changes/add-entity-audit-trail/tasks.md (4.3 ticked). Risky spots to check: (1) the diff's key-union comparison uses old.get/new.get — a characteristic present on one side only reads as old→None / None→new (verify that matches the ruling's intent for removed characteristics); (2) the shadowing rule (a characteristic named like a typed field wins) — pure-rule unit test covers it; (3) empty diff → no entry and added items → no revision-branch entry (the generic create hook covers them with order_id = the REVISION order's uuid — the update entry's order_id is the ORIGINAL order's uuid; both are pinned by tests); (4) redaction rides the shared 3.1 library unchanged (a contactEmail characteristic would redact both sides — no new redaction code). Scoped pytest only was run per the dispatch guard (test_audit.py 19/19, test_accept.py 51/51) — please run the full product-ordering suite + the 8.x levels in the test stage; the traceability matrix (8.1) should map 'An item date change is auditable' and 'A revision records what changed' to the new tests.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2099"
+}
