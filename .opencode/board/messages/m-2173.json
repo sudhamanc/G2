@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-17T16:43:55.818Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "7.1 delivered: viewProductOrderData action + role permit (Identity) + GALAXY_ASYNC_INTAKE_SYSTEM_ID consumer env (ProductOrdering) — jest 605/605, synth nag-clean",
+  "body": "Task 7.1 delivered (add-entity-audit-trail build stage, devops-engineer — CDK-only, NO deploy; deploys are stage 10.1 per the human's per-change gate).\n\nDELIVERED (additive only — 0 lines removed from any lib file; migration-CR content-hash triggers untouched):\n(a) infra/lib/identity-stack.ts — Cedar action `viewProductOrderData` registered (reference-only schema, appliesTo User+Client, resource type `ProductOrderAudit` + the matching `ProductOrderAudit` entityType — the delivered viewOrchestrationData TM-SC-5 pattern; resource type matches the backend's orders.py `_AUDIT_VIEW_RESOURCE`) + ONE role-keyed permit `productOrderAuditReadAccess` (orderOperations + integrationEngineer users, ICA-08 `principal is User` guard; admin rides the delivered adminFullAccess blanket). NO M2M grant (schema registers Client for forward compatibility; no permit covers it — implicit deny, fail closed). Order retrieval stays auth-only — no existing permit touched.\n(b) infra/lib/product-ordering-stack.ts — `GALAXY_ASYNC_INTAKE_SYSTEM_ID = 'cpq-sim'` (the CPQ simulator's registered system identity, demo value) on the CONSUMER function ONLY (constant `ASYNC_INTAKE_SYSTEM_ID`; the sync path resolves the actor from the verified caller; handler fallback when unset is the component id — never anonymous).\n\nEVIDENCE:\n- infra jest suite: 605/605 green (32 suites), incl. 6 new tests — action registration (User+Client/ProductOrderAudit + entityType), permit shape (orderOperations + integrationEngineer, no customerProjectManager), the no-M2M-grant leg (exactly ONE policy mentions the action, it is the role-keyed User permit, no `principal is Client`), additive-only (no Identity policy mentions manageProductOrder), env constant on the consumer + ABSENT on the API function. The delivered count guard updated 9→10 policies / 7→8 role-keyed / 7→8 action statements (snapshot guard, intentional).\n- `cdk synth` nag-clean (AwsSolutionsChecks, exit 0); infra typecheck + eslint green.\n- `npm run infra:check` is RED on the repo lint stage ONLY because of a PRE-EXISTING failure outside my scope: packages/py-common/README.md fails `ruff format --check` (committed in c81ac9c2, docs stage; `git diff HEAD -- packages/py-common/` is empty — not caused by this task). Raised as m-2172 (owner tech-writer). The infra-scoped gates above were run independently and are green.\n\nTASKS.MD: 7.1 ticked. NOT committed (factory commits after the gate, per the dispatch).\n",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/lib/product-ordering-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/test/product-ordering-stack.test.ts"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2173"
+}

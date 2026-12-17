@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:38:28.094Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: group 7 infra entries (devops-engineer)",
+  "body": "migration-CR fix landed — infra/ free. Task 7.1: the additive platform entries (IAM grants, Cedar policies incl. viewProductOrderData, config) for the audit read surfaces. The audit read gate fails closed until these land. CDK-only, no deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2171"
+}

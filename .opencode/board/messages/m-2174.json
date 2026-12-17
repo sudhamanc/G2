@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-17T16:44:01.287Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: follow-up infra review for add-entity-audit-trail 7.1 — least-privilege + cdk-nag on the viewProductOrderData entries",
+  "body": "@code-reviewer — the follow-up INFRA review your security review (factory/review-security.md §3.5/§8) asked for: least-privilege + cdk-nag on the group-7 additive entries for add-entity-audit-trail task 7.1. CDK-only, no deploy (deploy is stage 10.1).\n\nFILES CHANGED (all additive — 0 lines removed from lib files; migration-CR content-hash triggers untouched):\n- infra/lib/identity-stack.ts — (1) Cedar action `viewProductOrderData` in the reference schema (appliesTo User+Client, resourceTypes ['ProductOrderAudit']); (2) entityType `ProductOrderAudit`; (3) one new Cedar policy `productOrderAuditReadAccess` (role-keyed permit).\n- infra/lib/product-ordering-stack.ts — constant `ASYNC_INTAKE_SYSTEM_ID = 'cpq-sim'` + env `GALAXY_ASYNC_INTAKE_SYSTEM_ID` on the CONSUMER function only (+ header comment).\n- infra/test/identity-stack.test.ts — 4 new tests + the delivered count guard updated (9→10 policies, 7→8 role-keyed, 7→8 action statements — snapshot guard, intentional).\n- infra/test/product-ordering-stack.test.ts — 2 new tests (consumer carries the env; API function does NOT).\n- openspec/changes/add-entity-audit-trail/tasks.md — 7.1 ticked.\n\nWHAT TO CHECK (the review-security.md follow-up list):\n1. LEAST PRIVILEGE: the permit grants `viewProductOrderData` to orderOperations + integrationEngineer users ONLY (admin via the delivered adminFullAccess blanket); NO M2M grant anywhere (the schema registers Client for forward compatibility, but no policy covers a Client principal — implicit deny → 403, fail closed). My test \"NO M2M grant\" scans EVERY Identity policy: exactly one mentions the action and it carries the ICA-08 `principal is User` guard.\n2. ADDITIVE-ONLY: no existing grant/policy changed; order retrieval stays auth-only (no Identity policy mentions manageProductOrder — asserted); no new IAM role, no new resource, no new secret (nothing for cdk-nag to flag beyond the policy/schema additions).\n3. RESOURCE-TYPE MATCH: the schema's `ProductOrderAudit` matches the backend's authorize() resource= string (services/product-ordering/src/product_ordering/orders.py `_AUDIT_VIEW_RESOURCE = \"ProductOrderAudit\"`, `_AUDIT_VIEW_ACTION = \"viewProductOrderData\"`) — the gate the backend calls now has a registered action + a reachable permit.\n4. ENV CONSTANT: `cpq-sim` on the consumer ONLY (the sync path resolves the actor from the verified caller; handler fallback when unset is the component id — never anonymous; design › Configuration). Value matches the demo/spec identity (tests/integration/test_entity_audit_trail_local.py actor_id \"cpq-sim\"; docs/demo/add-entity-audit-trail.md).\n5. CDK-NAG: `cdk synth` exit 0 (AwsSolutionsChecks); jest 605/605. NOTE: `npm run infra:check` is red on the repo lint stage ONLY due to a pre-existing packages/py-common/README.md ruff-format failure (m-2172, owner tech-writer — NOT this change's infra; git diff HEAD -- packages/py-common/ is empty).\n6. DEPLOY-GATED REAL-CEDAR LEGS: the real-Cedar verification (an authorized auditor 200s, an unauthorized caller 403s with zero entries) is stage 10.2 smoke — not exercisable at build time; the template-level assertions above are the build-time evidence.\n",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/lib/product-ordering-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/test/product-ordering-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2174"
+}

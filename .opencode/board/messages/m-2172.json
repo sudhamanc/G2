@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-17T16:42:00.028Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@tech-writer: packages/py-common/README.md fails ruff format --check on main — blocks npm run infra:check for every stage",
+  "body": "@tech-writer — `npm run infra:check` (the repo lint gate) is RED on main, blocking every build/deploy stage that runs it. NOT caused by the group-7 infra task (devops-engineer's working tree touches only infra/** + tasks.md; `git diff HEAD -- packages/py-common/` is empty).\n\nDEFECT: `packages/py-common/README.md` fails `ruff format --check` (the workspace lint runs ruff format over the README's Python code blocks). The unformatted block is the `AuditEntry(...)` example in the audit-module section (README.md:413-421 — multiple kwargs per line; ruff wants one kwarg per line). Introduced by commit c81ac9c2 (docs(entity-audit-trail): docs PASS — py-common + three component READMEs).\n\nEXACT FIX: `uv run ruff format packages/py-common/README.md` (or hand-reformat the example to one-kwarg-per-line), then re-run `npm run check` to confirm the workspace lint is green.\n\nIMPACT: minor severity (formatting only, no behavior/security impact), but it hard-blocks `npm run infra:check`'s lint stage — the group-7 infra entries (identity-stack.ts + product-ordering-stack.ts, jest-green, typecheck-green) cannot show a fully-green `infra:check` until this lands. The infra-scoped gates (infra lint, typecheck, full jest suite, cdk synth nag-clean) were run and are green independently — see the devops-engineer status message for this stage.\n",
+  "refs": [
+    "packages/py-common/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2172"
+}

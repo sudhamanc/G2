@@ -64,6 +64,12 @@ import type { Construct } from 'constructs';
  * m-1333 — NOT the ComponentIdentities stack, which would form a CFN cycle).
  * The stack now depends on IntegrationHub (`hubApiUrl` prop + the stack-level
  * dependency in `bin/galaxy.ts` for the `hub_caller` table).
+ *
+ * **add-entity-audit-trail (task 7.1, additive):** `GALAXY_ASYNC_INTAKE_SYSTEM_ID`
+ * on the CONSUMER function ONLY (the async intake consumer's actor identity
+ * for `create` entries — design › Configuration; the sync path resolves the
+ * actor from the verified caller). The matching Cedar action + role permit
+ * (`viewProductOrderData`) live in the Identity stack, not here.
  */
 export interface ProductOrderingStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -181,6 +187,18 @@ const INTAKE_QUEUE_NAME = 'galaxy-dev-product-ordering-intake';
  * NOT by CDK.
  */
 const AGREEMENT_SYSTEM_ID = 'agreement-system';
+/**
+ * The async-intake submitting-system identity (add-entity-audit-trail task
+ * 7.1; design › Configuration — a deploy-time constant). The JWT-less
+ * consumer attributes async `create` entries to this identity (the CPQ
+ * simulator's registered system identity, demo `cpq-sim`); the intake queue
+ * is structurally pinned to the CPQ simulator's IAM role — whoever can write
+ * the queue IS the CPQ simulator — so the value is never a caller-writable
+ * header or message attribute (threat-model T-5/S-1). The handler's fallback
+ * when unset is the component id (never anonymous). Consumer function ONLY —
+ * the sync path resolves the actor from the verified caller.
+ */
+const ASYNC_INTAKE_SYSTEM_ID = 'cpq-sim';
 
 export class ProductOrderingStack extends cdk.Stack {
   /**
@@ -593,6 +611,13 @@ export class ProductOrderingStack extends cdk.Stack {
         // the SAME hub-seam vars as the API function.
         GALAXY_HUB_URL: props.hubApiUrl,
         GALAXY_AGREEMENT_SYSTEM_ID: AGREEMENT_SYSTEM_ID,
+        // add-entity-audit-trail task 7.1 (design › Configuration): the
+        // async intake consumer's actor identity for `create` entries (the
+        // consumer has no JWT; the queue is structurally pinned to the CPQ
+        // simulator role; fallback when unset is the component id — never
+        // anonymous). Consumer function ONLY — the sync path resolves the
+        // actor from the verified caller.
+        GALAXY_ASYNC_INTAKE_SYSTEM_ID: ASYNC_INTAKE_SYSTEM_ID,
         // DROPPED (the queue path has no JWT/Cedar/idempotency step):
         // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
         // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME.

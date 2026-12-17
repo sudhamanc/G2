@@ -103,10 +103,10 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the nine Cedar policies are created', () => {
+  test('the ten Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(9);
+    expect(Object.keys(policies)).toHaveLength(10);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -120,7 +120,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
-    expect(roleKeyed.length).toBe(7);
+    expect(roleKeyed.length).toBe(8);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -133,7 +133,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
       expect(name).toBe(`name/${id}`);
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
-    expect(actionStatements.length).toBe(7);
+    expect(actionStatements.length).toBe(8);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
@@ -767,5 +767,84 @@ describe('IdentityStack — party-account schema + role seed (add-party-account 
       (f) => (f.Properties as { Handler?: string }).Handler ?? '',
     );
     expect(handlers).toContain('galaxy_order_operations_seed.handler.lambda_handler');
+  });
+});
+
+describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-trail 7.1)', () => {
+  /** All Cedar policy statements in the stack, keyed by VP policy name. */
+  function policyStatements(): Record<string, string> {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const out: Record<string, string> = {};
+    for (const policy of Object.values(policies)) {
+      const name = (policy.Properties as { Name?: string }).Name ?? '';
+      out[name] =
+        (policy.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+    }
+    return out;
+  }
+
+  test('registers GalaxyIdentity::Action viewProductOrderData (User + Client, ProductOrderAudit)', () => {
+    // design › Security and IAM (m-1555 item 1 / m-1662): the action gates
+    // ONLY the new GET /auditRecord history read. The schema registers BOTH
+    // principal kinds (the delivered TM-SC-5 pattern), but the ONLY permit is
+    // the role-keyed User one below — a Client principal gets implicit deny.
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const action = schema.GalaxyIdentity.actions.viewProductOrderData;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User', 'Client']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProductOrderAudit']);
+    // The resource type is a registered entity type (the reference schema is
+    // self-consistent; the backend passes resource="ProductOrderAudit").
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('ProductOrderAudit');
+  });
+
+  test('orderOperations + integrationEngineer are granted viewProductOrderData (admin rides the blanket)', () => {
+    const statement = policyStatements()['name/productOrderAuditReadAccess'];
+    expect(statement).toBeDefined();
+    expect(statement).toContain('GalaxyIdentity::Action::"viewProductOrderData"');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("orderOperations")');
+    expect(statement).toContain('principal.roles.contains("integrationEngineer")');
+    // customerProjectManager is DELIBERATELY ABSENT (the audit history is an
+    // internal read surface; PMs see customer-scoped data through the
+    // project-management projections, ICA-09).
+    expect(statement).not.toContain('customerProjectManager');
+  });
+
+  test('NO M2M grant: the only policy mentioning viewProductOrderData is the role-keyed User permit', () => {
+    // design › Security and IAM: M2M clients are NOT granted the action (no
+    // M2M audit-read consumer exists). Scanning EVERY policy in the stack:
+    // exactly one mentions the action, it is the role-keyed permit, and it
+    // carries the ICA-08 `principal is User` guard (a Client principal can
+    // never traverse it — implicit deny → 403, fail closed).
+    const statements = policyStatements();
+    const mentioning = Object.entries(statements).filter(([, s]) =>
+      s.includes('viewProductOrderData'),
+    );
+    expect(mentioning).toHaveLength(1);
+    const [name, statement] = mentioning[0];
+    expect(name).toBe('name/productOrderAuditReadAccess');
+    expect(statement).toContain('principal is User');
+    expect(statement).not.toContain('principal is Client');
+  });
+
+  test('order retrieval stays auth-only: no existing permit was touched (additive-only)', () => {
+    // The delivered manageProductOrder grant (the orderIntakeProductOrder
+    // policy in the ProductOrdering stack pins the CPQ client) is untouched:
+    // no Identity-stack policy mentions manageProductOrder, and the only
+    // NEW policy in this change is productOrderAuditReadAccess.
+    const statements = policyStatements();
+    for (const [, statement] of Object.entries(statements)) {
+      expect(statement).not.toContain('manageProductOrder');
+    }
+    expect(Object.keys(statements)).toContain('name/productOrderAuditReadAccess');
   });
 });

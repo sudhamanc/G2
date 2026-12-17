@@ -253,6 +253,23 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
   });
 
+  test('the consumer carries GALAXY_ASYNC_INTAKE_SYSTEM_ID = cpq-sim (add-entity-audit-trail 7.1)', () => {
+    // design › Configuration: the JWT-less consumer attributes async `create`
+    // entries to the CPQ simulator's registered system identity (a
+    // deploy-time constant — never a caller-writable header or message
+    // attribute; the handler's fallback when unset is the component id).
+    const env = envOfHandler('product_ordering.consumer.handler');
+    expect(env.GALAXY_ASYNC_INTAKE_SYSTEM_ID).toBe('cpq-sim');
+  });
+
+  test('the API function does NOT carry GALAXY_ASYNC_INTAKE_SYSTEM_ID (consumer only)', () => {
+    // The sync path resolves the actor from the verified caller (JWT) — the
+    // constant is the async consumer's ONLY (task 7.1: "env constant on the
+    // consumer function only").
+    const env = envOfHandler('product_ordering.router.handler');
+    expect(env.GALAXY_ASYNC_INTAKE_SYSTEM_ID).toBeUndefined();
+  });
+
   test('the API Lambda receives the documented configuration env vars', () => {
     const env = envOfHandler('product_ordering.router.handler');
     expect(env.GALAXY_DSQL_USER).toBe('admin');

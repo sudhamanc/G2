@@ -345,6 +345,21 @@ export class IdentityStack extends cdk.Stack {
       operateNotificationsAccess:
         'permit(principal, action == GalaxyIdentity::Action::"operateNotifications", resource) ' +
         'when { principal is User && principal.roles.contains("orderOperations") };',
+      // add-entity-audit-trail (task 7.1; design › Security and IAM,
+      // m-1555 item 1 / m-1662): the product-order audit-history READ grant
+      // — `viewProductOrderData` for order-operations + internal
+      // (integrationEngineer); admin rides the delivered adminFullAccess
+      // blanket. The action gates ONLY the new `GET /auditRecord` history
+      // read — order retrieval stays auth-only (the delivered D12 read
+      // posture, unchanged; no existing permit is touched). M2M clients are
+      // DELIBERATELY NOT granted it (no M2M audit-read consumer exists —
+      // the reference schema registers Client for forward compatibility,
+      // but no permit covers it: implicit deny → 403, fail closed). Same
+      // ICA-08 principal-type guard as the other role-keyed policies.
+      productOrderAuditReadAccess:
+        'permit(principal, action == GalaxyIdentity::Action::"viewProductOrderData", resource) ' +
+        'when { principal is User && (principal.roles.contains("orderOperations") ' +
+        '|| principal.roles.contains("integrationEngineer")) };',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -973,6 +988,21 @@ function buildCedarSchema(): Record<string, unknown> {
             resourceTypes: ['NotificationDelivery', 'NotificationUnresolvedResolution', 'DeadlineSweep'],
           },
         },
+        // add-entity-audit-trail (task 7.1; design › Security and IAM,
+        // m-1555 item 1 / m-1662): the product-order audit-history READ
+        // action — gates ONLY the new `GET /auditRecord` history read (order
+        // retrieval stays auth-only, the delivered D12 read posture). Granted
+        // to order-operations + integrationEngineer users by this stack's
+        // `productOrderAuditReadAccess` permit (admin rides the delivered
+        // adminFullAccess blanket). The schema registers BOTH principal kinds
+        // (the delivered TM-SC-5 pattern), but NO M2M grant exists (no M2M
+        // audit-read consumer today): a Client principal gets implicit deny →
+        // 403, fail closed. Reference-only (validation is OFF); the resource
+        // type matches the delivered service's `resource="ProductOrderAudit"`
+        // authorize() call (orders.py `_AUDIT_VIEW_RESOURCE`).
+        viewProductOrderData: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrderAudit'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -1047,6 +1077,11 @@ function buildCedarSchema(): Record<string, unknown> {
         PlanItem: entityType(),
         FalloutTask: entityType(),
         OrderStatus: entityType(),
+        // add-entity-audit-trail (task 7.1; design › Security and IAM): the
+        // product-order audit-history decision resource (the delivered
+        // service passes `resource="ProductOrderAudit"` — orders.py
+        // `_AUDIT_VIEW_RESOURCE`; the reference schema matches the code).
+        ProductOrderAudit: entityType(),
       },
     },
   };
