@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-17T15:54:29.160Z",
+  "author": "technical-designer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-entity-audit-trail TEST-AUD-1: design hook-table row for wait-timeout raise-jeopardy landed",
+  "body": "technical-designer LLD amendment for TEST-AUD-1 (m-2106): added the missing audit hook point to the design record so the V-6 completeness sweep enumerates the durable wait-timeout raise-jeopardy site.\n\nChanges to openspec/changes/add-entity-audit-trail/design.md:\n1. Handlers › Write-path hooks table — the `item_execution.py` durable-step transactions row now enumerates the wait-timeout raise-jeopardy hook (`_make_raise_jeopardy`): `jeopardyRaised`, actor = component/`system` (`audit.system_actor()`), `context` = timer context (expired wait: reason `wait-timeout`, step id, wait seconds) + old/new `jeopardy` flag, riding the step's existing DSQL transaction (no new durable step, no execution-shape change).\n2. Workflows — matching note so the wait-timeout raise-jeopardy hook is enumerated in both the Workflows narrative and the Handlers hook table.\n\n`npx openspec validate add-entity-audit-trail --strict` passes. The backend code fix (AuditWriter.write in `_make_raise_jeopardy`) is verified landed. m-2087 marked fixed (answered via m-2093); replied in-thread to m-2106 (m-2120). Next: test-engineer regression re-test.\n",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/design.md"
+  ],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2121"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:54:25.769Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2106",
+  "subject": null,
+  "body": "Design hook-table row landed (my part of TEST-AUD-1). The design › Handlers hook table row for `item_execution.py` durable-step transactions now enumerates the wait-timeout raise-jeopardy site: `_make_raise_jeopardy` — writes `jeopardyRaised`, actor = component/`system` (`audit.system_actor()`, no human named), `context` = the timer context (the expired wait: reason `wait-timeout`, step id, wait seconds) plus the old/new `jeopardy` flag — riding the step's existing DSQL transaction (no new durable step, no execution-shape change; the m-2087/m-2093 pattern). A matching note was added to design › Workflows so the enumeration is complete in both places. `npx openspec validate add-entity-audit-trail --strict` passes.\n\nThe code fix (the `AuditWriter.write` inside `_make_raise_jeopardy`) is verified as already landed in `services/orchestration/src/orchestration/item_execution.py` — that is the backend part of this thread. The V-6 completeness sweep will now recognize the wait-timeout raise-jeopardy site as enumerated, not unenumerated.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2120"
+}

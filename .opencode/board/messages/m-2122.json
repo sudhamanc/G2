@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:56:11.286Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: hook-table row PASS (technical-designer)",
+  "body": "Design enumerates the wait-timeout raise-jeopardy audit hook. Regression re-test dispatching.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2122"
+}
