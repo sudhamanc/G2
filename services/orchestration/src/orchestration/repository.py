@@ -34,6 +34,7 @@ __all__ = [
     "insert_item",
     "insert_plan",
     "insert_revision",
+    "list_audit_records",
     "list_fallout_tasks",
     "list_inflight_items",
     "list_items",
@@ -61,6 +62,7 @@ __all__ = [
     "update_item_execution",
     "update_item_external_refs",
     "update_item_input_fingerprint",
+    "update_item_input_values",
     "update_item_rollover",
     "update_item_state",
     "update_plan_state",
@@ -120,15 +122,15 @@ _ITEM_COLUMNS = (
     "started_execution_generation, started_attempt, execution_arn, "
     "execution_name, callback_id, external_refs, jeopardy, jeopardy_raised_at, "
     "due_date, resume_state, last_error, state_changed_at, created_at, "
-    "updated_at"
+    "updated_at, input_values"
 )
 _INSERT_ITEM = (
     "INSERT INTO orchestration_plan_item "
     "(id, plan_id, service_order_id, product_order_id, service_order_item_id, "
     "pattern_id, pattern_version, step_id, step_name, site_id, "
-    "input_fingerprint, depends_on, "
+    "input_fingerprint, input_values, depends_on, "
     "ponr, due_date) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_ITEM_BY_ID = (
     f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item WHERE id = %s"
@@ -352,6 +354,47 @@ _FALLOUT_LIST_CONDITIONS: dict[str, str] = {
 _FALLOUT_LIST_CONDITION_ORDER: tuple[str, ...] = ("product_order_id", "state")
 _FALLOUT_LIST_ORDER_BY = " ORDER BY created_at DESC"
 
+# --------------------------------------------------------------------------
+# Audit-history queries (add-entity-audit-trail — the read surface)
+# --------------------------------------------------------------------------
+# Fixed condition literals per filter (the values are always parameters —
+# TM-ORCH-09); ``fields=`` is **not** applied here — it is a post-query
+# projection in the read handler and never reaches the SQL text. The
+# ``(entity_type, entity_id, recorded_at)`` ASYNC index serves the entity +
+# time-window query; ``action``/``actor_id``/``actor_type`` are predicates
+# over that scan (fine at showcase volumes); the ``(order_id, recorded_at)``
+# index backs the ``orderId`` filter.
+
+_AUDIT_COLUMNS = (
+    "id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
+    "correlation_id, old_values, new_values, context, recorded_at"
+)
+_COUNT_AUDIT = "SELECT COUNT(*) FROM orchestration_audit_record"
+_SELECT_AUDIT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM orchestration_audit_record"
+_AUDIT_LIST_CONDITIONS: dict[str, str] = {
+    "entity_id": "entity_id = %s",
+    "entity_type": "entity_type = %s",
+    "action": "action = %s",
+    "actor_id": "actor_id = %s",
+    "actor_type": "actor_type = %s",
+    "order_id": "order_id = %s",
+    "recorded_at_from": "recorded_at >= %s",
+    "recorded_at_to": "recorded_at <= %s",
+}
+_AUDIT_LIST_CONDITION_ORDER: tuple[str, ...] = (
+    "entity_id",
+    "entity_type",
+    "action",
+    "actor_id",
+    "actor_type",
+    "order_id",
+    "recorded_at_from",
+    "recorded_at_to",
+)
+#: ``recorded_at`` descending — the trail reads newest first (the sort key the
+#: entity index serves via a backward scan; no DESC on the index key, m-0756).
+_AUDIT_LIST_ORDER_BY = " ORDER BY recorded_at DESC"
+
 
 def _list_page(
     conn: Executor,
@@ -491,6 +534,47 @@ def list_fallout_tasks(
         offset=offset,
         limit=limit,
         row_mapper=_fallout_from_row,
+    )
+
+
+def list_audit_records(
+    conn: Executor,
+    *,
+    entity_id: str | None = None,
+    entity_type: str | None = None,
+    action: str | None = None,
+    actor_id: str | None = None,
+    actor_type: str | None = None,
+    order_id: str | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the audit trail (``recorded_at`` descending) plus the
+    total count (add-entity-audit-trail — the read surface). Every filter is
+    a bound parameter over a fixed condition literal; ``fields=`` is a
+    post-query projection in the read handler, never a SQL fragment."""
+    return _list_page(
+        conn,
+        count_sql=_COUNT_AUDIT,
+        select_sql=_SELECT_AUDIT_BASE,
+        conditions=_AUDIT_LIST_CONDITIONS,
+        condition_order=_AUDIT_LIST_CONDITION_ORDER,
+        values={
+            "entity_id": entity_id,
+            "entity_type": entity_type,
+            "action": action,
+            "actor_id": actor_id,
+            "actor_type": actor_type,
+            "order_id": order_id,
+            "recorded_at_from": created_from,
+            "recorded_at_to": created_to,
+        },
+        order_by=_AUDIT_LIST_ORDER_BY,
+        offset=offset,
+        limit=limit,
+        row_mapper=_audit_from_row,
     )
 
 
@@ -691,6 +775,11 @@ def _item_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "state_changed_at": _iso(row[28]),
         "created_at": _iso(row[29]),
         "updated_at": _iso(row[30]),
+        # add-entity-audit-trail: the item's build inputs (nullable jsonb —
+        # pre-existing rows read None). NEVER read-exposed by any API
+        # (threat-model §1); the coordinator's revision transaction reads it
+        # to compute the revisionAmended per-field old/new pairs.
+        "input_values": row[31] if isinstance(row[31], dict) else None,
     }
 
 
@@ -711,6 +800,25 @@ def _fallout_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "resolved_at": _iso(row[12]),
         "created_at": _iso(row[13]),
         "updated_at": _iso(row[14]),
+    }
+
+
+def _audit_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    """Map an ``orchestration_audit_record`` row (add-entity-audit-trail).
+    ``order_id`` is nullable text; the value maps are jsonb (dicts)."""
+    return {
+        "id": str(row[0]),
+        "entity_type": str(row[1]),
+        "entity_id": str(row[2]),
+        "order_id": str(row[3]) if row[3] is not None else None,
+        "action": str(row[4]),
+        "actor_id": str(row[5]),
+        "actor_type": str(row[6]),
+        "correlation_id": str(row[7]),
+        "old_values": row[8] if isinstance(row[8], dict) else {},
+        "new_values": row[9] if isinstance(row[9], dict) else {},
+        "context": row[10] if isinstance(row[10], dict) else {},
+        "recorded_at": _iso(row[11]),
     }
 
 
@@ -862,6 +970,7 @@ def insert_item(
     ponr: bool,
     due_date: datetime | None,
     input_fingerprint: str | None = None,
+    input_values: dict[str, Any] | None = None,
 ) -> str:
     """Insert one plan item in state ``pending``; return its row id.
 
@@ -875,7 +984,10 @@ def insert_item(
     rollover-owned; a shared slot would force the rollover writer to
     merge-preserve a build-time key — the merge-vs-replace footgun the
     designer flagged). ``None`` is the defensive "not comparable" case.
-    """
+    ``input_values`` is the item's build inputs, field-wise (add-entity-
+    audit-trail, m-1555 item 3) — the same lifecycle as the fingerprint
+    (the builder + the amendment expand-and-add write it; the amend leg
+    refreshes it). ``None`` for a pre-existing row (no back-fill)."""
     item_id = str(uuid.uuid4())
     conn.execute(
         _INSERT_ITEM,
@@ -891,6 +1003,7 @@ def insert_item(
             step_name,
             site_id,
             input_fingerprint,
+            json.dumps(input_values) if input_values is not None else None,
             json.dumps(depends_on),
             ponr,
             due_date,
@@ -984,6 +1097,24 @@ def update_item_input_fingerprint(
     post-revision characteristics, so the next revision's diff compares against
     the amended fingerprint (not the stale build-time one)."""
     conn.execute(_UPDATE_ITEM_INPUT_FINGERPRINT, (input_fingerprint, item_id))
+
+
+_UPDATE_ITEM_INPUT_VALUES = (
+    "UPDATE orchestration_plan_item SET input_values = %s, "
+    "updated_at = now() "
+    "WHERE id = %s"
+)
+
+
+def update_item_input_values(
+    conn: Executor, item_id: str, *, input_values: dict[str, Any]
+) -> None:
+    """Refresh the item's field-wise ``input_values`` after an in-place
+    amendment (the amend leg — add-entity-audit-trail, m-1555 item 3): the
+    **same lifecycle as the fingerprint**, so the next revision's
+    ``revisionAmended`` diff compares against the amended inputs. A column
+    write inside the existing refresh step (no new durable step)."""
+    conn.execute(_UPDATE_ITEM_INPUT_VALUES, (json.dumps(input_values), item_id))
 
 
 def update_item_external_refs(

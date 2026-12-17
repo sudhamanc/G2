@@ -27,11 +27,12 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.auth import current_caller
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from product_ordering import deps, domain, events, orders, repository
+from product_ordering import audit, deps, domain, events, orders, repository
 from product_ordering.config import auth_config
 
 __all__ = ["hold_handler", "report_handler", "unhold_handler"]
@@ -108,6 +109,9 @@ def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
 
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
+    # add-entity-audit-trail: the audit actor (the verified caller — design
+    # D8), resolved before the transaction.
+    actor = audit.actor_for(current_caller())
 
     def work(conn: Any) -> tuple[list[OutboxRow], dict[str, Any]]:
         order = _load_order_or_404(conn, order_id)
@@ -124,6 +128,21 @@ def report_fulfillment_status(request: TmfRequest) -> TmfResponse:
         if transitions:
             target = domain.map_signal(body.signal, current_state)
             repository.update_order_state(conn, order_id, target)
+            # add-entity-audit-trail (design › Workflows 6): the order's state
+            # transition for this signal — one ``stateChange`` entry per
+            # accepted transition (old/new state), in this same transaction.
+            audit.write(
+                conn,
+                entity_type="productOrder",
+                entity_id=order["external_id"] or order_id,
+                action="stateChange",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=order_id,
+                old_values={"state": current_state},
+                new_values={"state": target},
+                context={"signal": body.signal},
+            )
             rows.append(
                 events.write_state_change_event(
                     conn, order_id=order_id, state=target, correlation_id=correlation_id
@@ -180,6 +199,9 @@ def _state_action(request: TmfRequest, target: str, source: str) -> TmfResponse:
     orders.authorize_command(resource_id=order_id)
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
+    # add-entity-audit-trail: the audit actor (the verified caller — design
+    # D8), resolved before the transaction.
+    actor = audit.actor_for(current_caller())
 
     def work(conn: Any) -> tuple[OutboxRow, dict[str, Any]]:
         order = _load_order_or_404(conn, order_id)
@@ -199,6 +221,19 @@ def _state_action(request: TmfRequest, target: str, source: str) -> TmfResponse:
             )
         domain.validate_transition(current_state, target)
         repository.update_order_state(conn, order_id, target)
+        # add-entity-audit-trail (design › Workflows 6): the hold/unhold state
+        # transition — one ``stateChange`` entry, in this same transaction.
+        audit.write(
+            conn,
+            entity_type="productOrder",
+            entity_id=order["external_id"] or order_id,
+            action="stateChange",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=order_id,
+            old_values={"state": current_state},
+            new_values={"state": target},
+        )
         row = events.write_state_change_event(
             conn, order_id=order_id, state=target, correlation_id=correlation_id
         )

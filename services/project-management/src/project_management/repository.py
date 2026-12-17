@@ -33,6 +33,9 @@ from typing import Any
 from galaxy_common.db import Executor, _rows_of
 
 __all__ = [
+    "audit_entity_exists",
+    "audit_entity_ids_under_projects",
+    "audit_entity_project_customer",
     "find_appointment_by_source",
     "find_or_create_milestone",
     "find_or_create_order",
@@ -66,6 +69,7 @@ __all__ = [
     "jeopardy_rollup_inputs",
     "link_order_site",
     "list_appointments",
+    "list_audit_records",
     "list_milestones",
     "list_projects",
     "list_ra_items",
@@ -464,6 +468,38 @@ def update_site_rollup(conn: Executor, *, site_id: str, rolled_up_status: str) -
     conn.execute(_UPDATE_SITE_ROLLUP, (rolled_up_status, site_id))
 
 
+def update_site_fields(
+    conn: Executor,
+    *,
+    site_id: str,
+    site_name: str | None = None,
+    place_ref: dict[str, Any] | None = None,
+    rolled_up_status: str | None = None,
+) -> None:
+    """The site-writer seam's write (add-entity-audit-trail, design ›
+    Workflows 7): set the given attribute/state fields on one site. Only the
+    fields passed are touched (``None`` = leave unchanged); ``updated_at``
+    always advances. Change #9's enrichment write will call this with the
+    verified principal's changes; the audit hook lives in the seam
+    (:func:`project_management.projection.write_site`), not here."""
+    sets: list[str] = []
+    params: list[Any] = []
+    if site_name is not None:
+        sets.append("site_name = %s")
+        params.append(site_name)
+    if place_ref is not None:
+        sets.append("place_ref = %s")
+        params.append(json.dumps(place_ref))
+    if rolled_up_status is not None:
+        sets.append("rolled_up_status = %s")
+        params.append(rolled_up_status)
+    if not sets:
+        return
+    sql = f"UPDATE project_site SET {', '.join(sets)}, updated_at = now() WHERE id = %s"
+    params.append(site_id)
+    conn.execute(sql, tuple(params))
+
+
 def list_sites(
     conn: Executor,
     *,
@@ -820,6 +856,21 @@ def update_milestone_achieved(
         return True
     row = get_milestone_by_id(conn, milestone_id)
     return row is not None and row["state"] == "achieved"
+
+
+_UPDATE_MILESTONE_DUE = (
+    "UPDATE project_milestone SET due_date = %s, updated_at = now() WHERE id = %s"
+)
+
+
+def update_milestone_due_date(
+    conn: Executor, *, milestone_id: str, due_date: datetime
+) -> bool:
+    """Sync the milestone's due date to the order's current requested
+    completion date (add-entity-audit-trail, design › Workflows 7 — a revision
+    that moves the completion date). Returns False when no row matched."""
+    result = conn.execute(_UPDATE_MILESTONE_DUE, (due_date, milestone_id))
+    return _rowcount_of(result) > 0
 
 
 _UPDATE_MILESTONE_JEOPARDY = (
@@ -1756,3 +1807,165 @@ def mark_outbox_published(conn: Executor, row_id: str) -> None:
         "WHERE id = %s AND published_at IS NULL",
         (row_id,),
     )
+
+
+# --------------------------------------------------------------------------
+# Audit-history queries (add-entity-audit-trail — the read surface)
+# --------------------------------------------------------------------------
+# Fixed condition literals per filter (the values are always parameters);
+# ``fields=`` is a post-query projection in the read handler, never a SQL
+# fragment. The ``(entity_type, entity_id, recorded_at)`` ASYNC index serves
+# the entity + time-window query; ``action``/``actor_id``/``actor_type`` are
+# predicates over that scan (fine at showcase volumes).
+
+_AUDIT_COLUMNS = (
+    "id",
+    "entity_type",
+    "entity_id",
+    "order_id",
+    "action",
+    "actor_id",
+    "actor_type",
+    "correlation_id",
+    "old_values",
+    "new_values",
+    "context",
+    "recorded_at",
+)
+_SELECT_AUDIT = (
+    "SELECT id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
+    "correlation_id, old_values, new_values, context, recorded_at "
+    "FROM project_audit_record"
+)
+_COUNT_AUDIT = "SELECT COUNT(*) FROM project_audit_record"
+_AUDIT_ORDER_BY = "recorded_at DESC"
+
+#: The entity tables the audit trail covers (entity_type → table), for the
+#: ICA-09 entity → parent-project resolution and the collection row-filter.
+_AUDIT_ENTITY_TABLES = {
+    "projectSite": "project_site",
+    "projectTask": "project_task",
+    "raItem": "project_ra_item",
+}
+
+
+def list_audit_records(
+    conn: Executor,
+    *,
+    entity_id: str | None = None,
+    entity_type: str | None = None,
+    action: str | None = None,
+    actor_id: str | None = None,
+    actor_type: str | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    entity_ids: Sequence[str] | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the audit trail (``recorded_at`` descending) plus the total
+    count (add-entity-audit-trail — the read surface). ``entity_ids`` is the
+    ICA-09 collection row-filter (the entity ids under the caller's assigned
+    projects)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if entity_id is not None:
+        where.append("entity_id = %s")
+        params.append(entity_id)
+    if entity_type is not None:
+        where.append("entity_type = %s")
+        params.append(entity_type)
+    if action is not None:
+        where.append("action = %s")
+        params.append(action)
+    if actor_id is not None:
+        where.append("actor_id = %s")
+        params.append(actor_id)
+    if actor_type is not None:
+        where.append("actor_type = %s")
+        params.append(actor_type)
+    if created_from is not None:
+        where.append("recorded_at >= %s")
+        params.append(created_from)
+    if created_to is not None:
+        where.append("recorded_at <= %s")
+        params.append(created_to)
+    if entity_ids is not None:
+        where.append("entity_id = ANY(%s)")
+        params.append(list(entity_ids))
+    return _paged_query(
+        conn,
+        select_sql=_SELECT_AUDIT,
+        columns=_AUDIT_COLUMNS,
+        count_sql=_COUNT_AUDIT,
+        where=where,
+        params=params,
+        order_by=_AUDIT_ORDER_BY,
+        offset=offset,
+        limit=limit,
+    )
+
+
+def _audit_entity_getter(entity_type: str) -> Any:
+    """The entity loader for an audit ``entity_type`` (the existing per-id
+    getters — parameterized, fake-DB-compatible; no SQL built here)."""
+    if entity_type == "projectSite":
+        return get_site_by_id
+    if entity_type == "projectTask":
+        return get_task_by_id
+    if entity_type == "raItem":
+        return get_ra_item_by_id
+    raise ValueError(f"unknown audit entity_type {entity_type!r}")
+
+
+def _audit_entity_types(entity_type: str | None) -> list[str]:
+    return [entity_type] if entity_type else list(_AUDIT_ENTITY_TABLES)
+
+
+def audit_entity_exists(
+    conn: Executor, entity_id: str, entity_type: str | None
+) -> bool:
+    """The PM entity-existence check (design › Handlers): the ``entityId``
+    resolves to a ``project_site`` / ``project_task`` / ``project_ra_item`` row
+    (of the filtered ``entity_type``, or any when absent). Runs **after**
+    authorization, so it leaks nothing."""
+    for etype in _audit_entity_types(entity_type):
+        if _audit_entity_getter(etype)(conn, entity_id) is not None:
+            return True
+    return False
+
+
+def audit_entity_project_customer(
+    conn: Executor, entity_id: str, entity_type: str | None
+) -> str | None:
+    """Resolve the audit entity → its parent project's ``customer_external_id``
+    (the ICA-09 per-item decision target). Returns None when the entity (or its
+    project) is unknown."""
+    for etype in _audit_entity_types(entity_type):
+        row = _audit_entity_getter(etype)(conn, entity_id)
+        if row is None:
+            continue
+        project = get_project_by_id(conn, str(row["customer_project_id"]))
+        if project is None:
+            return None
+        return str(project["customer_external_id"])
+    return None
+
+
+def audit_entity_ids_under_projects(
+    conn: Executor, project_ids: Sequence[str]
+) -> list[str]:
+    """The entity ids (sites + tasks + RAID items) under the given projects —
+    the ICA-09 collection row-filter for the audit trail (the audit table has
+    no project column; scoping resolves through the entity's parent project).
+
+    Uses the existing per-table list queries with the ``project_ids`` row-filter
+    (parameterized); showcase volumes make the full id set small."""
+    entity_ids: list[str] = []
+    _t1, sites = list_sites(conn, project_ids=project_ids, offset=0, limit=10000)
+    entity_ids.extend(str(row["id"]) for row in sites)
+    _t2, tasks = list_tasks(conn, project_ids=project_ids, offset=0, limit=10000)
+    entity_ids.extend(str(row["id"]) for row in tasks)
+    _t3, ris = list_ra_items(conn, project_ids=project_ids, offset=0, limit=10000)
+    entity_ids.extend(str(row["id"]) for row in ris)
+    return entity_ids

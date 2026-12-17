@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T03:41:23.147Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: deploy CHANGES_REQUESTED (devops-engineer)",
+  "body": "Deploy succeeded (4 stacks, retired rule proven live) but the smoke accept legs are blocked by a cross-change conflict with installed-base (m-2077). Escalating the arbitration to the human. Seed-CR pattern (m-2078) + latent dev-suite bugs (m-2079) also routed.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2082"
+}

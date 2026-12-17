@@ -30,6 +30,7 @@ from galaxy_common.db import Executor
 __all__ = [
     "CONSUMER_COMPONENT",
     "attach_ponr_report",
+    "audit_entity_exists",
     "insert_cancellation",
     "insert_contracted_value_rule",
     "insert_item",
@@ -40,6 +41,7 @@ __all__ = [
     "insert_spec_usage",
     "list_active_contracted_value_rules",
     "list_active_routing_rules",
+    "list_audit_records",
     "list_contracted_value_rules",
     "list_item_relationships",
     "list_orders",
@@ -1126,3 +1128,150 @@ def update_contracted_value_rule(
         + " WHERE id = %s"
     )
     conn.execute(sql, tuple(params) + (rule_id,))
+
+
+# --------------------------------------------------------------------------
+# Audit-history queries (add-entity-audit-trail — the read surface)
+# --------------------------------------------------------------------------
+# Fixed condition literals per filter (the values are always parameters);
+# ``fields=`` is a post-query projection in the read handler, never a SQL
+# fragment. The ``(entity_type, entity_id, recorded_at)`` ASYNC index serves
+# the entity + time-window query; ``action``/``actor_id``/``actor_type`` are
+# predicates over that scan (fine at showcase volumes).
+
+_AUDIT_COLUMNS = (
+    "id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
+    "correlation_id, old_values, new_values, context, recorded_at"
+)
+_COUNT_AUDIT = "SELECT COUNT(*) FROM audit_record"
+_SELECT_AUDIT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM audit_record"
+_AUDIT_LIST_CONDITIONS: dict[str, str] = {
+    "entity_id": "entity_id = %s",
+    "entity_type": "entity_type = %s",
+    "action": "action = %s",
+    "actor_id": "actor_id = %s",
+    "actor_type": "actor_type = %s",
+    "recorded_at_from": "recorded_at >= %s",
+    "recorded_at_to": "recorded_at <= %s",
+}
+_AUDIT_LIST_CONDITION_ORDER: tuple[str, ...] = (
+    "entity_id",
+    "entity_type",
+    "action",
+    "actor_id",
+    "actor_type",
+    "recorded_at_from",
+    "recorded_at_to",
+)
+_AUDIT_LIST_ORDER_BY = " ORDER BY recorded_at DESC"
+_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+_SELECT_ITEM_KEY_EXISTS = "SELECT 1 FROM product_order_item WHERE item_key = %s LIMIT 1"
+
+
+def _audit_rows_of(result: Any) -> list[tuple[Any, ...]]:
+    fetchall = getattr(result, "fetchall", None)
+    if callable(fetchall):
+        return [tuple(row) for row in fetchall()]
+    if result is None:
+        return []
+    if isinstance(result, (list, tuple)):
+        return [tuple(row) for row in result]
+    return []
+
+
+def _audit_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    """Map an ``audit_record`` row (add-entity-audit-trail). ``order_id`` is
+    nullable; the value maps are jsonb (dicts)."""
+    return {
+        "id": str(row[0]),
+        "entity_type": str(row[1]),
+        "entity_id": str(row[2]),
+        "order_id": str(row[3]) if row[3] is not None else None,
+        "action": str(row[4]),
+        "actor_id": str(row[5]),
+        "actor_type": str(row[6]),
+        "correlation_id": str(row[7]),
+        "old_values": row[8] if isinstance(row[8], dict) else {},
+        "new_values": row[9] if isinstance(row[9], dict) else {},
+        "context": row[10] if isinstance(row[10], dict) else {},
+        "recorded_at": _iso(row[11]),
+    }
+
+
+def list_audit_records(
+    conn: Executor,
+    *,
+    entity_id: str | None = None,
+    entity_type: str | None = None,
+    action: str | None = None,
+    actor_id: str | None = None,
+    actor_type: str | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[int, list[dict[str, Any]]]:
+    """One page of the audit trail (``recorded_at`` descending) plus the total
+    count (add-entity-audit-trail — the read surface)."""
+    active = [
+        key
+        for key in _AUDIT_LIST_CONDITION_ORDER
+        if {
+            "entity_id": entity_id,
+            "entity_type": entity_type,
+            "action": action,
+            "actor_id": actor_id,
+            "actor_type": actor_type,
+            "recorded_at_from": created_from,
+            "recorded_at_to": created_to,
+        }[key]
+        is not None
+    ]
+    values = {
+        "entity_id": entity_id,
+        "entity_type": entity_type,
+        "action": action,
+        "actor_id": actor_id,
+        "actor_type": actor_type,
+        "recorded_at_from": created_from,
+        "recorded_at_to": created_to,
+    }
+    where_parts = [_AUDIT_LIST_CONDITIONS[key] for key in active]
+    params: tuple[Any, ...] = tuple(values[key] for key in active)
+    where = " WHERE " + " AND ".join(where_parts) if where_parts else ""
+
+    count_rows = _audit_rows_of(conn.execute(_COUNT_AUDIT + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _audit_rows_of(
+        conn.execute(
+            _SELECT_AUDIT_BASE + where + _AUDIT_LIST_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_audit_from_row(row) for row in rows]
+
+
+def audit_entity_exists(conn: Executor, entity_id: str) -> bool:
+    """The product-ordering entity-existence check (design › Handlers): the
+    ``entityId`` resolves to a ``product_order`` row (by uuid **or**
+    ``external_id``), a ``product_order_item`` row (by ``item_key``), or
+    **≥ 1 ``audit_record`` row** for the entity (the reject-only case — an
+    intake-rejected order is audited but never stored, so its trail must still
+    be reachable). Runs **after** authorization, so it leaks nothing to a
+    caller without the read gate."""
+    # product_order by uuid (a non-uuid id can never match the uuid PK).
+    try:
+        uuid.UUID(entity_id)
+        if load_order(conn, entity_id) is not None:
+            return True
+    except ValueError:
+        pass
+    # product_order by external_id (the natural key).
+    if load_order_by_external_id(conn, entity_id) is not None:
+        return True
+    # product_order_item by item_key.
+    if _audit_rows_of(conn.execute(_SELECT_ITEM_KEY_EXISTS, (entity_id,))):
+        return True
+    # audit_record (the reject-only case).
+    total, _ = list_audit_records(conn, entity_id=entity_id, offset=0, limit=1)
+    return total > 0

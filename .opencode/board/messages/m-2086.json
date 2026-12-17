@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T14:00:58.220Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: build groups 4-6 (backend-developer) — tactical parallelism",
+  "body": "Released from hold. Group 6 (orchestration) is fully free; groups 4-5 (product-ordering, project-management) have only a soft conflict (the installed-base + appointment reviewers are reading, not writing). Guard: scope pytest to your own new unit tests; defer full-suite/integration/contract runs until those reviews land. Group 7 (devops infra) stays held behind the migration-CR fix.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2086"
+}

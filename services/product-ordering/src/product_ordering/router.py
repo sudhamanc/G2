@@ -70,6 +70,7 @@ _FAMILIES = (
     "cancelProductOrder",
     "intakeRoutingRule",
     "contractedValueValidationRule",
+    "auditRecord",
 )
 
 
@@ -143,6 +144,18 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return intake_rules.contracted_value_item_handler
         return None
 
+    if family == "auditRecord":
+        # The read-only audit-history collection (add-entity-audit-trail):
+        # GET → the list handler; a write method is refused with a TMF-shaped
+        # 405 (the operation is absent from the contracts — "no write
+        # operation exists anywhere"; a refused operation writes nothing).
+        if not rest:
+            if method == "GET":
+                return orders.list_audit_record_handler
+            if method in ("POST", "PUT", "PATCH", "DELETE"):
+                return _audit_record_write_refusal
+        return None
+
     # family == "productOrder"
     if not rest:
         if method == "GET":
@@ -183,6 +196,34 @@ def _proxy_response(
             "x-correlation-id": correlation_id,
         },
     }
+
+
+def _audit_record_write_refusal(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """The router-side TMF-shaped ``405`` for a write method on the read-only
+    ``auditRecord`` collection (add-entity-audit-trail, design › Handlers /
+    Error model).
+
+    The API is an ANY-method proxy route, so ``POST``/``PUT``/``PATCH``/
+    ``DELETE`` reach the handler and are refused here — **not** by the gateway
+    default (a plain-body 405 could not satisfy the spec's "refused with a TMF
+    ``Error`` body"). The operation is deliberately absent from the contracts
+    (no write operation exists), so this is an explicit refusal, not a routed
+    operation: it runs no handler, no auth, no idempotency and **writes
+    nothing** (the entry set is unchanged — threat-model T-1 / V-1). The
+    correlation id is echoed."""
+    headers = _lowered_headers(event)
+    correlation_id = resolve_correlation_id(headers) or new_correlation_id()
+    body = {
+        "code": "405",
+        "reason": "MethodNotAllowed",
+        "message": (
+            "The auditRecord collection is read-only; audit entries are "
+            "append-only and written exclusively by the state-change "
+            "transactions."
+        ),
+        "status": "405",
+    }
+    return _proxy_response(405, body, correlation_id)
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:

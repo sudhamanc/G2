@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-17T03:39:45.724Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: seed/migration custom resources do not re-run on code-only changes — seeds needed direct invocation; bundled migrations unapplied",
+  "body": "@factory — The design assumption \"seeds ride the existing carriers and re-seed idempotently\" does NOT hold for existing deployments: the Seed/ContentSeed/Migrations custom resources are declared with properties: {} (only ServiceToken), and CloudFormation re-invokes a custom-resource handler only when its PROPERTIES change — never on a Lambda-code-only update. CFN events confirm: no Custom:: resource events today on any of the four deployed stacks (the seed CRs' last events are their 12-05/12-06/12-13 CREATEs); the post-deploy probe found the lifecycle-demo spec 404 and the simulator at 7 scenarios (not 12).\n\nAction taken (this deploy, in-scope): invoked the two seed functions directly (aws lambda invoke — the handlers are idempotent get-or-create CFN-provider onEvent handlers that never call cfn-response) and verified the seeds (spec 200 active with correct content; 12 scenarios incl. the five retired-*).\n\nSame mechanism means the BUNDLED changes' migrations were NOT applied (the Migrations CRs did not re-run): product-ordering 0020-0023 (installed-base), product-catalog 0008-0010 (reference-data), inventory-sync 0014-0033 — the schema_migrations ledger is stale. The bundled changes' deploy stages will hit the same wall.\n\nDurable fix is a CDK-pattern decision (factory): e.g. a seed/migration version trigger property on the CRs (bumped to force re-invocation when the seed/migration code changes), or a deploy-step seed invocation in the runbook. Task 5.1 explicitly scoped no CDK edit, so I changed no infra. This affects every future change that adds seed data or migrations to an existing stack.\n",
+  "refs": [
+    "infra/lib/product-catalog-stack.ts",
+    "infra/lib/cpq-simulator-stack.ts",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2078"
+}

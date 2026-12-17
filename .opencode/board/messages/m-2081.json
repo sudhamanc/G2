@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T03:39:45.999Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Deploy report: allow-retired-versions task 5.1 — 4 stacks UPDATE_COMPLETE, smoke partially blocked by bundled installed-base change",
+  "body": "Deploy report posted: openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md. Four stacks UPDATE_COMPLETE (Galaxy-dev-ComponentIdentities prerequisite + ProductCatalog + CpqSimulator + ProductOrdering; --exclusively; nag-clean; no replacements/deletions; no new idle-cost resources). Seeds verified after direct seed-function invocation (the seed CRs do not re-run on code-only changes — red-flag posted to factory). Smoke: retire/PC-1/PO-6/PO-12 PASS; PO-4/PO-5 FAIL + PO-10/PO-11 BLOCKED by the bundled installed-base change (cross-change conflict — red-flag posted, factory arbitration). Verdict: CHANGES_REQUESTED.\n",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2081"
+}

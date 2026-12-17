@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-17T15:04:38.670Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-entity-audit-trail build (groups 4-6) ready for test — EXCEPT one 4.3 sub-item pending a design decision (m-2088)",
+  "body": "Build dispatch for add-entity-audit-trail groups 4-6 (product-ordering, project-management, orchestration audit tables + write hooks + read surfaces).\n\nCOMPLETE + unit-tested:\n- Group 6 orchestration (6.1-6.6): FULL suite 562 passed (baseline 533 + 29 audit). orchestration/audit.py; migrations 0021-0024 (orchestration_audit_record + 2 ASYNC idx + input_values ALTER); input_values lifecycle; coordinator/plan_builder/commands/sweeper/item_execution stateChange hooks; amendment 5 revision* classifications; fallout retry/skip/compensate/cancel + jeopardy raised/cleared; read surface (list_audit_record + auditRecord router family + 405 refusal). tests/test_audit.py (29).\n- Group 5 project-management (5.1-5.4): COMPLETE. project_management/audit.py; migrations 0090/0091 (project_audit_record); 5.3 command hooks (writes.py task/RAID create/update/stateChange, actor fail-closed, idempotent replay no-dup); 5.2 consumer projection hooks (site create entry; milestone due-date change -> one update entry per linked site; write_site seam for the readiness stateChange); 5.4 read surface (ICA-09 scoping, row-filter, 405). tests/test_audit.py (10: 6 command-hook + 4 projection). test_projection/test_consumer/test_writes (52) still green; test_reads/test_router (72) green.\n- Group 4 product-ordering: 4.1 (migrations 0024/0025 audit_record), 4.2 (accept.py intake create/reject hooks + async actor), 4.4 (read surface + 405) COMPLETE + tested (test_audit.py 15). 4.3 PARTIAL: order-level update entry, revise entry (context per-item change list), reports/cancellation stateChange, PII redaction, 405 leg all done + tested.\n\nPENDING (one sub-item, NOT ready for test): 4.3's per-item update entry for MODIFIED items in a revision (scenario 'An item date change is auditable'). Blocked on design decision m-2088 (product_order_item has no date column; where does the item date live / what is the diff computation?). Do NOT test this scenario yet — it is not implemented.\n\nRisky spots to check: (1) the milestone due-date comparison in projection.py (_norm_dt tz-normalization) — single-site vs multi-site entry counts; (2) the write_site seam's stateChange-vs-update branch (rolled_up_status vs attribute fields); (3) orchestration durable-execution hooks riding inside existing step transactions (board m-2087, my challenge to technical-designer — no new steps/callbacks); (4) the product-ordering read uses viewProductOrderData on resource ProductOrderAudit (task 7.1 infra is HELD — unit tests fake VP ALLOW, so prod would 503 until 7.1 lands; not a build blocker).\n\nGates run: ruff check + format clean, mypy --strict clean on all three packages; scoped pytest per the dispatch's scoping guard (full PO/PM suites deferred until reviews land — noted in handoff).",
+  "refs": [
+    "services/orchestration/src/orchestration/audit.py",
+    "services/product-ordering/src/product_ordering/audit.py",
+    "services/project-management/src/project_management/audit.py",
+    "services/project-management/src/project_management/projection.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2089"
+}

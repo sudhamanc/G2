@@ -31,19 +31,40 @@ from galaxy_common.testing import FakeExecutor
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
-#: The five ``orchestration_``-prefixed tables the design's data model
-#: defines; the sixth (``orchestration_outbox``) lives in ``outbox/``.
+#: The six ``orchestration_``-prefixed tables the design's data model
+#: defines; the seventh (``orchestration_outbox``) lives in ``outbox/``.
+#: ``orchestration_audit_record`` is the add-entity-audit-trail trail (D1 /
+#: ADR-0021).
 EXPECTED_TABLES = {
     "orchestration_plan",
     "orchestration_plan_item",
     "orchestration_fallout_task",
     "orchestration_plan_revision",
     "orchestration_order_status",
+    "orchestration_audit_record",
 }
 
-#: The fifteen async index statements in ``migrations/`` (design › Data
-#: model: 13 plain + 2 unique).
-EXPECTED_ASYNC_INDEXES = 15
+#: The seventeen async index statements in ``migrations/`` (design › Data
+#: model: 13 plain + 2 unique, plus the two add-entity-audit-trail indexes —
+#: the entity+time index and the order-filtered index).
+EXPECTED_ASYNC_INDEXES = 17
+
+#: The twelve orchestration audit actions (design › D7 + the LLD's ``cancel``
+#: refinement) the ``action`` CHECK enum must cover.
+EXPECTED_AUDIT_ACTIONS = (
+    "stateChange",
+    "retry",
+    "skip",
+    "compensate",
+    "cancel",
+    "jeopardyRaised",
+    "jeopardyCleared",
+    "revisionUntouched",
+    "revisionAdded",
+    "revisionAmended",
+    "revisionCancelled",
+    "revisionRejected",
+)
 
 #: The seven plan states the CHECK enum must cover (design › Data model).
 EXPECTED_PLAN_STATES = (
@@ -268,6 +289,87 @@ def test_order_status_typed_rollup_counters() -> None:
         )
 
 
+def test_audit_record_table_shape_and_check_vocabularies() -> None:
+    """add-entity-audit-trail (design › Data model / D1 / ADR-0021): the
+    ``orchestration_audit_record`` table — typed columns for every filtered
+    or sorted field, the three text + CHECK enums (the action CHECK carrying
+    the 12-value vocabulary INCLUDING ``cancel``), the never-queried jsonb
+    value maps, the ``recorded_at`` sort key, and **no foreign keys** (the
+    trail must stay independently appendable)."""
+    audit = _table_statement("orchestration_audit_record")
+    lowered = " ".join(audit.lower().split())
+    # Typed columns (DSQL rule 5 — jsonb is not indexable).
+    for column in (
+        "entity_type text not null",
+        "entity_id text not null",
+        "order_id text",
+        "action text not null",
+        "actor_id text not null",
+        "actor_type text not null",
+        "correlation_id text not null",
+        "old_values jsonb not null default '{}'",
+        "new_values jsonb not null default '{}'",
+        "context jsonb not null default '{}'",
+        "recorded_at timestamptz not null default now()",
+    ):
+        assert column in lowered, f"column {column!r} missing from the audit table"
+    # The three CHECK enums.
+    assert "check (entity_type in ('plan','planitem'))" in lowered
+    assert "check (actor_type in ('human','system','agent'))" in lowered
+    for action in EXPECTED_AUDIT_ACTIONS:
+        assert f"'{action}'" in audit, f"action {action!r} missing from the CHECK enum"
+    assert "check (action in (" in lowered
+    # No foreign keys (design › Data model).
+    assert "references" not in lowered, "the audit table must have no foreign keys"
+    assert "foreign key" not in lowered
+
+
+def test_audit_record_has_no_foreign_keys_in_any_migration() -> None:
+    """The audit table is independently appendable — no migration adds an FK
+    to it or from it (a reject entry references an order that was never
+    stored; DSQL FK violations are non-retryable)."""
+    # The audit table statement itself carries no REFERENCES (checked above);
+    # no other statement references the audit table either.
+    audit_references = [
+        stmt
+        for stmt in _statements()
+        if "orchestration_audit_record" in stmt.lower()
+        and not stmt.lower().startswith("create table")
+        and not stmt.lower().startswith("create index")
+    ]
+    assert audit_references == []
+
+
+def test_plan_item_carries_the_nullable_input_values_column() -> None:
+    """add-entity-audit-trail (design › Data model / Q1 resolution, m-1555
+    item 3): ``orchestration_plan_item.input_values`` is a **nullable** jsonb
+    column with **no DEFAULT** (no back-fill exists per the proposal —
+    pre-existing rows read ``{}`` old values with ``oldValuesRecorded:
+    false``). It is never indexed (jsonb)."""
+    item = _table_statement("orchestration_plan_item")
+    assert "input_values jsonb" not in " ".join(item.lower().split()), (
+        "input_values is added by ALTER (0024), not the CREATE TABLE"
+    )
+    alter = next(
+        stmt
+        for stmt in _statements()
+        if stmt.lower().startswith("alter table orchestration_plan_item")
+    )
+    lowered = " ".join(alter.lower().split()).rstrip(";")
+    assert (
+        lowered == "alter table orchestration_plan_item add column input_values jsonb"
+    )
+    # No DEFAULT / NOT NULL — nullable, no back-fill.
+    assert "default" not in lowered
+    assert "not null" not in lowered
+    # The column is never indexed.
+    for stmt in _statements():
+        if stmt.lower().startswith(("create index", "create unique index")):
+            assert "input_values" not in stmt.lower(), (
+                "input_values must never be indexed"
+            )
+
+
 def test_foreign_keys_are_plain_references_without_cascade() -> None:
     """design › Data model: plain ``REFERENCES`` without ``ON DELETE CASCADE``."""
     all_sql = " ".join(_statements()).lower()
@@ -303,8 +405,9 @@ def test_every_index_is_async_never_desc_and_never_touches_jsonb() -> None:
             assert jsonb_col not in lowered, f"{jsonb_col} must never be indexed"
 
 
-def test_the_fifteen_async_indexes_match_the_design() -> None:
-    """design › Data model: the fifteen async indexes (one file each)."""
+def test_the_seventeen_async_indexes_match_the_design() -> None:
+    """design › Data model: the seventeen async indexes (one file each) —
+    the fifteen delivered plus the two add-entity-audit-trail indexes."""
     indexed: set[tuple[str, str]] = set()
     for stmt in _statements():
         lowered = stmt.lower()
@@ -326,6 +429,9 @@ def test_the_fifteen_async_indexes_match_the_design() -> None:
         ("orchestration_plan_revision", "plan_id,generation"),
         ("orchestration_order_status", "service_order_id"),
         ("orchestration_order_status", "state"),
+        # add-entity-audit-trail (design › Data model / Q7).
+        ("orchestration_audit_record", "entity_type,entity_id,recorded_at"),
+        ("orchestration_audit_record", "order_id,recorded_at"),
     } | {
         # The two unique indexes carry their own ON clauses.
         ("orchestration_fallout_task", "item_id"),

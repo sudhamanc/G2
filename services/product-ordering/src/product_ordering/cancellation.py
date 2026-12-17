@@ -24,11 +24,12 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.auth import current_caller
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from product_ordering import deps, domain, events, orders, repository
+from product_ordering import audit, deps, domain, events, orders, repository
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = ["cancel_handler", "cancel_item_handler"]
@@ -116,6 +117,9 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
 
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
+    # add-entity-audit-trail: the audit actor (the verified caller — design
+    # D8), resolved before the transaction.
+    actor = audit.actor_for(current_caller())
 
     def work(conn: Any) -> tuple[OutboxRow, OutboxRow, OutboxRow, str, dict[str, Any]]:
         order = repository.load_order(conn, order_uuid)
@@ -149,6 +153,28 @@ def create_cancellation(request: TmfRequest) -> TmfResponse:
             effective_cancellation_date=effective,
         )
         repository.update_order_state(conn, order_uuid, plan.order_target)
+        # add-entity-audit-trail (design › Workflows 6): the order's state
+        # transition for this cancellation step — one ``stateChange`` entry per
+        # accepted transition (old/new state), in this same transaction. The
+        # final cancellation entry (the immediate ``→ cancelled`` case) carries
+        # the cancellation reason in ``context``; the multi-step flow
+        # (assessingCancellation → pendingCancellation → cancelled) records one
+        # entry per step across its transition transactions.
+        audit.write(
+            conn,
+            entity_type="productOrder",
+            entity_id=order["external_id"] or order_uuid,
+            action="stateChange",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=order_uuid,
+            old_values={"state": order["state"]},
+            new_values={"state": plan.order_target},
+            context={
+                "cancellationReason": body.cancellationReason,
+                "cancellationId": cancellation_id,
+            },
+        )
 
         # Three outbox rows in one transaction (exactly one per effect).
         cancellation = {

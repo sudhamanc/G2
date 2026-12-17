@@ -44,14 +44,17 @@ EXPECTED_TABLES = {
     "project_appointment",
     "project_status_report",
     "project_flowback_rejection",
+    # add-entity-audit-trail (ADR-0021; migration range 0090–0114, m-1647).
+    "project_audit_record",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
 #: unique index + the filter/sort indexes — #6's twelve plus the reporting
 #: change's four appointment + two report indexes plus
 #: add-appointment-flowback's three: the source-ref backstop, the rejection
-#: event_id unique key and the created_at browse index).
-EXPECTED_ASYNC_INDEXES = 21
+#: event_id unique key and the created_at browse index, plus
+#: add-entity-audit-trail's entity+time index).
+EXPECTED_ASYNC_INDEXES = 22
 
 
 def _migration_files() -> list[Path]:
@@ -259,6 +262,38 @@ def test_status_report_schema_guarantees_exist() -> None:
     assert "created_by text NOT NULL" in flat
 
 
+def test_project_audit_record_schema_guarantees_exist() -> None:
+    """add-entity-audit-trail (design › Data model / D1 / ADR-0021): the
+    ``project_audit_record`` table — typed columns for every filtered or sorted
+    field, the three text + CHECK enums (the PM vocabularies), the
+    never-queried jsonb value maps, the ``recorded_at`` sort key, the
+    always-NULL ``order_id`` column (PM entities are not order-keyed) and
+    **no foreign keys** (the trail must stay independently appendable)."""
+    audit = _table_statement("project_audit_record")
+    flat = " ".join(audit.lower().split())
+    for column in (
+        "entity_type text not null",
+        "entity_id text not null",
+        "order_id text",
+        "action text not null",
+        "actor_id text not null",
+        "actor_type text not null",
+        "correlation_id text not null",
+        "old_values jsonb not null default '{}'",
+        "new_values jsonb not null default '{}'",
+        "context jsonb not null default '{}'",
+        "recorded_at timestamptz not null default now()",
+    ):
+        assert column in flat, f"column {column!r} missing from project_audit_record"
+    # The three CHECK enums (the PM vocabularies).
+    assert "check (entity_type in ('projectsite','projecttask','raitem'))" in flat
+    assert "check (action in ('create','update','statechange'))" in flat
+    assert "check (actor_type in ('human','system','agent'))" in flat
+    # No foreign keys (design › Data model).
+    assert "references" not in flat, "the audit table must have no foreign keys"
+    assert "foreign key" not in flat
+
+
 def test_jsonb_columns_are_never_indexed() -> None:
     """DSQL rule 5: jsonb columns are not indexable (design §2, D9)."""
     for stmt in _statements():
@@ -273,9 +308,13 @@ def test_jsonb_columns_are_never_indexed() -> None:
             assert "related_place" not in lowered
             assert "related_entity" not in lowered
             assert "snapshot" not in lowered
+            # add-entity-audit-trail: the never-queried value maps.
+            assert "old_values" not in lowered
+            assert "new_values" not in lowered
+            assert "context" not in lowered
 
 
-def test_the_twenty_one_async_indexes_exist() -> None:
+def test_the_twenty_two_async_indexes_exist() -> None:
     indexes = [
         s
         for s in _statements()
@@ -306,6 +345,8 @@ def test_the_twenty_one_async_indexes_exist() -> None:
         "project_appointment (source_system_id, source_external_ref)",
         "project_flowback_rejection (event_id)",
         "project_flowback_rejection (created_at)",
+        # add-entity-audit-trail (design › Data model / Q7):
+        "project_audit_record (entity_type, entity_id, recorded_at)",
     ):
         assert column in indexed, f"missing async index on {column}"
 

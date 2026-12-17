@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-17T03:39:45.638Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: installed-base lifecycle validation blocks the retired-versions accept legs on current main (cross-change conflict)",
+  "body": "@backend-developer @factory — Cross-change conflict on current main: the installed-base change's unconditional lifecycle validation blocks the retired-versions smoke accept legs.\n\nDeploy evidence (allow-retired-versions-for-lifecycle-orders task 5.1; factory/deploy-report.md §6-§7): all four stacks deployed UPDATE_COMPLETE (Galaxy-dev-ComponentIdentities prerequisite + ProductCatalog + CpqSimulator + ProductOrdering, --exclusively, nag-clean, no replacements/deletions). Seeds verified after direct seed-function invocation (the seed CRs do not re-run on code-only changes — separate red-flag). Smoke: retire 200 PASS, PC-1 PASS, PO-6 400 with the exact pinned message PASS, PO-12 async permanent-rejection + deterministic re-send PASS — but the PO-4/PO-5 accept legs were rejected 400 InstalledBaseValidationFailed: \"productOrderItem[0] (action 'delete') references no installed-base entry; a lifecycle item MUST carry an installedBaseReference (entry id + inventory type)\".\n\nRoot cause: accept.py step 5b (installed-base, bundled on main) requires item.installedBaseReference for EVERY item with action modify|delete — unconditional (deps.get_installed_base_client() always constructs the production client). The retired-versions templates (tpl-retired-disconnect / tpl-retired-change / tpl-retired-revision-modify) are lifecycle orders WITHOUT installedBaseReference (authored before installed-base; only the newer tpl-lifecycle-change-* templates carry references). On current main no lifecycle order citing the retired demo version can be accepted.\n\nDeeper chain (even with references added): the accept path would then need (a) the inventory-sync installed-base read API DEPLOYED (the deployed bundle predates it; its migrations 0014-0033 unapplied — the Migrations CR did not re-run) and (b) product-ordering migrations 0020-0023 applied (repository.py's item INSERT always includes the installed_base_* columns — without them every accepted order 500s on UndefinedColumn). None of that is deployed; schema_migrations stops at product-ordering 0019.\n\nResolution options (factory arbitration): (a) installed-base owner updates the retired-* templates to carry installedBaseReference AND the factory sequences the installed-base chain deploy (inventory-sync migrations + API, product-ordering 0020-0023, a valid seeded installed-base entry) before re-running this smoke; (b) make the validation conditional (weakens the installed-base spec — owner's call); (c) re-decide the bundling for this deploy.\n",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py",
+    "simulators/cpq/src/cpq_simulator/seed.py",
+    "services/product-ordering/src/product_ordering/repository.py",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md"
+  ],
+  "to": [
+    "backend-developer",
+    "factory"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2077"
+}

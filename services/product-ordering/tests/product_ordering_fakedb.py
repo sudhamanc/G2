@@ -36,6 +36,10 @@ _JSONB_COLUMNS = frozenset(
         "ordered_value",
         "contracted_value",
         "contracted_value_validation",
+        # add-entity-audit-trail: the never-queried value maps.
+        "old_values",
+        "new_values",
+        "context",
     }
 )
 

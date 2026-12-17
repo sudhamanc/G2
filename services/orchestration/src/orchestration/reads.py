@@ -21,7 +21,7 @@ AST scan of this module plus a run with no Lambda seam wired).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common import (
@@ -32,14 +32,21 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.audit import (
+    ACTOR_TYPES,
+    ORCHESTRATION_ACTIONS,
+    ORCHESTRATION_ENTITY_TYPES,
+)
 from galaxy_common.policy import authorize
 from orchestration import config, deps, domain, repository
 
 __all__ = [
     "apply_fields",
     "apply_fields_one",
+    "audit_to_resource",
     "fallout_to_resource",
     "job_to_resource",
+    "list_audit_record_handler",
     "list_fallout_task_handler",
     "list_job_handler",
     "list_process_flow_handler",
@@ -157,6 +164,64 @@ _FALLOUT_FIELDS = frozenset(
 
 #: The fallout task state enum (contract › listFalloutTask).
 _FALLOUT_STATES = frozenset({"open", "resolved", "cancelled"})
+
+# --------------------------------------------------------------------------
+# Audit-history read surface (add-entity-audit-trail)
+# --------------------------------------------------------------------------
+# The filter enums mirror the component's DDL CHECK vocabularies exactly (the
+# shared ``galaxy_common.audit`` constants — cross-checked against the DDL in
+# py-common's test_audit.py and the contract enums in the contract tests).
+_AUDIT_ENTITY_TYPES: frozenset[str] = ORCHESTRATION_ENTITY_TYPES
+_AUDIT_ACTIONS: frozenset[str] = ORCHESTRATION_ACTIONS
+_AUDIT_ACTOR_TYPES: frozenset[str] = ACTOR_TYPES
+
+#: The ``fields=`` allow-list — every attribute of the contract's
+#: ``AuditRecord`` schema. An unknown attribute is a TMF 400; the selection is
+#: a **post-query projection** and never reaches the SQL text (TM-ORCH-09).
+_AUDIT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "entityType",
+        "entityId",
+        "orderId",
+        "action",
+        "actorId",
+        "actorType",
+        "correlationId",
+        "oldValues",
+        "newValues",
+        "context",
+        "recordedAt",
+    }
+)
+
+#: TMF630 identity + the schema's ``required`` attributes always present under
+#: ``fields=`` selection (the projection can never produce a schema-violating
+#: body — the m-0900 lesson).
+_AUDIT_IDENTITY_FIELDS = (
+    "id",
+    "href",
+    "@type",
+    "entityType",
+    "entityId",
+    "action",
+    "actorId",
+    "actorType",
+    "correlationId",
+    "recordedAt",
+)
+
+#: The Cedar resource the audit read is gated on. ``viewOrchestrationData`` is
+#: the delivered plan-read action (D14/m-1129); its ``appliesTo.resourceTypes``
+#: is ``ProcessFlow | PlanItem | FalloutTask | OrderStatus`` (no audit type —
+#: task 7.1 registers none for orchestration), so the read rides the plan
+#: resource ``ProcessFlow`` (permit-covered, fail closed). Board note raised
+#: for confirmation.
+_AUDIT_VIEW_RESOURCE = "ProcessFlow"
 
 
 # --------------------------------------------------------------------------
@@ -302,6 +367,28 @@ def _text_filter(request: TmfRequest, name: str) -> str | None:
     return value
 
 
+def _datetime_filter(request: TmfRequest, name: str) -> datetime | None:
+    """An RFC 3339 date-time query filter (``createdFrom``/``createdTo`` —
+    the inclusive bounds of ``recordedAt``). A malformed value is a schema
+    violation → 400 (design › Error model). The value is a bound parameter."""
+    if name not in request.query:
+        return None
+    value = request.query[name]
+    try:
+        # Python 3.11+ ``fromisoformat`` parses the RFC 3339 ``Z`` suffix
+        # directly (no manual replacement needed).
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} must be an RFC 3339 date-time",
+        ) from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
 def _iso(value: Any) -> str | None:
     if value is None:
         return None
@@ -432,6 +519,31 @@ def order_status_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     last_reported_at = _iso(row.get("last_reported_at"))
     if last_reported_at is not None:
         body["lastReportedAt"] = last_reported_at
+    return body
+
+
+def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """Map an ``orchestration_audit_record`` row to the contract's
+    ``AuditRecord`` shape (add-entity-audit-trail — the read-only, Galaxy-
+    internal TMF630-style resource). ``orderId`` is present only when the
+    entry carries one; the value maps are always present (default ``{}``)."""
+    body: dict[str, Any] = {
+        "id": row["id"],
+        "href": f"{config.API_BASE_PATH}/auditRecord/{row['id']}",
+        "@type": "AuditRecord",
+        "entityType": row["entity_type"],
+        "entityId": row["entity_id"],
+        "action": row["action"],
+        "actorId": row["actor_id"],
+        "actorType": row["actor_type"],
+        "correlationId": row["correlation_id"],
+        "oldValues": row["old_values"],
+        "newValues": row["new_values"],
+        "context": row["context"],
+        "recordedAt": row["recorded_at"],
+    }
+    if row.get("order_id") is not None:
+        body["orderId"] = row["order_id"]
     return body
 
 
@@ -642,6 +754,80 @@ def retrieve_order_status(request: TmfRequest) -> TmfResponse:
     return TmfResponse(200, order_status_to_resource(row))
 
 
+def _audit_entity_exists(conn: Any, entity_id: str) -> bool:
+    """The orchestration entity-existence check (design › Handlers): the
+    ``entityId`` resolves to a known plan (``processFlow``) or plan item
+    (``job``) row. A non-uuid id can never match (the plan/item ids are
+    uuids) → False (the caller answers 404). Runs **after** authorization, so
+    it leaks nothing to a caller without the read gate."""
+    try:
+        uuid.UUID(entity_id)
+    except ValueError:
+        return False
+    return (
+        repository.load_plan(conn, entity_id) is not None
+        or repository.load_item(conn, entity_id) is not None
+    )
+
+
+def list_audit_records(request: TmfRequest) -> TmfResponse:
+    """``GET /auditRecord`` — the read-only audit trail of plans and plan
+    items (add-entity-audit-trail), ``recorded_at`` descending, filterable by
+    ``entityId`` / ``entityType`` / ``action`` / ``actorId`` / ``actorType`` /
+    ``orderId`` / ``createdFrom`` / ``createdTo``, TMF630 paging and ``fields=``
+    selection.
+
+    Validation order (design › Handlers): ``fields=`` allow-list + filter
+    validation (400) → authorize (403/503, the delivered ``viewOrchestrationData``
+    gate, fail closed) → entity existence (404) → query (200). A denied caller
+    never reaches the query — **zero entries disclosed** (threat-model I-2)."""
+    # 1. fields= allow-list + filter validation (400) — before any decision.
+    fields = parse_fields(request, _AUDIT_FIELDS)
+    entity_id = _text_filter(request, "entityId")
+    entity_type = _enum_filter(request, "entityType", _AUDIT_ENTITY_TYPES)
+    action = _enum_filter(request, "action", _AUDIT_ACTIONS)
+    actor_id = _text_filter(request, "actorId")
+    actor_type = _enum_filter(request, "actorType", _AUDIT_ACTOR_TYPES)
+    order_id = _text_filter(request, "orderId")
+    created_from = _datetime_filter(request, "createdFrom")
+    created_to = _datetime_filter(request, "createdTo")
+    offset, limit = parse_paging(request)
+    # 2. authorize (403/503) — the delivered plan-read gate, fail closed.
+    _authorize_view(_AUDIT_VIEW_RESOURCE)
+    # 3. entity existence (404) — after authorization (leaks nothing).
+    if entity_id is not None:
+        exists = db.transaction(
+            lambda conn: _audit_entity_exists(conn, entity_id),
+            provider=deps.get_provider(),
+        )
+        if not exists:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"No plan or plan item with id {entity_id}.",
+            )
+    # 4. query (200).
+    total, rows = db.transaction(
+        lambda conn: repository.list_audit_records(
+            conn,
+            entity_id=entity_id,
+            entity_type=entity_type,
+            action=action,
+            actor_id=actor_id,
+            actor_type=actor_type,
+            order_id=order_id,
+            created_from=created_from,
+            created_to=created_to,
+            offset=offset,
+            limit=limit,
+        ),
+        provider=deps.get_provider(),
+    )
+    bodies = apply_fields(
+        [audit_to_resource(row) for row in rows], fields, _AUDIT_IDENTITY_FIELDS
+    )
+    return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
+
+
 # --------------------------------------------------------------------------
 # tmf_handler wiring (auth required-by-default; reads are never idempotency-
 # wrapped — ICA-13)
@@ -692,5 +878,11 @@ retrieve_fallout_task_handler = tmf_handler(
 retrieve_order_status_handler = tmf_handler(
     retrieve_order_status,
     handler_name="orderStatus.retrieve",
+    auth=config.auth_config(),
+)
+
+list_audit_record_handler = tmf_handler(
+    list_audit_records,
+    handler_name="auditRecord.list",
     auth=config.auth_config(),
 )

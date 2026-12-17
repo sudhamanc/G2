@@ -86,6 +86,7 @@ __all__ = [
     "compute_plan_rollup",
     "compute_ponr_position",
     "compute_ready_items",
+    "diff_build_inputs",
     "diff_revision",
     "map_report_signals",
     "next_revision_generation",
@@ -856,6 +857,54 @@ def diff_revision(
     return RevisionDiff(
         added=tuple(added), changed=tuple(changed), removed=tuple(removed)
     )
+
+
+def _characteristic_map(characteristics: Any) -> dict[str, Any]:
+    """``{name: value}`` from a ``serviceCharacteristic`` list (malformed
+    entries ignored — the diff is best-effort over the stored shape)."""
+    result: dict[str, Any] = {}
+    if isinstance(characteristics, list):
+        for entry in characteristics:
+            if isinstance(entry, dict) and entry.get("name"):
+                result[str(entry["name"])] = entry.get("value")
+    return result
+
+
+def diff_build_inputs(
+    old_values: dict[str, Any] | None,
+    new_values: dict[str, Any],
+) -> dict[str, tuple[Any, Any]]:
+    """Per-field old/new pairs between the stored build inputs and the
+    post-revision build inputs — the ``revisionAmended`` audit entry's
+    ``old_values``/``new_values`` (add-entity-audit-trail, design › Data
+    model / Q1 resolution, m-1555 item 3).
+
+    Fields: ``specificationId``, ``siteId`` and each characteristic by name
+    (``characteristics.<name>``). A field present on only one side pairs it
+    with ``None``. Returns an empty dict when nothing changed (the caller
+    still classifies the item as amended — the fingerprint moved — but there
+    are no field-level changes to report, and **no fabricated changes**).
+    ``old_values=None`` (a pre-existing NULL-inputs row — no back-fill) yields
+    no pairs: the caller records ``context {oldValuesRecorded: false}``."""
+    if old_values is None:
+        return {}
+    changes: dict[str, tuple[Any, Any]] = {}
+    old_spec = old_values.get("specificationId")
+    new_spec = new_values.get("specificationId")
+    if old_spec != new_spec:
+        changes["specificationId"] = (old_spec, new_spec)
+    old_site = old_values.get("siteId")
+    new_site = new_values.get("siteId")
+    if old_site != new_site:
+        changes["siteId"] = (old_site, new_site)
+    old_chars = _characteristic_map(old_values.get("characteristics"))
+    new_chars = _characteristic_map(new_values.get("characteristics"))
+    for name in sorted(set(old_chars) | set(new_chars)):
+        old_val = old_chars.get(name)
+        new_val = new_chars.get(name)
+        if old_val != new_val:
+            changes[f"characteristics.{name}"] = (old_val, new_val)
+    return changes
 
 
 def next_revision_generation(*, plan: PlanView) -> int:

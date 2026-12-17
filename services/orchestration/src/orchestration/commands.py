@@ -43,10 +43,12 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.auth import Caller, current_caller
 from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.policy import authorize
 from galaxy_fulfillment_dsl.expand import InvalidSampleError, Sample, expand
 from orchestration import (
+    audit,
     config,
     deps,
     domain,
@@ -347,14 +349,31 @@ def _service_order_item_views(
 
 
 def apply_amendment(
-    plan_id: str, revision_ref: str, *, correlation_id: str | None = None
+    plan_id: str,
+    revision_ref: str,
+    *,
+    correlation_id: str | None = None,
+    caller: Caller | None = None,
 ) -> AmendmentOutcome:
     """Run the 3.3 diff against the running plan and apply or reject it —
     the shared domain service (the router's sync command and the
     coordinator's revision branch both call it; the
     ``last_applied_revision_ref`` compare-and-set makes a duplicate
-    notification change nothing)."""
+    notification change nothing).
+
+    ``caller`` is the **verified** principal of the HTTP amendment command
+    path (``POST /processFlow/{id}/amendment``); the event-driven
+    ``OrderRevisionReceived`` path passes ``None`` → the component/``system``
+    actor with ``context {amendmentTrigger: "event"}`` (the event envelope
+    carries no actor extension — design › Workflows 3, threat-model T-5)."""
     correlation_id = correlation_id or _correlation_id()
+    actor = audit.actor_for(caller)
+    # The event-driven path records the component as the submitting actor and
+    # marks the trigger (the human submitter is named on the originating
+    # product-ordering ``revise`` entry; the correlation id links the trails).
+    amendment_context: dict[str, Any] = (
+        {} if caller is not None else {"amendmentTrigger": "event"}
+    )
 
     def load(conn: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         plan = repository.load_plan(conn, plan_id)
@@ -414,8 +433,33 @@ def apply_amendment(
                 )
             except psycopg.errors.UniqueViolation:
                 # The (plan_id, revision_ref) backstop: the rejection was
-                # already recorded — the rejection is idempotent.
-                pass
+                # already recorded — the rejection is idempotent (no second
+                # audit entry either).
+                return
+            # add-entity-audit-trail (design › D6 / Workflows 3): one
+            # ``revisionRejected`` entry per post-PONR item, carrying the
+            # stable reason code the 409 report carries, in this same
+            # transaction as the rejection report. Every entry references the
+            # plan generation and the revision's submitting actor.
+            reason = str(report.get("reason", "AmendmentRejectedPastPONR"))
+            for entry in rejected_entries:
+                if not entry.item_id:
+                    continue
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=entry.item_id,
+                    action="revisionRejected",
+                    actor=actor,
+                    correlation_id=correlation_id,
+                    order_id=str(plan["product_order_id"]),
+                    context={
+                        **amendment_context,
+                        "generation": plan["generation"],
+                        "revisionRef": revision_ref,
+                        "reason": reason,
+                    },
+                )
 
         db.transaction(store_rejection, provider=deps.get_provider())
         return AmendmentOutcome(plan=plan, status="rejected", rejection=report)
@@ -451,6 +495,28 @@ def apply_amendment(
                 step_names[str(step["id"])] = str(name) if name else None
         additions.append((soi, list(preview.items), step_names, resolved))
 
+    # add-entity-audit-trail (m-1555 item 3): the per-field old/new pairs for
+    # the ``revisionAmended`` entries — each pre-PONR changed item's STORED
+    # build inputs (``input_values``) vs the post-revision service-order-item
+    # inputs. Computed BEFORE the transaction (pure). A pre-existing NULL-
+    # inputs item yields ``({}, {}, False)`` → ``context {oldValuesRecorded:
+    # false}`` (no back-fill; no fabricated field changes).
+    items_by_id = {str(item["id"]): item for item in items}
+    amended_diffs: dict[str, tuple[dict[str, Any], dict[str, Any], bool]] = {}
+    for entry in diff.changed:
+        if entry.action != domain.DIFF_ACTION_AMEND or not entry.item_id:
+            continue
+        plan_item = items_by_id.get(entry.item_id)
+        stored = plan_item.get("input_values") if plan_item is not None else None
+        soi = soi_by_id.get(entry.service_order_item_id)
+        new_inputs = plan_builder.input_values(soi) if soi is not None else {}
+        changes = domain.diff_build_inputs(stored, new_inputs)
+        amended_diffs[entry.item_id] = (
+            {field: old for field, (old, _new) in changes.items()},
+            {field: new for field, (_old, new) in changes.items()},
+            stored is not None,
+        )
+
     def work(conn: Any) -> tuple[dict[str, Any], list[OutboxRow]] | None:
         applied = repository.compare_and_set_revision_ref(
             conn, plan_id, revision_ref=revision_ref
@@ -478,8 +544,10 @@ def apply_amendment(
             outcome="applied",
             rejection_report=None,
         )
+        added_rows: list[tuple[str, str]] = []
         for soi, preview_items, step_names, resolved in additions:
             fingerprint = plan_builder.input_fingerprint(soi)
+            values = plan_builder.input_values(soi)
             id_map: dict[str, str] = {}
             for plan_item in preview_items:
                 row_id = repository.insert_item(
@@ -497,8 +565,79 @@ def apply_amendment(
                     ponr=plan_item.ponr,
                     due_date=None,
                     input_fingerprint=fingerprint,
+                    input_values=values,
                 )
                 id_map[plan_item.item_id] = row_id
+                added_rows.append((row_id, str(plan["product_order_id"])))
+        # add-entity-audit-trail (design › D6 / Workflows 3): one
+        # classification entry per plan item for this revision —
+        # ``revisionAmended`` (per-field old/new from the stored inputs),
+        # ``revisionCancelled`` (removed pre-PONR), ``revisionUntouched`` (the
+        # diff leaves alone — no fabricated field changes) and
+        # ``revisionAdded`` (the expand-and-add rows). Every entry references
+        # the new plan generation and the revision's submitting actor, in this
+        # same OCC transaction that increments the generation and stores the
+        # revision report.
+        base_context: dict[str, Any] = {
+            **amendment_context,
+            "generation": generation,
+            "revisionRef": revision_ref,
+        }
+        changed_item_ids = {entry.item_id for entry in diff.changed if entry.item_id}
+        removed_item_ids = {entry.item_id for entry in diff.removed if entry.item_id}
+        for item in items:
+            item_id = str(item["id"])
+            order_id = str(item["product_order_id"])
+            if item_id in changed_item_ids:
+                old_map, new_map, recorded = amended_diffs.get(item_id, ({}, {}, False))
+                context = dict(base_context)
+                if not recorded:
+                    context["oldValuesRecorded"] = False
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=item_id,
+                    action="revisionAmended",
+                    actor=actor,
+                    correlation_id=correlation_id,
+                    order_id=order_id,
+                    old_values=old_map,
+                    new_values=new_map,
+                    context=context,
+                )
+            elif item_id in removed_item_ids:
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=item_id,
+                    action="revisionCancelled",
+                    actor=actor,
+                    correlation_id=correlation_id,
+                    order_id=order_id,
+                    context=dict(base_context),
+                )
+            else:
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=item_id,
+                    action="revisionUntouched",
+                    actor=actor,
+                    correlation_id=correlation_id,
+                    order_id=order_id,
+                    context=dict(base_context),
+                )
+        for row_id, order_id in added_rows:
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=row_id,
+                action="revisionAdded",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=order_id,
+                context=dict(base_context),
+            )
         updated = repository.load_plan(conn, plan_id)
         assert updated is not None
         outbox_row = events.write_outbox(
@@ -547,10 +686,19 @@ class CancellationOutcome:
 
 
 def apply_cancellation(
-    plan_id: str, cancellation_ref: str, *, correlation_id: str | None = None
+    plan_id: str,
+    cancellation_ref: str,
+    *,
+    correlation_id: str | None = None,
+    caller: Caller | None = None,
 ) -> CancellationOutcome:
-    """Stop the plan (design › D8 / Flow 3) — the shared domain service."""
+    """Stop the plan (design › D8 / Flow 3) — the shared domain service.
+
+    ``caller`` is the **verified** principal of the HTTP command path (the
+    coordinator's async cancellation branch passes ``None`` → the component/
+    ``system`` actor; design D8, threat-model T-5)."""
     correlation_id = correlation_id or _correlation_id()
+    actor = audit.actor_for(caller)
 
     def load(conn: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         plan = repository.load_plan(conn, plan_id)
@@ -613,6 +761,19 @@ def apply_cancellation(
                     correlation_id=correlation_id,
                 )
             )
+            # add-entity-audit-trail: the plan's active → cancelling transition.
+            audit.write(
+                conn,
+                entity_type="plan",
+                entity_id=plan_id,
+                action="stateChange",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=str(plan["product_order_id"]),
+                old_values={"state": current_state},
+                new_values={"state": "cancelling"},
+                context={"cancellationRef": cancellation_ref},
+            )
         # Pending items are cancelled in-transaction (no execution exists
         # yet); the conditional guard keeps an item that started since the
         # plan was loaded on the control-callback path.
@@ -629,6 +790,20 @@ def apply_cancellation(
                             correlation_id=correlation_id,
                         )
                     )
+                    # add-entity-audit-trail: the item's pending → cancelled
+                    # transition (in-transaction cancellation).
+                    audit.write(
+                        conn,
+                        entity_type="planItem",
+                        entity_id=item_id,
+                        action="stateChange",
+                        actor=actor,
+                        correlation_id=correlation_id,
+                        order_id=str(item["product_order_id"]),
+                        old_values={"state": "pending"},
+                        new_values={"state": "cancelled"},
+                        context={"cancellationRef": cancellation_ref},
+                    )
         if current_state == "active" and finalizable:
             # Every item was already terminal (or is cancelled above): the
             # plan ends ``cancelled`` now, traceable to the cancellation ref.
@@ -643,6 +818,20 @@ def apply_cancellation(
                     ),
                     correlation_id=correlation_id,
                 )
+            )
+            # add-entity-audit-trail: the plan's cancelling → cancelled
+            # transition (every item terminal).
+            audit.write(
+                conn,
+                entity_type="plan",
+                entity_id=plan_id,
+                action="stateChange",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=str(plan["product_order_id"]),
+                old_values={"state": "cancelling"},
+                new_values={"state": "cancelled"},
+                context={"cancellationRef": cancellation_ref},
             )
         if not outbox_rows:
             # A re-entry with nothing left to do: effect-free (a duplicate
@@ -708,6 +897,19 @@ def apply_hold(plan_id: str, *, correlation_id: str | None = None) -> dict[str, 
             events.plan_state_change_spec(updated, previous_state=plan["state"]),
             correlation_id=correlation_id,
         )
+        # add-entity-audit-trail: the plan's active → hold transition (the
+        # HTTP command path — actor = the verified operator).
+        audit.write(
+            conn,
+            entity_type="plan",
+            entity_id=plan_id,
+            action="stateChange",
+            actor=audit.actor_for(current_caller()),
+            correlation_id=correlation_id,
+            order_id=str(plan["product_order_id"]),
+            old_values={"state": plan["state"]},
+            new_values={"state": "hold"},
+        )
         return updated, [outbox_row]
 
     updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
@@ -745,6 +947,19 @@ def apply_unhold(plan_id: str, *, correlation_id: str | None = None) -> dict[str
             events.plan_state_change_spec(updated, previous_state=plan["state"]),
             correlation_id=correlation_id,
         )
+        # add-entity-audit-trail: the plan's hold → active transition (the
+        # HTTP command path — actor = the verified operator).
+        audit.write(
+            conn,
+            entity_type="plan",
+            entity_id=plan_id,
+            action="stateChange",
+            actor=audit.actor_for(current_caller()),
+            correlation_id=correlation_id,
+            order_id=str(plan["product_order_id"]),
+            old_values={"state": plan["state"]},
+            new_values={"state": "active"},
+        )
         return updated, [outbox_row]
 
     updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
@@ -778,8 +993,16 @@ def apply_fallout_action(
     name) when it has ended; ``skip`` marks the item skipped (the coordinator
     makes dependents eligible from the committed row); ``compensate``/
     ``cancel`` run the saga via a control callback — **pre-PONR only**.
+
+    Each accepted action writes one audit entry in the action's state-write
+    transaction (add-entity-audit-trail, design › Workflows 4): actor = the
+    **verified operator**, ``context {failureReason, falloutTaskId, comment}``,
+    old/new item states = the actual delivered states. The ``Idempotency-Key``
+    layer returns the original result on replay without re-entering → one
+    entry per accepted action (D4).
     """
     correlation_id = correlation_id or _correlation_id()
+    actor = audit.actor_for(current_caller())
 
     def load(conn: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         task = repository.load_fallout_task(conn, task_id)
@@ -797,6 +1020,15 @@ def apply_fallout_action(
         return task, item
 
     task, item = db.transaction(load, provider=deps.get_provider())
+
+    # The shared fallout-action context (design › Workflows 4): the failure
+    # reason, the task id and the operator's comment — stable domain values,
+    # never exception text.
+    fallout_context: dict[str, Any] = {
+        "failureReason": task["failure_reason"],
+        "falloutTaskId": task_id,
+        "comment": comment,
+    }
 
     if task["state"] != "open":
         raise TmfApiError(
@@ -878,6 +1110,21 @@ def apply_fallout_action(
                 events.item_state_change_spec(updated, previous_state="fallout"),
                 correlation_id=correlation_id,
             )
+            # add-entity-audit-trail (design › Workflows 4): the operator's
+            # retry — the actual delivered transition (fallout → running),
+            # actor = the verified operator.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item["id"],
+                action="retry",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=str(item["product_order_id"]),
+                old_values={"state": "fallout"},
+                new_values={"state": "running"},
+                context=dict(fallout_context),
+            )
             return updated, [outbox_row]
 
         updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
@@ -922,6 +1169,22 @@ def apply_fallout_action(
                 events.item_state_change_spec(updated, previous_state="fallout"),
                 correlation_id=correlation_id,
             )
+            # add-entity-audit-trail (design › Workflows 4): the operator's
+            # skip — the actual delivered transition (fallout → skipped; the
+            # spec's "old state failed" is the item's condition, the delivered
+            # state enum is ``fallout``), actor = the verified operator.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item["id"],
+                action="skip",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=str(item["product_order_id"]),
+                old_values={"state": "fallout"},
+                new_values={"state": "skipped"},
+                context=dict(fallout_context),
+            )
             return updated, [outbox_row]
 
         _skipped, skip_rows = db.transaction(work_skip, provider=deps.get_provider())
@@ -935,6 +1198,24 @@ def apply_fallout_action(
                 state="resolved",
                 last_action=action,
                 action_comment=comment,
+            )
+            # add-entity-audit-trail (design › Workflows 4): the operator's
+            # compensate/cancel — the saga runs in the execution (the item's
+            # compensating → compensated/cancelled transition is recorded by
+            # the execution's compensation-finalize hook); this entry records
+            # the operator's action, actor = the verified operator. The item
+            # is in ``fallout``; no state change is delivered in this
+            # transaction (no fabricated transition).
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=item["id"],
+                action=action,
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=str(item["product_order_id"]),
+                old_values={"state": "fallout"},
+                context=dict(fallout_context),
             )
 
         db.transaction(work_saga, provider=deps.get_provider())
@@ -964,7 +1245,7 @@ def submit_amendment_request(plan_id: str, request: TmfRequest) -> TmfResponse:
     _authorize_command("ProcessFlow", resource_id=plan_id)
     body = _validate_body(request, AmendmentPayload)
     assert isinstance(body, AmendmentPayload)
-    outcome = apply_amendment(plan_id, body.revisionRef)
+    outcome = apply_amendment(plan_id, body.revisionRef, caller=current_caller())
     if outcome.status == "rejected":
         rejection = outcome.rejection or {}
         raise TmfApiError(
@@ -980,7 +1261,7 @@ def submit_cancellation_request(plan_id: str, request: TmfRequest) -> TmfRespons
     _authorize_command("ProcessFlow", resource_id=plan_id)
     body = _validate_body(request, CancellationPayload)
     assert isinstance(body, CancellationPayload)
-    outcome = apply_cancellation(plan_id, body.cancellationRef)
+    outcome = apply_cancellation(plan_id, body.cancellationRef, caller=current_caller())
     return TmfResponse(200, reads.plan_to_resource(outcome.plan))
 
 

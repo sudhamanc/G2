@@ -52,11 +52,13 @@ from typing import Any
 import psycopg
 import psycopg.errors
 from galaxy_common import db
+from galaxy_common.audit import ActorType
 from galaxy_common.db import ConnectionProvider, Executor
 from galaxy_common.events import OutboxRow
+from galaxy_common.observability import get_correlation
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
-from project_management import deps, domain, events, repository
+from project_management import audit, deps, domain, events, repository
 from project_management.config import BASE_PATH
 
 __all__ = [
@@ -64,6 +66,7 @@ __all__ = [
     "ensure_project",
     "refresh_rollup",
     "run_transaction",
+    "write_site",
 ]
 
 logger = logging.getLogger(__name__)
@@ -74,6 +77,49 @@ _LOST_RACE_MAX_ATTEMPTS = 3
 
 #: The milestone name (one milestone per order — D7).
 _MILESTONE_NAME = "Order completion"
+
+#: The site columns the site-writer seam audits, mapped to the audit value-map
+#: field names (camelCase — the projection's audit convention).
+_SITE_AUDIT_FIELDS: dict[str, str] = {
+    "site_code": "siteCode",
+    "site_name": "siteName",
+    "place_ref": "placeRef",
+}
+
+
+def _correlation_id() -> str:
+    """The correlation id of the current context (the consumer sets it via
+    ``use_correlation`` before the projection runs); empty when a unit test
+    calls the projection directly with no context."""
+    correlation = get_correlation()
+    return correlation.correlation_id if correlation else ""
+
+
+def _audit_iso(value: Any) -> Any:
+    """A JSON-safe rendering for an audit value map: a ``datetime`` (the
+    timestamptz read shape) becomes its ISO string; anything else passes
+    through (the audit writer ``json.dumps`` the maps)."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def _norm_dt(value: Any) -> datetime | None:
+    """Normalize a due-date value (an ISO string or a ``datetime``) to a
+    tz-aware UTC ``datetime`` for a safe ``!=`` comparison; ``None`` when the
+    value is neither."""
+    parsed: datetime | None
+    if isinstance(value, str):
+        parsed = _parse_datetime(value)
+    elif isinstance(value, datetime):
+        parsed = value
+    else:
+        parsed = None
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def run_transaction[T](
@@ -219,6 +265,11 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
     sites = _site_entries(order_resource)
     item_ids = _order_item_ids(order_resource)
     project_name = customer_name or f"Customer project {customer_external_id}"
+    # The event-fed projection path has no JWT: the actor is the component
+    # (``system``) and the correlation id is the consumer's (design ›
+    # Workflows 7; threat-model T-5 — never anonymous).
+    actor = audit.system_actor()
+    correlation_id = _correlation_id()
 
     def work(conn: Executor) -> list[OutboxRow]:
         project, project_created = repository.find_or_create_orderfeed_project(
@@ -227,17 +278,33 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
         project_id = str(project["id"])
 
         # Register the order's sites (D6) — find-or-create by
-        # (project, site_code), then link the order once it exists.
+        # (project, site_code), then link the order once it exists. A newly
+        # registered site carries one ``create`` audit entry (system actor).
         site_ids: list[str] = []
         for entry in sites:
-            site, _ = repository.find_or_create_site(
+            site, site_created = repository.find_or_create_site(
                 conn,
                 project_id=project_id,
                 site_code=entry["site_code"],
                 site_name=entry["site_name"],
                 place_ref=entry["place_ref"],
             )
-            site_ids.append(str(site["id"]))
+            site_id = str(site["id"])
+            site_ids.append(site_id)
+            if site_created:
+                audit.write(
+                    conn,
+                    entity_type="projectSite",
+                    entity_id=site_id,
+                    action="create",
+                    actor=actor,
+                    correlation_id=correlation_id,
+                    new_values={
+                        "siteCode": entry["site_code"],
+                        "siteName": entry["site_name"],
+                        "rolledUpStatus": site.get("rolled_up_status"),
+                    },
+                )
 
         order, _ = repository.find_or_create_order(
             conn,
@@ -297,11 +364,113 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
                         conn, row=milestone, order_id=order_id
                     )
                 )
+            elif _norm_dt(milestone["due_date"]) != _norm_dt(requested_completion):
+                # A revision moved the order's requested completion date: sync
+                # the milestone and audit **one update entry per site the
+                # milestone's order is delivered to** (join milestone →
+                # project_order → project_order_site → site; a single-site
+                # order → exactly one entry). The D7 entity enum stays
+                # unchanged — the entry rides the ``projectSite`` entity with
+                # the milestone order refs in ``context`` (m-1555 item 4).
+                old_due = milestone["due_date"]
+                repository.update_milestone_due_date(
+                    conn,
+                    milestone_id=str(milestone["id"]),
+                    due_date=requested_completion,
+                )
+                for site_id in repository.site_ids_for_order(conn, order_row_id):
+                    audit.write(
+                        conn,
+                        entity_type="projectSite",
+                        entity_id=site_id,
+                        action="update",
+                        actor=actor,
+                        correlation_id=correlation_id,
+                        old_values={"dueDate": _audit_iso(old_due)},
+                        new_values={"dueDate": _audit_iso(requested_completion)},
+                        context={
+                            "milestoneId": str(milestone["id"]),
+                            "orderId": order_id,
+                            "field": "dueDate",
+                            "oldValue": _audit_iso(old_due),
+                            "newValue": _audit_iso(requested_completion),
+                        },
+                    )
         return rows
 
     rows = run_transaction(work, provider=deps.get_provider())
     events.publish_rows(rows, provider=deps.get_provider())
     return rows
+
+
+# --------------------------------------------------------------------------
+# The site-writer seam (design › Workflows 7 — add-entity-audit-trail 5.2)
+# --------------------------------------------------------------------------
+
+
+def write_site(
+    conn: Executor,
+    *,
+    site_id: str,
+    changes: dict[str, Any],
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+    order_id: str | None = None,
+) -> None:
+    """The site-writer seam: apply site attribute/state changes and audit them
+    in the caller's transaction.
+
+    Change #9's enrichment write will call this seam with the submitting
+    system's **verified** principal; until then the readiness scenario is
+    staged through any system-actor call (design › Workflows 7 — the scenario
+    pins the audit behavior: a ``stateChange`` entry, the system actor and the
+    old/new readiness states — not the #9 mechanism).
+
+    ``changes`` keys are ``project_site`` columns (``site_name``,
+    ``place_ref``, ``rolled_up_status``). A ``rolled_up_status`` change is a
+    **state** transition (``stateChange``); any other attribute change is an
+    ``update``. The write and the entry commit atomically (T-3).
+    """
+    old = repository.get_site_by_id(conn, site_id)
+    if old is None:
+        raise TmfApiError(
+            TmfErrorKind.NOT_FOUND, message=f"site '{site_id}' does not exist"
+        )
+    repository.update_site_fields(conn, site_id=site_id, **changes)
+    new = repository.get_site_by_id(conn, site_id)
+    if new is None:  # pragma: no cover — the row was just read
+        raise TmfApiError(TmfErrorKind.NOT_FOUND, message=f"site '{site_id}' vanished")
+    if old["rolled_up_status"] != new["rolled_up_status"]:
+        audit.write(
+            conn,
+            entity_type="projectSite",
+            entity_id=site_id,
+            action="stateChange",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=order_id,
+            old_values={"rolledUpStatus": old["rolled_up_status"]},
+            new_values={"rolledUpStatus": new["rolled_up_status"]},
+        )
+        return
+    old_map: dict[str, Any] = {}
+    new_map: dict[str, Any] = {}
+    for column, field in _SITE_AUDIT_FIELDS.items():
+        if column in changes:
+            old_map[field] = _audit_iso(old.get(column))
+            new_map[field] = _audit_iso(new.get(column))
+    if old_map:
+        audit.write(
+            conn,
+            entity_type="projectSite",
+            entity_id=site_id,
+            action="update",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=order_id,
+            old_values=old_map,
+            new_values=new_map,
+        )
 
 
 # --------------------------------------------------------------------------

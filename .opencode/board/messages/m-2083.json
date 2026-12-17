@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T13:34:13.543Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2077",
+  "subject": null,
+  "body": "FACTORY DECISION (human, via the arbitration card): Option A — sequence installed-base first. The retired-versions deploy succeeded and proved the retired rule live; the accept legs are blocked by the bundled installed-base change's unconditional installedBaseReference requirement + its undeployed chain. Path: (1) finish installed-base review+docs; (2) fix the migration-CR re-invocation gap (m-2078/deploy-2) so migrations 0020-0023 (product-ordering) + 0014-0033 (inventory-sync) + 0008-0010/0022-0024 (catalogs) apply on deploy; (3) deploy the installed-base chain; (4) add installedBaseReference to the retired-versions smoke templates; (5) re-run the retired smoke (PO-4/PO-5 accept legs); (6) archive retired-versions. Dispatching the migration-CR fix now (prerequisite, independent of the review).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2083"
+}

@@ -44,11 +44,13 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.audit import ActorType
 from galaxy_common.auth import current_caller
+from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from project_management import deps, domain, events, reads, repository
+from project_management import audit, deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
 
 __all__ = [
@@ -179,6 +181,29 @@ def _actor() -> str:
             message="An authenticated principal is required",
         )
     return caller.subject
+
+
+def _audit_actor() -> tuple[str, ActorType]:
+    """The audit actor of a PM command — the **verified** caller (the same
+    principal :func:`_actor` names; fail closed, never ``"anonymous"`` —
+    design D8, threat-model T-5)."""
+    return audit.actor_for(current_caller())
+
+
+def _correlation_id() -> str:
+    """The request's correlation id (end-to-end trace, AGENTS.md §8.5)."""
+    correlation = get_correlation()
+    return correlation.correlation_id if correlation else ""
+
+
+def _audit_iso(value: Any) -> Any:
+    """A JSON-safe rendering for an audit value map: a ``datetime`` (the
+    timestamptz read shape) becomes its ISO string; anything else passes
+    through. The audit writer ``json.dumps`` the maps, so a raw datetime would
+    fail the insert."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
 
 
 #: Merge-patch fields that may be explicitly nulled (the contract's
@@ -395,6 +420,10 @@ def create_ra_item(request: TmfRequest) -> TmfResponse:
 
     item_id = str(uuid.uuid4())
     created_by = _actor()
+    # add-entity-audit-trail: the audit actor (the verified caller) + the
+    # request's correlation id, resolved before the transaction.
+    actor = _audit_actor()
+    correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
         # The creation transition entry (server-side; no ``from`` — the
@@ -420,6 +449,22 @@ def create_ra_item(request: TmfRequest) -> TmfResponse:
             due_date=due_date,
             transitions=json.dumps(transitions),
             created_by=created_by,
+        )
+        # add-entity-audit-trail (design › Workflows 7): the RAID-item
+        # creation — one ``create`` entry, in this same transaction.
+        audit.write(
+            conn,
+            entity_type="raItem",
+            entity_id=item_id,
+            action="create",
+            actor=actor,
+            correlation_id=correlation_id,
+            new_values={
+                "raType": body.raType,
+                "title": body.title,
+                "owner": body.owner,
+                "status": "open",
+            },
         )
         # Creation publishes exactly one RaItemStateChangeEvent (status
         # ``open``), in the same transaction.
@@ -462,6 +507,10 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
     if row is None:
         raise domain.not_found("ra item", item_id)
     _authorize_write(item_id, _item_project_customer(str(row["customer_project_id"])))
+    # add-entity-audit-trail: the audit actor (the verified caller) + the
+    # request's correlation id, resolved before the transaction.
+    actor = _audit_actor()
+    correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
         current = repository.get_ra_item_by_id(conn, item_id)
@@ -496,6 +545,34 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
                     if "dueDate" in body.model_fields_set
                     else current.get("due_date")
                 ),
+            )
+            # add-entity-audit-trail (design › Workflows 7): the RAID-item
+            # field update — one ``update`` entry with the changed-field
+            # old/new map (owner assignment: old empty, new = assignee id;
+            # due-date change), in this same transaction.
+            old_map: dict[str, Any] = {}
+            new_map: dict[str, Any] = {}
+            if "title" in body.model_fields_set:
+                old_map["title"] = current["title"]
+                new_map["title"] = body.title
+            if "description" in body.model_fields_set:
+                old_map["description"] = current.get("description")
+                new_map["description"] = body.description
+            if "owner" in body.model_fields_set:
+                old_map["owner"] = current.get("owner") or ""
+                new_map["owner"] = body.owner
+            if "dueDate" in body.model_fields_set:
+                old_map["dueDate"] = _audit_iso(current.get("due_date"))
+                new_map["dueDate"] = _audit_iso(due_date)
+            audit.write(
+                conn,
+                entity_type="raItem",
+                entity_id=item_id,
+                action="update",
+                actor=actor,
+                correlation_id=correlation_id,
+                old_values=old_map,
+                new_values=new_map,
             )
         if body.status is not None and body.status != current["status"]:
             # The state machine is validated INSIDE the transaction against
@@ -536,6 +613,19 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
                 )
             updated = repository.get_ra_item_by_id(conn, item_id) or updated
             outbox.append(events.write_ra_item_state_change_event(conn, row=updated))
+            # add-entity-audit-trail (design › Workflows 7): the RAID-item
+            # status transition — one ``stateChange`` entry (old/new status),
+            # in this same transaction.
+            audit.write(
+                conn,
+                entity_type="raItem",
+                entity_id=item_id,
+                action="stateChange",
+                actor=actor,
+                correlation_id=correlation_id,
+                old_values={"status": str(current["status"])},
+                new_values={"status": body.status},
+            )
         return updated, outbox
 
     updated, outbox_rows = db.transaction(work, provider=deps.get_provider())
@@ -575,6 +665,10 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
 
     item_id = str(uuid.uuid4())
     created_by = _actor()
+    # add-entity-audit-trail: the audit actor (the verified caller) + the
+    # request's correlation id, resolved before the transaction.
+    actor = _audit_actor()
+    correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
         transitions = [
@@ -597,6 +691,17 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
             due_date=due_date,
             transitions=json.dumps(transitions),
             created_by=created_by,
+        )
+        # add-entity-audit-trail (design › Workflows 7): the task creation —
+        # one ``create`` entry, in this same transaction.
+        audit.write(
+            conn,
+            entity_type="projectTask",
+            entity_id=item_id,
+            action="create",
+            actor=actor,
+            correlation_id=correlation_id,
+            new_values={"title": body.title, "owner": body.owner, "status": "open"},
         )
         outbox = events.write_task_state_change_event(conn, row=row)
         return row, [outbox]
@@ -637,6 +742,10 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
     if row is None:
         raise domain.not_found("project task", item_id)
     _authorize_write(item_id, _item_project_customer(str(row["customer_project_id"])))
+    # add-entity-audit-trail: the audit actor (the verified caller) + the
+    # request's correlation id, resolved before the transaction.
+    actor = _audit_actor()
+    correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
         current = repository.get_task_by_id(conn, item_id)
@@ -672,6 +781,34 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
                     else current.get("due_date")
                 ),
             )
+            # add-entity-audit-trail (design › Workflows 7): the task field
+            # update — one ``update`` entry with the changed-field old/new map
+            # (owner assignment: old empty, new = assignee id; due-date
+            # change), in this same transaction.
+            old_map: dict[str, Any] = {}
+            new_map: dict[str, Any] = {}
+            if "title" in body.model_fields_set:
+                old_map["title"] = current["title"]
+                new_map["title"] = body.title
+            if "description" in body.model_fields_set:
+                old_map["description"] = current.get("description")
+                new_map["description"] = body.description
+            if "owner" in body.model_fields_set:
+                old_map["owner"] = current.get("owner") or ""
+                new_map["owner"] = body.owner
+            if "dueDate" in body.model_fields_set:
+                old_map["dueDate"] = _audit_iso(current.get("due_date"))
+                new_map["dueDate"] = _audit_iso(due_date)
+            audit.write(
+                conn,
+                entity_type="projectTask",
+                entity_id=item_id,
+                action="update",
+                actor=actor,
+                correlation_id=correlation_id,
+                old_values=old_map,
+                new_values=new_map,
+            )
         if body.status is not None and body.status != current["status"]:
             domain.validate_task_transition(
                 current=str(current["status"]), target=body.status
@@ -705,6 +842,19 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
                 )
             updated = repository.get_task_by_id(conn, item_id) or updated
             outbox.append(events.write_task_state_change_event(conn, row=updated))
+            # add-entity-audit-trail (design › Workflows 7): the task status
+            # transition (completion / closure / recall) — one ``stateChange``
+            # entry (old/new status), in this same transaction.
+            audit.write(
+                conn,
+                entity_type="projectTask",
+                entity_id=item_id,
+                action="stateChange",
+                actor=actor,
+                correlation_id=correlation_id,
+                old_values={"status": str(current["status"])},
+                new_values={"status": body.status},
+            )
         return updated, outbox
 
     updated, outbox_rows = db.transaction(work, provider=deps.get_provider())

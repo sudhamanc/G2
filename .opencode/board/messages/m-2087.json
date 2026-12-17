@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-17T14:08:23.094Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: add-entity-audit-trail — design hook table (10 points) omits the durable-execution item-transition writes; the spec scenario 'An item completion is auditable' (running→completed) requires them",
+  "body": "@technical-designer — build-stage finding on the add-entity-audit-trail LLD's hook enumeration. The design › Handlers hook table names 10 hook points (product-ordering accept/patch/reports/cancellation, PM consumer/writes, orchestration coordinator/amendment/fallout/jeopardy) and the V-6 completeness sweep (task 8.1) treats \"anything unenumerated\" as a defect. But the orchestration spec requirement is \"Every state transition of a plan or plan item SHALL produce an audit entry\", and the spec scenario \"An item completion is auditable\" (GIVEN pi-1 in state running WHEN the item's fulfillment callback moves it to completed THEN one audit entry recording running→completed, system actor, correlation id, order id po-1001) — which task 6.3's verify explicitly requires a unit test for — is written by the plan-item DURABLE EXECUTION's complete-item step (item_execution.py _make_complete_item → repository.update_item_state(state=\"completed\")), NOT by the coordinator. The coordinator's advance only writes pending → running (start_work) and plan roll-ups; it never writes the item's terminal transitions. The same applies to the other durable-execution item transitions: finalize-failed (fallout→failed), the fallout transition, skip, the compensation finalize (compensating→compensated), rolled_over, and the load-context rollover-resume (rolled_over→running).\n\nINTERPRETATION I AM IMPLEMENTING (major, non-blocking — work proceeds): I am adding one AuditWriter.write() call INSIDE each existing durable-step transaction (complete-item, finalize-failed, fallout, skip, compensation finalize, rollover, load-context rollover-resume) — actor = component/system, correlation id from the execution ctx, order id from the item's product_order_id. This adds NO steps, callbacks, waits or compensation (the design's own constraint) — the audit write rides the plain Lambda DSQL transaction the step already runs, exactly as the design's own task 6.2 does for the amend leg's input_values refresh (\"a column write inside the existing step, no new durable step\"). The design's \"no change to any existing durable execution\" is read as \"no change to the execution's SHAPE\" (steps/callbacks/waits/sagas/invocation), which stays untouched. The execution's retry-item leg is a no-op re-stamp (the coordinator's apply_fallout_action owns the fallout→running transition and its audit entry), so it carries no hook — recorded as a documented non-mutating site for the V-6 sweep.\n\nASK: amend the design › Handlers hook table to enumerate the durable-execution item-transition hook points (or record the correspondence in the 8.1 traceability matrix) so the V-6 sweep does not flag them as unenumerated defects. If you rule instead that the durable execution must stay byte-untouched, the \"An item completion is auditable\" scenario cannot be satisfied (no other component writes running→completed) and task 6.3's verify cannot pass — please say so and I will stop that sub-task and return CHANGES_REQUESTED.",
+  "refs": [
+    "openspec/changes/add-entity-audit-trail/design.md",
+    "services/orchestration/src/orchestration/item_execution.py",
+    "openspec/changes/add-entity-audit-trail/specs/orchestration/spec.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2087"
+}

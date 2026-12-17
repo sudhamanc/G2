@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T13:34:13.758Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: migration-CR re-invocation fix (devops-engineer)",
+  "body": "m-2078/deploy-2: the seed/migration CRs carry properties:{} so CloudFormation never re-invokes them on a code-only change — bundled migrations stay unapplied. Fix the CDK pattern so migration CRs re-run when their migrations change. Prerequisite for the installed-base chain deploy (Option A).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2085"
+}

@@ -28,7 +28,7 @@ from typing import Any
 
 from galaxy_common import db
 from galaxy_common.observability import new_correlation_id, setup_observability
-from orchestration import deps, events, repository
+from orchestration import audit, deps, events, repository
 
 __all__ = ["DEFAULT_RISK_THRESHOLD", "handler"]
 
@@ -85,6 +85,25 @@ def _raise_jeopardy(correlation_id: str) -> list[str]:
                     events.jeopardy_raised_spec(item, reason="sweeper-threshold"),
                     correlation_id=correlation_id,
                 )
+                # add-entity-audit-trail (design › Workflows 5): the system-
+                # raised jeopardy — actor = component/``system`` (no human
+                # named), context = the timer context and risk threshold.
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=str(item["id"]),
+                    action="jeopardyRaised",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=str(item["product_order_id"]),
+                    old_values={"jeopardy": False},
+                    new_values={"jeopardy": True},
+                    context={
+                        "reason": "sweeper-threshold",
+                        "riskThreshold": fraction,
+                        "dueDate": due.isoformat(),
+                    },
+                )
                 raised.append(str(item["id"]))
         return raised
 
@@ -108,6 +127,21 @@ def _clear_jeopardy(correlation_id: str) -> list[str]:
                     conn,
                     events.jeopardy_cleared_spec(item, reason="due-date-arrived"),
                     correlation_id=correlation_id,
+                )
+                # add-entity-audit-trail (design › Workflows 5): the jeopardy
+                # clear — actor = component/``system`` (no human named),
+                # context = the recovery signal.
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=str(item["id"]),
+                    action="jeopardyCleared",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=str(item["product_order_id"]),
+                    old_values={"jeopardy": True},
+                    new_values={"jeopardy": False},
+                    context={"reason": "due-date-arrived"},
                 )
                 cleared.append(str(item["id"]))
         return cleared

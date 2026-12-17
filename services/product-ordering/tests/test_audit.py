@@ -1,0 +1,558 @@
+"""Unit tests for the product-ordering entity audit trail (add-entity-audit-
+trail, group 4 — tasks 4.2–4.4).
+
+Covers the task verify scenarios + the spec scenarios:
+
+* **4.2** — intake ``create`` entries (sync + async; the async actor is the
+  configured intake system), the replay no-duplicate leg, and the intake
+  ``reject`` entry (reason + validating actor; 503 produces none).
+* **4.3** — the order-level ``update`` entry (changed-field old/new), the
+  cancellation ``stateChange`` entries, and PII redaction (both sides
+  ``[redacted]`` via the shared 3.1 library).
+* **4.4** — the read surface: filters, paging, newest-first, the
+  ``viewProductOrderData`` authorization gate (403, zero entries), the entity
+  existence check (404, incl. the reject-only order found by ``externalId``),
+  the ``fields=`` allow-list and the router-side TMF 405 on every write method.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from urllib.parse import urlencode
+
+import pytest
+from conftest import ACTIVE_VERSION_ID
+from galaxy_common.testing import make_api_event
+from product_ordering_principals import ORDER_OPERATIONS
+
+from product_ordering import (
+    accept,
+    cancellation,
+    orders,
+    router,
+)
+
+BASE = "/tmf-api/productOrderingManagement/v5"
+AUDIT_TABLE = "audit_record"
+
+
+def _body(result: dict[str, Any]) -> Any:
+    return json.loads(result["body"]) if result["body"] else None
+
+
+def _audit_rows(dsql: Any) -> list[dict[str, Any]]:
+    return list(dsql.tables.get(AUDIT_TABLE, []))
+
+
+def _create_body(
+    *,
+    external_id: str | None = "ext-1",
+    spec_id: str = ACTIVE_VERSION_ID,
+    **overrides: Any,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "@type": "ProductOrder",
+        "category": "enterprise",
+        "productOrderItem": [
+            {
+                "id": "item-1",
+                "action": "add",
+                "product": {
+                    "@type": "Product",
+                    "productSpecification": {
+                        "id": spec_id,
+                        "version": "1",
+                        "@type": "ProductSpecificationRef",
+                    },
+                    "productCharacteristic": [
+                        {"name": "bandwidthMbps", "valueType": "integer", "value": 100}
+                    ],
+                },
+            }
+        ],
+    }
+    if external_id is not None:
+        body["externalId"] = [
+            {
+                "@type": "ExternalIdentifier",
+                "owner": "cpq-simulator",
+                "externalIdentifierType": "ProductOrder",
+                "id": external_id,
+            }
+        ]
+    body.update(overrides)
+    return body
+
+
+@pytest.fixture(autouse=True)
+def _authorized(as_caller: Any, vp: Any) -> None:
+    as_caller(ORDER_OPERATIONS)
+
+
+# ==========================================================================
+# 4.2 — intake create + reject entries
+# ==========================================================================
+
+
+def test_async_order_records_the_submitting_system(
+    dsql: Any, catalog: Any, publisher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "An async order records the submitting system": the async
+    entry records actor ``cpq-sim`` of type ``system`` (the configured intake
+    identity), with the correlation id of the accepted message — one ``create``
+    entry for the order + one per item."""
+    monkeypatch.setenv("GALAXY_ASYNC_INTAKE_SYSTEM_ID", "cpq-sim")
+    result = accept.accept_async(
+        _create_body(external_id="po-2002"),
+        external_id_attribute="po-2002",
+        correlation_id="corr-async-1",
+    )
+    assert result.outcome == "accepted"
+    rows = _audit_rows(dsql)
+    order_rows = [r for r in rows if r["entity_type"] == "productOrder"]
+    item_rows = [r for r in rows if r["entity_type"] == "productOrderItem"]
+    assert len(order_rows) == 1
+    assert order_rows[0]["action"] == "create"
+    assert order_rows[0]["entity_id"] == "po-2002"
+    assert order_rows[0]["actor_id"] == "cpq-sim"
+    assert order_rows[0]["actor_type"] == "system"
+    assert order_rows[0]["correlation_id"] == "corr-async-1"
+    assert order_rows[0]["order_id"] == result.order_id
+    assert len(item_rows) == 1
+    assert item_rows[0]["action"] == "create"
+    assert item_rows[0]["entity_id"] == "item-1"
+    assert item_rows[0]["new_values"]["action"] == "add"
+    assert item_rows[0]["new_values"]["quantity"] is None
+
+
+def test_sync_create_records_the_verified_caller(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """The sync entry records the verified caller (human) as the actor."""
+    result = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "key-1"},
+            body=_create_body(external_id="po-1001"),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201
+    rows = [r for r in _audit_rows(dsql) if r["entity_type"] == "productOrder"]
+    assert len(rows) == 1
+    assert rows[0]["action"] == "create"
+    assert rows[0]["actor_id"] == ORDER_OPERATIONS.subject
+    assert rows[0]["actor_type"] == "human"
+
+
+def test_replayed_submission_does_not_duplicate_the_entry(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """Spec scenario "A replayed submission does not duplicate the entry": the
+    same ``Idempotency-Key`` → the original result, exactly one ``create``."""
+    event = make_api_event(
+        method="POST",
+        path=f"{BASE}/productOrder",
+        headers={"Idempotency-Key": "key-dup"},
+        body=_create_body(external_id="po-1001"),
+    )
+    first = accept.create_handler(event, None)
+    second = accept.create_handler(event, None)
+    assert first["statusCode"] == 201
+    assert second["statusCode"] == 201
+    assert _body(second) == _body(first)
+    assert (
+        len([r for r in _audit_rows(dsql) if r["action"] == "create"]) == 2
+    )  # order + item
+
+
+def test_rejected_order_records_its_reason(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """Spec scenario "A rejected order records its reason": a catalog rejection
+    (unpublished version) writes ONE ``reject`` entry carrying the reason + the
+    validating actor; the order is never stored."""
+    result = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "key-reject"},
+            body=_create_body(external_id="po-3003", spec_id="unpublished-version"),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 400
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "reject"]
+    assert len(rows) == 1
+    assert rows[0]["entity_type"] == "productOrder"
+    assert rows[0]["entity_id"] == "po-3003"
+    assert rows[0]["context"]["reasonCode"] == "InvalidInput"
+    assert rows[0]["actor_id"] == ORDER_OPERATIONS.subject
+    assert rows[0]["actor_type"] == "human"
+    # No order was stored (no create entry).
+    assert [r for r in _audit_rows(dsql) if r["action"] == "create"] == []
+
+
+def test_catalog_unavailable_503_produces_no_reject_entry(
+    dsql: Any, catalog: Any, publisher: Any, moto_table: Any
+) -> None:
+    """503s (catalog unavailable) are NOT rejections — retryable, nothing
+    stored, no entry."""
+    from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+    catalog.raises = TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE, message="catalog unavailable"
+    )
+    result = accept.create_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/productOrder",
+            headers={"Idempotency-Key": "key-503"},
+            body=_create_body(external_id="po-4004"),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 503
+    assert _audit_rows(dsql) == []
+
+
+# ==========================================================================
+# 4.3 — lifecycle write hooks
+# ==========================================================================
+
+
+def _seed_order(dsql: Any, *, external_id: str = "po-1001", **overrides: Any) -> str:
+    """Seed a stored order (acknowledged) and return its id."""
+    order_id = "a1b2c3d4-0000-4000-8000-000000000001"
+    row: dict[str, Any] = {
+        "id": order_id,
+        "external_id": external_id,
+        "state": "acknowledged",
+        "category": "enterprise",
+        "description": "old description",
+        "priority": "normal",
+        "requested_start_date": None,
+        "requested_completion_date": "2027-03-01T00:00:00+00:00",
+        "order_payload": {
+            "relatedParty": [{"name": "Alice", "contactEmail": "a@b.com"}]
+        },
+        "agreement_reference_id": None,
+        "agreement_reference_href": None,
+        "intake_path": "transactional",
+        "contracted_value_validation": None,
+        "created_at": "2027-01-01T00:00:00+00:00",
+        "updated_at": "2027-01-01T00:00:00+00:00",
+    }
+    row.update(overrides)
+    dsql.seed("product_order", [row])
+    return order_id
+
+
+def test_order_update_is_auditable_with_old_new(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """The order-level PATCH writes one ``update`` entry with the changed-field
+    old/new map."""
+    as_caller(ORDER_OPERATIONS)
+    order_id = _seed_order(dsql)
+    result = orders.item_handler(
+        make_api_event(
+            method="PATCH",
+            path=f"{BASE}/productOrder/{order_id}",
+            body={"description": "new description", "priority": "high"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "update"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["entity_type"] == "productOrder"
+    assert row["entity_id"] == "po-1001"
+    assert row["old_values"]["description"] == "old description"
+    assert row["new_values"]["description"] == "new description"
+    assert row["old_values"]["priority"] == "normal"
+    assert row["new_values"]["priority"] == "high"
+    assert row["actor_id"] == ORDER_OPERATIONS.subject
+    assert row["order_id"] == order_id
+
+
+def test_pii_bearing_field_is_redacted_not_stored(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """Spec scenario "A PII-bearing field is redacted, not stored": a contact
+    email in the changed value is ``[redacted]`` on both sides; the real value
+    appears nowhere in the entry."""
+    as_caller(ORDER_OPERATIONS)
+    order_id = _seed_order(dsql)
+    result = orders.item_handler(
+        make_api_event(
+            method="PATCH",
+            path=f"{BASE}/productOrder/{order_id}",
+            body={
+                "relatedParty": [
+                    {"name": "Bob", "contactEmail": "secret-person@example.com"}
+                ]
+            },
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "update"]
+    assert len(rows) == 1
+    dumped = json.dumps(rows[0])
+    assert "secret-person@example.com" not in dumped  # the real value nowhere
+    assert "[redacted]" in dumped
+    # The nested contactEmail key is redacted on the new side.
+    new_related = rows[0]["new_values"]["relatedParty"]
+    assert new_related[0]["contactEmail"] == "[redacted]"
+
+
+def test_cancellation_is_fully_traceable(
+    dsql: Any, vp: Any, as_caller: Any, moto_table: Any
+) -> None:
+    """Spec scenario "A cancellation is fully traceable": the cancellation
+    transition records a ``stateChange`` entry (old/new state) naming the
+    cancellation reason, with the actor + timestamp."""
+    as_caller(ORDER_OPERATIONS)
+    order_id = _seed_order(dsql, state="acknowledged")
+    result = cancellation.cancel_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/cancelProductOrder",
+            headers={"Idempotency-Key": "cancel-1"},
+            body={
+                "productOrder": {"id": order_id},
+                "cancellationReason": "customer-requested",
+            },
+        ),
+        None,
+    )
+    assert result["statusCode"] == 201
+    rows = [r for r in _audit_rows(dsql) if r["action"] == "stateChange"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["entity_type"] == "productOrder"
+    assert row["entity_id"] == "po-1001"
+    assert row["old_values"] == {"state": "acknowledged"}
+    assert row["new_values"] == {"state": "cancelled"}
+    assert row["context"]["cancellationReason"] == "customer-requested"
+    assert row["actor_id"] == ORDER_OPERATIONS.subject
+
+
+# ==========================================================================
+# 4.4 — the read surface
+# ==========================================================================
+
+
+def _seed_audit_row(
+    dsql: Any,
+    *,
+    entity_id: str = "po-1001-item-2",
+    entity_type: str = "productOrderItem",
+    action: str = "update",
+    actor_id: str = "pm-1",
+    actor_type: str = "human",
+    order_id: str | None = "a1b2c3d4-0000-4000-8000-000000000001",
+    recorded_at: str = "2027-01-11T14:02:00+00:00",
+) -> None:
+    dsql.seed(
+        AUDIT_TABLE,
+        [
+            {
+                "id": f"audit-{entity_id}-{action}-{recorded_at}",
+                "entity_type": entity_type,
+                "entity_id": entity_id,
+                "order_id": order_id,
+                "action": action,
+                "actor_id": actor_id,
+                "actor_type": actor_type,
+                "correlation_id": "corr-1",
+                "old_values": {"requestedCompletionDate": "2027-03-01"},
+                "new_values": {"requestedCompletionDate": "2027-03-15"},
+                "context": {},
+                "recorded_at": recorded_at,
+            }
+        ],
+    )
+
+
+def test_auditor_retrieves_an_item_history(dsql: Any, vp: Any, as_caller: Any) -> None:
+    """Spec scenario "An auditor retrieves an item's history": the action
+    filter, newest first, paging headers."""
+    as_caller(ORDER_OPERATIONS)
+    _seed_order(dsql)
+    _seed_audit_row(dsql, action="update", recorded_at="2027-01-11T14:02:00+00:00")
+    _seed_audit_row(dsql, action="update", recorded_at="2027-01-12T14:02:00+00:00")
+    _seed_audit_row(dsql, action="create", recorded_at="2027-01-13T14:02:00+00:00")
+    result = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode({"entityId": "po-1001-item-2", "action": "update"}),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 2
+    assert all(entry["action"] == "update" for entry in body)
+    assert body[0]["recordedAt"] == "2027-01-12T14:02:00+00:00"  # newest first
+    assert result["headers"]["x-total-count"] == "2"
+    assert result["headers"]["x-result-count"] == "2"
+
+
+def test_history_filtered_by_time_window(dsql: Any, vp: Any, as_caller: Any) -> None:
+    """Spec scenario "History is filtered by time window": only in-window
+    entries are returned."""
+    as_caller(ORDER_OPERATIONS)
+    _seed_order(dsql)
+    _seed_audit_row(dsql, recorded_at="2026-12-15T00:00:00+00:00")  # out (before)
+    _seed_audit_row(dsql, recorded_at="2027-01-15T00:00:00+00:00")  # in
+    _seed_audit_row(dsql, recorded_at="2027-02-15T00:00:00+00:00")  # out (after)
+    result = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode(
+                {
+                    "entityId": "po-1001-item-2",
+                    "createdFrom": "2027-01-01T00:00:00Z",
+                    "createdTo": "2027-01-31T23:59:59Z",
+                }
+            ),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 1
+    assert body[0]["recordedAt"] == "2027-01-15T00:00:00+00:00"
+
+
+def test_unauthorized_caller_is_refused(dsql: Any, vp: Any, as_caller: Any) -> None:
+    """Spec scenario "An unauthorized caller is refused": 403, zero entries
+    disclosed (threat-model I-2 / V-2)."""
+    as_caller(ORDER_OPERATIONS)
+    vp.decision = "DENY"
+    _seed_order(dsql)
+    _seed_audit_row(dsql)
+    result = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode({"entityId": "po-1001-item-2"}),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 403
+    body = _body(result)
+    assert body["code"] == "403"
+    assert "oldValues" not in json.dumps(body)
+    assert "po-1001-item-2" not in json.dumps(body.get("message", ""))
+
+
+def test_history_of_an_unknown_entity_is_not_found(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """Spec scenario "History of an unknown entity is not found": 404 for an
+    entityId that is neither an order, an item, nor an audited entity."""
+    as_caller(ORDER_OPERATIONS)
+    _seed_order(dsql)
+    result = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode({"entityId": "po-9999-item-9"}),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 404
+    body = _body(result)
+    assert body["code"] == "404"
+    assert body["reason"] == "NotFound"
+
+
+def test_reject_only_order_found_by_external_id(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """The reject-only case: an intake-rejected order is audited but never
+    stored — its trail is reachable by ``externalId`` (the audit-known
+    existence check)."""
+    as_caller(ORDER_OPERATIONS)
+    # No product_order row — only the audit_record (reject entry).
+    _seed_audit_row(
+        dsql,
+        entity_id="po-3003",
+        entity_type="productOrder",
+        action="reject",
+        order_id=None,
+    )
+    result = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode({"entityId": "po-3003"}),
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert len(body) == 1
+    assert body[0]["action"] == "reject"
+
+
+def test_entries_cannot_be_modified_or_deleted(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """Spec scenario "Entries cannot be modified or deleted": every write
+    method on /auditRecord is refused with a TMF-shaped 405 and the entry set
+    is unchanged (threat-model T-1 / V-1)."""
+    as_caller(ORDER_OPERATIONS)
+    _seed_order(dsql)
+    _seed_audit_row(dsql)
+    before = len(_audit_rows(dsql))
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        response = router.handler(
+            make_api_event(
+                method=method,
+                path=f"{BASE}/auditRecord",
+                body={"entityId": "po-1001-item-2"},
+            ),
+            None,
+        )
+        assert response["statusCode"] == 405, method
+        body = json.loads(response["body"])
+        assert body["code"] == "405"
+        assert body["reason"] == "MethodNotAllowed"
+        assert body["status"] == "405"
+    assert len(_audit_rows(dsql)) == before
+
+
+def test_fields_allow_list_and_vocabulary_filters(
+    dsql: Any, vp: Any, as_caller: Any
+) -> None:
+    """An unknown ``fields=`` attribute and an out-of-vocabulary filter are
+    TMF 400s."""
+    as_caller(ORDER_OPERATIONS)
+    _seed_order(dsql)
+    bad_fields = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode({"entityId": "po-1001", "fields": "entityId,bogus"}),
+        ),
+        None,
+    )
+    assert bad_fields["statusCode"] == 400
+    bad_action = orders.list_audit_record_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE}/auditRecord",
+            query_string=urlencode({"entityId": "po-1001", "action": "notAnAction"}),
+        ),
+        None,
+    )
+    assert bad_action["statusCode"] == 400

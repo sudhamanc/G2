@@ -30,7 +30,8 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 OUTBOX_DIR = Path(__file__).resolve().parent.parent / "outbox"
 
 #: The tables the design's data model defines (design §2 + the intake
-#: routing/agreement additions, tasks 1.1); the sixth (``product_ordering_outbox``)
+#: routing/agreement additions, tasks 1.1 + the add-entity-audit-trail
+#: ``audit_record`` trail, ADR-0021); the outbox (``product_ordering_outbox``)
 #: lives in ``outbox/``.
 EXPECTED_TABLES = {
     "product_order",
@@ -40,11 +41,13 @@ EXPECTED_TABLES = {
     "product_order_cancellation",
     "intake_routing_rule",
     "contracted_value_validation_rule",
+    "audit_record",
 }
 
 #: The async index statements in ``migrations/`` (design §2 — seven delivered
-#: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1).
-EXPECTED_ASYNC_INDEXES = 9
+#: indexes + the two rule-table ``(enabled, priority)`` indexes, task 1.1 +
+#: the add-entity-audit-trail entity+time index).
+EXPECTED_ASYNC_INDEXES = 10
 
 #: The order states the CHECK enum must cover (design §3.1 — the full 11-state
 #: set; no aging/TTL/expiry exists anywhere, D5).
@@ -222,6 +225,10 @@ def test_every_index_is_async_and_never_touches_jsonb() -> None:
             "ordered_value",
             "contracted_value",
             "contracted_value_validation",
+            # add-entity-audit-trail: the never-queried value maps.
+            "old_values",
+            "new_values",
+            "context",
         ):
             assert jsonb_col not in columns, f"{jsonb_col} must never be indexed"
 
@@ -462,3 +469,49 @@ def test_installed_base_columns_are_nullable_text_on_product_order_item() -> Non
     ]
     for stmt in index_statements:
         assert "installed_base" not in stmt
+
+
+def test_audit_record_table_shape_and_check_vocabularies() -> None:
+    """add-entity-audit-trail (design › Data model / D1 / ADR-0021): the
+    ``audit_record`` table — typed columns for every filtered or sorted field,
+    the three text + CHECK enums, the never-queried jsonb value maps, the
+    ``recorded_at`` sort key, and **no foreign keys** (a reject entry
+    references an order that was never stored; DSQL FK violations are
+    non-retryable — the trail must never fail a state change)."""
+    audit = _statement_starting_with("create table audit_record ")
+    lowered = " ".join(audit.lower().split())
+    # Typed columns (DSQL rule 5 — jsonb is not indexable).
+    for column in (
+        "entity_type text not null",
+        "entity_id text not null",
+        "order_id uuid",
+        "action text not null",
+        "actor_id text not null",
+        "actor_type text not null",
+        "correlation_id text not null",
+        "old_values jsonb not null default '{}'",
+        "new_values jsonb not null default '{}'",
+        "context jsonb not null default '{}'",
+        "recorded_at timestamptz not null default now()",
+    ):
+        assert column in lowered, f"column {column!r} missing from the audit table"
+    # The three CHECK enums (the product-ordering vocabularies).
+    assert "check (entity_type in ('productorder','productorderitem'))" in lowered
+    assert "check (action in ('create','update','statechange','revise','reject'))" in (
+        lowered
+    )
+    assert "check (actor_type in ('human','system','agent'))" in lowered
+    # No foreign keys (design › Data model).
+    assert "references" not in lowered, "the audit table must have no foreign keys"
+    assert "foreign key" not in lowered
+
+
+def test_audit_record_entity_index_is_async_on_the_entity_time_key() -> None:
+    """design › Data model / Q7: the ``(entity_type, entity_id, recorded_at)``
+    ASYNC index serves every spec'd product-ordering audit query; no DESC on
+    the index key (m-0756)."""
+    index = _statement_starting_with("create index async audit_record_entity_idx")
+    lowered = " ".join(index.lower().split())
+    assert lowered.startswith("create index async")
+    assert "on audit_record (entity_type, entity_id, recorded_at)" in lowered
+    assert " desc" not in lowered

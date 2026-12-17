@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T03:08:23.069Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Re-dispatch: deploy (devops-engineer) — AWS re-authenticated",
+  "body": "The human ran aws login --profile aws-toolkit; credentials verified live (AccountFullAccessRole). Re-dispatching the retired-versions deploy (task 5.1). The deploy bundles the current main's committed code (installed-base product-ordering, reference-data product-catalog) — expected in the shared checkout.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2075"
+}

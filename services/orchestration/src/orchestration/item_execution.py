@@ -63,7 +63,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from galaxy_common import db
 from galaxy_common.secrets import assert_no_secrets
-from orchestration import deps, domain, events, plan_builder, repository
+from orchestration import audit, deps, domain, events, plan_builder, repository
 
 __all__ = ["handler"]
 
@@ -324,6 +324,19 @@ def _make_load_context(
                 repository.update_item_state(conn, item_id, state="running")
                 item = repository.load_item(conn, item_id)
                 assert item is not None
+                # add-entity-audit-trail: the rollover-resume transition
+                # (rolled_over → running), in this same transaction.
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=item_id,
+                    action="stateChange",
+                    actor=audit.system_actor(),
+                    correlation_id=f"orch-{item_id}-g{generation}-a{attempt}",
+                    order_id=str(plan["product_order_id"]),
+                    old_values={"state": "rolled_over"},
+                    new_values={"state": "running"},
+                )
             repository.update_item_execution(
                 conn,
                 item_id,
@@ -379,9 +392,14 @@ def _make_load_context(
         # The current build-input fingerprint (the same SHA-256 the plan builder
         # stamps at build time). The amend leg refreshes the item's
         # ``input_fingerprint`` column with it (D8) so the next revision's diff
-        # compares against the amended build inputs.
+        # compares against the amended build inputs. ``current_input_values``
+        # is the field-wise payload (add-entity-audit-trail, m-1555 item 3) —
+        # the amend leg refreshes ``input_values`` with the same lifecycle.
         current_fingerprint = (
             plan_builder.input_fingerprint(soi) if soi is not None else None
+        )
+        current_input_values = (
+            plan_builder.input_values(soi) if soi is not None else None
         )
 
         # The PONR position (the control-callback rule table classifies
@@ -451,6 +469,7 @@ def _make_load_context(
             ).isoformat(),
             "payload": mapped_payload,
             "current_fingerprint": current_fingerprint,
+            "current_input_values": current_input_values,
             "compensations": compensations,
             "phase": phase,
             "attempt": attempt,
@@ -738,11 +757,16 @@ def _run_amend(
     if fresh.get("item_state") in domain.ITEM_TERMINAL_STATES:
         # The item reached a terminal state while the amendment was in flight.
         return {"status": "noop", "itemState": fresh.get("item_state")}
-    # Refresh the build-time fingerprint to the amended build inputs.
+    # Refresh the build-time fingerprint AND the field-wise input_values to
+    # the amended build inputs (the same lifecycle — add-entity-audit-trail,
+    # m-1555 item 3): the next revision's revisionAmended diff compares
+    # against the amended inputs. A column write inside this existing step
+    # (no new durable step).
     fingerprint = fresh.get("current_fingerprint")
+    input_values = fresh.get("current_input_values")
     if isinstance(fingerprint, str) and fingerprint:
         context.step(
-            _make_update_input_fingerprint(fresh, fingerprint),
+            _make_update_input_fingerprint(fresh, fingerprint, input_values),
             name=f"refresh-input-fingerprint{suffix}",
         )
     # Continue from the correct phase: re-invoke + re-wait with the fresh
@@ -751,13 +775,19 @@ def _run_amend(
 
 
 def _make_update_input_fingerprint(
-    ctx: dict[str, Any], fingerprint: str
+    ctx: dict[str, Any],
+    fingerprint: str,
+    input_values: dict[str, Any] | None,
 ) -> Callable[[StepContext], dict[str, Any]]:
     def update(step_ctx: StepContext) -> dict[str, Any]:
         def work(conn: Any) -> None:
             repository.update_item_input_fingerprint(
                 conn, str(ctx["item_id"]), input_fingerprint=fingerprint
             )
+            if input_values is not None:
+                repository.update_item_input_values(
+                    conn, str(ctx["item_id"]), input_values=input_values
+                )
 
         db.transaction(work, provider=deps.get_provider())
         return {"input_fingerprint": fingerprint}
@@ -922,6 +952,8 @@ def _make_fallout(
         redacted = _redact(reason)
 
         def work(conn: Any) -> dict[str, Any]:
+            before = repository.load_item(conn, str(ctx["item_id"]))
+            previous = str(before["state"]) if before is not None else "running"
             repository.update_item_state(
                 conn, str(ctx["item_id"]), state="fallout", last_error=redacted
             )
@@ -946,6 +978,20 @@ def _make_fallout(
                 conn,
                 events.item_fallout_spec(item, task),
                 correlation_id=str(ctx["correlation_id"]),
+            )
+            # add-entity-audit-trail: the transition into fallout (the actual
+            # committed prior state → fallout), in this same transaction.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={"state": previous},
+                new_values={"state": "fallout"},
+                context={"failureReason": redacted},
             )
             return task
 
@@ -1089,6 +1135,23 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
                 ),
                 correlation_id=str(ctx["correlation_id"]),
             )
+            # add-entity-audit-trail (design › Workflows 1 / hook table): the
+            # item's running → completed transition — the spec scenario "An
+            # item completion is auditable". Actor = component/``system`` (the
+            # durable execution has no JWT), correlation id from the execution
+            # ctx, order id from the item's product order. In this same
+            # transaction (no new durable step).
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={"state": "running"},
+                new_values={"state": "completed"},
+            )
             # The milestone rule (D13/m-1104): a named step publishes exactly
             # one PlanMilestoneReachedEvent naming the milestone.
             for spec in events.milestone_specs_for_completion(item):
@@ -1114,6 +1177,21 @@ def _make_complete_item(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str
                     conn,
                     events.jeopardy_cleared_spec(item, reason=reason),
                     correlation_id=str(ctx["correlation_id"]),
+                )
+                # add-entity-audit-trail: the recovery clears the jeopardy flag
+                # — a jeopardy change, so it produces an entry (actor =
+                # component/``system``, no human named).
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=str(ctx["item_id"]),
+                    action="jeopardyCleared",
+                    actor=audit.system_actor(),
+                    correlation_id=str(ctx["correlation_id"]),
+                    order_id=str(ctx["product_order_id"]),
+                    old_values={"jeopardy": True},
+                    new_values={"jeopardy": False},
+                    context={"reason": reason},
                 )
 
         db.transaction(work, provider=deps.get_provider())
@@ -1141,6 +1219,19 @@ def _make_skip(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any]]:
                 events.item_state_change_spec(item, previous_state=previous),
                 correlation_id=str(ctx["correlation_id"]),
             )
+            # add-entity-audit-trail: the item's skip transition (the actual
+            # committed prior state → skipped), in this same transaction.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={"state": previous},
+                new_values={"state": "skipped"},
+            )
 
         db.transaction(work, provider=deps.get_provider())
         return {"status": "skipped"}
@@ -1165,6 +1256,19 @@ def _make_finalize_failed(
                 conn,
                 events.item_state_change_spec(item, previous_state="fallout"),
                 correlation_id=str(ctx["correlation_id"]),
+            )
+            # add-entity-audit-trail: the operator-window-expired transition
+            # (fallout → failed), in this same transaction.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={"state": "fallout"},
+                new_values={"state": "failed"},
             )
 
         db.transaction(work, provider=deps.get_provider())
@@ -1364,6 +1468,8 @@ def _make_compensation_finalize(
         target = "compensated" if ran else "cancelled"
 
         def work(conn: Any) -> None:
+            before = repository.load_item(conn, str(ctx["item_id"]))
+            previous = str(before["state"]) if before is not None else "running"
             repository.update_item_state(conn, str(ctx["item_id"]), state=target)
             item = repository.load_item(conn, str(ctx["item_id"]))
             assert item is not None
@@ -1371,6 +1477,20 @@ def _make_compensation_finalize(
                 conn,
                 events.item_state_change_spec(item, previous_state="running"),
                 correlation_id=str(ctx["correlation_id"]),
+            )
+            # add-entity-audit-trail: the saga's outcome transition (the actual
+            # committed prior state → compensated/cancelled), in this same
+            # transaction.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={"state": previous},
+                new_values={"state": target},
             )
 
         db.transaction(work, provider=deps.get_provider())
@@ -1451,6 +1571,8 @@ def _make_rollover(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any
         }
 
         def work(conn: Any) -> None:
+            before = repository.load_item(conn, str(ctx["item_id"]))
+            previous = str(before["state"]) if before is not None else "running"
             repository.update_item_rollover(
                 conn,
                 str(ctx["item_id"]),
@@ -1465,6 +1587,20 @@ def _make_rollover(ctx: dict[str, Any]) -> Callable[[StepContext], dict[str, Any
                 conn,
                 events.item_state_change_spec(item, previous_state="running"),
                 correlation_id=str(ctx["correlation_id"]),
+            )
+            # add-entity-audit-trail: the 1-year rollover transition (the
+            # actual committed prior state → rolled_over), in this same
+            # transaction.
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="stateChange",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={"state": previous},
+                new_values={"state": "rolled_over"},
             )
 
         db.transaction(work, provider=deps.get_provider())

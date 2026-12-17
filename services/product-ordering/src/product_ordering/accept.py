@@ -51,12 +51,15 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.audit import ActorType
+from galaxy_common.auth import current_caller
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from product_ordering import (
     agreement,
+    audit,
     deps,
     domain,
     events,
@@ -222,15 +225,102 @@ class AcceptResult:
 # --------------------------------------------------------------------------
 
 
+def _record_intake_rejection(
+    external_id: str | None,
+    reason_code: str,
+    *,
+    actor: tuple[str, ActorType],
+    correlation_id: str,
+) -> None:
+    """Write ONE ``reject`` audit entry for an intake rejection (add-entity-
+    audit-trail, design › Workflows 6, m-1555 item 2).
+
+    A rejected order is **never stored** (the delivered behavior: nothing is
+    written on a 400), so the entry cannot ride a state-change transaction —
+    it rides its **own short transaction inside the idempotent handler body**.
+    Sync replays are answered from the idempotency store without re-entering
+    (one entry, forever); the async natural-key guard applies. The entity is
+    the order's ``externalId`` (the only identifier a rejected order ever
+    has); ``order_id`` is NULL (never stored). A keyless order (no
+    ``externalId``) has no stable entity handle — no entry (documented edge).
+    **503s are NOT rejections** (retryable, nothing stored, no entry) — the
+    caller only invokes this for 400 outcomes."""
+    if external_id is None:
+        return
+
+    def work(conn: Any) -> None:
+        audit.write(
+            conn,
+            entity_type="productOrder",
+            entity_id=external_id,
+            action="reject",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=None,
+            context={"reasonCode": reason_code},
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+
+
 def _accept(
     body_dict: dict[str, Any],
     *,
     external_id_attribute: str | None,
     correlation_id: str,
+    actor: tuple[str, ActorType],
+    submission_key: str | None = None,
+) -> AcceptResult:
+    """The shared accept core with the **intake-rejection audit hook** (add-
+    entity-audit-trail, design › Workflows 6, m-1555 item 2).
+
+    A 400 intake rejection (catalog / installed-base / agreement / contracted-
+    value) writes ONE ``reject`` entry in its own short transaction before the
+    error propagates — a rejected order is never stored, so the entry cannot
+    ride a state-change transaction; the in-handler placement is what makes
+    sync replays safe (answered from the idempotency store without re-entering)
+    and the async natural-key guard applies. **503s (catalog/agreement
+    unavailable) are NOT rejections** — retryable, nothing stored, no entry
+    (only ``VALIDATION``-kind errors are recorded)."""
+    try:
+        return _accept_core(
+            body_dict,
+            external_id_attribute=external_id_attribute,
+            correlation_id=correlation_id,
+            actor=actor,
+            submission_key=submission_key,
+        )
+    except TmfApiError as exc:
+        if exc.kind is TmfErrorKind.VALIDATION:
+            # The authoritative externalId: the async attribute when present,
+            # else the body's natural key (the reject entry's entity handle).
+            external_id = external_id_attribute
+            if external_id is None and isinstance(body_dict, dict):
+                external_id = domain.extract_external_id(body_dict.get("externalId"))
+            _record_intake_rejection(
+                external_id,
+                exc.reason or "InvalidInput",
+                actor=actor,
+                correlation_id=correlation_id,
+            )
+        raise
+
+
+def _accept_core(
+    body_dict: dict[str, Any],
+    *,
+    external_id_attribute: str | None,
+    correlation_id: str,
+    actor: tuple[str, ActorType],
     submission_key: str | None = None,
 ) -> AcceptResult:
     """Steps 1–9 of the acceptance algorithm (design §3.4 + the intake
-    precedence routing → catalog → agreement)."""
+    precedence routing → catalog → agreement).
+
+    ``actor`` is the audit actor of this submission — the **verified** caller
+    on the sync entry, the configured async intake system on the async entry
+    (design D8, threat-model T-5/S-1). It names the ``create`` and ``reject``
+    audit entries."""
     # 1. Boundary validation (closed models; T-6).
     if body_dict.get("@type") not in (None, "ProductOrder"):
         raise TmfApiError(
@@ -285,6 +375,17 @@ def _accept(
             message=message,
             status="400",
         ).to_tmf_dict()
+        # add-entity-audit-trail: the routing rejection is a 400 intake
+        # rejection — ONE ``reject`` entry (entity = the order's externalId,
+        # context {reasonCode}) in its own short transaction (the order is
+        # never stored). The sync replay is answered from the idempotency
+        # store without re-entering (one entry, forever).
+        _record_intake_rejection(
+            external_id,
+            "IntakeRoutingRejected",
+            actor=actor,
+            correlation_id=correlation_id,
+        )
         return AcceptResult(
             response=TmfResponse(400, error_body),
             outcome="routing-rejected",
@@ -497,6 +598,21 @@ def _accept(
             intake_path=intake_path,
             contracted_value_validation=validation_results,
         )
+        # add-entity-audit-trail (design › Workflows 6): the order's ``create``
+        # entry — entity = the externalId natural key (the business handle; the
+        # internal uuid only for a keyless order), order_id = the internal uuid,
+        # in this same transaction. Actor = the submitting principal / async
+        # intake system.
+        audit.write(
+            conn,
+            entity_type="productOrder",
+            entity_id=external_id or order_id,
+            action="create",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=order_id,
+            new_values={"state": "acknowledged", "intakePath": intake_path},
+        )
         # Items (per-order item_key uniqueness — a duplicate → 400 naming it).
         item_ids: dict[str, str] = {}
         for index, item in enumerate(body.productOrderItem):
@@ -538,6 +654,24 @@ def _accept(
                     reason="InvalidInput",
                     message=f"Duplicate item id '{item.id}' (productOrderItem[{index}])",
                 ) from exc
+            # add-entity-audit-trail: the item's ``create`` entry — entity =
+            # the item_key (the caller-facing handle), new_values =
+            # {action, quantity, productSpecification ref} (design › Workflows
+            # 6), in this same transaction.
+            audit.write(
+                conn,
+                entity_type="productOrderItem",
+                entity_id=item.id,
+                action="create",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=order_id,
+                new_values={
+                    "action": item.action,
+                    "quantity": item.quantity,
+                    "productSpecification": item.product.productSpecification.id,
+                },
+            )
         # Nested item relationships — each entry's id must reference an item
         # of the same order (else 400, nothing stored). All items are inserted
         # first, so a forward reference to a later item resolves too.
@@ -578,6 +712,26 @@ def _accept(
         if original_order_id is not None:
             repository.insert_revision(
                 conn, original_order_id=original_order_id, revision_order_id=order_id
+            )
+            # add-entity-audit-trail (design › Workflows 6): the revision — a
+            # ``revise`` entry on the ORIGINAL order (entity = its externalId),
+            # context carrying the per-item change list, in this same
+            # transaction. The submitting actor is the revision's submitter.
+            original = repository.load_order(conn, original_order_id)
+            original_external_id = original["external_id"] if original else None
+            change_list = [
+                {"itemKey": item.id, "action": item.action}
+                for item in body.productOrderItem
+            ]
+            audit.write(
+                conn,
+                entity_type="productOrder",
+                entity_id=original_external_id or original_order_id,
+                action="revise",
+                actor=actor,
+                correlation_id=correlation_id,
+                order_id=original_order_id,
+                context={"revisionOrderId": order_id, "changes": change_list},
             )
         # The create event — same transaction (exactly one per acceptance).
         # The agreement reference, the intake path and the validation results
@@ -751,6 +905,8 @@ def create_product_order(request: TmfRequest) -> TmfResponse:
         request.json,
         external_id_attribute=None,
         correlation_id=correlation_id,
+        # The audit actor: the verified caller (sync entry — design D8).
+        actor=audit.actor_for(current_caller()),
         # The caller-supplied idempotency key (the gateway resolves header
         # first, then the natural key) — the agreement read's derived hub key
         # is deterministic per submission.
@@ -770,11 +926,16 @@ def accept_async(
 
     The ``externalId`` message attribute is required and authoritative
     (TM-PO-02): absent → permanent 400-class rejection; mismatch → 400.
+
+    The audit actor is the configured async intake system
+    (``GALAXY_ASYNC_INTAKE_SYSTEM_ID`` — the consumer has no JWT; design D8,
+    threat-model T-5/S-1), falling back to the component id.
     """
     return _accept(
         body_dict,
         external_id_attribute=external_id_attribute,
         correlation_id=correlation_id,
+        actor=audit.async_actor(),
     )
 
 

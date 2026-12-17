@@ -53,6 +53,7 @@ from galaxy_common.observability import (
     use_correlation,
 )
 from orchestration import (
+    audit,
     commands,
     deps,
     domain,
@@ -302,6 +303,20 @@ def _advance_plan(plan_id: str, *, correlation_id: str) -> str:
                     ),
                     correlation_id=correlation_id,
                 )
+                # add-entity-audit-trail (design › Workflows 1): the item's
+                # pending → running transition, in this same transaction.
+                # Actor = component/``system`` (no JWT on the event path).
+                audit.write(
+                    conn,
+                    entity_type="planItem",
+                    entity_id=item_id,
+                    action="stateChange",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=str(started_row["product_order_id"]),
+                    old_values={"state": "pending"},
+                    new_values={"state": "running"},
+                )
                 started.append(started_row)
         return started
 
@@ -332,6 +347,20 @@ def _advance_plan(plan_id: str, *, correlation_id: str) -> str:
                         previous_state=fresh_plan["state"],
                     ),
                     correlation_id=correlation_id,
+                )
+                # add-entity-audit-trail (design › Workflows 1): the roll-up's
+                # plan-state change, in this same transaction. Actor =
+                # component/``system`` (no JWT on the event path).
+                audit.write(
+                    conn,
+                    entity_type="plan",
+                    entity_id=plan_id,
+                    action="stateChange",
+                    actor=audit.system_actor(),
+                    correlation_id=correlation_id,
+                    order_id=str(fresh_plan["product_order_id"]),
+                    old_values={"state": fresh_plan["state"]},
+                    new_values={"state": new_state},
                 )
         elif jeopardy != fresh_plan["jeopardy"]:
             # Keep the rolled-up jeopardy flag current even when the state

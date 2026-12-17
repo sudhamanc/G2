@@ -44,6 +44,10 @@ _JSONB_COLUMNS = frozenset(
         "related_place",
         "related_entity",
         "snapshot",
+        # add-entity-audit-trail: the never-queried value maps.
+        "old_values",
+        "new_values",
+        "context",
     }
 )
 

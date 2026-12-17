@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T13:34:13.625Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Arbitration: Option A — sequence installed-base first",
+  "body": "The human chose Option A. retired-versions archive deferred until installed-base deploys + the retired smoke accept legs pass. Migration-CR fix (m-2078) dispatching now as the prerequisite.",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2084"
+}

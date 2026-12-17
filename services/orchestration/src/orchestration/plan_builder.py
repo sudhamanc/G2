@@ -45,13 +45,15 @@ from typing import Any
 import psycopg.errors
 
 from galaxy_common import TmfApiError, TmfErrorKind, db
+from galaxy_common.auth import current_caller
 from galaxy_fulfillment_dsl.expand import InvalidSampleError, PlanItem, Sample, expand
-from orchestration import deps, events, repository
+from orchestration import audit, deps, events, repository
 
 __all__ = [
     "PlanBuildResult",
     "build_plan_for_service_order",
     "input_fingerprint",
+    "input_values",
     "site_of",
     "sites_of",
 ]
@@ -96,18 +98,33 @@ def sites_of(soi: dict[str, Any]) -> list[str]:
     return sites
 
 
-def input_fingerprint(soi: dict[str, Any]) -> str:
-    """The stable fingerprint of a service order item's build inputs
-    (specification, site, characteristics) the amendment diff compares
-    against (design › D8 — the diff engine's ``changed`` detection)."""
+def input_values(soi: dict[str, Any]) -> dict[str, Any]:
+    """The item's build inputs, **field-wise** (specification, site,
+    characteristics) — the payload ``input_fingerprint`` hashes, stored in
+    ``orchestration_plan_item.input_values`` (add-entity-audit-trail, design ›
+    Data model / Q1 resolution, m-1555 item 3) so the coordinator's revision
+    transaction can compute the per-field old/new pairs for
+    ``revisionAmended`` audit entries. Written with the SAME lifecycle as the
+    fingerprint (the plan builder + the amendment expand-and-add path, and
+    refreshed by the amend leg — ``item_execution._run_amend``). Never
+    read-exposed by any API (threat-model §1)."""
     service = soi.get("service") or {}
     specification = service.get("serviceSpecification") or {}
-    payload = {
+    return {
         "specificationId": specification.get("id"),
         "siteId": site_of(soi),
         "characteristics": service.get("serviceCharacteristic") or [],
     }
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def input_fingerprint(soi: dict[str, Any]) -> str:
+    """The stable fingerprint of a service order item's build inputs
+    (specification, site, characteristics) the amendment diff compares
+    against (design › D8 — the diff engine's ``changed`` detection). The
+    hash of :func:`input_values` — the two never drift (one payload)."""
+    canonical = json.dumps(
+        input_values(soi), sort_keys=True, separators=(",", ":"), default=str
+    )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -208,8 +225,25 @@ def build_plan_for_service_order(
             service_order_id=service_order_id,
             product_order_id=product_order_id,
         )
+        # add-entity-audit-trail (design › Workflows 1 / hook table): the plan
+        # build is the plan's first state transition — one ``stateChange``
+        # entry with ``oldValues {}`` (no prior state), in this same
+        # transaction. Actor: the verified caller on the sync trigger path, the
+        # component/``system`` on the coordinator's async branch (no JWT).
+        audit.write(
+            conn,
+            entity_type="plan",
+            entity_id=plan_id,
+            action="stateChange",
+            actor=audit.actor_for(current_caller()),
+            correlation_id=correlation_id,
+            order_id=product_order_id,
+            old_values={},
+            new_values={"state": "active"},
+        )
         for soi, preview_items, step_names, resolved in expansions:
             fingerprint = input_fingerprint(soi)
+            values = input_values(soi)
             id_map: dict[str, str] = {}
             # The expander returns items in topological order — every
             # dependency names an earlier item, so the row ids resolve as we
@@ -230,6 +264,7 @@ def build_plan_for_service_order(
                     ponr=plan_item.ponr,
                     due_date=due_date,
                     input_fingerprint=fingerprint,
+                    input_values=values,
                 )
                 id_map[plan_item.item_id] = row_id
         plan = repository.load_plan(conn, plan_id)

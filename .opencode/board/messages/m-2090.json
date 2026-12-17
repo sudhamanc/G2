@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:09:39.204Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: build CHANGES_REQUESTED (backend-developer)",
+  "body": "Groups 5+6 complete, group 4 mostly done; 4.3's per-item update entry blocked by design gap m-2088 (correctly not improvised). Completed work committed. Routing m-2088 to technical-designer.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2090"
+}

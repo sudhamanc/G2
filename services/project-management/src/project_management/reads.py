@@ -30,6 +30,7 @@ Authorization (design §5, D8 — fail closed):
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common import (
@@ -39,6 +40,11 @@ from galaxy_common import (
     TmfResponse,
     db,
     tmf_handler,
+)
+from galaxy_common.audit import (
+    ACTOR_TYPES,
+    PROJECT_MANAGEMENT_ACTIONS,
+    PROJECT_MANAGEMENT_ENTITY_TYPES,
 )
 from galaxy_common.auth import current_caller
 from galaxy_common.db import _rows_of
@@ -50,6 +56,7 @@ from project_management.config import BASE_PATH, auth_config
 __all__ = [
     "apply_fields",
     "apply_fields_one",
+    "audit_to_resource",
     "authorize_item",
     "get_appointment_handler",
     "get_customer_project_handler",
@@ -862,6 +869,200 @@ def get_status_report(request: TmfRequest) -> TmfResponse:
 
 
 # --------------------------------------------------------------------------
+# Audit-history read surface (add-entity-audit-trail — design › Handlers)
+# --------------------------------------------------------------------------
+# The filter enums mirror the component's DDL CHECK vocabularies exactly (the
+# shared ``galaxy_common.audit`` constants — cross-checked against the DDL in
+# py-common's test_audit.py and the contract enums in the contract tests).
+
+_AUDIT_ENTITY_TYPES: frozenset[str] = PROJECT_MANAGEMENT_ENTITY_TYPES
+_AUDIT_ACTIONS: frozenset[str] = PROJECT_MANAGEMENT_ACTIONS
+_AUDIT_ACTOR_TYPES: frozenset[str] = ACTOR_TYPES
+
+#: The ``fields=`` allow-list — every attribute of the contract's AuditRecord
+#: schema. An unknown attribute is a TMF 400; the selection is a post-query
+#: projection and never reaches the SQL text.
+_AUDIT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "entityType",
+        "entityId",
+        "orderId",
+        "action",
+        "actorId",
+        "actorType",
+        "correlationId",
+        "oldValues",
+        "newValues",
+        "context",
+        "recordedAt",
+    }
+)
+
+#: The contract ``AuditRecord`` schema's ``required`` attributes — always
+#: present under ``fields=`` selection (the projection can never produce a
+#: schema-violating body — the m-0900 lesson; ``apply_fields`` also keeps the
+#: TMF630 identity fields ``id``/``href``/``@type``).
+_AUDIT_IDENTITY_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "entityType",
+        "entityId",
+        "action",
+        "actorId",
+        "actorType",
+        "correlationId",
+        "recordedAt",
+    }
+)
+
+
+def _audit_enum_filter(
+    request: TmfRequest, name: str, allowed: frozenset[str]
+) -> str | None:
+    """An enum query filter, validated against the contract enum (an invalid
+    or empty value is a schema violation → 400)."""
+    value = parse_filter(request, name)
+    if value is not None and value not in allowed:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} filter must be one of the {name} values",
+        )
+    return value
+
+
+def _audit_datetime_filter(request: TmfRequest, name: str) -> datetime | None:
+    """An RFC 3339 date-time query filter (``createdFrom``/``createdTo`` — the
+    inclusive bounds of ``recordedAt``). A malformed value is a schema
+    violation → 400 (design › Error model)."""
+    value = parse_filter(request, name)
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} must be an RFC 3339 date-time",
+        ) from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """Map a ``project_audit_record`` row to the contract's ``AuditRecord``
+    shape (add-entity-audit-trail — the read-only, Galaxy-internal TMF630-style
+    resource). ``orderId`` is present only when the entry carries one (always
+    NULL for PM — PM entities are not order-keyed)."""
+    recorded_at = row["recorded_at"]
+    body: dict[str, Any] = {
+        "id": row["id"],
+        "href": f"{BASE_PATH}/auditRecord/{row['id']}",
+        "@type": "AuditRecord",
+        "entityType": row["entity_type"],
+        "entityId": row["entity_id"],
+        "action": row["action"],
+        "actorId": row["actor_id"],
+        "actorType": row["actor_type"],
+        "correlationId": row["correlation_id"],
+        "oldValues": row["old_values"],
+        "newValues": row["new_values"],
+        "context": row["context"],
+        "recordedAt": (
+            recorded_at.isoformat()
+            if isinstance(recorded_at, datetime)
+            else recorded_at
+        ),
+    }
+    if row.get("order_id") is not None:
+        body["orderId"] = row["order_id"]
+    return body
+
+
+def list_audit_record(request: TmfRequest) -> TmfResponse:
+    """``GET /tmf-api/projectManagement/v5/auditRecord`` — the read-only audit
+    trail of sites, tasks and RAID items, ``recorded_at`` descending,
+    filterable by ``entityId`` / ``entityType`` / ``action`` / ``actorId`` /
+    ``actorType`` / ``createdFrom`` / ``createdTo``, TMF630 paging and
+    ``fields=`` selection. **No ``orderId`` filter** (PM entities are not
+    order-keyed).
+
+    Authorization is inherited unchanged (ICA-09, ADR-0011): a read with
+    ``entityId`` resolves the entity → parent project → ``customer_external_id``
+    and makes the per-item ``readProjectData`` decision (unassigned caller →
+    403 with **no entries disclosed**, unknown entity → 404); a collection read
+    without ``entityId`` makes one collection decision and is **row-filtered to
+    the assigned projects** (listing cannot leak other customers' entities).
+    Validation order: ``fields=`` allow-list + filter validation (400) →
+    authorize (403/503) → entity existence (404) → query (200)."""
+    offset, limit = parse_paging(request)
+    fields = parse_fields(request, _AUDIT_FIELDS)
+    entity_id = parse_filter(request, "entityId")
+    entity_type = _audit_enum_filter(request, "entityType", _AUDIT_ENTITY_TYPES)
+    action = _audit_enum_filter(request, "action", _AUDIT_ACTIONS)
+    actor_id = parse_filter(request, "actorId")
+    actor_type = _audit_enum_filter(request, "actorType", _AUDIT_ACTOR_TYPES)
+    created_from = _audit_datetime_filter(request, "createdFrom")
+    created_to = _audit_datetime_filter(request, "createdTo")
+
+    entity_ids: list[str] | None = None
+    if entity_id is not None:
+        # Per-item ICA-09: resolve entity → project → customer (404 when
+        # unknown), then the per-item readProjectData decision (403 unassigned).
+        customer = db.transaction(
+            lambda conn: repository.audit_entity_project_customer(
+                conn, entity_id, entity_type
+            ),
+            provider=deps.get_provider(),
+        )
+        if customer is None:
+            raise domain.not_found("audit entity", entity_id)
+        authorize_item(entity_id, customer)
+    else:
+        # Collection: one collection decision + the assigned-project row-filter.
+        _authorize_collection()
+        assigned = _collection_row_filter()
+        if assigned is not None:
+            project_ids = _assigned_project_ids(assigned)
+            entity_ids = db.transaction(
+                lambda conn: repository.audit_entity_ids_under_projects(
+                    conn, project_ids
+                ),
+                provider=deps.get_provider(),
+            )
+
+    total, rows = db.transaction(
+        lambda conn: repository.list_audit_records(
+            conn,
+            entity_id=entity_id,
+            entity_type=entity_type,
+            action=action,
+            actor_id=actor_id,
+            actor_type=actor_type,
+            created_from=created_from,
+            created_to=created_to,
+            entity_ids=entity_ids,
+            offset=offset,
+            limit=limit,
+        ),
+        provider=deps.get_provider(),
+    )
+    items = apply_fields(
+        [audit_to_resource(row) for row in rows], fields, _AUDIT_IDENTITY_FIELDS
+    )
+    return TmfResponse(200, items, headers=page_headers(total, len(items)))
+
+
+# --------------------------------------------------------------------------
 # tmf_handler wiring (auth required-by-default; reads carry no gateway)
 # --------------------------------------------------------------------------
 
@@ -911,4 +1112,7 @@ list_status_report_handler = tmf_handler(
 )
 get_status_report_handler = tmf_handler(
     get_status_report, handler_name="statusReport.get", auth=auth_config()
+)
+list_audit_record_handler = tmf_handler(
+    list_audit_record, handler_name="auditRecord.list", auth=auth_config()
 )

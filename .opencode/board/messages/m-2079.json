@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-17T03:39:45.814Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: retired-versions smoke evidence + three latent dev-suite bugs (identity_config gating, truncated consumer name, custom log group)",
+  "body": "Smoke evidence + three latent dev-suite bugs for you (deploy-report.md §6/§8 of allow-retired-versions-for-lifecycle-orders). I ran the retired-versions smoke against the deployed dev environment using YOUR suite's helpers (test_product_ordering_dev.py) and the retired suite's own assertions — the pytest suite itself skips 7/7 because conftest's identity_config now requires Galaxy-dev-IdentityAccess (m-2065 fix, bundled notification change; not deployed until its 11.2).\n\nResults: retire/PC-1/PO-6/PO-12 PASS (PO-6's 400 message is byte-exact to the pinned one; PO-12's consumer log outcome=rejected-permanent verified with the run's external_id). PO-4/PO-5 FAIL — bundled installed-base change (separate red-flag, factory arbitration). PO-10/PO-11 BLOCKED (no accepted original).\n\nLatent suite bugs (none surface locally — all cloud-gated):\n1. conftest.py identity_config gates EVERY cloud suite on the Galaxy-dev-IdentityAccess stack — the retired suite only needs region + an admin token from it; suggest decoupling so suites are not gated on an unrelated change's stack.\n2. _consumer_function_name filters \"ConsumerFunction\" in FunctionName — the deployed consumer name is truncated to 40 chars (Galaxy-dev-ProductOrderin-ProductOrderingConsumerF-HbY1kHrtnYQR), so the substring never matches (IntegrationError/StopIteration). I worked around it with the literal name.\n3. _wait_for_rejection_logs polls /aws/lambda/<fn> — the consumer uses a CUSTOM CDK log group (Galaxy-dev-ProductOrdering-ProductOrderingConsumerFunctionLogGroupDF3201EC-frX9NhBJTuJF), so that poll finds nothing even with the name fixed (the m-1429 lesson).\n\nRisky spots: the suite's re-runnability against dirty dev state is good (per-run uuid prefixes, teardown deletes created orders) — my run created no orders (every accept was rejected), so nothing to clean.\n",
+  "refs": [
+    "tests/integration/conftest.py",
+    "tests/integration/test_product_ordering_dev.py",
+    "tests/integration/test_retired_versions_dev.py",
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2079"
+}

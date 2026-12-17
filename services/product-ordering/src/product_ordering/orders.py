@@ -18,7 +18,7 @@ tables + the synthesized ``supplementedBy`` revision entries).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common import (
@@ -30,10 +30,17 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.audit import (
+    ACTOR_TYPES,
+    PRODUCT_ORDERING_ACTIONS,
+    PRODUCT_ORDERING_ENTITY_TYPES,
+)
+from galaxy_common.auth import current_caller
+from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from product_ordering import deps, domain, repository
+from product_ordering import audit, deps, domain, repository
 from product_ordering.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -495,6 +502,11 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
     fields = parse_fields(request)
     order_id = str(uuid_or_404(path_id(request, "productOrder")))
     authorize_command(resource_id=order_id)
+    # add-entity-audit-trail: the audit actor (the verified caller — design
+    # D8) and the request's correlation id, resolved before the transaction.
+    actor = audit.actor_for(current_caller())
+    correlation = get_correlation()
+    correlation_id = correlation.correlation_id if correlation else ""
 
     def work(conn: Any) -> None:
         order = repository.load_order(conn, order_id)
@@ -551,6 +563,45 @@ def update_product_order(request: TmfRequest) -> TmfResponse:
             if "billingAccount" in present:
                 payload["billingAccount"] = body.billingAccount
         repository.update_order_content(conn, order_id, typed=typed, payload=payload)
+        # add-entity-audit-trail (design › Workflows 6): the order's ``update``
+        # entry — the changed-field old/new map (order-level patchable fields),
+        # in this same transaction. Item fields change only through revisions
+        # (the item-level ``update`` entry carries those — see the revision
+        # path), so this entry is order-level only.
+        old_payload = order["order_payload"]
+        old_map: dict[str, Any] = {}
+        new_map: dict[str, Any] = {}
+        for field, column in (
+            ("description", "description"),
+            ("category", "category"),
+            ("priority", "priority"),
+        ):
+            if field in present:
+                old_map[field] = order[column]
+                new_map[field] = typed.get(field)
+        for field, column in (
+            ("requestedStartDate", "requested_start_date"),
+            ("requestedCompletionDate", "requested_completion_date"),
+        ):
+            if field in present:
+                old_map[field] = order[column]  # already an ISO string
+                new_value = typed.get(field)
+                new_map[field] = _iso(new_value) if new_value is not None else None
+        for field in ("place", "relatedParty", "billingAccount"):
+            if field in present:
+                old_map[field] = old_payload.get(field)
+                new_map[field] = (payload or {}).get(field)
+        audit.write(
+            conn,
+            entity_type="productOrder",
+            entity_id=order["external_id"] or order_id,
+            action="update",
+            actor=actor,
+            correlation_id=correlation_id,
+            order_id=order_id,
+            old_values=old_map,
+            new_values=new_map,
+        )
 
     db.transaction(work, provider=deps.get_provider())
     order = db.transaction(
@@ -573,12 +624,246 @@ def item_business(request: TmfRequest) -> TmfResponse:
 
 
 # --------------------------------------------------------------------------
+# Audit-history read surface (add-entity-audit-trail — design › Handlers)
+# --------------------------------------------------------------------------
+# The filter enums mirror the component's DDL CHECK vocabularies exactly (the
+# shared ``galaxy_common.audit`` constants — cross-checked against the DDL in
+# py-common's test_audit.py and the contract enums in the contract tests).
+
+_AUDIT_ENTITY_TYPES: frozenset[str] = PRODUCT_ORDERING_ENTITY_TYPES
+_AUDIT_ACTIONS: frozenset[str] = PRODUCT_ORDERING_ACTIONS
+_AUDIT_ACTOR_TYPES: frozenset[str] = ACTOR_TYPES
+
+#: The ``fields=`` allow-list — every attribute of the contract's AuditRecord
+#: schema. An unknown attribute is a TMF 400; the selection is a post-query
+#: projection and never reaches the SQL text (T-7).
+_AUDIT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "entityType",
+        "entityId",
+        "orderId",
+        "action",
+        "actorId",
+        "actorType",
+        "correlationId",
+        "oldValues",
+        "newValues",
+        "context",
+        "recordedAt",
+    }
+)
+
+#: TMF630 identity + the schema's ``required`` attributes always present under
+#: ``fields=`` selection (the projection can never produce a schema-violating
+#: body — the m-0900 lesson).
+_AUDIT_IDENTITY_FIELDS = (
+    "id",
+    "href",
+    "@type",
+    "entityType",
+    "entityId",
+    "action",
+    "actorId",
+    "actorType",
+    "correlationId",
+    "recordedAt",
+)
+
+#: The Cedar action gating the audit-history read (design › Security and IAM;
+#: m-1555 item 1 / m-1662 — ``viewProductOrderData`` gates ONLY the history
+#: read; order retrieval stays auth-only). Fail closed: no permit → 403, VP
+#: outage → 503, zero entries disclosed on any deny.
+_AUDIT_VIEW_ACTION = "viewProductOrderData"
+_AUDIT_VIEW_RESOURCE = "ProductOrderAudit"
+
+#: The contract paging bounds for the audit collection (limit capped at 1000 —
+#: threat-model D-2).
+_AUDIT_LIMIT_MAX = 1000
+
+
+def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """Map an ``audit_record`` row to the contract's ``AuditRecord`` shape
+    (add-entity-audit-trail — the read-only, Galaxy-internal TMF630-style
+    resource). ``orderId`` is present only when the entry carries one."""
+    body: dict[str, Any] = {
+        "id": row["id"],
+        "href": f"{API_BASE_PATH}/auditRecord/{row['id']}",
+        "@type": "AuditRecord",
+        "entityType": row["entity_type"],
+        "entityId": row["entity_id"],
+        "action": row["action"],
+        "actorId": row["actor_id"],
+        "actorType": row["actor_type"],
+        "correlationId": row["correlation_id"],
+        "oldValues": row["old_values"],
+        "newValues": row["new_values"],
+        "context": row["context"],
+        "recordedAt": row["recorded_at"],
+    }
+    if row.get("order_id") is not None:
+        body["orderId"] = row["order_id"]
+    return body
+
+
+def _audit_enum_filter(
+    request: TmfRequest, name: str, allowed: frozenset[str]
+) -> str | None:
+    """An enum query filter, validated against the contract enum (an invalid
+    or empty value is a schema violation → 400)."""
+    if name not in request.query:
+        return None
+    value = request.query[name]
+    if value not in allowed:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} filter must be one of the {name} values",
+        )
+    return value
+
+
+def _audit_text_filter(
+    request: TmfRequest, name: str, max_len: int = 128
+) -> str | None:
+    """A free-text query filter, bounded by the contract's ``maxLength`` (an
+    over-length value is a schema violation → 400). The value is a bound
+    parameter — never interpolated into the SQL text."""
+    if name not in request.query:
+        return None
+    value = request.query[name]
+    if len(value) > max_len:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} exceeds the {max_len} character bound",
+        )
+    return value
+
+
+def _audit_datetime_filter(request: TmfRequest, name: str) -> datetime | None:
+    """An RFC 3339 date-time query filter (``createdFrom``/``createdTo`` — the
+    inclusive bounds of ``recordedAt``). A malformed value is a schema
+    violation → 400 (design › Error model)."""
+    if name not in request.query:
+        return None
+    value = request.query[name]
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} must be an RFC 3339 date-time",
+        ) from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _audit_paging(request: TmfRequest) -> tuple[int, int]:
+    """``(offset, limit)`` for the audit collection (limit capped at 1000 —
+    threat-model D-2). A schema-violating value is a TMF 400."""
+    offset_raw = request.query.get("offset")
+    offset = 0 if offset_raw is None else _audit_int(offset_raw, "offset")
+    limit_raw = request.query.get("limit")
+    limit = 50 if limit_raw is None else _audit_int(limit_raw, "limit")
+    if offset < 0:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    if limit < 1 or limit > _AUDIT_LIMIT_MAX:
+        raise TmfApiError(TmfErrorKind.VALIDATION, reason="InvalidInput")
+    return offset, limit
+
+
+def _audit_int(raw: str, name: str) -> int:
+    try:
+        return int(raw)
+    except ValueError:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=f"{name} must be an integer",
+        ) from None
+
+
+def list_audit_record(request: TmfRequest) -> TmfResponse:
+    """``GET /auditRecord`` — the read-only audit-history collection (orders +
+    order items), ``recorded_at`` descending, filterable by ``entityId`` /
+    ``entityType`` / ``action`` / ``actorId`` / ``actorType`` / ``createdFrom``
+    / ``createdTo``, TMF630 paging and ``fields=`` selection.
+
+    Validation order (design › Handlers): ``fields=`` allow-list + filter
+    validation (400) → authorize (403/503, the ``viewProductOrderData`` gate,
+    fail closed) → entity existence (404) → query (200). A denied caller never
+    reaches the query — **zero entries disclosed** (threat-model I-2)."""
+    # 1. fields= allow-list + filter validation (400) — before any decision.
+    fields = parse_fields(request, _AUDIT_FIELDS)
+    entity_id = _audit_text_filter(request, "entityId")
+    entity_type = _audit_enum_filter(request, "entityType", _AUDIT_ENTITY_TYPES)
+    action = _audit_enum_filter(request, "action", _AUDIT_ACTIONS)
+    actor_id = _audit_text_filter(request, "actorId")
+    actor_type = _audit_enum_filter(request, "actorType", _AUDIT_ACTOR_TYPES)
+    created_from = _audit_datetime_filter(request, "createdFrom")
+    created_to = _audit_datetime_filter(request, "createdTo")
+    offset, limit = _audit_paging(request)
+    # 2. authorize (403/503) — the viewProductOrderData gate, fail closed.
+    authorize(
+        action=_AUDIT_VIEW_ACTION,
+        resource=_AUDIT_VIEW_RESOURCE,
+        vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+    # 3. entity existence (404) — after authorization (leaks nothing).
+    if entity_id is not None:
+        exists = db.transaction(
+            lambda conn: repository.audit_entity_exists(conn, entity_id),
+            provider=deps.get_provider(),
+        )
+        if not exists:
+            raise TmfApiError(
+                TmfErrorKind.NOT_FOUND,
+                message=f"No product order or order item '{entity_id}'.",
+            )
+    # 4. query (200).
+    total, rows = db.transaction(
+        lambda conn: repository.list_audit_records(
+            conn,
+            entity_id=entity_id,
+            entity_type=entity_type,
+            action=action,
+            actor_id=actor_id,
+            actor_type=actor_type,
+            created_from=created_from,
+            created_to=created_to,
+            offset=offset,
+            limit=limit,
+        ),
+        provider=deps.get_provider(),
+    )
+    bodies = [audit_to_resource(row) for row in rows]
+    if fields is not None:
+        keep = set(_AUDIT_IDENTITY_FIELDS) | fields
+        bodies = [{k: v for k, v in body.items() if k in keep} for body in bodies]
+    return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
+
+
+# --------------------------------------------------------------------------
 # tmf_handler wiring (auth required-by-default; per-route idempotency)
 # --------------------------------------------------------------------------
 
 list_handler = tmf_handler(
     list_product_orders,
     handler_name="productOrder.list",
+    auth=auth_config(),
+)
+
+list_audit_record_handler = tmf_handler(
+    list_audit_record,
+    handler_name="auditRecord.list",
     auth=auth_config(),
 )
 

@@ -37,6 +37,12 @@ _JSONB_COLUMNS = frozenset(
         "payload",
         "diff",
         "rejection_report",
+        # add-entity-audit-trail: the never-queried value maps + the plan
+        # item's build inputs (input_values).
+        "old_values",
+        "new_values",
+        "context",
+        "input_values",
     }
 )
 
@@ -190,6 +196,7 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
         "due_date": None,
         "resume_state": None,
         "last_error": None,
+        "input_values": None,
         "state_changed_at": "now()",
         "created_at": "now()",
         "updated_at": "now()",
@@ -217,6 +224,10 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
         "updated_at": "now()",
     },
     "orchestration_outbox": {"published_at": None, "created_at": "now()"},
+    # add-entity-audit-trail: the audit INSERT (galaxy_common.audit.AuditWriter)
+    # omits ``id`` (server-generated uuid) and ``recorded_at`` (server clock);
+    # the fake applies the DDL defaults so read-your-write stays faithful.
+    "orchestration_audit_record": {"id": "uuid()", "recorded_at": "now()"},
 }
 
 
@@ -225,6 +236,10 @@ def _apply_defaults(table: str, row: dict[str, Any]) -> dict[str, Any]:
         if col not in row:
             if default == "now()":
                 row[col] = datetime.now(UTC)
+            elif default == "uuid()":
+                import uuid as _uuid
+
+                row[col] = str(_uuid.uuid4())
             else:
                 row[col] = copy.deepcopy(default)  # mutable jsonb defaults
     return row
