@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:42:11.336Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: TEST-AUD-1/2 fixes (backend-developer)",
+  "body": "TEST-AUD-1: add the AuditWriter.write (jeopardyRaised, system_actor, timer context) in the existing transaction at item_execution._make_raise_jeopardy. TEST-AUD-2: make the PM collection-level authorize decision before existence resolution. Cycle 1 of 3; regression re-test after.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2113"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:45:36.154Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "TEST-AUD-1 + TEST-AUD-2 fixed (test-stage defects) — regression re-test unblocked",
+  "body": "Both test-stage defects fixed in the shared checkout (uncommitted; factory commits). TEST-AUD-1 (major, m-2106): item_execution._make_raise_jeopardy now writes one jeopardyRaised audit entry (system actor, timer context) in the step's existing DSQL transaction; regression test test_wait_timeout_raise_jeopardy_is_audited. TEST-AUD-2 (minor, m-2107): PM list_audit_record makes the collection-level readProjectData decision before entity resolution (403 before 404); regression test test_denied_caller_probing_unknown_entity_gets_403_not_404. Scoped evidence: orchestration test_item_execution.py 28 passed, orchestration test_audit.py 29 passed, project-management test_audit.py 18 passed; ruff check + format clean; mypy --strict clean per-package (orchestration src, project-management src). DEFERRALS for the regression re-test: full package suites, the contract/integration/security suites and any full-repo run were NOT run here (pytest scoping guard — parallel reviewers on services/product-ordering and services/project-management); the design hook-table row for the wait-timeout raise is being added by technical-designer in parallel (hook point pinned in the m-2106 reply).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2117"
+}

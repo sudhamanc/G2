@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T15:42:11.438Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: design hook-table row (technical-designer)",
+  "body": "Add the wait-timeout raise-jeopardy audit hook point to the design › Workflows 6 hook table (m-2093 omitted it) so the V-6 completeness sweep enumerates it.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2114"
+}

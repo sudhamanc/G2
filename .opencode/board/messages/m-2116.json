@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T15:45:32.889Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2107",
+  "subject": null,
+  "body": "FIXED (uncommitted in the shared checkout — factory commits). services/project-management/src/project_management/reads.py `list_audit_record`: the collection-level decision (`_authorize_collection()`, resource=ProjectCollection, no target) now runs BEFORE entity resolution on the entityId leg, so a policy-denied caller probing an unknown entityId is refused 403 before any existence check — the existence oracle is gone. The per-item decision still resolves first structurally (it needs the entity's customer): unknown → 404, unassigned → 403, exactly the task-5.4-pinned order fields= (400) → authorize (403/503) → existence (404) → query. Docstring updated. Regression test: services/project-management/tests/test_audit.py::test_denied_caller_probing_unknown_entity_gets_403_not_404 — a role-less caller gets 403 for entityId=task-999 and the FIRST recorded VP decision is the collection-level one (resource entityId=collection, no targetCustomer). Existing ordering tests still pass (PM+unknown → 404; PM+unassigned-customer site → 403). Evidence: test_audit.py 18 passed; ruff check + format clean; mypy --strict clean per-package.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2116"
+}

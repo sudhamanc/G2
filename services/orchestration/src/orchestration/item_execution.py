@@ -1325,6 +1325,10 @@ def _make_raise_jeopardy(
 ) -> Callable[[StepContext], dict[str, Any]]:
     def raise_jeopardy(step_ctx: StepContext) -> dict[str, Any]:
         def work(conn: Any) -> None:
+            # The prior flag state (a re-entered wait can time out again on an
+            # item already in jeopardy — the entry records what actually
+            # changed).
+            before = repository.load_item(conn, str(ctx["item_id"]))
             repository.set_item_jeopardy(
                 conn, str(ctx["item_id"]), jeopardy=True, raised_at=_now()
             )
@@ -1334,6 +1338,30 @@ def _make_raise_jeopardy(
                 conn,
                 events.jeopardy_raised_spec(item, reason="wait-timeout"),
                 correlation_id=str(ctx["correlation_id"]),
+            )
+            # add-entity-audit-trail (design › Workflows 6, wait-timeout row;
+            # TEST-AUD-1/m-2106): the durable wait-timeout raise is a jeopardy
+            # change, so it produces an entry — actor = component/``system``
+            # (no human named), context = the timer context (the wait that
+            # expired) — in this same transaction (no new durable step, the
+            # m-2087/m-2093 pattern).
+            audit.write(
+                conn,
+                entity_type="planItem",
+                entity_id=str(ctx["item_id"]),
+                action="jeopardyRaised",
+                actor=audit.system_actor(),
+                correlation_id=str(ctx["correlation_id"]),
+                order_id=str(ctx["product_order_id"]),
+                old_values={
+                    "jeopardy": bool(before.get("jeopardy")) if before else False
+                },
+                new_values={"jeopardy": True},
+                context={
+                    "reason": "wait-timeout",
+                    "stepId": str(ctx["step_id"]),
+                    "waitSeconds": ctx["wait_seconds"],
+                },
             )
 
         db.transaction(work, provider=deps.get_provider())

@@ -16,8 +16,10 @@
   "stage": "test",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2107"
+  "id": "m-2107",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-17T15:45:34.042Z"
 }

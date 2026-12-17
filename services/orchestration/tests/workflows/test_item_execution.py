@@ -754,6 +754,52 @@ def test_wait_timeout_raises_jeopardy_then_falls_out(
     assert len(fallout_events) == 1
 
 
+def test_wait_timeout_raise_jeopardy_is_audited(
+    durable_env: FakeHub, dsql: Any
+) -> None:
+    """TEST-AUD-1 (m-2106): the durable wait-timeout raise is a jeopardy
+    change, so it produces one ``jeopardyRaised`` audit entry (system actor,
+    timer context) in the SAME transaction as the flag + outbox event — the
+    spec's "jeopardy changes (raised, cleared) SHALL each produce an audit
+    entry" on the wait-timeout leg, not only the sweeper."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [
+            _single_step(
+                completion_mode="callback",
+                jeopardy_after="PT1S",
+                poll_interval="PT1S",
+                timeout="PT3S",
+            )
+        ]
+    )
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=30)
+        # The wait times out → jeopardy → polling exhausts → the operator wait
+        # opens. Stop there (the item is in fallout).
+        runner.wait_for_callback(arn, name="wait-for-operator", timeout=25)
+
+    rows = [
+        row
+        for row in dsql.tables.get("orchestration_audit_record", [])
+        if row["action"] == "jeopardyRaised"
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["entity_type"] == "planItem"
+    assert row["entity_id"] == ITEM_ID
+    assert row["actor_type"] == "system"
+    assert row["actor_id"] == "orchestration"  # no human named
+    assert row["order_id"] == PRODUCT_ORDER_ID
+    assert row["old_values"] == {"jeopardy": False}
+    assert row["new_values"] == {"jeopardy": True}
+    # The timer context: the wait that expired.
+    assert row["context"]["reason"] == "wait-timeout"
+    assert row["context"]["stepId"] == "design-connectivity"
+    assert row["context"]["waitSeconds"] == 1.0
+    assert row["correlation_id"] == f"orch-{ITEM_ID}-g1-a1"
+
+
 def test_late_callback_falls_back_to_polling_and_completes(
     durable_env: FakeHub, dsql: Any
 ) -> None:

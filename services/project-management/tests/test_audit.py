@@ -33,6 +33,7 @@ from typing import Any
 import pytest
 from conftest import ASSIGNED_CUSTOMER, PM, make_order
 from galaxy_common import db
+from galaxy_common.auth import Caller
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -603,6 +604,28 @@ def test_history_of_unknown_entity_is_not_found(
     assert response["statusCode"] == 404
     body = json.loads(response["body"])
     assert body["code"] == "404"
+
+
+def test_denied_caller_probing_unknown_entity_gets_403_not_404(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any
+) -> None:
+    """TEST-AUD-2 (m-2107): the collection-level ``readProjectData`` decision
+    runs BEFORE entity resolution, so a caller the policy denies probing an
+    unknown ``entityId`` is refused 403 (not 404) — the read is not an
+    existence oracle. No entry content is disclosed (V-2)."""
+    as_caller(Caller(kind="user", subject="user-outsider", roles=()))
+    response = _get_audit(reads.list_audit_record_handler, "entityId=task-999")
+    assert response["statusCode"] == 403
+    body = json.loads(response["body"])
+    assert body["code"] == "403"
+    assert body["reason"] == "Forbidden"
+    # The FIRST policy decision is the collection-level one (the sentinel
+    # collection resource id, no target customer) — the entity was never
+    # resolved, so its existence is not disclosed.
+    assert vp.calls, "no policy decision recorded"
+    assert vp.calls[0]["resource"]["entityType"] == "ProjectCollection"
+    assert vp.calls[0]["resource"]["entityId"] == "collection"
+    assert "targetCustomer" not in vp.calls[0]["context"]
 
 
 def test_entries_cannot_be_modified_or_deleted(dsql: Any, audit_seeded: Any) -> None:

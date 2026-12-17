@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-17T15:45:39.088Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Regression re-test: TEST-AUD-1 + TEST-AUD-2 fixes (m-2106/m-2107) ready for verification",
+  "body": "Files changed (shared checkout, uncommitted): services/orchestration/src/orchestration/item_execution.py (_make_raise_jeopardy audit write), services/orchestration/tests/workflows/test_item_execution.py (new test_wait_timeout_raise_jeopardy_is_audited), services/project-management/src/project_management/reads.py (list_audit_record collection-decision-before-resolution), services/project-management/tests/test_audit.py (new test_denied_caller_probing_unknown_entity_gets_403_not_404). Risky spots to check: (1) the audit entry's old_values records the ACTUAL prior flag (a re-entered wait can re-raise on an already-jeopardy item — sweeper-style fixed False→True would be wrong there); (2) the PM collection gate now runs on the entityId leg too — confirm the existing 404 (PM+unknown) and 403 (PM+unassigned) legs are unchanged and the security suite's deny-path legs still hold; (3) the design hook-table row (technical-designer, parallel) must enumerate the raise-jeopardy durable-step transaction — hook point pinned in my m-2106 reply. Deferred runs for you: full suites of both packages + the contract/integration/security suites (scoping guard held them back). Both threads m-2106/m-2107 are marked fixed for your verify/close.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2118"
+}

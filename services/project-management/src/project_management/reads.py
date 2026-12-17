@@ -997,8 +997,11 @@ def list_audit_record(request: TmfRequest) -> TmfResponse:
     order-keyed).
 
     Authorization is inherited unchanged (ICA-09, ADR-0011): a read with
-    ``entityId`` resolves the entity → parent project → ``customer_external_id``
-    and makes the per-item ``readProjectData`` decision (unassigned caller →
+    ``entityId`` first makes the collection-level ``readProjectData``
+    decision (a denied caller is refused 403 before any existence check —
+    m-2107), then resolves the entity → parent project →
+    ``customer_external_id`` and makes the per-item ``readProjectData``
+    decision (unassigned caller →
     403 with **no entries disclosed**, unknown entity → 404); a collection read
     without ``entityId`` makes one collection decision and is **row-filtered to
     the assigned projects** (listing cannot leak other customers' entities).
@@ -1016,8 +1019,12 @@ def list_audit_record(request: TmfRequest) -> TmfResponse:
 
     entity_ids: list[str] | None = None
     if entity_id is not None:
-        # Per-item ICA-09: resolve entity → project → customer (404 when
-        # unknown), then the per-item readProjectData decision (403 unassigned).
+        # Collection-level decision FIRST (TEST-AUD-2/m-2107): a caller the
+        # policy denies is refused 403 before any existence check, so probing
+        # an unknown entityId is not an existence oracle. Then per-item
+        # ICA-09: resolve entity → project → customer (404 when unknown),
+        # then the per-item readProjectData decision (403 unassigned).
+        _authorize_collection()
         customer = db.transaction(
             lambda conn: repository.audit_entity_project_customer(
                 conn, entity_id, entity_type
