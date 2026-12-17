@@ -8,6 +8,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import { bundledContentHash } from './cr-trigger';
 import type { Construct } from 'constructs';
 
 /**
@@ -197,9 +198,12 @@ export class PartySimulatorStack extends cdk.Stack {
     new cdk.CustomResource(this, 'PartySimulatorSeed', {
       serviceToken: seedProvider.serviceToken,
       resourceType: 'Custom::GalaxyPartySimulatorSeed',
-      // No properties: the seed set is bundled in the asset, so CFN never
-      // re-invokes this resource on a no-change re-deploy (idempotent).
-      properties: {},
+      // Content trigger (board m-2078): the hash of the bundled seed set (the
+      // Lambda's shipped `src/`). CFN re-invokes a custom resource only on a
+      // PROPERTY change, never on a Lambda-code-only update, so without this the
+      // CR would not re-run when a change adds seed data. The handler is
+      // idempotent (get-or-create; an existing item is never overwritten).
+      properties: { contentHash: bundledContentHash(seedFunction.entry) },
     });
 
     // ---------------------------------------------------------------- outputs

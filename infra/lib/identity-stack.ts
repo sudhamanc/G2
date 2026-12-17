@@ -6,6 +6,7 @@ import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import { bundledContentHash } from './cr-trigger';
 import type { Construct } from 'constructs';
 
 /**
@@ -443,9 +444,12 @@ export class IdentityStack extends cdk.Stack {
     const migrationResource = new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyMigrations',
-      // No properties: the migration set is bundled in the asset, so CFN never
-      // re-invokes this resource on a no-change re-deploy (idempotent).
-      properties: {},
+      // Content trigger (board m-2078): the hash of the bundled migration set
+      // (the Lambda's shipped `src/`). CFN re-invokes a custom resource only on
+      // a PROPERTY change, never on a Lambda-code-only update, so without this
+      // the CR would not re-run when a change bundles new migrations into the
+      // existing stack. The handler is idempotent (`schema_migrations` ledger).
+      properties: { contentHash: bundledContentHash(migrationFunction.entry) },
     });
 
     // ------------------------------------------------------------------ 5.6
@@ -511,6 +515,10 @@ export class IdentityStack extends cdk.Stack {
       serviceToken: seedProvider.serviceToken,
       resourceType: 'Custom::GalaxySeed',
       properties: {
+        // Content trigger (board m-2078): re-invokes the idempotent seed when the
+        // bundled seed set changes — CFN only re-invokes a custom resource on a
+        // PROPERTY change, never on a Lambda-code-only update.
+        contentHash: bundledContentHash(seedFunction.entry),
         UserPoolId: userPool.userPoolId,
         AdminEmail: ADMIN_EMAIL,
         PmEmail: PM_EMAIL,
@@ -553,7 +561,9 @@ export class IdentityStack extends cdk.Stack {
     const orderOpsSeedResource = new cdk.CustomResource(this, 'OrderOperationsSeed', {
       serviceToken: orderOpsSeedProvider.serviceToken,
       resourceType: 'Custom::GalaxyOrderOperationsSeed',
-      properties: {},
+      // Content trigger (board m-2078): re-invokes the idempotent seed when the
+      // bundled seed set changes (see the Migrations CR above).
+      properties: { contentHash: bundledContentHash(orderOpsSeedFunction.entry) },
     });
     orderOpsSeedResource.node.addDependency(migrationResource);
 

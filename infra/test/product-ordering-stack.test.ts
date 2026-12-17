@@ -461,6 +461,20 @@ describe('ProductOrderingStack — custom resources and outputs (7.2)', () => {
     synthProductOrdering().hasResourceProperties('Custom::GalaxyProductOrderingMigrations', {});
   });
 
+  test('the migrations CR carries a contentHash trigger (board m-2078)', () => {
+    // The content trigger re-invokes the idempotent migration CR when the
+    // bundled migration set changes — CFN only re-invokes a custom resource on a
+    // PROPERTY change, never on a Lambda-code-only update. The value is the
+    // 16-hex SHA-256 of the bundled `src/` (see lib/cr-trigger.ts); the exact
+    // digest is content-derived, so only its shape is asserted here (the
+    // change-detection behaviour is unit-tested in cr-trigger.test.ts).
+    const crs = synthProductOrdering().findResources('Custom::GalaxyProductOrderingMigrations');
+    const keys = Object.keys(crs);
+    expect(keys).toHaveLength(1);
+    const props = crs[keys[0]].Properties as { contentHash?: string };
+    expect(props.contentHash).toMatch(/^[0-9a-f]{16}$/);
+  });
+
   test('the default-rule ContentSeed CR is wired to its provider (7.1)', () => {
     // add-intake-routing-and-agreement task 7.1 (design › Data model — D8):
     // the shipped default rule set seeds through the service-catalog

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:38:19.087Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: migration-CR fix PASS (devops-engineer)",
+  "body": "Critical-path prerequisite landed — content-hash trigger on all 30 migration/seed CRs. The installed-base chain deploy will apply the pending migrations. infra/ free; entity-audit-trail group 7 dispatching.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2170"
+}

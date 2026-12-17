@@ -14,6 +14,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import { bundledContentHash } from './cr-trigger';
 import type { Construct } from 'constructs';
 
 /**
@@ -756,7 +757,11 @@ export class NotificationsStack extends cdk.Stack {
       // The five runtime role ARNs ride as a property so the role bootstrap can
       // map `galaxy` to each (AWS IAM GRANT). The CR is ordered AFTER the five
       // runtime functions (their roles must exist for the GRANT).
+      // `contentHash` (board m-2078) re-invokes the idempotent migration CR when
+      // the bundled migration set changes — CFN only re-invokes a custom resource
+      // on a PROPERTY change, never on a Lambda-code-only update.
       properties: {
+        contentHash: bundledContentHash(migrationFunction.entry),
         RuntimeRoleArns: [
           apiFunction.role!.roleArn,
           consumerFunction.role!.roleArn,
@@ -780,7 +785,9 @@ export class NotificationsStack extends cdk.Stack {
     const seedResource = new cdk.CustomResource(this, 'Seed', {
       serviceToken: seedProvider.serviceToken,
       resourceType: 'Custom::GalaxyNotificationsSeed',
-      properties: {},
+      // Content trigger (board m-2078): re-invokes the idempotent seed when the
+      // bundled seed set changes (see the Migrations CR above).
+      properties: { contentHash: bundledContentHash(seedFunction.entry) },
     });
     // The seed runs AFTER the migrations (the tables must exist).
     seedResource.node.addDependency(migrationResource);

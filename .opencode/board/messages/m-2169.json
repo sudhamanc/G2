@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:37:12.788Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "build complete: migration/seed CR re-invocation fix (m-2078) — content-hash trigger on all 30 CRs; synth nag-clean; jest 599/599",
+  "body": "build stage complete (devops-engineer) — migration/seed CR re-invocation fix (m-2078) landed.\n\nCross-cutting infra fix in `infra/`: a shared content-hash trigger (`bundledContentHash`, new `infra/lib/cr-trigger.ts`) on ALL 30 migration/seed CRs across 18 stacks, so CloudFormation re-invokes each CR when its bundled migrations/seeds change (CFN only re-invokes a custom resource on a PROPERTY change, never on a Lambda-code-only update). `GalaxyPythonFunction` now exposes its `entry` so each CR derives the trigger from its own onEvent function.\n\nVerification: `npx cdk synth` exit 0 nag-clean (19 templates carry `contentHash`); infra jest 599/599 green (32 suites, incl. new `cr-trigger.test.ts` 11 tests + a product-ordering CR assertion); `tsc --noEmit` clean.\n\nNo `cdk deploy` run (deploys are per-change). This is the prerequisite for the installed-base chain deploy, whose first deploy will re-invoke every migration/seed CR once (idempotent) and apply the pending migrations (product-ordering 0020-0023, inventory-sync 0014-0033, product-catalog 0008-0010, service-catalog 0022-0024, orchestration 0021-0024, project-management 0090/0091). m-2078 answered in-thread + closed.\n",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2169"
+}

@@ -9,6 +9,7 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import { CfnOutput, Duration, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import { bundledContentHash } from './cr-trigger';
 import { USER_POOL_DOMAIN } from './identity-stack';
 import type { Construct } from 'constructs';
 
@@ -192,9 +193,12 @@ export class ProductCatalogStack extends cdk.Stack {
     const migrationResource = new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyProductCatalogMigrations',
-      // No properties: the migration set is bundled in the asset, so CFN never
-      // re-invokes this resource on a no-change re-deploy (idempotent).
-      properties: {},
+      // Content trigger (board m-2078): the hash of the bundled migration set
+      // (the Lambda's shipped `src/`). CFN re-invokes a custom resource only on
+      // a PROPERTY change, never on a Lambda-code-only update, so without this
+      // the CR would not re-run when a change bundles new migrations into the
+      // existing stack. The handler is idempotent (`schema_migrations` ledger).
+      properties: { contentHash: bundledContentHash(migrationFunction.entry) },
     });
 
     // ------------------------------------------------------------ seed (CR)
@@ -229,7 +233,9 @@ export class ProductCatalogStack extends cdk.Stack {
     const seedResource = new cdk.CustomResource(this, 'Seed', {
       serviceToken: seedProvider.serviceToken,
       resourceType: 'Custom::GalaxyProductCatalogSeed',
-      properties: {},
+      // Content trigger (board m-2078): re-invokes the idempotent seed when the
+      // bundled seed set changes (see the Migrations CR above).
+      properties: { contentHash: bundledContentHash(seedFunction.entry) },
     });
     seedResource.node.addDependency(migrationResource);
 
@@ -270,7 +276,9 @@ export class ProductCatalogStack extends cdk.Stack {
     const contentSeedResource = new cdk.CustomResource(this, 'ContentSeed', {
       serviceToken: contentSeedProvider.serviceToken,
       resourceType: 'Custom::GalaxyProductCatalogContentSeed',
-      properties: {},
+      // Content trigger (board m-2078): re-invokes the idempotent seed when the
+      // bundled seed set changes (see the Migrations CR above).
+      properties: { contentHash: bundledContentHash(contentSeedFunction.entry) },
     });
     contentSeedResource.node.addDependency(migrationResource);
 

@@ -244,6 +244,13 @@ export interface GalaxyPythonFunctionProps {
  * in {@link GalaxyDurableFunction}.
  */
 export class GalaxyPythonFunction extends lambda.Function {
+  /**
+   * The asset entry directory this function bundles (the `entry` prop). Exposed
+   * so custom-resource CRs built on this function can derive a content trigger
+   * (`bundledContentHash(fn.entry)`, board m-2078) without re-deriving the path.
+   */
+  public readonly entry: string;
+
   constructor(scope: Construct, id: string, props: GalaxyPythonFunctionProps) {
     const forceDocker =
       props.forceDockerBundling === true || process.env.GALAXY_DOCKER_BUNDLING === '1';
@@ -346,6 +353,7 @@ export class GalaxyPythonFunction extends lambda.Function {
     // is applied here (dev: destroy on stack delete).
     this.applyRemovalPolicy(RemovalPolicy.DESTROY);
 
+    this.entry = props.entry;
     Tags.of(this).add('component', props.component);
   }
 }

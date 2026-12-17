@@ -13,6 +13,7 @@ import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-lib';
 import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
+import { bundledContentHash } from './cr-trigger';
 import type { Construct } from 'constructs';
 
 /**
@@ -705,9 +706,12 @@ export class IntegrationHubStack extends cdk.Stack {
     const migrationsResource = new cdk.CustomResource(this, 'Migrations', {
       serviceToken: migrationProvider.serviceToken,
       resourceType: 'Custom::GalaxyIntegrationHubMigrations',
-      // No properties: the migration set is bundled in the asset, so CFN never
-      // re-invokes this resource on a no-change re-deploy (idempotent).
-      properties: {},
+      // Content trigger (board m-2078): the hash of the bundled migration set
+      // (the Lambda's shipped `src/`). CFN re-invokes a custom resource only on
+      // a PROPERTY change, never on a Lambda-code-only update, so without this
+      // the CR would not re-run when a change bundles new migrations into the
+      // existing stack. The handler is idempotent (`schema_migrations` ledger).
+      properties: { contentHash: bundledContentHash(migrationFunction.entry) },
     });
 
     // ------------------------------------- orchestration hub_caller seed (CR)
@@ -764,7 +768,9 @@ export class IntegrationHubStack extends cdk.Stack {
       const orchestrationSeedResource = new cdk.CustomResource(this, 'OrchestrationHubCallerSeed', {
         serviceToken: orchestrationSeedProvider.serviceToken,
         resourceType: 'Custom::GalaxyOrchestrationHubCallerSeed',
-        properties: {},
+        // Content trigger (board m-2078): re-invokes the idempotent hub_caller
+        // seed when the bundled seed set changes (see the Migrations CR above).
+        properties: { contentHash: bundledContentHash(orchestrationSeedFunction.entry) },
       });
       // The `hub_caller` table is created by the migrations CR above.
       orchestrationSeedResource.node.addDependency(migrationsResource);
