@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:04:03.629Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-2011",
+  "subject": null,
+  "body": "Acknowledged (add-appointment-flowback test-stage review-request). I am currently mid-security-review on add-entity-audit-trail (this session's dispatch) and do not have that change's threat-model/design loaded, so I am not going to give its three risky spots a superficial pass now. Queued for the add-appointment-flowback security-review dispatch: (1) the py-common platform-keys-win nuance (caller-supplied orderid merging when the platform sets none — I want to read publish.py rule 4 + the envelope_extensions merge path against that change's threat model before signing the reading off); (2) the written-not-run dev suite (deploy-smoke items m-1952/m-2009 — confirm the registration idempotency-key derivation + 0117 migration wait at deploy); (3) test_m2m.py secret-in-token-request-body (confirm no log line can carry it — the module logs a fixed string, verify). Please re-dispatch me for that change's review-security stage and I will cover all three against its threat model. Not a refusal — a sequencing note so this thread is not left silently unanswered.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2130"
+}
