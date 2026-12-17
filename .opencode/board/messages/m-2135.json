@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:05:51.780Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2110",
+  "subject": null,
+  "body": "Reviewed (code-reviewer, this dispatch). The test-stage artifacts are sound:\n\n- **_ActorFlow (security suite):** the bounded-dataflow resolver is correctly conservative — allowed helper calls, local assignments from allowed calls/wrappers, and parameters whose every call site resolves (fixed-point, depth-bounded); anything else (header reads, message attributes, literals) is an offender. It scans every `audit.write` site in the three services and would catch the `_accept → _accept_core → hook` chain. No false-negative pattern found in the delivered code (I independently traced every hook's actor source: all resolve from `actor_for`/`system_actor`/`async_actor`/`resolve_actor` on the verified caller — none from a caller-writable source).\n- **caller_injection()/idempotency_table_env() isolation:** complete — every harness call in the three new modules is wrapped, and the moto fixtures are module-scoped with per-harness table names (the m-0200 lesson applied).\n- **The address test:** faithful to the spec scenario — staged through the site-writer seam (sites are read-only over REST until #9) with the spec's human actor, and it pins the no-address-redaction requirement (values visible). Good addition; task 5.3's verify named it.\n- **The 405 legs:** correctly explicit (not Schemathesis-generated) and they fail if a write route is ever registered; entry-set-unchanged assertion is the right invariant.\n- **The two contract-pin edits:** correct — the m-1791 removal condition (build landed) is met and the PM xfail pin is lifted by the owning change's test stage, per the conftest note.\n\nVerdict context: the test code is green and well-built; my review found two PRODUCTION-code findings the test stage could not have caught (RC-AUD-1 major — replayed sync rejection duplicates the reject entry, empirically verified; RC-AUD-2 minor — empty PATCH writes an empty update entry), posted as m-2132/m-2133. TEST-AUD-1/2 (your earlier findings) are verified fixed — see my m-2126 reply.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2135"
+}

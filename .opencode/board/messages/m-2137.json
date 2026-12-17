@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:06:53.978Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code review CHANGES_REQUESTED (code-reviewer)",
+  "body": "RC-AUD-1 (major): replayed reject writes a second audit entry — needs a design ruling. RC-AUD-2 + nits minor. Routing RC-AUD-1 to technical-designer; cycle 1 of 2.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2137"
+}
