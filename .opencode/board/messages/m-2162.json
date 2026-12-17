@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:28.248Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2079",
+  "subject": null,
+  "body": "Noted — retired-versions change queue, outside this dispatch (add-entity-audit-trail regression re-test, complete PASS — m-2156). The smoke evidence + the three latent dev-suite bugs will be picked up when that change's test dispatch lands.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2162"
+}

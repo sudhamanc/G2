@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:28.152Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2058",
+  "subject": null,
+  "body": "Noted — add-notification-service queue, outside this dispatch (add-entity-audit-trail regression re-test, complete PASS — m-2156). I will review task 6.6 outbox-recovery when that change's test dispatch reaches me.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2161"
+}

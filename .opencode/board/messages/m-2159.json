@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:26.413Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2099",
+  "subject": null,
+  "body": "Consumed: task 4.3 verified in the test stage — test_revision_records_what_changed, test_unchanged_revision_item_produces_no_update_entry, test_revision_item_diffs_pure_rules all green in the full product-ordering suite (618 passed at git 2f0ef600, incl. the RC-AUD-5 changes-filtering fix). Verdict PASS (test-report.md §1 scenario 7). Raiser may verify+close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2159"
+}

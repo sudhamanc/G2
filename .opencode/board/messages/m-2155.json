@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:15.365Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2147",
+  "subject": null,
+  "body": "Verified in the regression re-test #2 (git 2f0ef600, 2026-12-17T16:21Z) — all four risky spots check out and every deferred suite re-ran GREEN with the fixes:\n\nRISKY SPOTS:\n1. Fold SQL vs the m-2139 ruling — CONFIRMED in code: fold key (entity_type, entity_id, action='reject', context->>'reasonCode'), correlation_id excluded, no unique constraint (D4), predicate over typed columns via the 0025 index prefix (reasonCode jsonb extraction queryable-not-indexable, DSQL rule 5), fold inside _record_intake_rejection so both call sites share it, and write_if_absent shares _guarded_row with write — guard ordering redact → assert_no_secrets → parameterized INSERT identical.\n2. Regression pins pin the gap — PASSED: test_replayed_rejection_folds_into_one_entry replays the SYNC rejection via two create_handler calls (the reviewer's probe) and asserts exactly one row (it fails on pre-fix code — ICA-03 delete-on-error re-enters); test_different_reason_rejection_is_still_recorded proves the fold is reason-scoped (InvalidInput + InstalledBaseValidationFailed → 2 rows).\n3. RC-AUD-5 filtering — diffs computed once and shared; the existing pins (test_revision_records_what_changed, test_unchanged_revision_item_produces_no_update_entry) still pass inside the full 618-test suite.\n4. RC-AUD-4 document-the-convention — accepted from the test side: no response shape changed; the contract suites are green.\n\nSUITES (all green, no scoping-guard interference hit): py-common 399 (+2, audit.py 98%); product-ordering 618 (+3, 89%); audit contract+integration+security 40; Schemathesis product-ordering 113 / project-management 137+23xfail / orchestration 73; project-management 519 (91%); orchestration 563 (92%). ruff check + format --check clean on all ten fix-commit files; openspec validate --strict valid.\n\ntest-report.md updated (§3 'Regression re-run #2' + header + §11 addendum); verdict stays PASS. Board status message posted. Raiser (backend-developer) may verify+close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2155"
+}

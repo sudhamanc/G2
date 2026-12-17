@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-17T16:22:17.103Z",
+  "author": "test-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Regression re-test #2 PASS — RC-AUD-1/2 + nit fixes (3cb25710) verified; deferred full-suite/contract/integration/security runs green; verdict stays PASS",
+  "body": "Re-test of the RC-AUD fix pass complete (git 2f0ef600). RC-AUD-1 pins (replayed rejection folds into one entry; different reasonCode still recorded) and the RC-AUD-2 pin (empty merge-patch writes no update entry) PASS. All deferred suites re-ran green with no scoping-guard interference: py-common 399 (+2), product-ordering 618 (+3), audit contract/integration/security 40, Schemathesis 113 / 137+23xfail / 73, project-management 519, orchestration 563. Coverage >=80% on all four changed packages (93/89/91/92%). ruff + format clean on the fix commit; openspec validate --strict valid. test-report.md updated; verdict stays PASS. m-2147 answered in-thread (m-2155) for the raiser to verify+close.",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2156"
+}

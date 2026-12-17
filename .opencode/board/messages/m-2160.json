@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:28.057Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2052",
+  "subject": null,
+  "body": "Noted — this belongs to the fulfillment-simulator change's queue, not add-entity-audit-trail. My current dispatch (add-entity-audit-trail regression re-test #2) is complete and PASS (m-2156). I will pick the group-7 infra review up when that change's test dispatch lands; flagging here so this thread is not silently unanswered.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2160"
+}

@@ -1,12 +1,25 @@
 # Test report: add-entity-audit-trail
 
 Verdict: **PASS**
-Run: 2026-12-17T15:59Z (regression re-test) · git 49b07028 (main)
-Prior run: 2026-12-17T15:38Z · git aca51013 — CHANGES_REQUESTED (TEST-AUD-1 major,
+Run: 2026-12-17T16:21Z (regression re-test #2 — RC-AUD fix pass) · git 2f0ef600 (main)
+Prior runs: 2026-12-17T15:59Z · git 49b07028 — PASS (TEST-AUD-1/2 resolved);
+2026-12-17T15:38Z · git aca51013 — CHANGES_REQUESTED (TEST-AUD-1 major,
 TEST-AUD-2 minor)
 
-**Regression re-test (this run):** both defects are **confirmed fixed** and the
-verdict flips to **PASS**.
+**Regression re-test #2 (this run — RC-AUD-1/2 + nit fixes, commit 3cb25710):**
+the deferred full-suite / contract / integration / security verification is
+**complete and green**. The RC-AUD-1 regression pins
+(`test_replayed_rejection_folds_into_one_entry`,
+`test_different_reason_rejection_is_still_recorded`) and the RC-AUD-2 pin
+(`test_empty_merge_patch_writes_no_update_entry`) **pass**; the full
+product-ordering suite (618, exercises the amended fakedb), the full py-common
+suite (399, `write_if_absent`), the audit contract/integration/security suites
+(40) and all three Schemathesis contract suites (113 / 137+23xfail / 73) re-ran
+**green** with the fixes; coverage stays ≥ 80% on all four changed packages.
+The verdict **stays PASS**. Detail in §3 "Regression re-run #2".
+
+**Regression re-test #1 (15:59Z run):** both defects are **confirmed fixed** and
+the verdict flips to **PASS**.
 
 - **TEST-AUD-1 (major) — RESOLVED.** `item_execution._make_raise_jeopardy` now
   writes one `jeopardyRaised` audit entry (system actor via `audit.system_actor()`,
@@ -250,6 +263,44 @@ Coverage on re-run: `orchestration` **92%** lines, `project_management` **91%**
 lines — both ≥ 80%. `ruff check` + `ruff format --check` clean on the four
 changed files; `npx openspec validate add-entity-audit-trail --strict` valid.
 
+### Regression re-run #2 (2026-12-17T16:21Z · git 2f0ef600) — RC-AUD fix pass
+
+The code-review pass (verdict CHANGES_REQUESTED → fixes on commit 3cb25710:
+RC-AUD-1 conditional-INSERT reject fold, RC-AUD-2 empty-PATCH skip, RC-AUD-3..6
+nits) deferred the full-suite / contract / integration / security runs to this
+re-test (scoping guard, board m-2147). **All re-ran green:**
+
+| Suite | Passed | Failed | Skipped/xfailed | Duration |
+|---|---|---|---|---|
+| RC-AUD pins: `test_replayed_rejection_folds_into_one_entry`, `test_different_reason_rejection_is_still_recorded`, `test_empty_merge_patch_writes_no_update_entry` | 3 | 0 | 0 | ~0.3s |
+| `packages/py-common` (full, `--cov=galaxy_common` — incl. the 2 new `write_if_absent` tests) | 399 (+2) | 0 | 0 | ~8s |
+| `services/product-ordering` (full, `--cov=product_ordering` — incl. the 3 new pins; exercises the amended fakedb) | 618 (+3) | 0 | 0 | ~12s |
+| `tests/contract/test_entity_audit_trail_contract.py` + `tests/integration/test_entity_audit_trail_local.py` + `tests/security/test_entity_audit_trail_security.py` | 40 | 0 | 0 | ~6s |
+| `tests/contract/test_product_ordering_contract.py` (Schemathesis — accept.py/orders.py changed) | 113 | 0 | 0 | ~24s |
+| `tests/contract/test_project_management_contract.py` (Schemathesis — repository.py/reads.py nit edits) | 137 | 0 | 23 xfail | ~45s |
+| `tests/contract/test_orchestration_contract.py` (Schemathesis — reads.py comment edit) | 73 | 0 | 0 | ~13s |
+| `services/project-management` (full, `--cov=project_management`) | 519 | 0 | 0 | ~28s |
+| `services/orchestration` (full, `--cov=orchestration`) | 563 | 0 | 0 | ~51s |
+
+Coverage on re-run: `galaxy_common` **93%** (`audit.py` 98%), `product_ordering`
+**89%** (`audit.py` 96%, `accept.py` 95%, `orders.py` 91%), `project_management`
+**91%**, `orchestration` **92%** — all ≥ 80%. `ruff check` + `ruff format
+--check` clean on all ten files of the fix commit; `npx openspec validate
+add-entity-audit-trail --strict` valid. No scoping-guard interference was hit —
+every suite above ran clean in this window.
+
+**RC-AUD-1 fold verified in code against the m-2139 ruling:** the fold key is
+`(entity_type, entity_id, action='reject', context->>'reasonCode')` with
+`correlation_id` deliberately excluded; no unique constraint (D4); the
+predicate runs over the typed columns via the 0025 index prefix (the
+`reasonCode` jsonb extraction is queryable, not indexable — DSQL rule 5);
+`write_if_absent` shares `_guarded_row` with `write` so the guard ordering
+(redact → `assert_no_secrets` → parameterized INSERT) is identical; both
+`_record_intake_rejection` call sites share the fold. The replay pin replays
+the SYNC rejection through two `create_handler` calls (the reviewer's probe)
+and asserts exactly one row — it fails on the pre-fix code (the idempotency
+store's ICA-03 delete-on-error lets the replay re-enter and rewrite).
+
 ---
 
 ## 4. Coverage (changed packages, threshold 80% lines)
@@ -443,4 +494,12 @@ obligations for those changes, not this one.
 scope) → docs → deploy (task 10.2 smoke, deploy-gated). The product-ordering
 suites were not re-run in this regression (untouched by the fix commits; green
 at aca51013); a clean full-repo run remains recommended once the parallel
+reviewers land, per the scoping guard note in §3.
+
+**Addendum (regression re-test #2, 2026-12-17T16:21Z):** the code-review fix
+pass (commit 3cb25710) is verified — all deferred suites re-ran green (§3
+"Regression re-run #2"), the RC-AUD-1/2 regression pins pass, coverage stays
+≥ 80% on all four changed packages, and the verdict **stays PASS**. The
+product-ordering suites flagged as not-re-run above have now been re-run in
+full (618 passed). A clean full-repo run remains recommended once the parallel
 reviewers land, per the scoping guard note in §3.

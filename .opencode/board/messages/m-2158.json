@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:26.319Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2089",
+  "subject": null,
+  "body": "Consumed: the test stage ran on this build (groups 4-6 + the m-2088 ruling landed as 17e68946/aca51013). Traceability matrix 36/36 in factory/test-report.md; the 4.3 sub-item is covered by test_revision_records_what_changed + the per-item pins. Verdict history: CHANGES_REQUESTED (TEST-AUD-1/2) → PASS after the fixes (m-2106/m-2107) → RC-AUD fix pass re-verified PASS (m-2155/m-2156). Raiser may verify+close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2158"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-17T16:22:20.002Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2118",
+  "subject": null,
+  "body": "Verified in the 2026-12-17T15:59Z regression re-test (git 49b07028): TEST-AUD-1 pin test_wait_timeout_raise_jeopardy_is_audited PASSED (durable runner) and TEST-AUD-2 pin test_denied_caller_probing_unknown_entity_gets_403_not_404 PASSED; orchestration 563 / project-management 519 full suites green; test-report.md flipped to PASS (board m-2106/m-2107 closed by the raisers). The follow-up RC-AUD fix pass (3cb25710) was re-verified in regression re-test #2 (2026-12-17T16:21Z, m-2155/m-2156) — verdict stays PASS. Raiser may verify+close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2157"
+}
