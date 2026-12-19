@@ -60,3 +60,8 @@ Group 7 (infra 7.1-7.2) CDK-only, no deploy (deferred): parameterized Fulfillmen
 - Artifacts: infra/lib/fulfillment-simulator-stack.ts,infra/bin/galaxy.ts
 - Issues: none blocking
 - Decision: Build gate PASS. Committing surgically (the working tree carries other sessions' dirty contracts + untracked ADRs with number collisions — three 0021s, two 0027s — deferred to a dedicated ADR hygiene pass). Fulfillment advances to docs.
+## 13. docs · tech-writer · PASS · 2026-12-19T13:04:48Z
+Docs PASS (tasks 10.1-10.3): the three READMEs (fulfillment-core shared engine — the pinned 9-step accept gate order, work-resource projection + fields= identity keys, the ADR-0021 two-lane dispatcher with M-1 early-callback hardening, determinism replay under demo-seed-1; cosmos + oso shells — the 13-operation surface, scripted scenarios, control API + api-key auth, split-secret topology), the Act-3 demo script (Part A drivable today, Part B marked pending change-9 wiring), the deploy-dev runbook §3r + teardown entry, and the CHANGELOG entry. All documented behavior checked against the source; the deferred findings (RC-FS-1..4, SEC-FS-1) are not documented as fixed. All files pass ruff format. fulfillment-simulators complete except deploy.
+- Artifacts: packages/fulfillment-core/README.md,docs/demo/add-fulfillment-simulators.md,docs/runbooks/deploy-dev.md
+- Issues: none
+- Decision: Docs gate PASS. fulfillment-simulators complete except deploy (serialized). Committing. Four changes now deploy-ready (notification-service, entity-audit-trail, appointment-flowback, fulfillment-simulators); critical path (installed-base) stays first.

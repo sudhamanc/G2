@@ -105,3 +105,13 @@ Task 6.6 (m-2028 arbitration resolution) PASS: outbox-recovery mode live in the 
 - Artifacts: services/notifications/src/notifications/sweep.py,services/notifications/src/notifications/repository.py
 - Issues: none
 - Decision: 6.6 committed. Notification rework remaining: 8.3/8.4 (devops infra), queued behind the infra serialization (fulfillment group-7 running).
+## 22. build · devops-engineer · PASS · 2026-12-16T23:09:38Z
+Rework 8.3+8.4 (m-2028/m-2029 resolutions) CDK-only, no deploy (deferred): 8.3 — notification_outbox removed from the shared sweeper registry + rate(1min) outbox-recovery Scheduler rule + GALAXY_OUTBOX_SWEEP_DELAY_SECONDS=60 on the existing notifications-sweep Lambda (no new grants); 8.4 — identity-access API split into the new Galaxy-dev-IdentityAccess stack deploying after ComponentIdentities, wiring the notificationsM2mClientId audience entry cycle-free (cross-stack ImportValues confirmed in synth), Notifications consumes the new endpoint. npm run infra:check exit 0 (nag-clean); infra jest 587/587 green. m-2028/m-2029 verified+closed. Red-flag m-2065: the split broke out-of-scope test consumers of the old IdentityApiUrl output (tests/integration/conftest.py, test_cpq_simulator_dev.py, test_identity_access_dev.py, contract docstring).
+- Artifacts: infra/lib/identity-access-stack.ts,infra/lib/notifications-stack.ts,infra/bin/galaxy.ts
+- Issues: m-2065 (test-engineer): test consumers of the old IdentityApiUrl output broken by the 8.4 split.
+- Decision: Rework committed. Notification build gate fully satisfied (backend + group 8 + rework 6.6/8.3/8.4). Assess m-2065 (broken test consumers) — dispatch a test-engineer fix.
+## 23. test · test-engineer · PASS · 2026-12-16T23:13:08Z
+m-2065 fix PASS: all four test-suite consumers of the moved identity-access output updated — conftest.py + test_cpq_simulator_dev.py read IdentityAccessApiUrl from Galaxy-dev-IdentityAccess (pool outputs stay on Galaxy-dev-Identity), the contract-test docstring command updated, test_identity_access_dev.py verified fixture-driven (no change). All consumers cloud-marked (local collection intact, 300 tests collected); deploy-gated suites skip cleanly with the new pre-split message until the 11.2 deploy. m-2065 answered (m-2071) + marked fixed for the raiser.
+- Artifacts: tests/integration/conftest.py,tests/integration/test_cpq_simulator_dev.py,tests/contract/test_identity_access_contract.py
+- Issues: none
+- Decision: notification-service fully complete except the deferred deploy (build/test/review/docs/rework/m-2065 all PASS). Committing.

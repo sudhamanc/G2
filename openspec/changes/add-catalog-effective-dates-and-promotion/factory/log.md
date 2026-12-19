@@ -40,3 +40,8 @@ Plan PASS: tasks.md — 32 owner-tagged verifiable tasks in 12 groups (backend 1
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/tasks.md
 - Issues: none
 - Decision: Plan PASS. BUILD HELD: the #21 catalog build touches product-catalog/service-catalog shared files that #22 reference-data just committed; #22 is ahead in the archive order (#28 -> #22 -> #21), so #21's build serializes behind #22's test->review->docs->deploy->archive to avoid two builders stomping the same service files.
+## 9. build · frontend-developer · PASS · 2026-12-19T12:51:41Z
+Task 1.1 PASS: packages/api-clients regenerated from the bumped 1.1.0 contracts (23 clients); promotionRequest (list/get/create + approve/reject/cancel/rollback) + read-only auditRecord surfaces confirmed in both catalogs with validFrom/validTo/environment on spec resources + sourceType on service-catalog, strictly additive. codegen/typecheck/lint/workspace tests pass; task ticked. Side-effect flagged: codegen regenerates ALL contracts, so the diff also includes refreshes from committed-but-never-regenerated contracts (6 new + 7 refreshed files) AND 3 files derived from uncommitted working-tree contract edits belonging to add-installed-base-read-and-adopt (identity-access.ts, orchestration.ts, simulator-cpq.ts) — factory to hold back or resolve.
+- Artifacts: packages/api-clients/src/generated/product-catalog.ts,packages/api-clients/src/clients.ts
+- Issues: side-effect: 3 api-clients files derived from uncommitted contract edits (the stale dirty-contract hygiene issue).
+- Decision: Commit catalog's core work; resolve the dirty-contract side-effect separately. Inspecting the 4 dirty contracts.
