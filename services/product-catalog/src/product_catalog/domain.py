@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import datetime
 from typing import Any
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -33,6 +34,9 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 __all__ = [
     "ALLOWED_TRANSITIONS",
     "CONTENT_FIELDS",
+    "DEFAULT_ENVIRONMENT",
+    "EFFECTIVE_DATE_FIELDS",
+    "ENVIRONMENTS",
     "IMMUTABLE_AFTER_CREATION",
     "LIFECYCLE_STATES",
     "MUTABLE_FIELDS",
@@ -43,6 +47,8 @@ __all__ = [
     "next_version_number",
     "slug",
     "validate_characteristics",
+    "validate_effective_window",
+    "validate_environment",
     "validate_lifecycle_transition",
     "validate_service_links",
     "validate_transition_target",
@@ -95,6 +101,61 @@ def validate_transition_target(target: Any) -> str:
             ),
         )
     return target
+
+
+# --------------------------------------------------------------------------
+# Environments (design D1 / ADR-0026)
+# --------------------------------------------------------------------------
+
+#: The catalog environments. Configuration is authored directly only in ``dev``;
+#: ``test``/``prod`` receive content exclusively through approved promotions
+#: (the dev-only Cedar forbid rejects a create/patch naming another environment).
+ENVIRONMENTS: frozenset[str] = frozenset({"dev", "test", "prod"})
+
+#: The environment a version is created in when the payload does not name one
+#: (direct authoring is dev-only).
+DEFAULT_ENVIRONMENT = "dev"
+
+
+def validate_environment(environment: Any) -> str:
+    """Validate an ``environment`` value is one of dev/test/prod (400 otherwise).
+
+    A non-dev value is **not** rejected here — the dev-only Cedar forbid owns
+    that 403 (design D1). This only rejects a value outside the enum (a schema
+    violation).
+    """
+    if not isinstance(environment, str) or environment not in ENVIRONMENTS:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="environment must be one of dev, test, prod",
+        )
+    return environment
+
+
+# --------------------------------------------------------------------------
+# Effective dates (design D6)
+# --------------------------------------------------------------------------
+
+
+def validate_effective_window(
+    valid_from: datetime | None, valid_to: datetime | None
+) -> None:
+    """Raise a 400 ``InvalidInput`` when ``valid_to <= valid_from`` (both set).
+
+    The window check runs on the **effective** window (the patch values over the
+    stored ones) at the boundary, so nothing is stored on the failure path. An
+    absent bound means unbounded (``None``).
+    """
+    if valid_from is not None and valid_to is not None and valid_to <= valid_from:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message=(
+                f"validTo {valid_to.isoformat()} must be after "
+                f"validFrom {valid_from.isoformat()}"
+            ),
+        )
 
 
 # --------------------------------------------------------------------------
@@ -390,18 +451,36 @@ def validate_service_links(links: list[Any]) -> None:
 
 #: The single source of truth for what a PATCH may carry. Any other key —
 #: including the immutable-after-creation fields — is a 400 naming the key, in
-#: every lifecycle state (checked **before** the state-based 409s).
+#: every lifecycle state (checked **before** the state-based 409s). The
+#: effective dates (``validFrom``/``validTo``) joined the allowlist with
+#: add-catalog-effective-dates-and-promotion.
 MUTABLE_FIELDS: frozenset[str] = frozenset(
-    {"name", "description", "characteristics", "serviceLinks", "lifecycleStatus"}
+    {
+        "name",
+        "description",
+        "validFrom",
+        "validTo",
+        "characteristics",
+        "serviceLinks",
+        "lifecycleStatus",
+    }
 )
 
 #: The content fields (the allowlist minus ``lifecycleStatus``): editable only
-#: while the version is ``draft`` or ``test``.
+#: while the version is ``draft`` or ``test`` — this includes the effective
+#: dates (a change to ``validFrom``/``validTo`` on an ``active``/``retired``
+#: version is a 409).
 CONTENT_FIELDS: frozenset[str] = MUTABLE_FIELDS - {"lifecycleStatus"}
 
-#: Never patchable in any state (immutable after creation).
+#: The effective-date fields (a subset of ``CONTENT_FIELDS``): the patch handler
+#: applies them through the dedicated effective-dates update.
+EFFECTIVE_DATE_FIELDS: frozenset[str] = frozenset({"validFrom", "validTo"})
+
+#: Never patchable in any state (immutable after creation). ``environment``
+#: joined this set with add-catalog-effective-dates-and-promotion (a patch
+#: naming it is a 400 like any other immutable key).
 IMMUTABLE_AFTER_CREATION: frozenset[str] = frozenset(
-    {"familyName", "version", "id", "href", "createdAt", "updatedAt"}
+    {"familyName", "version", "environment", "id", "href", "createdAt", "updatedAt"}
 )
 
 

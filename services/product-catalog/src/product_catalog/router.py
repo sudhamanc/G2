@@ -49,7 +49,7 @@ from typing import Any
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from product_catalog import reference_data, specifications
+from product_catalog import audit, promotions, reference_data, specifications
 
 __all__ = ["handler"]
 
@@ -64,6 +64,14 @@ _RESOURCE = "productSpecification"
 
 #: The reference-data resource family (add-reference-data-management).
 _REFERENCE_DATA = "referenceData"
+
+#: The promotion-request resource family (add-catalog-effective-dates-and-
+#: promotion).
+_PROMOTION_REQUEST = "promotionRequest"
+
+#: The read-only audit-record collection (add-catalog-effective-dates-and-
+#: promotion task 5.2). Write methods are refused with a TMF-shaped 405.
+_AUDIT_RECORD = "auditRecord"
 
 
 def _extract_path(event: Any) -> str:
@@ -109,6 +117,51 @@ def _match_handler(path: str, method: str) -> _Handler | None:
         if len(rest) == 1 and method in ("GET", "PATCH"):
             return reference_data.item_handler
         return None
+    if _PROMOTION_REQUEST in segments:
+        # Promotion requests (add-catalog-effective-dates-and-promotion):
+        # list/create on the collection, get on the item, and the four
+        # POST sub-resource actions. Any other method/shape matches nothing.
+        rest = segments[segments.index(_PROMOTION_REQUEST) + 1 :]
+        if not rest:
+            if method == "GET":
+                return promotions.list_handler
+            if method == "POST":
+                return promotions.create_handler
+            return None
+        if len(rest) == 1:
+            if method == "GET":
+                return promotions.item_handler
+            return None
+        if len(rest) == 2 and method == "POST":
+            action = rest[1]
+            if action == "approve":
+                return promotions.approve_handler
+            if action == "reject":
+                return promotions.reject_handler
+            if action == "cancel":
+                return promotions.cancel_handler
+            if action == "rollback":
+                return promotions.rollback_handler
+        return None
+    if _AUDIT_RECORD in segments:
+        # The read-only audit-record collection (task 5.2): GET → the read
+        # handlers; a write method (POST/PUT/PATCH/DELETE) is refused with a
+        # TMF-shaped 405 (the write operations are absent from the contract —
+        # no DML path exists; a refused operation writes nothing).
+        rest = segments[segments.index(_AUDIT_RECORD) + 1 :]
+        if not rest:
+            if method == "GET":
+                return audit.list_handler
+            if method in ("POST", "PUT", "PATCH", "DELETE"):
+                return _audit_record_write_refusal
+            return None
+        if len(rest) == 1:
+            if method == "GET":
+                return audit.get_handler
+            if method in ("POST", "PUT", "PATCH", "DELETE"):
+                return _audit_record_write_refusal
+            return None
+        return None
     if _RESOURCE not in segments:
         return None
     rest = segments[segments.index(_RESOURCE) + 1 :]
@@ -140,6 +193,30 @@ def _proxy_response(
             "x-correlation-id": correlation_id,
         },
     }
+
+
+def _audit_record_write_refusal(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """The router-side TMF-shaped ``405`` for a write method on the read-only
+    ``auditRecord`` collection (task 5.2, design › Handlers / Error model).
+
+    The write operations are deliberately absent from the contract (no write
+    operation exists; the audit table is append-only with no DML path), so this
+    is an explicit refusal, not a routed operation: it runs no handler, no auth,
+    no idempotency and **writes nothing** (the entry set is unchanged). The
+    correlation id is echoed."""
+    headers = _lowered_headers(event)
+    correlation_id = resolve_correlation_id(headers) or new_correlation_id()
+    body = {
+        "code": "405",
+        "reason": "MethodNotAllowed",
+        "message": (
+            "The auditRecord collection is read-only; audit entries are "
+            "append-only and written exclusively by the state-change "
+            "transactions."
+        ),
+        "status": "405",
+    }
+    return _proxy_response(405, body, correlation_id)
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:

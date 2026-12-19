@@ -23,6 +23,8 @@ Envelope invariants (contracts/asyncapi/product-catalog.yaml): ``type`` =
 
 from __future__ import annotations
 
+from typing import Any
+
 from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
 from galaxy_common.events import (
@@ -39,10 +41,13 @@ __all__ = [
     "COMPONENT",
     "EVENT_TYPE",
     "OUTBOX_TABLE",
+    "PROMOTION_EVENT_TYPE",
     "REFERENCE_DATA_EVENT_TYPE",
+    "promotion_event_spec",
     "publish_state_change",
     "reference_data_spec",
     "state_change_spec",
+    "write_promotion_event",
     "write_reference_data_event",
     "write_state_change_event",
 ]
@@ -64,6 +69,12 @@ OUTBOX_TABLE = "product_catalog_outbox"
 #: The reference-data TMF event type (add-reference-data-management; envelope
 #: ``type`` = ``galaxy.product-catalog.ReferenceDataStateChangeEvent``).
 REFERENCE_DATA_EVENT_TYPE = "ReferenceDataStateChangeEvent"
+
+#: The promotion TMF event type (add-catalog-effective-dates-and-promotion;
+#: envelope ``type`` = ``galaxy.product-catalog.PromotionStateChangeEvent``).
+#: Subject = the promotion request id; ``correlationid`` present, **no**
+#: ``orderid``; written in the same transaction as every promotion state change.
+PROMOTION_EVENT_TYPE = "PromotionStateChangeEvent"
 
 
 def state_change_spec(
@@ -179,6 +190,85 @@ def write_reference_data_event(
         code=code,
         name=name,
         status=status,
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def promotion_event_spec(
+    *,
+    request_id: str,
+    family_key: str,
+    source_version_id: str,
+    target_environment: str,
+    state: str,
+    requester_id: str,
+    approver_id: str | None = None,
+    applied_version_id: str | None = None,
+    rollback_point_version_id: str | None = None,
+) -> EventSpec:
+    """Build the ``PromotionStateChangeEvent`` EventSpec (design › Events).
+
+    ``subject`` = the promotion request id; ``order_id`` is ``None`` — a
+    non-order event, so the ``orderid`` extension is omitted. The payload is a
+    subset of the ``PromotionRequest`` resource (contract › asyncapi ›
+    PromotionStateChange).
+    """
+    promotion_request: dict[str, Any] = {
+        "id": request_id,
+        "familyKey": family_key,
+        "sourceVersionId": source_version_id,
+        "targetEnvironment": target_environment,
+        "state": state,
+        "requesterId": requester_id,
+    }
+    if approver_id is not None:
+        promotion_request["approverId"] = approver_id
+    if applied_version_id is not None:
+        promotion_request["appliedVersionId"] = applied_version_id
+    if rollback_point_version_id is not None:
+        promotion_request["rollbackPointVersionId"] = rollback_point_version_id
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PROMOTION_EVENT_TYPE,
+        subject=request_id,
+        event={"promotionRequest": promotion_request},
+        order_id=None,
+    )
+
+
+def write_promotion_event(
+    conn: Executor,
+    *,
+    request_id: str,
+    family_key: str,
+    source_version_id: str,
+    target_environment: str,
+    state: str,
+    requester_id: str,
+    approver_id: str | None = None,
+    applied_version_id: str | None = None,
+    rollback_point_version_id: str | None = None,
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the promotion outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit — the same ordering as
+    :func:`write_state_change_event`.
+    """
+    spec = promotion_event_spec(
+        request_id=request_id,
+        family_key=family_key,
+        source_version_id=source_version_id,
+        target_environment=target_environment,
+        state=state,
+        requester_id=requester_id,
+        approver_id=approver_id,
+        applied_version_id=applied_version_id,
+        rollback_point_version_id=rollback_point_version_id,
     )
     return OutboxWriter(table=OUTBOX_TABLE).write(
         conn, spec, correlation_id=correlation_id

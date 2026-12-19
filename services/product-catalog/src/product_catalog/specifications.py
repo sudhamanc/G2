@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from galaxy_common import (
@@ -38,12 +38,13 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
+from galaxy_common.auth import current_caller
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from product_catalog import deps, domain, events, repository
+from product_catalog import audit, deps, domain, events, repository
 from product_catalog.config import API_BASE_PATH, auth_config
 
 __all__ = [
@@ -81,6 +82,9 @@ _ALLOWED_FIELDS = frozenset(
         "lifecycleStatus",
         "version",
         "familyName",
+        "environment",
+        "validFrom",
+        "validTo",
         "characteristics",
         "serviceLinks",
         "createdAt",
@@ -227,9 +231,18 @@ def spec_to_resource(spec: dict[str, Any], *, include_children: bool) -> dict[st
         "lifecycleStatus": spec["lifecycle_status"],
         "version": spec["version"],
         "familyName": spec["family_name"],
+        # environment is always present (defaults dev; immutable after creation).
+        "environment": spec.get("environment") or "dev",
     }
     if spec.get("description") is not None:
         body["description"] = spec["description"]
+    # Effective dates: absent = unbounded (omitted from the body when unset).
+    valid_from = _iso(spec.get("valid_from"))
+    valid_to = _iso(spec.get("valid_to"))
+    if valid_from is not None:
+        body["validFrom"] = valid_from
+    if valid_to is not None:
+        body["validTo"] = valid_to
     if include_children:
         body["characteristics"] = spec.get("characteristics", [])
         body["serviceLinks"] = spec.get("service_links", [])
@@ -251,9 +264,14 @@ class ProductSpecificationCreate(BaseModel):
     """The closed create payload (contract › ProductSpecificationCreate).
 
     ``extra="forbid"`` mirrors the contract's ``additionalProperties: false``:
-    any key outside ``{name, description, familyName, version,
-    characteristics, serviceLinks}`` — including ``lifecycleStatus`` — is
-    rejected with a TMF 400 naming the key.
+    any key outside ``{name, description, familyName, version, environment,
+    validFrom, validTo, characteristics, serviceLinks}`` — including
+    ``lifecycleStatus`` — is rejected with a TMF 400 naming the key.
+
+    ``environment`` defaults to ``dev`` (direct authoring is dev-only; naming
+    ``test``/``prod`` is a 403 via the dev-only Cedar forbid). ``validFrom``/
+    ``validTo`` are the optional effective dates (absent = unbounded); a
+    ``validTo`` at or before ``validFrom`` is a 400.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -262,6 +280,9 @@ class ProductSpecificationCreate(BaseModel):
     description: str | None = None
     familyName: str | None = Field(default=None, min_length=1)
     version: int | None = Field(default=None, ge=1)
+    environment: Literal["dev", "test", "prod"] = "dev"
+    validFrom: datetime | None = None
+    validTo: datetime | None = None
     characteristics: list[dict[str, Any]] = Field(default_factory=list)
     serviceLinks: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -270,16 +291,20 @@ class ProductSpecificationUpdate(BaseModel):
     """The closed merge-patch payload (contract › ProductSpecificationUpdate).
 
     ``extra="forbid"`` against the mutable-field allowlist
-    ``{name, description, characteristics, serviceLinks, lifecycleStatus}``:
-    any other key — including the immutable-after-creation ``familyName``,
-    ``version``, ``id``, ``href``, ``createdAt``, ``updatedAt`` — is rejected
-    with a TMF 400 naming the key, in every lifecycle state.
+    ``{name, description, validFrom, validTo, characteristics, serviceLinks,
+    lifecycleStatus}``: any other key — including the immutable-after-creation
+    ``familyName``, ``version``, ``environment``, ``id``, ``href``, ``createdAt``,
+    ``updatedAt`` — is rejected with a TMF 400 naming the key, in every
+    lifecycle state. The effective dates are editable only while the version is
+    ``draft``/``test`` (a change on ``active``/``retired`` is a 409).
     """
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1)
     description: str | None = None
+    validFrom: datetime | None = None
+    validTo: datetime | None = None
     characteristics: list[dict[str, Any]] | None = None
     serviceLinks: list[dict[str, Any]] | None = None
     lifecycleStatus: str | None = None
@@ -319,13 +344,35 @@ def _require_body(request: TmfRequest) -> dict[str, Any]:
     return request.json
 
 
-def _authorize(resource_id: str | None = None) -> None:
-    """One fail-closed Cedar decision per mutation (design › D8)."""
+def _authorize(resource_id: str | None = None, *, environment: str) -> None:
+    """One fail-closed Cedar decision per mutation (design › D8).
+
+    Every authoring evaluation carries ``context.environment`` — the create
+    payload's environment, or the read-only pre-read of the stored version's
+    environment for patch/serviceLink/delete — so the dev-only ``has``-guarded
+    forbid can fire (TM-01). ``require_environment`` makes a call site that
+    omits the key fail loudly with a 503 (defense-in-depth).
+    """
     authorize(
         action=_MANAGE_ACTION,
         resource=_MANAGE_RESOURCE,
         resource_id=resource_id,
+        extra_context={"environment": environment},
+        require_environment=True,
         vp_client=deps.get_vp_client(),
+        provider=deps.get_provider(),
+    )
+
+
+def _preread_environment(spec_id: str) -> str:
+    """Read-only pre-read of the stored version's environment (Cedar context).
+
+    An **unknown id returns ``"dev"``** so ``authorize`` passes and the
+    transactional load returns 404 — the delivered validation order is
+    preserved (the pre-read never reveals existence). Side-effect-free.
+    """
+    return db.transaction(
+        lambda conn: repository.load_spec_environment(conn, spec_id),
         provider=deps.get_provider(),
     )
 
@@ -369,12 +416,22 @@ def list_specifications(request: TmfRequest) -> TmfResponse:
             reason="InvalidInput",
             message="name filter must be a non-empty string",
         )
+    # Contract validation: environment is an enum; an invalid/empty value is a
+    # schema violation → 400.
+    environment = request.query.get("environment")
+    if "environment" in request.query and environment not in domain.ENVIRONMENTS:
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="InvalidInput",
+            message="environment filter must be one of dev, test, prod",
+        )
     fields = parse_fields(request)
     total, specs = db.transaction(
         lambda conn: repository.list_specifications(
             conn,
             lifecycle_status=request.query.get("lifecycleStatus"),
             name=request.query.get("name"),
+            environment=environment,
             offset=offset,
             limit=limit,
         ),
@@ -401,13 +458,24 @@ def get_specification(request: TmfRequest) -> TmfResponse:
 
 
 def create_specification(request: TmfRequest) -> TmfResponse:
-    """``POST /productSpecification`` — create a draft version (idempotent)."""
-    _authorize()
+    """``POST /productSpecification`` — create a draft version (idempotent).
+
+    Validation order: parse the closed payload (400) → authorize with the
+    payload's ``environment`` (403/503 — the dev-only forbid rejects a non-dev
+    environment) → effective-window check (400, stores nothing) → content
+    validation (400) → insert.
+    """
     body_dict = _require_body(request)
     try:
         body = ProductSpecificationCreate.model_validate(body_dict)
     except ValidationError as exc:
         raise _validation_error(exc) from exc
+
+    # The create evaluation carries the payload's environment (default dev).
+    _authorize(environment=body.environment)
+
+    # Effective-window check (400, stores nothing).
+    domain.validate_effective_window(body.validFrom, body.validTo)
 
     domain.validate_characteristics(body.characteristics)
     domain.validate_service_links(body.serviceLinks)
@@ -415,25 +483,50 @@ def create_specification(request: TmfRequest) -> TmfResponse:
     family_name = body.familyName if body.familyName is not None else body.name
     family_key = domain.derive_family_key(family_name)
 
-    try:
-        spec = db.transaction(
-            lambda conn: repository.create_specification(
-                conn,
-                family_key=family_key,
-                family_name=family_name,
-                version=body.version,
-                name=body.name,
-                description=body.description,
-                characteristics=body.characteristics,
-                service_links=body.serviceLinks,
-            ),
-            provider=deps.get_provider(),
+    actor = audit.actor_for(current_caller())
+    correlation = get_correlation()
+    correlation_id = correlation.correlation_id if correlation else ""
+
+    def work(conn: Any) -> dict[str, Any]:
+        spec = repository.create_specification(
+            conn,
+            family_key=family_key,
+            family_name=family_name,
+            version=body.version,
+            name=body.name,
+            description=body.description,
+            characteristics=body.characteristics,
+            service_links=body.serviceLinks,
+            environment=body.environment,
+            valid_from=body.validFrom,
+            valid_to=body.validTo,
         )
+        # Same-transaction audit row (design D8): a rejected/failed create
+        # writes nothing — this runs only on the committing path.
+        audit.write(
+            conn,
+            entity_type="productSpecification",
+            entity_id=spec["id"],
+            action="created",
+            actor=actor,
+            correlation_id=correlation_id,
+            environment=spec["environment"],
+            new_values={
+                "name": spec["name"],
+                "version": spec["version"],
+                "environment": spec["environment"],
+                "lifecycleStatus": spec["lifecycle_status"],
+            },
+        )
+        return spec
+
+    try:
+        spec = db.transaction(work, provider=deps.get_provider())
     except psycopg.errors.UniqueViolation as exc:
-        # UNIQUE(family_key, version_number): an explicit-version conflict or a
-        # concurrent server-assigned collision. A failed command does not
-        # consume its Idempotency-Key (the gateway clears the IN_PROGRESS
-        # record), so the client can retry with a fresh max+1.
+        # UNIQUE(family_key, environment, version_number): an explicit-version
+        # conflict or a concurrent server-assigned collision. A failed command
+        # does not consume its Idempotency-Key (the gateway clears the
+        # IN_PROGRESS record), so the client can retry with a fresh max+1.
         version_desc = (
             f"Version {body.version}"
             if body.version is not None
@@ -455,20 +548,24 @@ def create_specification(request: TmfRequest) -> TmfResponse:
 
 
 def update_specification(request: TmfRequest) -> TmfResponse:
-    """``PATCH /productSpecification/{id}`` — merge-patch (content + lifecycle).
+    """``PATCH /productSpecification/{id}`` — merge-patch (content + dates + lifecycle).
 
-    Validation order (design §3.5): load (404) → unknown-key check (400) →
-    null-value check (400) → transition validity (409) → content-edit
-    permission (409) → content payload validation (400) → apply. The
-    unknown-key check runs **before** the state-based 409s.
+    Validation order (design › Handlers): **pre-read** (the stored version's
+    environment, a read-only context fetch; an unknown id reads ``"dev"``) →
+    ``fields=`` (400) → authorize (403/503) → transactional load/guard
+    (404/409). The effective dates are editable only while the version is not
+    ``active`` (a change on ``active``/``retired`` is a 409); the ``test →
+    active`` transition re-checks ``valid_from`` (409 ``NotYetEffective`` naming
+    the date, state unchanged, **no event**).
     """
-    # rc-1/sr-2: validate fields= BEFORE the mutation, so an invalid selection
-    # is rejected with a 400 without the change being applied (the
-    # get_specification pattern).
+    # Pre-read (context fetch): the stored version's environment for the Cedar
+    # context. An unknown id reads "dev" so authorize passes and the load 404s.
+    preread_id = str(uuid_or_404(path_id(request, "productSpecification")))
+    environment = _preread_environment(preread_id)
+    # rc-1/sr-2: validate fields= BEFORE the mutation (the get_specification
+    # pattern); sr-1: authorize BEFORE the load (the path id needs no DB read).
     fields = parse_fields(request)
-    # sr-1: authorize BEFORE the load (the path id needs no DB read) — design
-    # §4 "authorize before any work"; closes the enumeration-oracle path.
-    _authorize(resource_id=path_id(request, "productSpecification"))
+    _authorize(resource_id=preread_id, environment=environment)
     spec_id, spec = _load_spec(request)
 
     body_dict = _require_body(request)
@@ -488,6 +585,18 @@ def update_specification(request: TmfRequest) -> TmfResponse:
 
     present = body.model_fields_set
 
+    # Effective-window check (400, stores nothing): the patch values over the
+    # stored ones (an absent bound means unbounded).
+    dates_present = present & domain.EFFECTIVE_DATE_FIELDS
+    effective_from: datetime | None = spec.get("valid_from")
+    effective_to: datetime | None = spec.get("valid_to")
+    if dates_present:
+        if "validFrom" in present:
+            effective_from = body.validFrom
+        if "validTo" in present:
+            effective_to = body.validTo
+        domain.validate_effective_window(effective_from, effective_to)
+
     # Transition validity (409) — before the content-edit permission check.
     new_status: str | None = None
     if "lifecycleStatus" in present:
@@ -495,8 +604,8 @@ def update_specification(request: TmfRequest) -> TmfResponse:
         domain.validate_lifecycle_transition(spec["lifecycle_status"], target)
         new_status = target
 
-    # Content-edit permission (409): content fields are editable only on
-    # draft/test; on active/retired the version is immutable.
+    # Content/date-edit permission (409): content fields AND the effective dates
+    # are editable only on draft/test; on active/retired the version is immutable.
     content_present = present & domain.CONTENT_FIELDS
     if content_present and spec["lifecycle_status"] in ("active", "retired"):
         raise TmfApiError(
@@ -514,9 +623,38 @@ def update_specification(request: TmfRequest) -> TmfResponse:
     correlation = get_correlation()
     correlation_id = correlation.correlation_id if correlation else ""
 
+    # Audit diff (design D8): the merge-patch diff computed BEFORE the
+    # transaction — top-level keys diffed, arrays compared wholesale. A
+    # lifecycle transition records {lifecycleStatus: old/new}.
+    audit_action = "lifecycleTransition" if new_status is not None else "updated"
+    old_values: dict[str, Any] = {}
+    new_values: dict[str, Any] = {}
+    if "name" in present:
+        old_values["name"] = spec["name"]
+        new_values["name"] = body.name
+    if "description" in present:
+        old_values["description"] = spec.get("description")
+        new_values["description"] = body.description
+    if "validFrom" in present:
+        old_values["validFrom"] = _iso(spec.get("valid_from"))
+        new_values["validFrom"] = _iso(body.validFrom)
+    if "validTo" in present:
+        old_values["validTo"] = _iso(spec.get("valid_to"))
+        new_values["validTo"] = _iso(body.validTo)
+    if "characteristics" in present:
+        old_values["characteristics"] = spec.get("characteristics", [])
+        new_values["characteristics"] = body.characteristics
+    if "serviceLinks" in present:
+        old_values["serviceLinks"] = spec.get("service_links", [])
+        new_values["serviceLinks"] = body.serviceLinks
+    if new_status is not None:
+        old_values["lifecycleStatus"] = spec["lifecycle_status"]
+        new_values["lifecycleStatus"] = new_status
+    actor = audit.actor_for(current_caller())
+
     def work(conn: Any) -> OutboxRow | None:
         outbox_row: OutboxRow | None = None
-        if content_present:
+        if present & {"name", "description", "characteristics", "serviceLinks"}:
             repository.update_specification_content(
                 conn,
                 spec_id,
@@ -529,7 +667,26 @@ def update_specification(request: TmfRequest) -> TmfResponse:
                     body.serviceLinks if "serviceLinks" in present else None
                 ),
             )
+        if dates_present:
+            repository.update_spec_effective_dates(
+                conn, spec_id, effective_from, effective_to
+            )
         if new_status is not None:
+            # The activation gate (design D6): the test → active transition
+            # re-checks valid_from (now() from the database). A future
+            # valid_from → 409 NotYetEffective naming the date; state unchanged,
+            # NO event (the raise aborts the transaction before any write).
+            if new_status == "active":
+                blocking = repository.check_activation_gate(conn, spec_id)
+                if blocking is not None:
+                    raise TmfApiError(
+                        TmfErrorKind.STATE_CONFLICT,
+                        reason="NotYetEffective",
+                        message=(
+                            f"Cannot activate: validFrom {blocking.isoformat()} "
+                            "has not passed yet"
+                        ),
+                    )
             repository.update_lifecycle_status(conn, spec_id, new_status)
             # The event carries the post-patch name (a content edit in the same
             # patch wins); version/familyName are immutable. Nulls were already
@@ -544,6 +701,20 @@ def update_specification(request: TmfRequest) -> TmfResponse:
                 new_status=new_status,
                 correlation_id=correlation_id,
             )
+        # Same-transaction audit row (design D8): a rejected transition raises
+        # above (before any write) and writes nothing — this runs only on the
+        # committing path.
+        audit.write(
+            conn,
+            entity_type="productSpecification",
+            entity_id=spec_id,
+            action=audit_action,
+            actor=actor,
+            correlation_id=correlation_id,
+            environment=spec["environment"],
+            old_values=old_values,
+            new_values=new_values,
+        )
         return outbox_row
 
     outbox_row = db.transaction(work, provider=deps.get_provider())
@@ -569,13 +740,36 @@ def update_specification(request: TmfRequest) -> TmfResponse:
 
 def delete_specification(request: TmfRequest) -> TmfResponse:
     """``DELETE /productSpecification/{id}`` — guarded delete (204)."""
-    # sr-1: authorize BEFORE the load (the path id needs no DB read).
-    _authorize(resource_id=path_id(request, "productSpecification"))
-    spec_id, _spec = _load_spec(request)
-    db.transaction(
-        lambda conn: repository.delete_specification(conn, spec_id),
-        provider=deps.get_provider(),
-    )
+    # Pre-read (context fetch) → authorize BEFORE the load (the path id needs no
+    # DB read); an unknown id reads "dev" so authorize passes and the load 404s.
+    preread_id = str(uuid_or_404(path_id(request, "productSpecification")))
+    environment = _preread_environment(preread_id)
+    _authorize(resource_id=preread_id, environment=environment)
+    spec_id, spec = _load_spec(request)
+    actor = audit.actor_for(current_caller())
+    correlation = get_correlation()
+    correlation_id = correlation.correlation_id if correlation else ""
+
+    def work(conn: Any) -> None:
+        repository.delete_specification(conn, spec_id)
+        # Same-transaction audit row (design D8): a guarded-delete rejection
+        # raises above (before any write) and writes nothing.
+        audit.write(
+            conn,
+            entity_type="productSpecification",
+            entity_id=spec_id,
+            action="deleted",
+            actor=actor,
+            correlation_id=correlation_id,
+            environment=spec["environment"],
+            old_values={
+                "name": spec["name"],
+                "version": spec["version"],
+                "lifecycleStatus": spec["lifecycle_status"],
+            },
+        )
+
+    db.transaction(work, provider=deps.get_provider())
     return TmfResponse(204)
 
 
@@ -603,10 +797,14 @@ def add_service_link(request: TmfRequest) -> TmfResponse:
     rejected with a 409. Shape validation only in this change (existence
     checking arrives with the service catalog, change 2).
     """
+    # Pre-read (context fetch) → fields= → authorize BEFORE the load; an unknown
+    # id reads "dev" so authorize passes and the load 404s.
+    preread_id = str(uuid_or_404(path_id(request, "productSpecification")))
+    environment = _preread_environment(preread_id)
     # rc-1/sr-2: validate fields= BEFORE the mutation (get_specification
     # pattern); sr-1: authorize BEFORE the load (the path id needs no DB read).
     fields = parse_fields(request)
-    _authorize(resource_id=path_id(request, "productSpecification"))
+    _authorize(resource_id=preread_id, environment=environment)
     spec_id, spec = _load_spec(request)
 
     if spec["lifecycle_status"] in ("active", "retired"):
@@ -619,10 +817,27 @@ def add_service_link(request: TmfRequest) -> TmfResponse:
     body_dict = _require_body(request)
     domain.validate_service_links([body_dict])
 
-    db.transaction(
-        lambda conn: repository.add_service_link(conn, spec_id, body_dict),
-        provider=deps.get_provider(),
-    )
+    actor = audit.actor_for(current_caller())
+    correlation = get_correlation()
+    correlation_id = correlation.correlation_id if correlation else ""
+
+    def work(conn: Any) -> None:
+        repository.add_service_link(conn, spec_id, body_dict)
+        # Same-transaction audit row (design D8): a rejected link (active/
+        # retired version, invalid shape) raises above and writes nothing.
+        audit.write(
+            conn,
+            entity_type="productSpecification",
+            entity_id=spec_id,
+            action="updated",
+            actor=actor,
+            correlation_id=correlation_id,
+            environment=spec["environment"],
+            new_values={"serviceLinks": [body_dict]},
+            context={"operation": "serviceLinkAdded"},
+        )
+
+    db.transaction(work, provider=deps.get_provider())
     updated = db.transaction(
         lambda conn: repository.load_specification(conn, spec_id),
         provider=deps.get_provider(),

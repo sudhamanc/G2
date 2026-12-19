@@ -26,10 +26,12 @@ def test_seed_twice_yields_identical_rows() -> None:
     seed_mod.seed(db, canonicalize=fake_canonical)
     assert db.snapshot() == first
     assert {t: len(r) for t, r in first.items()} == {
-        "service_catalog_spec": 2,
+        "service_catalog_spec": 3,
         "service_catalog_characteristic": 1,
         "service_catalog_pattern": 1,
         "service_catalog_dry_run": 1,
+        "service_catalog_rule": 1,
+        "service_catalog_rule_target": 2,
     }
 
 
@@ -53,7 +55,29 @@ def test_seed_writes_no_outbox_rows_and_ids_are_deterministic() -> None:
     seed_mod.seed(db, canonicalize=fake_canonical)
     assert not any("outbox" in s for s in db.sql())
     assert seed_mod.seed_ids() == seed_mod.seed_ids()
-    assert len(set(seed_mod.seed_ids().values())) == 5
+    assert len(set(seed_mod.seed_ids().values())) == 9
+
+
+def test_seed_fixtures_expired_spec_and_active_rule_target() -> None:
+    """Task 4.2: expired active spec + active rule targeting it (sweep guard)."""
+    db = StoreDB()
+    seed_mod.seed(db, canonicalize=fake_canonical)
+    ids = seed_mod.seed_ids()
+    expired = db.tables["service_catalog_spec"][ids["expired_spec"]]
+    assert expired["lifecycle_status"] == "'active'"
+    assert expired["valid_to"] == seed_mod.EXPIRED_VALID_TO
+    rule = db.tables["service_catalog_rule"][ids["rule"]]
+    assert rule["lifecycle_status"] == "'active'" and rule["environment"] == "'dev'"
+    targets = db.tables["service_catalog_rule_target"]
+    assert {
+        targets[ids["rule_target_cfs"]]["spec_id"],
+        targets[ids["rule_target_expired"]]["spec_id"],
+    } == {
+        ids["cfs"],
+        ids["expired_spec"],
+    }
+    # The active rule targets the expired spec → the sweep reference-guard fixture.
+    assert targets[ids["rule_target_expired"]]["rule_id"] == ids["rule"]
 
 
 def test_seed_does_not_reattach_after_a_designer_detach() -> None:
@@ -129,7 +153,7 @@ def test_handler_create_seeds_in_one_transaction(
     out = seed_mod.lambda_handler({"RequestType": "Create"}, None)
     assert out["PhysicalResourceId"] == "service-catalog-content-seed"
     assert out["Data"] == {"status": "seeded"}
-    assert len(conn.tables["service_catalog_spec"]) == 2
+    assert len(conn.tables["service_catalog_spec"]) == 3
     assert conn.committed and not conn.rolled_back
 
 

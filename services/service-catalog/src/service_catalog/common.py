@@ -16,6 +16,7 @@ __all__ = [
     "canonical_uuid",
     "invalid_input",
     "not_found",
+    "not_yet_effective",
     "parse_sites",
     "reject_unknown_keys",
     "require_uuid_or_404",
@@ -50,6 +51,14 @@ def invalid_input(message: str) -> TmfApiError:
 def state_conflict(message: str) -> TmfApiError:
     return TmfApiError(
         TmfErrorKind.STATE_CONFLICT, reason="StateConflict", message=message
+    )
+
+
+def not_yet_effective(message: str) -> TmfApiError:
+    """409 ``NotYetEffective`` — the activation gate (design D6): ``validFrom``
+    has not passed yet; state unchanged, no event."""
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT, reason="NotYetEffective", message=message
     )
 
 

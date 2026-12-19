@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-19T14:35:53.800Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: service-catalog promotions + expiry sweep (tasks 7.1-7.3, 8.2) ready for test",
+  "body": "Service-catalog promotions (tasks 7.1-7.3) + expiry sweep (8.2) for add-catalog-effective-dates-and-promotion, left uncommitted per the handoff (factory commits after the build gate).\n\nFILES CHANGED:\n- services/service-catalog/src/service_catalog/promotions.py (NEW)\n- services/service-catalog/src/service_catalog/sweep.py (NEW)\n- services/service-catalog/src/service_catalog/repository.py (promotion/sweep primitives appended)\n- services/service-catalog/src/service_catalog/events.py (PromotionStateChangeEvent + spec/rule state-change writers + publish_outbox_row)\n- services/service-catalog/src/service_catalog/router.py (promotionRequest routes)\n- services/service-catalog/tests/sc_fakedb.py (NEW in-memory SQL engine, test-only)\n- services/service-catalog/tests/conftest.py (dsql/as_caller/vp/publisher/moto_table fixtures)\n- services/service-catalog/tests/service_catalog_principals.py (ADMIN principal)\n- services/service-catalog/tests/test_sc_promotions.py (NEW, 37 tests)\n- services/service-catalog/tests/test_sc_sweep.py (NEW, 7 tests)\n- openspec/changes/add-catalog-effective-dates-and-promotion/tasks.md (7.1-7.3, 8.2 ticked)\n- NOTE: ran ruff check --fix + ruff format across services/service-catalog — the prior agent's test-file edits had removed import-separator blank lines (23 I001) and 6 files needed formatting. These are mechanical import-sort/format fixes only; no test logic changed (653 tests green before and after).\n\nRISKY SPOTS / WHAT TO CHECK:\n1. Rule-promotion head upsert (set_rule_head) + predecessor-retire ordering — verify R1 retired / R2 active / head points at the applied rule (spec scenario \"Promoting a rule retires the target environment's active rule\").\n2. TM-03 rollback 0-rows-pinned swaps — a 0-row match must be a 409 StateConflict with NOTHING changed (no partial swap); test_rollback_tm03_applied_not_active_returns_409 pins this.\n3. Reference-guard same-environment scoping — a dev rule must NOT guard a test spec (test_reference_guard_same_environment_scoping); an active-rule-targeted expired spec stays active with no event.\n4. Apply atomicity — a mid-transaction failure must leave the request pending, target unchanged, zero audit/outbox rows (test_approve_atomicity_rolls_back_on_failure uses the engine's transaction rollback).\n5. sourceType discriminator — spec vs rule source loading, family_key (spec family slug vs rule product_spec_id), event type per sourceType, and the spec-only validFrom/validTo guards (rules carry no effective dates).\n6. sc_fakedb.py is a test helper (not shipped) — it special-cases the family-guard/rule-head upserts and the reference-guard JOIN; confirm it does not mask a real-SQL defect (the real SQL shapes are also covered by the migration tests + test_service_catalog_repository.py).\n\nTEST COMMANDS: 'uv run pytest services/service-catalog -q' (653 passed); ruff check + format --check clean; 'cd services/service-catalog && uv run mypy --strict src' clean (23 files). Full exit-criteria suites: product-catalog 333, service-catalog 653, py-common 406.\n",
+  "refs": [
+    "services/service-catalog/src/service_catalog/promotions.py",
+    "services/service-catalog/src/service_catalog/sweep.py",
+    "services/service-catalog/src/service_catalog/repository.py",
+    "services/service-catalog/src/service_catalog/events.py",
+    "services/service-catalog/src/service_catalog/router.py",
+    "services/service-catalog/tests/sc_fakedb.py",
+    "services/service-catalog/tests/test_sc_promotions.py",
+    "services/service-catalog/tests/test_sc_sweep.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2227"
+}

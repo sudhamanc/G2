@@ -34,6 +34,9 @@ def spec_row(status: str = "draft", **kw: Any) -> tuple[Any, ...]:
         0,
         NOW,
         NOW,
+        kw.get("environment", "dev"),
+        kw.get("valid_from"),
+        kw.get("valid_to"),
     )
 
 

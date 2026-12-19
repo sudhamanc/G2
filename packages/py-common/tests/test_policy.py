@@ -124,6 +124,53 @@ def test_allow_proceeds_without_audit() -> None:
     )
 
 
+def test_require_environment_missing_key_fails_503_before_vp() -> None:
+    """TM-01 defense-in-depth (add-catalog-effective-dates-and-promotion): an
+    authoring evaluation that omits ``context.environment`` is a programming
+    mistake — the wrapper fails it loudly with 503 ``PolicyServiceUnavailable``
+    BEFORE the VP call (the call site never reaches the policy service)."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = AssignmentsExecutor()
+    provider = FakeProvider(conn)
+
+    with use_caller(_user()), pytest.raises(TmfApiError) as exc_info:
+        authorize(
+            action="manageProductSpecification",
+            resource="ProductSpecification",
+            require_environment=True,
+            vp_client=vp,
+            provider=provider,
+        )
+
+    exc = exc_info.value
+    assert exc.kind is TmfErrorKind.DOWNSTREAM_UNAVAILABLE
+    assert exc.reason == "PolicyServiceUnavailable"
+    # The VP call was never made (the assertion fires before it).
+    assert vp.calls == []
+
+
+def test_require_environment_with_key_attaches_it_and_proceeds() -> None:
+    """With the key present, the evaluation proceeds and the VP request carries
+    ``context.environment`` (the dev-only forbid's input)."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = AssignmentsExecutor()
+    provider = FakeProvider(conn)
+
+    with use_caller(_user()):
+        authorize(
+            action="manageProductSpecification",
+            resource="ProductSpecification",
+            extra_context={"environment": "dev"},
+            require_environment=True,
+            vp_client=vp,
+            provider=provider,
+        )
+
+    assert len(vp.calls) == 1
+    context = vp.calls[0]["context"]
+    assert context["environment"] == {"string": "dev"}
+
+
 def test_explicit_deny_raises_403_and_writes_denied_audit() -> None:
     vp = FakePolicyClient(decision="EXPLICIT_DENY")
     conn = AssignmentsExecutor()

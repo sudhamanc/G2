@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from galaxy_common.db import Executor
 from galaxy_fulfillment_dsl.conditions import is_number, to_decimal
 
+from service_catalog import audit
 from service_catalog import repository as repo
 from service_catalog.common import (
     Doc,
@@ -30,6 +32,7 @@ from service_catalog.common import (
     canonical_uuid,
     invalid_input,
     not_found,
+    not_yet_effective,
     reject_unknown_keys,
     require_uuid_or_404,
     slugify,
@@ -60,11 +63,24 @@ _CREATE_KEYS = (
     "familyName",
     "version",
     "characteristics",
+    "environment",
+    "validFrom",
+    "validTo",
 )
-_PATCH_KEYS = ("name", "description", "characteristics", "lifecycleStatus")
+_PATCH_KEYS = (
+    "name",
+    "description",
+    "characteristics",
+    "lifecycleStatus",
+    "validFrom",
+    "validTo",
+)
 _CHAR_KEYS = ("name", "valueType", "required", "constraints")
 _CONSTRAINT_KEYS = ("allowedValues", "minValue", "maxValue")
 _VALUE_TYPES = ("string", "integer", "decimal", "boolean")
+#: The environments (the create payload's ``environment``; direct authoring is
+#: dev-only — the Cedar forbid rejects test/prod).
+_ENVIRONMENTS = ("dev", "test", "prod")
 _CHAR_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 _MAX_CHARACTERISTICS = 100
 _MAX_ALLOWED_VALUES = 100
@@ -201,12 +217,21 @@ def spec_resource(spec: Doc) -> Doc:
         "serviceRole": spec["service_role"],
         "version": spec["version_number"],
         "familyName": spec["family_name"],
+        # environment is always present (defaults dev; immutable after creation).
+        "environment": spec.get("environment") or "dev",
         "fulfillable": spec["fulfillment_pattern_id"] is not None,
         "createdAt": spec["created_at"],
         "updatedAt": spec["updated_at"],
     }
     if spec.get("description") is not None:
         out["description"] = spec["description"]
+    # Effective dates: absent = unbounded (omitted from the body when unset).
+    valid_from = _iso(spec.get("valid_from"))
+    valid_to = _iso(spec.get("valid_to"))
+    if valid_from is not None:
+        out["validFrom"] = valid_from
+    if valid_to is not None:
+        out["validTo"] = valid_to
     if spec["fulfillment_pattern_id"] is not None:
         out["fulfillmentPatternRef"] = {"id": spec["fulfillment_pattern_id"]}
     if "characteristics" in spec:
@@ -214,6 +239,14 @@ def spec_resource(spec: Doc) -> Doc:
             _characteristic_resource(c) for c in spec["characteristics"]
         ]
     return out
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
 
 
 # --------------------------------------------------------------------------
@@ -242,6 +275,32 @@ def _body(raw: object, what: str) -> Mapping[str, Any]:
     return raw
 
 
+def _parse_datetime(value: object, key: str) -> datetime | None:
+    """Parse an optional ISO 8601 date-time (a malformed value is a 400)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise invalid_input(f"{key} must be an ISO 8601 date-time string")
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        raise invalid_input(f"{key} must be an ISO 8601 date-time string") from None
+
+
+def _validate_effective_window(
+    valid_from: datetime | None, valid_to: datetime | None
+) -> None:
+    """Raise a 400 ``InvalidInput`` when ``valid_to <= valid_from`` (both set).
+
+    The window check runs on the **effective** window (the patch values over the
+    stored ones) at the boundary, so nothing is stored on the failure path. An
+    absent bound means unbounded (``None``)."""
+    if valid_from is not None and valid_to is not None and valid_to <= valid_from:
+        raise invalid_input(
+            f"validTo {_iso(valid_to)} must be after validFrom {_iso(valid_from)}"
+        )
+
+
 # --------------------------------------------------------------------------
 # Service
 # --------------------------------------------------------------------------
@@ -267,11 +326,14 @@ class SpecService:
         service_role: str | None = None,
         name: str | None = None,
         family_name: str | None = None,
+        environment: str | None = None,
     ) -> tuple[int, list[Doc]]:
         if lifecycle_status is not None and lifecycle_status not in SPEC_STATES:
             raise invalid_input("lifecycleStatus filter is invalid")
         if service_role is not None and service_role not in SPEC_ROLES:
             raise invalid_input("serviceRole filter is invalid")
+        if environment is not None and environment not in _ENVIRONMENTS:
+            raise invalid_input("environment filter is invalid")
         family_key = slugify(family_name) if family_name is not None else None
 
         def work(conn: Executor) -> tuple[int, list[Doc]]:
@@ -281,6 +343,7 @@ class SpecService:
                 service_role=service_role,
                 family_key=family_key,
                 name=name,
+                environment=environment,
                 offset=offset,
                 limit=limit,
             )
@@ -330,6 +393,14 @@ class SpecService:
             if "characteristics" in body
             else []
         )
+        # environment (default dev; direct authoring is dev-only — the Cedar
+        # forbid rejects test/prod at the handler) + effective dates.
+        environment = body.get("environment", "dev")
+        if environment not in _ENVIRONMENTS:
+            raise invalid_input(f"environment must be one of {_ENVIRONMENTS}")
+        valid_from = _parse_datetime(body.get("validFrom"), "validFrom")
+        valid_to = _parse_datetime(body.get("validTo"), "validTo")
+        _validate_effective_window(valid_from, valid_to)
         assert name is not None
         family = family_name or name
         family_key = slugify(family)
@@ -346,13 +417,35 @@ class SpecService:
                 description=description,
                 service_role=str(role),
                 characteristics=characteristics,
+                environment=str(environment),
+                valid_from=valid_from,
+                valid_to=valid_to,
+            )
+            # Same-transaction audit row (design D8): a rejected/failed create
+            # raises above (before any write) and writes nothing — this runs
+            # only on the committing path.
+            audit.write(
+                conn,
+                entity_type="serviceSpecification",
+                entity_id=spec["id"],
+                action="created",
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=spec["environment"],
+                new_values={
+                    "name": spec["name"],
+                    "version": spec["version_number"],
+                    "serviceRole": spec["service_role"],
+                    "environment": spec["environment"],
+                    "lifecycleStatus": spec["lifecycle_status"],
+                },
             )
             return spec_resource(spec)
 
         return self._repo.run(work)
 
     def update(self, spec_id: str, raw: object) -> Doc:
-        """Merge-patch: closed allow-list, then content edit and/or transition."""
+        """Merge-patch: closed allow-list, then content/date edit and/or transition."""
         sid = require_uuid_or_404(spec_id)
         patch = _body(raw, "The patch body")
         reject_unknown_keys(patch, _PATCH_KEYS, "serviceSpecification")
@@ -368,6 +461,17 @@ class SpecService:
         target = patch.get("lifecycleStatus")
         if "lifecycleStatus" in patch and target not in SPEC_STATES:
             raise invalid_input(f"lifecycleStatus must be one of {SPEC_STATES}")
+        # Effective dates (absent = no change; a present value is a non-null
+        # ISO 8601 string — nulls were rejected above).
+        valid_from_patch = (
+            _parse_datetime(patch["validFrom"], "validFrom")
+            if "validFrom" in patch
+            else None
+        )
+        valid_to_patch = (
+            _parse_datetime(patch["validTo"], "validTo") if "validTo" in patch else None
+        )
+        dates_present = "validFrom" in patch or "validTo" in patch
         has_content = (
             name is not None or description is not None or characteristics is not None
         )
@@ -377,12 +481,49 @@ class SpecService:
             if spec is None:
                 raise not_found()
             current = spec["lifecycle_status"]
-            if has_content and current not in ("draft", "test"):
+            # Content AND the effective dates are editable only on draft/test;
+            # on active/retired the version is immutable.
+            if (has_content or dates_present) and current not in ("draft", "test"):
                 raise state_conflict(
                     f"A {current} version cannot be edited; create a new draft version"
                 )
+            # Effective-window check (400, stores nothing): the patch values over
+            # the stored ones (an absent bound means unbounded).
+            if dates_present:
+                effective_from = (
+                    valid_from_patch if "validFrom" in patch else spec.get("valid_from")
+                )
+                effective_to = (
+                    valid_to_patch if "validTo" in patch else spec.get("valid_to")
+                )
+                _validate_effective_window(effective_from, effective_to)
             if target is not None:
                 self._check_transition(conn, sid, current, str(target))
+            # Audit diff (design D8): the merge-patch diff computed from the
+            # loaded (pre-change) snapshot — top-level keys diffed, arrays
+            # compared wholesale. A lifecycle transition records
+            # {lifecycleStatus: old/new}; the action reflects it.
+            audit_action = "lifecycleTransition" if target is not None else "updated"
+            old_values: dict[str, Any] = {}
+            new_values: dict[str, Any] = {}
+            if "name" in patch:
+                old_values["name"] = spec["name"]
+                new_values["name"] = name
+            if "description" in patch:
+                old_values["description"] = spec.get("description")
+                new_values["description"] = description
+            if "validFrom" in patch:
+                old_values["validFrom"] = _iso(spec.get("valid_from"))
+                new_values["validFrom"] = _iso(valid_from_patch)
+            if "validTo" in patch:
+                old_values["validTo"] = _iso(spec.get("valid_to"))
+                new_values["validTo"] = _iso(valid_to_patch)
+            if "characteristics" in patch:
+                old_values["characteristics"] = repo.load_characteristics(conn, sid)
+                new_values["characteristics"] = characteristics
+            if target is not None:
+                old_values["lifecycleStatus"] = current
+                new_values["lifecycleStatus"] = str(target)
             if has_content:
                 repo.update_spec_content(
                     conn,
@@ -391,8 +532,26 @@ class SpecService:
                     description=description,
                     characteristics=characteristics,
                 )
+            if dates_present:
+                repo.update_spec_effective_dates(
+                    conn, sid, effective_from, effective_to
+                )
             if target is not None:
                 repo.set_spec_lifecycle(conn, sid, current=current, new=str(target))
+            # Same-transaction audit row (design D8): a rejected transition
+            # raises above (before any write) and writes nothing — this runs
+            # only on the committing path.
+            audit.write(
+                conn,
+                entity_type="serviceSpecification",
+                entity_id=sid,
+                action=audit_action,
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=spec["environment"],
+                old_values=old_values,
+                new_values=new_values,
+            )
             updated = repo.load_spec(conn, sid) or {}
             if target is not None and self._sink is not None:
                 self._sink.spec_transition(conn, updated, current)
@@ -406,6 +565,16 @@ class SpecService:
     ) -> None:
         if SPEC_TRANSITIONS.get(current) != target:
             raise state_conflict(f"Invalid lifecycle transition {current} → {target}")
+        if target == "active":
+            # The activation gate (design D6): the test → active transition
+            # re-checks valid_from (now() from the database). A future
+            # valid_from → 409 NotYetEffective naming the date; state unchanged,
+            # NO event (the raise aborts the transaction before any write).
+            blocking = repo.check_activation_gate(conn, spec_id)
+            if blocking is not None:
+                raise not_yet_effective(
+                    f"Cannot activate: validFrom {_iso(blocking)} has not passed yet"
+                )
         if target == "retired":
             rule = repo.rule_referrer_of_spec(conn, spec_id, states=("active",))
             if rule is not None:
@@ -417,7 +586,26 @@ class SpecService:
 
     def delete(self, spec_id: str) -> None:
         sid = require_uuid_or_404(spec_id)
-        self._repo.run(lambda conn: repo.delete_spec(conn, sid))
+
+        def work(conn: Executor) -> None:
+            spec = repo.load_spec(conn, sid, with_characteristics=False)
+            if spec is None:
+                raise not_found()
+            repo.delete_spec(conn, sid)
+            # Same-transaction audit row (design D8): a guarded-delete rejection
+            # raises above (before any write) and writes nothing.
+            audit.write(
+                conn,
+                entity_type="serviceSpecification",
+                entity_id=sid,
+                action="deleted",
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=spec["environment"],
+                old_values={"lifecycleStatus": spec["lifecycle_status"]},
+            )
+
+        self._repo.run(work)
 
     def attach_pattern(self, spec_id: str, pattern_id: object) -> Doc:
         """Point an ``active`` spec at a ``published`` pattern of the same version."""
@@ -425,7 +613,24 @@ class SpecService:
         pid = _pattern_id(pattern_id)
 
         def work(conn: Executor) -> Doc:
+            spec = repo.load_spec(conn, sid, with_characteristics=False)
+            if spec is None:
+                raise not_found()
+            old_pattern = spec.get("fulfillment_pattern_id")
             repo.attach_pattern(conn, sid, pid)
+            # Same-transaction audit row (design D8): a guarded attach raises
+            # above (before any write) and writes nothing.
+            audit.write(
+                conn,
+                entity_type="serviceSpecification",
+                entity_id=sid,
+                action="updated",
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=spec["environment"],
+                old_values={"fulfillmentPatternId": old_pattern},
+                new_values={"fulfillmentPatternId": pid},
+            )
             return spec_resource(repo.load_spec(conn, sid) or {})
 
         return self._repo.run(work)
@@ -434,7 +639,23 @@ class SpecService:
         sid = require_uuid_or_404(spec_id)
 
         def work(conn: Executor) -> Doc:
+            spec = repo.load_spec(conn, sid, with_characteristics=False)
+            if spec is None:
+                raise not_found()
+            old_pattern = spec.get("fulfillment_pattern_id")
             repo.detach_pattern(conn, sid)
+            # Same-transaction audit row (design D8).
+            audit.write(
+                conn,
+                entity_type="serviceSpecification",
+                entity_id=sid,
+                action="updated",
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=spec["environment"],
+                old_values={"fulfillmentPatternId": old_pattern},
+                new_values={"fulfillmentPatternId": None},
+            )
             return spec_resource(repo.load_spec(conn, sid) or {})
 
         return self._repo.run(work)

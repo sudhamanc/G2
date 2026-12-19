@@ -24,9 +24,14 @@ EXPECTED_TABLES = {
     "service_catalog_rule_target",
     "service_catalog_rule_head",
     "service_catalog_reference_data",
+    # add-catalog-effective-dates-and-promotion (tasks 3.2 / 3.3):
+    "service_catalog_promotion_request",
+    "service_catalog_promotion_family_guard",
+    "service_catalog_audit_record",
 }
-#: The 16 async indexes of the design (14 here + 2 reference-data + the
-#: outbox index in outbox/).
+#: The async index names of the design (16 delivered + 2 reference-data + the
+#: effective-dates/promotion/audit indexes of add-catalog-effective-dates-and-
+#: promotion; the outbox index lives in outbox/).
 EXPECTED_INDEXES = {
     "idx_sc_spec_lifecycle",
     "idx_sc_spec_role",
@@ -44,6 +49,16 @@ EXPECTED_INDEXES = {
     "idx_sc_target_spec",
     "idx_sc_reference_data_type",
     "idx_sc_reference_data_status",
+    # add-catalog-effective-dates-and-promotion:
+    "uq_sc_spec_family_env_version",
+    "idx_sc_spec_environment",
+    "idx_sc_spec_expiry",
+    "uq_sc_rule_psv_env_version",
+    "idx_sc_rule_environment",
+    "idx_sc_promotion_family_state",
+    "idx_sc_promotion_recency",
+    "idx_sc_audit_entity",
+    "idx_sc_audit_actor",
 }
 
 
@@ -65,7 +80,10 @@ def test_files_match_runner_pattern_and_are_contiguous() -> None:
     names = [p.name for p in _files()]
     assert all(re.match(r"^\d{4}_.+\.sql$", n) for n in names)
     assert [int(n[:4]) for n in names] == list(range(1, len(names) + 1))
-    assert len(names) == 8 + len(EXPECTED_INDEXES)
+    # 54 migration files: 24 delivered + 30 from add-catalog-effective-dates-
+    # and-promotion (tasks 3.1 columns/re-key, 3.2 rule-head copy-swap, 3.3 new
+    # tables + indexes).
+    assert len(names) == 54
 
 
 def test_each_file_is_exactly_one_static_statement() -> None:
@@ -77,11 +95,22 @@ def test_each_file_is_exactly_one_static_statement() -> None:
 
 
 def test_all_design_tables_created() -> None:
-    created = {
-        s.split("(", 1)[0].split()[2]
-        for s in _statements()
-        if s.lower().startswith("create table ")
-    }
+    # Net final table set: process statements in order — CREATE TABLE adds,
+    # DROP TABLE removes, ALTER TABLE … RENAME TO swaps (the rule-head copy-swap
+    # creates _v2, drops the old table and renames _v2 back to the delivered
+    # name, so the final set carries ``service_catalog_rule_head`` and not
+    # ``_v2``).
+    created: set[str] = set()
+    for s in _statements():
+        low = s.lower()
+        if low.startswith("create table "):
+            created.add(s.split("(", 1)[0].split()[2])
+        elif low.startswith("drop table "):
+            created.discard(s.split()[2].rstrip(";"))
+        elif low.startswith("alter table ") and " rename to " in low:
+            parts = s.split()
+            created.discard(parts[2])
+            created.add(parts[parts.index("TO") + 1].rstrip(";"))
     assert created == EXPECTED_TABLES
 
 
@@ -103,9 +132,16 @@ def test_no_dsql_unsupported_syntax() -> None:
 
 def test_uuid_primary_keys_and_text_check_enums() -> None:
     for s in _statements():
-        if s.lower().startswith("create table service_catalog_rule_head"):
+        head = s.lower().split("(", 1)[0]
+        if head.startswith("create table service_catalog_rule_head_v2"):
+            # The copy-swap replacement carries the widened composite key.
+            assert "primary key (product_spec_id, environment)" in s.lower()
+        elif head.startswith("create table service_catalog_rule_head"):
             assert "product_spec_id text primary key" in s.lower()
-        elif s.lower().startswith("create table "):
+        elif head.startswith("create table service_catalog_promotion_family_guard"):
+            # The guard row is keyed by family_key (text), not a uuid id.
+            assert "family_key text primary key" in s.lower()
+        elif head.startswith("create table "):
             assert "id uuid primary key default gen_random_uuid()" in re.sub(
                 r"\s+", " ", s.lower()
             )
@@ -193,22 +229,22 @@ def test_reference_data_indexes_are_async_on_type_and_status() -> None:
 
 
 def test_indexes_are_async_one_each_and_never_on_jsonb() -> None:
-    idx = [
-        s
-        for s in _statements()
-        if s.lower().startswith("create ") and "index" in s.lower().split("(")[0]
-    ]
+    idx = [s for s in _statements() if re.match(r"CREATE (?:UNIQUE )?INDEX ASYNC ", s)]
     assert len(idx) == len(EXPECTED_INDEXES)
     names = set()
     for s in idx:
-        assert s.startswith("CREATE INDEX ASYNC "), s
-        names.add(s.split()[3])
+        m = re.match(r"CREATE (?:UNIQUE )?INDEX ASYNC (\w+)", s)
+        assert m, s
+        names.add(m.group(1))
         for jsonb_col in (
             "content ",
             "condition",
             "allowed_values",
             "mappings",
             "payload",
+            "old_values",
+            "new_values",
+            "context",
         ):
             assert f"({jsonb_col}" not in s
     assert names == EXPECTED_INDEXES
@@ -240,6 +276,280 @@ def test_every_filtered_or_sorted_column_has_an_index_file() -> None:
     ]:
         assert f"{table} ({col})" in indexed, (table, col)
     assert "ORDER BY created_at, id" in repo  # collection order (rc-7)
+
+
+def _norm(stmt: str) -> str:
+    return re.sub(r"\s+", " ", stmt.lower())
+
+
+def test_sc_spec_environment_and_effective_dates() -> None:
+    """Task 3.1: service_catalog_spec gains environment (nullable-with-default +
+    backfill + NOT VALID CHECK + VALIDATE) and valid_from/valid_to (typed
+    timestamptz + window CHECK + VALIDATE)."""
+    sql = [_norm(s) for s in _statements()]
+    assert any(
+        s
+        == "alter table service_catalog_spec add column environment text default 'dev';"
+        for s in sql
+    )
+    assert any(
+        s
+        == "update service_catalog_spec set environment = 'dev' where environment is null;"
+        for s in sql
+    )
+    assert any(
+        "add constraint ck_sc_spec_environment not valid check (environment is not null and "
+        "environment in ('dev', 'test', 'prod'));" in s
+        for s in sql
+    )
+    assert any(
+        s
+        == "alter table async service_catalog_spec validate constraint ck_sc_spec_environment;"
+        for s in sql
+    )
+    assert any(
+        s == "alter table service_catalog_spec add column valid_from timestamptz;"
+        for s in sql
+    )
+    assert any(
+        s == "alter table service_catalog_spec add column valid_to timestamptz;"
+        for s in sql
+    )
+    assert any(
+        "add constraint ck_sc_spec_valid_window not valid check (valid_from is null or valid_to "
+        "is null or valid_to > valid_from);" in s
+        for s in sql
+    )
+    assert any(
+        s
+        == "alter table async service_catalog_spec validate constraint ck_sc_spec_valid_window;"
+        for s in sql
+    )
+
+
+def test_sc_spec_unique_rekey_creates_before_dropping() -> None:
+    """Task 3.1 (D2): the widened (family_key, environment, version_number)
+    unique index is created BEFORE the delivered UNIQUE(family_key,
+    version_number) constraint is dropped."""
+    stmts = _statements()
+    create_idx = next(
+        i
+        for i, s in enumerate(stmts)
+        if "create unique index async uq_sc_spec_family_env_version" in _norm(s)
+    )
+    drop_cons = next(
+        i
+        for i, s in enumerate(stmts)
+        if "drop constraint uq_sc_spec_family_version" in _norm(s)
+    )
+    assert create_idx < drop_cons
+    assert (
+        _norm(stmts[create_idx])
+        == "create unique index async uq_sc_spec_family_env_version "
+        "on service_catalog_spec (family_key, environment, version_number);"
+    )
+    targets = {_norm(s) for s in stmts if s.lower().startswith("create index")}
+    assert (
+        "create index async idx_sc_spec_environment on service_catalog_spec (environment);"
+        in targets
+    )
+    assert (
+        "create index async idx_sc_spec_expiry on service_catalog_spec "
+        "(lifecycle_status, valid_to);" in targets
+    )
+
+
+def test_sc_rule_environment_and_rekey() -> None:
+    """Task 3.1: service_catalog_rule gains environment ONLY (no effective
+    dates) + the (product_spec_id, environment, version_number) unique re-key."""
+    sql = [_norm(s) for s in _statements()]
+    assert any(
+        s
+        == "alter table service_catalog_rule add column environment text default 'dev';"
+        for s in sql
+    )
+    assert any(
+        s
+        == "update service_catalog_rule set environment = 'dev' where environment is null;"
+        for s in sql
+    )
+    assert any(
+        "add constraint ck_sc_rule_environment not valid check (environment is not null and "
+        "environment in ('dev', 'test', 'prod'));" in s
+        for s in sql
+    )
+    assert any(
+        s
+        == "alter table async service_catalog_rule validate constraint ck_sc_rule_environment;"
+        for s in sql
+    )
+    # No effective dates on rules (design › Data model).
+    assert not any(
+        "add column valid_from" in s and "service_catalog_rule " in s for s in sql
+    )
+    stmts = _statements()
+    create_idx = next(
+        i
+        for i, s in enumerate(stmts)
+        if "create unique index async uq_sc_rule_psv_env_version" in _norm(s)
+    )
+    drop_cons = next(
+        i
+        for i, s in enumerate(stmts)
+        if "drop constraint uq_sc_rule_psv_version" in _norm(s)
+    )
+    assert create_idx < drop_cons
+    assert (
+        _norm(stmts[create_idx])
+        == "create unique index async uq_sc_rule_psv_env_version "
+        "on service_catalog_rule (product_spec_id, environment, version_number);"
+    )
+    assert any(
+        "create index async idx_sc_rule_environment on service_catalog_rule (environment);"
+        == _norm(s)
+        for s in stmts
+    )
+
+
+def test_sc_rule_head_copy_swap() -> None:
+    """Task 3.2 (D2/ADR-0026 §6): the rule-head re-key is a four-statement
+    copy-swap — create _v2 with the widened composite PK, backfill every live
+    head row as 'dev' preserving guard state verbatim, drop the old table, and
+    rename _v2 to the delivered name."""
+    stmts = [_norm(s) for s in _statements()]
+    v2 = next(
+        s for s in stmts if s.startswith("create table service_catalog_rule_head_v2")
+    )
+    assert "primary key (product_spec_id, environment)" in v2
+    assert "environment text not null default 'dev'" in v2
+    assert "check (environment in ('dev', 'test', 'prod'))" in v2
+    assert "active_rule_id uuid" in v2
+    assert "row_version integer not null default 0" in v2
+    backfill = next(
+        s for s in stmts if s.startswith("insert into service_catalog_rule_head_v2")
+    )
+    assert (
+        "select product_spec_id, 'dev', active_rule_id, row_version, updated_at "
+        "from service_catalog_rule_head;" in backfill
+    )
+    drop = next(
+        s for s in stmts if s.startswith("drop table service_catalog_rule_head;")
+    )
+    assert drop == "drop table service_catalog_rule_head;"
+    rename = next(s for s in stmts if "rename to service_catalog_rule_head;" in s)
+    assert (
+        rename
+        == "alter table service_catalog_rule_head_v2 rename to service_catalog_rule_head;"
+    )
+    # The swap statements land in order: create → backfill → drop → rename.
+    order = [
+        stmts.index(v2),
+        stmts.index(backfill),
+        stmts.index(drop),
+        stmts.index(rename),
+    ]
+    assert order == sorted(order)
+
+
+def test_sc_promotion_request_table_constraints() -> None:
+    """Task 3.3: the service-catalog promotion-request table mirrors the
+    product-catalog shape PLUS the source_type discriminator."""
+    stmt = next(
+        s
+        for s in _statements()
+        if s.lower().startswith("create table service_catalog_promotion_request ")
+    )
+    lowered = _norm(stmt)
+    assert (
+        "source_type text not null check (source_type in ('specification', "
+        "'decompositionrule'))" in lowered
+    )
+    assert "family_key text not null" in lowered
+    assert "source_version_id uuid not null" in lowered
+    assert (
+        "target_environment text not null check (target_environment in ('test', 'prod'))"
+        in lowered
+    )
+    assert (
+        "state text not null default 'pendingapproval' check (state in ('pendingapproval', "
+        "'promoted', 'rejected', 'cancelled', 'rolledback'))" in lowered
+    )
+    assert "rollback_point_version_id uuid" in lowered
+    assert "applied_version_id uuid" in lowered
+
+
+def test_sc_promotion_family_guard_table() -> None:
+    stmt = next(
+        s
+        for s in _statements()
+        if s.lower().startswith("create table service_catalog_promotion_family_guard ")
+    )
+    lowered = _norm(stmt)
+    assert "family_key text primary key" in lowered
+    assert "row_version integer not null default 0" in lowered
+
+
+def test_sc_audit_record_table_constraints() -> None:
+    """Task 3.3: the audit table's entity_type CHECK gains serviceSpecification +
+    decompositionRule; same action vocabulary; NO order_id."""
+    stmt = next(
+        s
+        for s in _statements()
+        if s.lower().startswith("create table service_catalog_audit_record ")
+    )
+    lowered = _norm(stmt)
+    assert "order_id" not in lowered
+    assert (
+        "entity_type text not null check (entity_type in ('servicespecification', "
+        "'decompositionrule', 'promotionrequest'))" in lowered
+    )
+    assert (
+        "action text not null check (action in ('created', 'updated', 'lifecycletransition', "
+        "'deleted', 'expiryretired', 'promotioncreated', 'promotionapproved', "
+        "'promotionrejected', 'promotioncancelled', 'promotionapplied', 'promotionrolledback'))"
+        in lowered
+    )
+    assert (
+        "actor_type text not null check (actor_type in ('human', 'system', 'agent'))"
+        in lowered
+    )
+    assert (
+        "environment text not null check (environment in ('dev', 'test', 'prod'))"
+        in lowered
+    )
+    assert "old_values jsonb not null default '{}'::jsonb" in lowered
+    assert "recorded_at timestamptz not null default now()" in lowered
+
+
+def test_sc_promotion_and_audit_indexes_are_async() -> None:
+    index_statements = [
+        s
+        for s in _statements()
+        if s.lower().startswith("create index")
+        and (
+            "service_catalog_promotion_request" in s.lower()
+            or "service_catalog_audit_record" in s.lower()
+        )
+    ]
+    assert len(index_statements) == 4
+    targets = {_norm(s) for s in index_statements}
+    assert (
+        "create index async idx_sc_promotion_family_state on "
+        "service_catalog_promotion_request (family_key, state);" in targets
+    )
+    assert (
+        "create index async idx_sc_promotion_recency on "
+        "service_catalog_promotion_request (family_key, target_environment, state, "
+        "decided_at);" in targets
+    )
+    assert (
+        "create index async idx_sc_audit_entity on service_catalog_audit_record "
+        "(entity_type, entity_id, recorded_at);" in targets
+    )
+    assert (
+        "create index async idx_sc_audit_actor on service_catalog_audit_record "
+        "(actor_id, recorded_at);" in targets
+    )
 
 
 def test_migrate_applies_everything_once_and_rerun_is_noop() -> None:

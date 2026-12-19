@@ -166,19 +166,19 @@ def test_list_specifications_filters_and_pages() -> None:
     _seed_spec(conn, name="C", lifecycle_status="draft")
 
     total, specs = repository.list_specifications(
-        conn, lifecycle_status="draft", name=None, offset=0, limit=10
+        conn, lifecycle_status="draft", name=None, environment=None, offset=0, limit=10
     )
     assert total == 2
     assert {s["name"] for s in specs} == {"A", "C"}
 
     total, specs = repository.list_specifications(
-        conn, lifecycle_status=None, name="B", offset=0, limit=10
+        conn, lifecycle_status=None, name="B", environment=None, offset=0, limit=10
     )
     assert total == 1
     assert specs[0]["name"] == "B"
 
     total, specs = repository.list_specifications(
-        conn, lifecycle_status=None, name=None, offset=1, limit=1
+        conn, lifecycle_status=None, name=None, environment=None, offset=1, limit=1
     )
     assert total == 3
     assert len(specs) == 1
@@ -188,7 +188,7 @@ def test_list_does_not_expose_family_key() -> None:
     conn = FakeDSQL()
     _seed_spec(conn)
     _total, specs = repository.list_specifications(
-        conn, lifecycle_status=None, name=None, offset=0, limit=10
+        conn, lifecycle_status=None, name=None, environment=None, offset=0, limit=10
     )
     assert "family_key" not in specs[0]
 
@@ -345,7 +345,12 @@ def test_all_statements_are_parameterized() -> None:
     conn = FakeDSQL()
     spec_id = _seed_spec(conn, name="EVIL'; DROP TABLE--")
     repository.list_specifications(
-        conn, lifecycle_status="draft", name="EVIL'; DROP TABLE--", offset=0, limit=10
+        conn,
+        lifecycle_status="draft",
+        name="EVIL'; DROP TABLE--",
+        environment=None,
+        offset=0,
+        limit=10,
     )
     repository.update_lifecycle_status(conn, spec_id, "test")
     repository.delete_specification(conn, spec_id)

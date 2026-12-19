@@ -28,6 +28,7 @@ from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from memstore import MemStore, RecordingSink, install
+from sc_fakedb import FakeDSQL, FakeDSQLProvider
 from service_catalog_fakedb import Provider, ScriptedDB
 from service_catalog_principals import SERVICE_DESIGNER
 
@@ -143,3 +144,83 @@ def api(monkeypatch: pytest.MonkeyPatch, store: MemStore) -> Iterator[Api]:
             BillingMode="PAY_PER_REQUEST",
         )
         yield Api(monkeypatch, store, sink)
+
+
+# --------------------------------------------------------------------------
+# Promotion / sweep fixtures (add-catalog-effective-dates-and-promotion):
+# the real router + handlers over the in-memory SQL engine (``sc_fakedb``) —
+# no MemStore patching, so the real repository/promotions/sweep SQL runs with
+# read-your-write semantics and transactional rollback. Mirrors the
+# product-catalog suite's fixture set.
+# --------------------------------------------------------------------------
+
+
+class FakePublisher:
+    """Collects published envelopes; satisfies the ``Publisher`` protocol."""
+
+    def __init__(self, raises: Exception | None = None) -> None:
+        self.published: list[dict[str, Any]] = []
+        self.raises = raises
+
+    def publish(self, envelope: dict[str, Any]) -> None:
+        if self.raises is not None:
+            raise self.raises
+        self.published.append(envelope)
+
+
+@pytest.fixture
+def as_caller(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Inject a verified caller, bypassing JWT (the auth wiring is proven in
+    py-common's test_auth/test_handler; here we test handler logic)."""
+
+    def _set(caller: Caller | None) -> None:
+        def fake_authenticate(event: Any, config: Any) -> Caller | None:
+            if caller is not None:
+                auth_module._current_caller.set(caller)
+            return caller
+
+        monkeypatch.setattr("galaxy_common.handler.authenticate", fake_authenticate)
+
+    return _set
+
+
+@pytest.fixture
+def vp() -> FakePolicyClient:
+    client = FakePolicyClient()
+    deps.set_vp_client(client)
+    return client
+
+
+@pytest.fixture
+def dsql() -> FakeDSQL:
+    conn = FakeDSQL()
+    deps.set_provider(FakeDSQLProvider(conn))
+    return conn
+
+
+@pytest.fixture
+def publisher() -> FakePublisher:
+    client = FakePublisher()
+    deps.set_publisher(client)
+    return client
+
+
+@pytest.fixture
+def moto_table(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A moto-backed idempotency table for full-handler command tests."""
+    import boto3
+    from moto import mock_aws
+
+    monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", "galaxy-idempotency-test")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
+    monkeypatch.setenv("POWERTOOLS_SERVICE_NAME", "galaxy-service-catalog-test")
+    with mock_aws():
+        boto3.client("dynamodb", region_name="us-east-2").create_table(
+            TableName="galaxy-idempotency-test",
+            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+        yield "galaxy-idempotency-test"

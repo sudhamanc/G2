@@ -22,7 +22,23 @@ OLD = str(uuid.uuid4())
 
 
 def spec_row(status: str = "active") -> tuple[Any, ...]:
-    return (SPEC, "f", "F", 1, "n", None, "CFS", status, None, 0, NOW, NOW)
+    return (
+        SPEC,
+        "f",
+        "F",
+        1,
+        "n",
+        None,
+        "CFS",
+        status,
+        None,
+        0,
+        NOW,
+        NOW,
+        "dev",
+        None,
+        None,
+    )
 
 
 def pat_row(status: str = "published", spec: str = SPEC) -> tuple[Any, ...]:
@@ -263,7 +279,7 @@ def test_activation_guard_writes_in_documented_order() -> None:
     w = db.writes()
     assert (
         "INSERT INTO service_catalog_rule_head" in w[0]
-        and "ON CONFLICT (product_spec_id) DO UPDATE" in w[0]
+        and "ON CONFLICT (product_spec_id, environment) DO UPDATE" in w[0]
     )  # G1 (1)
     assert "id = ANY(%s::uuid[]) AND lifecycle_status = 'active'" in w[1]  # G2
     assert db.executed[1][1] == ([SPEC, OTHER],)  # de-duplicated targets
@@ -278,7 +294,7 @@ def test_activation_guard_writes_in_documented_order() -> None:
     ]  # (2) then (3)
     assert "UPDATE service_catalog_rule_head SET active_rule_id" in w[
         4
-    ] and db.executed[-1][1] == (RULE, PSV)  # (4)
+    ] and db.executed[-1][1] == (RULE, PSV, "dev")  # (4)
 
 
 def test_activation_without_predecessor_writes_head_first() -> None:
@@ -321,7 +337,7 @@ def test_retire_rule_writes_head_then_rule_then_clears_pointer() -> None:
     assert "rule_head" in w[0] and w[1].startswith(
         "UPDATE service_catalog_rule SET lifecycle_status"
     )
-    assert db.executed[-1][1] == (None, PSV)
+    assert db.executed[-1][1] == (None, PSV, "dev")
     bad = ScriptedDB()
     bad.on("UPDATE service_catalog_rule SET lifecycle_status", 0)
     with pytest.raises(TmfApiError):
@@ -333,7 +349,7 @@ def test_rule_create_numbers_per_product_spec_and_targets_ordered() -> None:
     db.on("COALESCE(MAX", [(1,)])
     db.on(
         "FROM service_catalog_rule WHERE id",
-        [(RULE, PSV, 2, "draft", "1", [], 0, NOW, NOW)],
+        [(RULE, PSV, 2, "draft", "1", [], 0, NOW, NOW, "dev")],
     )
     db.on("FROM service_catalog_rule_target", [])
     targets: list[dict[str, Any]] = [
@@ -388,7 +404,7 @@ def test_rule_edit_and_delete_are_draft_only() -> None:
     db2 = ScriptedDB()
     db2.on(
         "FROM service_catalog_rule WHERE id",
-        [(RULE, PSV, 1, "active", "1", [], 0, NOW, NOW)],
+        [(RULE, PSV, 1, "active", "1", [], 0, NOW, NOW, "dev")],
     )
     db2.on("FROM service_catalog_rule_target", [])
     with pytest.raises(TmfApiError):

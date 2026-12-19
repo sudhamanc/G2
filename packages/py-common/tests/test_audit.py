@@ -20,14 +20,18 @@ from fakes import FakeExecutor
 
 from galaxy_common.audit import (
     ACTOR_TYPES,
+    CATALOG_ACTIONS,
+    CATALOG_ENVIRONMENTS,
     ORCHESTRATION_ACTIONS,
     ORCHESTRATION_ENTITY_TYPES,
+    PRODUCT_CATALOG_ENTITY_TYPES,
     PRODUCT_ORDERING_ACTIONS,
     PRODUCT_ORDERING_ENTITY_TYPES,
     PROJECT_MANAGEMENT_ACTIONS,
     PROJECT_MANAGEMENT_ENTITY_TYPES,
     REDACTED_VALUE,
     REDACTION_FIELD_PATTERNS,
+    SERVICE_CATALOG_ENTITY_TYPES,
     AuditEntry,
     AuditWriter,
     PatternRedactionClassifier,
@@ -581,3 +585,168 @@ def test_entries_never_enter_the_outbox() -> None:
     statements = [sql for sql, _ in conn.executed]
     assert len(statements) == 1
     assert "outbox" not in statements[0]
+
+
+# --------------------------------------------------------------------------
+# Catalog shape (add-catalog-effective-dates-and-promotion): environment column,
+# no order_id — the catalogs' audit tables carry environment, not order_id.
+# --------------------------------------------------------------------------
+
+
+#: The catalog vocabularies cross-checked against the two DDL CHECK enums.
+def test_catalog_vocabularies_match_the_ddl_checks() -> None:
+    assert CATALOG_ACTIONS == frozenset(
+        {
+            "created",
+            "updated",
+            "lifecycleTransition",
+            "deleted",
+            "expiryRetired",
+            "promotionCreated",
+            "promotionApproved",
+            "promotionRejected",
+            "promotionCancelled",
+            "promotionApplied",
+            "promotionRolledBack",
+        }
+    )
+    assert PRODUCT_CATALOG_ENTITY_TYPES == frozenset(
+        {"productSpecification", "promotionRequest"}
+    )
+    assert SERVICE_CATALOG_ENTITY_TYPES == frozenset(
+        {"serviceSpecification", "decompositionRule", "promotionRequest"}
+    )
+    assert CATALOG_ENVIRONMENTS == frozenset({"dev", "test", "prod"})
+
+
+def _catalog_writer(table: str = "product_catalog_audit_record") -> AuditWriter:
+    return AuditWriter(
+        table,
+        entity_types=PRODUCT_CATALOG_ENTITY_TYPES,
+        actions=CATALOG_ACTIONS,
+        environments=CATALOG_ENVIRONMENTS,
+    )
+
+
+def _catalog_entry(**overrides: Any) -> AuditEntry:
+    base: dict[str, Any] = {
+        "entity_type": "productSpecification",
+        "entity_id": "ps-1001",
+        "action": "created",
+        "actor_id": "user-1",
+        "actor_type": "human",
+        "correlation_id": CORRELATION_ID,
+        "environment": "dev",
+    }
+    base.update(overrides)
+    return AuditEntry(**base)
+
+
+def test_catalog_writer_inserts_environment_shape_without_order_id() -> None:
+    """The catalog INSERT carries the environment column and NO order_id; every
+    value is parameterized."""
+    conn = FakeExecutor()
+    _catalog_writer().write(
+        conn,
+        _catalog_entry(
+            old_values={"description": "old"},
+            new_values={"description": "new"},
+            context={"reason": "r"},
+        ),
+    )
+    assert len(conn.executed) == 1
+    sql, params = conn.executed[0]
+    assert sql.startswith("INSERT INTO product_catalog_audit_record (")
+    assert "order_id" not in sql
+    assert "environment" in sql
+    assert params is not None
+    # Column order: entity_type, entity_id, environment, action, actor_id,
+    # actor_type, correlation_id, old_values, new_values, context.
+    assert len(params) == 10
+    assert params[0] == "productSpecification"
+    assert params[1] == "ps-1001"
+    assert params[2] == "dev"
+    assert params[3] == "created"
+    assert params[6] == CORRELATION_ID
+    assert json.loads(str(params[7])) == {"description": "old"}
+    assert json.loads(str(params[8])) == {"description": "new"}
+    assert json.loads(str(params[9])) == {"reason": "r"}
+    assert "ps-1001" not in sql
+
+
+def test_catalog_writer_requires_an_in_vocabulary_environment() -> None:
+    """A missing or out-of-vocabulary environment is a fail-closed ValueError
+    before any SQL."""
+    writer = _catalog_writer()
+    conn = FakeExecutor()
+    with pytest.raises(ValueError):
+        writer.write(conn, _catalog_entry(environment=None))
+    with pytest.raises(ValueError):
+        writer.write(conn, _catalog_entry(environment="staging"))
+    assert conn.executed == []
+
+
+def test_catalog_writer_runs_the_same_guard_pipeline() -> None:
+    """Redact → assert_no_secrets → parameterized INSERT holds for the catalog
+    shape too: a secret-shaped value aborts before any SQL; a PII-classified key
+    is redacted on both sides."""
+    writer = _catalog_writer()
+    conn = FakeExecutor()
+    with pytest.raises(SecretLeakError):
+        writer.write(
+            conn,
+            _catalog_entry(new_values={"note": "secret=SuperSecret123"}),
+        )
+    assert conn.executed == []
+    conn2 = FakeExecutor()
+    writer.write(
+        conn2,
+        _catalog_entry(
+            old_values={"contactEmail": "old@x.com"},
+            new_values={"contactEmail": "new@x.com"},
+        ),
+    )
+    params = conn2.executed[0][1]
+    assert params is not None
+    assert "old@x.com" not in str(params)
+    assert "new@x.com" not in str(params)
+    assert REDACTED_VALUE in str(params[7])
+    assert REDACTED_VALUE in str(params[8])
+
+
+def test_catalog_write_if_absent_uses_environment_shape() -> None:
+    """The conditional variant carries the environment column and no order_id;
+    the row values come first, the fold params after."""
+    conn = FakeExecutor()
+    _catalog_writer().write_if_absent(
+        conn,
+        _catalog_entry(action="promotionCancelled", context={"reason": "r"}),
+        fold_sql=(
+            "SELECT 1 FROM product_catalog_audit_record "
+            "WHERE entity_type = %s AND entity_id = %s AND action = %s"
+        ),
+        fold_params=("productSpecification", "ps-1001", "promotionCancelled"),
+    )
+    assert len(conn.executed) == 1
+    sql, params = conn.executed[0]
+    assert sql.startswith("INSERT INTO product_catalog_audit_record (")
+    assert "order_id" not in sql
+    assert "WHERE NOT EXISTS (" in sql
+    assert params is not None
+    # 10 row values + 3 fold params.
+    assert len(params) == 13
+    assert params[2] == "dev"
+    assert params[:7] == (
+        "productSpecification",
+        "ps-1001",
+        "dev",
+        "promotionCancelled",
+        "user-1",
+        "human",
+        CORRELATION_ID,
+    )
+    assert params[10:] == (
+        "productSpecification",
+        "ps-1001",
+        "promotionCancelled",
+    )

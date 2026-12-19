@@ -18,6 +18,11 @@ names a resource family, then the method and the remaining segments:
 | ``POST /decompositionEvaluation``                        | ``rule_handlers``         |
 | ``GET/POST /referenceData``                              | ``reference_data``        |
 | ``GET/PATCH /referenceData/{id}``                        | ``reference_data``        |
+| ``GET/POST /promotionRequest``                           | ``promotions``            |
+| ``GET /promotionRequest/{id}``                           | ``promotions``            |
+| ``POST /promotionRequest/{id}/{approve,reject,cancel,rollback}`` | ``promotions``    |
+| ``GET /auditRecord`` · ``GET /auditRecord/{id}``         | ``audit``                 |
+| ``POST/PUT/PATCH/DELETE /auditRecord[/{id}]``            | TMF-shaped 405 refusal    |
 | anything else                                            | TMF-shaped 404            |
 
 ``referenceData`` has **no DELETE route** (retire-never-delete is structural —
@@ -54,6 +59,8 @@ _SPEC = "service_catalog.spec_handlers"
 _PATTERN = "service_catalog.pattern_handlers"
 _RULE = "service_catalog.rule_handlers"
 _REFERENCE_DATA = "service_catalog.reference_data"
+_AUDIT = "service_catalog.audit"
+_PROMOTIONS = "service_catalog.promotions"
 
 #: ``resource → [(rest-segment count, trailing segment, methods, module, attribute)]``
 _ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
@@ -83,12 +90,47 @@ _ROUTES: dict[str, list[tuple[int, str | None, frozenset[str], str, str]]] = {
     "decompositionEvaluation": [
         (0, None, frozenset({"POST"}), _RULE, "evaluation_handler"),
     ],
+    # Promotion requests (add-catalog-effective-dates-and-promotion):
+    # list/create on the collection, get on the item, and the four POST
+    # sub-resource actions. Any other method/shape matches nothing.
+    "promotionRequest": [
+        (0, None, frozenset({"GET"}), _PROMOTIONS, "list_handler"),
+        (0, None, frozenset({"POST"}), _PROMOTIONS, "create_handler"),
+        (1, None, frozenset({"GET"}), _PROMOTIONS, "item_handler"),
+        (2, "approve", frozenset({"POST"}), _PROMOTIONS, "approve_handler"),
+        (2, "reject", frozenset({"POST"}), _PROMOTIONS, "reject_handler"),
+        (2, "cancel", frozenset({"POST"}), _PROMOTIONS, "cancel_handler"),
+        (2, "rollback", frozenset({"POST"}), _PROMOTIONS, "rollback_handler"),
+    ],
     # No DELETE route exists — retire-never-delete is structural (T-4): any
     # other method on /referenceData[/{id}] matches nothing → 404.
     "referenceData": [
         (0, None, frozenset({"GET"}), _REFERENCE_DATA, "list_handler"),
         (0, None, frozenset({"POST"}), _REFERENCE_DATA, "create_handler"),
         (1, None, frozenset({"GET", "PATCH"}), _REFERENCE_DATA, "item_handler"),
+    ],
+    # The read-only audit-record collection (add-catalog-effective-dates-and-
+    # promotion task 5.2). GET → the read handlers; a write method
+    # (POST/PUT/PATCH/DELETE) is refused with a TMF-shaped 405 (the write
+    # operations are absent from the contract — no DML path exists; a refused
+    # operation runs no handler and writes nothing).
+    "auditRecord": [
+        (0, None, frozenset({"GET"}), _AUDIT, "list_handler"),
+        (
+            0,
+            None,
+            frozenset({"POST", "PUT", "PATCH", "DELETE"}),
+            "service_catalog.router",
+            "_audit_record_write_refusal",
+        ),
+        (1, None, frozenset({"GET"}), _AUDIT, "get_handler"),
+        (
+            1,
+            None,
+            frozenset({"POST", "PUT", "PATCH", "DELETE"}),
+            "service_catalog.router",
+            "_audit_record_write_refusal",
+        ),
     ],
 }
 
@@ -160,6 +202,30 @@ def _error(exc: TmfApiError, headers: dict[str, str]) -> dict[str, Any]:
     return _proxy_response(
         status, body, resolve_correlation_id(headers) or new_correlation_id()
     )
+
+
+def _audit_record_write_refusal(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """The router-side TMF-shaped ``405`` for a write method on the read-only
+    ``auditRecord`` collection (task 5.2, design › Handlers / Error model).
+
+    The write operations are deliberately absent from the contract (no write
+    operation exists; the audit table is append-only with no DML path), so this
+    is an explicit refusal, not a routed operation: it runs no handler, no auth,
+    no idempotency and **writes nothing** (the entry set is unchanged). The
+    correlation id is echoed."""
+    headers = _lowered_headers(event)
+    correlation_id = resolve_correlation_id(headers) or new_correlation_id()
+    body = {
+        "code": "405",
+        "reason": "MethodNotAllowed",
+        "message": (
+            "The auditRecord collection is read-only; audit entries are "
+            "append-only and written exclusively by the state-change "
+            "transactions."
+        ),
+        "status": "405",
+    }
+    return _proxy_response(405, body, correlation_id)
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:

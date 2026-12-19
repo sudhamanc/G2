@@ -27,6 +27,7 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from galaxy_fulfillment_dsl.conditions import InvalidConditionError, parse_condition
 from galaxy_fulfillment_dsl.evaluate import InvalidMappingError, check_mappings
 
+from service_catalog import audit
 from service_catalog import repository as repo
 from service_catalog.common import (
     Doc,
@@ -45,7 +46,7 @@ __all__ = ["RULE_TRANSITIONS", "RuleService", "rule_resource"]
 
 RULE_STATES = ("draft", "active", "retired")
 RULE_TRANSITIONS: dict[str, str] = {"draft": "active", "active": "retired"}
-_CREATE_KEYS = ("productSpecificationVersionId", "condition", "targets")
+_CREATE_KEYS = ("productSpecificationVersionId", "condition", "targets", "environment")
 _PATCH_KEYS = ("condition", "targets", "lifecycleStatus")
 _TARGET_KEYS = (
     "serviceSpecificationId",
@@ -55,6 +56,9 @@ _TARGET_KEYS = (
 )
 _ROLES = ("CFS", "RFS")
 _MULTIPLICITIES = ("perItem", "perSite")
+#: The environments (rule create's ``environment``; direct authoring is dev-only
+#: — the Cedar forbid rejects test/prod). Rules carry no effective dates.
+_ENVIRONMENTS = ("dev", "test", "prod")
 _MAX_TARGETS = 20
 _MAX_MAPPINGS = 50
 
@@ -72,6 +76,8 @@ def rule_resource(rule: Doc) -> Doc:
         "lifecycleStatus": rule["lifecycle_status"],
         "conditionVersion": rule["condition_version"],
         "condition": rule["condition"],
+        # environment is always present (defaults dev; immutable after creation).
+        "environment": rule.get("environment") or "dev",
         "targets": [
             {
                 "serviceSpecificationId": t["spec_id"],
@@ -236,9 +242,12 @@ class RuleService:
         limit: int,
         product_spec_id: str | None = None,
         lifecycle_status: str | None = None,
+        environment: str | None = None,
     ) -> tuple[int, list[Doc]]:
         if lifecycle_status is not None and lifecycle_status not in RULE_STATES:
             raise invalid_input("lifecycleStatus filter is invalid")
+        if environment is not None and environment not in _ENVIRONMENTS:
+            raise invalid_input("environment filter is invalid")
         psv = None
         if product_spec_id is not None:
             psv = canonical_uuid(product_spec_id)
@@ -252,6 +261,7 @@ class RuleService:
                 conn,
                 product_spec_id=psv,
                 lifecycle_status=lifecycle_status,
+                environment=environment,
                 offset=offset,
                 limit=limit,
             )
@@ -292,6 +302,11 @@ class RuleService:
         condition_raw = raw.get("condition", [])
         if not isinstance(condition_raw, list):
             raise invalid_input("condition must be an array of predicates")
+        # environment (default dev; direct authoring is dev-only — the Cedar
+        # forbid rejects test/prod at the handler). Rules carry no effective dates.
+        environment = raw.get("environment", "dev")
+        if environment not in _ENVIRONMENTS:
+            raise invalid_input(f"environment must be one of {_ENVIRONMENTS}")
         product = self._catalog.get_product_spec(
             psv,
             authorization=authorization,
@@ -309,6 +324,26 @@ class RuleService:
                 condition_version="1",
                 condition=condition,
                 targets=checked,
+                environment=str(environment),
+            )
+            # Same-transaction audit row (design D8): a rejected/failed create
+            # raises above (before any write) and writes nothing — this runs
+            # only on the committing path.
+            audit.write(
+                conn,
+                entity_type="decompositionRule",
+                entity_id=rule["id"],
+                action="created",
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=str(environment),
+                new_values={
+                    "productSpecificationVersionId": psv,
+                    "versionNumber": rule["version_number"],
+                    "environment": str(environment),
+                    "lifecycleStatus": rule["lifecycle_status"],
+                    "condition": condition,
+                },
             )
             return rule_resource(rule)
 
@@ -353,6 +388,11 @@ class RuleService:
         def work(conn: Executor) -> Doc:
             rule = self._load(conn, rid)
             self._check_state(rule, edits=edits, target=target)
+            # Capture the new content for the audit diff (the edit block below
+            # computes the validated condition/targets).
+            new_condition: Any = rule["condition"]
+            new_targets_doc: list[Doc] = rule["targets"]
+            content_updated = False
             if product is not None and (edits or target == "active"):
                 condition = _validated_condition(
                     raw.get("condition", rule["condition"]), product
@@ -362,11 +402,15 @@ class RuleService:
                     new_targets if new_targets is not None else _stored_targets(rule),
                     product,
                 )
+                new_condition = condition
+                new_targets_doc = targets
                 if edits or targets != rule["targets"]:
                     repo.update_rule_content(
                         conn, rid, condition=condition, targets=targets
                     )
+                    content_updated = True
             previous = rule["lifecycle_status"]
+            predecessor_id: str | None = None
             if target == "active":
                 assert product is not None
                 if product.lifecycle_status not in ("test", "active"):
@@ -382,13 +426,46 @@ class RuleService:
                     rid,
                     rule["product_spec_id"],
                     [t["spec_id"] for t in fresh["targets"]],
+                    rule.get("environment") or "dev",
                 )
                 if predecessor_id is not None and self._sink is not None:
                     retired = repo.load_rule(conn, predecessor_id)
                     if retired is not None:
                         self._sink.rule_transition(conn, retired, "active")
             elif target == "retired":
-                repo.retire_rule(conn, rid, rule["product_spec_id"])
+                repo.retire_rule(
+                    conn, rid, rule["product_spec_id"], rule.get("environment") or "dev"
+                )
+            # Audit diff (design D8): content edits and lifecycle transitions.
+            # Activation records the retirement of the prior version in the same
+            # change (context). A rejected transition raises above (before any
+            # write) and writes nothing.
+            audit_action = "lifecycleTransition" if target is not None else "updated"
+            old_values: dict[str, Any] = {}
+            new_values: dict[str, Any] = {}
+            if content_updated:
+                old_values["condition"] = rule["condition"]
+                new_values["condition"] = new_condition
+                old_values["targets"] = rule["targets"]
+                new_values["targets"] = new_targets_doc
+            if target is not None:
+                old_values["lifecycleStatus"] = previous
+                new_values["lifecycleStatus"] = str(target)
+            context: dict[str, Any] = {}
+            if predecessor_id is not None:
+                context["predecessorRetired"] = predecessor_id
+            audit.write(
+                conn,
+                entity_type="decompositionRule",
+                entity_id=rid,
+                action=audit_action,
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=rule.get("environment") or "dev",
+                old_values=old_values,
+                new_values=new_values,
+                context=context,
+            )
             updated = repo.load_rule(conn, rid) or {}
             if target is not None and self._sink is not None:
                 self._sink.rule_transition(conn, updated, previous)
@@ -415,4 +492,23 @@ class RuleService:
 
     def delete(self, rule_id: str) -> None:
         rid = require_uuid_or_404(rule_id)
-        self._repo.run(lambda conn: repo.delete_rule(conn, rid))
+
+        def work(conn: Executor) -> None:
+            rule = repo.load_rule(conn, rid)
+            if rule is None:
+                raise not_found()
+            repo.delete_rule(conn, rid)
+            # Same-transaction audit row (design D8): a guarded-delete rejection
+            # raises above (before any write) and writes nothing.
+            audit.write(
+                conn,
+                entity_type="decompositionRule",
+                entity_id=rid,
+                action="deleted",
+                actor=audit.current_actor(),
+                correlation_id=audit.current_correlation_id(),
+                environment=rule.get("environment") or "dev",
+                old_values={"lifecycleStatus": rule["lifecycle_status"]},
+            )
+
+        self._repo.run(work)

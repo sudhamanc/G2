@@ -34,7 +34,7 @@ def test_seed_creates_active_v1_spec_with_the_template_characteristics(
 ) -> None:
     seed.seed(conn)
     specs = {row["id"]: row for row in _spec_rows(conn)}
-    assert len(specs) == 2  # the agreement-demo spec + the lifecycle-demo spec
+    assert len(specs) == 5  # agreement-demo + lifecycle-demo + 3 effective-dates
     spec = specs[seed.DEMO_PRODUCT_SPEC_ID]
     assert spec["lifecycle_status"] == "active"
     assert spec["version_number"] == 1
@@ -132,7 +132,7 @@ def test_second_seed_run_adds_nothing(conn: FakeDSQL) -> None:
     seed.seed(conn)
     after = ([dict(r) for r in _spec_rows(conn)], [dict(r) for r in _char_rows(conn)])
     assert before == after
-    assert len(after[0]) == 2
+    assert len(after[0]) == 5
     assert len(after[1]) == 3
 
 
@@ -148,7 +148,7 @@ def test_edit_to_the_seeded_spec_survives_re_seed(conn: FakeDSQL) -> None:
         row for row in _spec_rows(conn) if row["id"] == seed.DEMO_PRODUCT_SPEC_ID
     )
     assert spec["lifecycle_status"] == "retired"
-    assert len(_spec_rows(conn)) == 2  # both seeded specs, unchanged
+    assert len(_spec_rows(conn)) == 5  # all seeded specs, unchanged
 
 
 def test_lambda_handler_create_seeds_and_delete_is_a_noop(
@@ -161,9 +161,48 @@ def test_lambda_handler_create_seeds_and_delete_is_a_noop(
     assert result["PhysicalResourceId"] == "product-catalog-demo-seed"
     assert result["Data"]["status"] == "seeded"
     assert result["Data"]["specId"] == seed.DEMO_PRODUCT_SPEC_ID
-    assert len(_spec_rows(conn)) == 2  # agreement-demo + lifecycle-demo
+    assert len(_spec_rows(conn)) == 5  # agreement + lifecycle + 3 effective-dates
 
     delete = seed.lambda_handler({"RequestType": "Delete"}, None)
     assert delete["PhysicalResourceId"] == "product-catalog-demo-seed"
     # Delete does not remove the rows (they go with the cluster).
-    assert len(_spec_rows(conn)) == 2
+    assert len(_spec_rows(conn)) == 5
+
+
+# ---------------------------------------------------------------------------
+# The effective-dates/promotion demo fixtures (task 4.1)
+# ---------------------------------------------------------------------------
+
+
+def test_effective_dates_demo_fixtures_are_seeded(
+    conn: FakeDSQL,
+) -> None:
+    """The #21 fixtures: a ``dev`` family with v1 ``active`` + ``valid_to`` past
+    (the sweep target), v2 ``draft`` + future ``valid_from`` (the gate), and a
+    ``test`` predecessor ``active`` version (the apply/rollback pair)."""
+    from datetime import UTC, datetime
+
+    seed.seed(conn)
+    specs = {row["id"]: row for row in _spec_rows(conn)}
+    ids = seed.seed_ids()
+
+    v1 = specs[ids["edev_v1"]]
+    assert v1["lifecycle_status"] == "active"
+    assert v1["environment"] == "dev"
+    assert v1["version_number"] == 1
+    # valid_to is in the past (the sweep target).
+    assert v1["valid_to"] is not None
+    assert v1["valid_to"] < datetime.now(UTC)
+
+    v2 = specs[ids["edev_v2"]]
+    assert v2["lifecycle_status"] == "draft"
+    assert v2["environment"] == "dev"
+    assert v2["version_number"] == 2
+    # valid_from is in the future (the activation gate).
+    assert v2["valid_from"] is not None
+    assert v2["valid_from"] > datetime.now(UTC)
+
+    test_v1 = specs[ids["etest_v1"]]
+    assert test_v1["lifecycle_status"] == "active"
+    assert test_v1["environment"] == "test"
+    assert test_v1["family_key"] == seed.EFFECTIVE_DATES_DEMO_FAMILY_KEY

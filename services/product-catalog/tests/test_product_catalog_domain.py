@@ -277,6 +277,8 @@ def test_mutable_fields_allowlist() -> None:
     assert domain.MUTABLE_FIELDS == {
         "name",
         "description",
+        "validFrom",
+        "validTo",
         "characteristics",
         "serviceLinks",
         "lifecycleStatus",
@@ -287,6 +289,7 @@ def test_immutable_after_creation_fields() -> None:
     assert domain.IMMUTABLE_AFTER_CREATION == {
         "familyName",
         "version",
+        "environment",
         "id",
         "href",
         "createdAt",
@@ -298,10 +301,15 @@ def test_content_fields_exclude_lifecycle_status() -> None:
     assert domain.CONTENT_FIELDS == {
         "name",
         "description",
+        "validFrom",
+        "validTo",
         "characteristics",
         "serviceLinks",
     }
     assert "lifecycleStatus" not in domain.CONTENT_FIELDS
+    # The effective dates are a subset of the content fields (editable only
+    # while draft/test; a change on active/retired is a 409).
+    assert domain.EFFECTIVE_DATE_FIELDS <= domain.CONTENT_FIELDS
 
 
 @pytest.mark.parametrize(

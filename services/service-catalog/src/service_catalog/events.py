@@ -25,6 +25,7 @@ rows of the committed attempt are ever published.
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
@@ -48,13 +49,19 @@ from service_catalog.common import Doc
 __all__ = [
     "COMPONENT",
     "OUTBOX_TABLE",
+    "PROMOTION_EVENT_TYPE",
     "OutboxSink",
     "pattern_event",
+    "promotion_event_spec",
+    "publish_outbox_row",
     "publish_reference_data_event",
     "reference_data_event",
     "rule_event",
     "spec_event",
+    "write_promotion_event",
     "write_reference_data_event",
+    "write_rule_state_change_event",
+    "write_spec_state_change_event",
 ]
 
 _observability = setup_observability()
@@ -63,6 +70,12 @@ _metrics = _observability.metrics
 
 COMPONENT = "service-catalog"
 OUTBOX_TABLE = "service_catalog_outbox"
+
+#: The promotion TMF event type (add-catalog-effective-dates-and-promotion;
+#: envelope ``type`` = ``galaxy.service-catalog.PromotionStateChangeEvent``).
+#: Subject = the promotion request id; ``correlationid`` present, **no**
+#: ``orderid``; written in the same transaction as every promotion state change.
+PROMOTION_EVENT_TYPE = "PromotionStateChangeEvent"
 
 
 def spec_event(spec: Doc) -> EventSpec:
@@ -186,6 +199,157 @@ def publish_reference_data_event(row: OutboxRow) -> None:
     unpublished and the hub sweeper recovers it; the API response is unaffected
     (the change already committed).
     """
+    publisher = deps.get_publisher()
+    if publisher is None:
+        _logger.warning(
+            "no hub publisher configured; the sweeper will publish",
+            extra={"eventId": row.id},
+        )
+        return
+    try:
+        publisher.publish(row.envelope)
+    except HubPublishError as exc:
+        _logger.warning(
+            "hub publish failed; the outbox sweeper will recover the row",
+            extra={"eventId": row.id, "status": exc.status},
+        )
+        _metrics.add_metric("PublishFailures", "Count", 1)
+        return
+    except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
+        _logger.warning(
+            "hub publish errored; the outbox sweeper will recover the row",
+            extra={"eventId": row.id, "error_type": type(exc).__name__},
+        )
+        _metrics.add_metric("PublishFailures", "Count", 1)
+        return
+
+    try:
+        db.transaction(
+            lambda conn: repo.mark_outbox_published(conn, row.id),
+            provider=deps.get_provider(),
+        )
+    except Exception as exc:  # noqa: BLE001 — marking is best-effort
+        _logger.warning(
+            "outbox publish marking failed; the sweeper will republish "
+            "(consumers dedupe on eventId)",
+            extra={"eventId": row.id, "error_type": type(exc).__name__},
+        )
+
+
+# --------------------------------------------------------------------------
+# Promotion events (add-catalog-effective-dates-and-promotion tasks 7.1-7.3)
+# --------------------------------------------------------------------------
+
+
+def promotion_event_spec(
+    *,
+    request_id: str,
+    source_type: str,
+    family_key: str,
+    source_version_id: str,
+    target_environment: str,
+    state: str,
+    requester_id: str,
+    approver_id: str | None = None,
+    applied_version_id: str | None = None,
+    rollback_point_version_id: str | None = None,
+) -> EventSpec:
+    """Build the ``PromotionStateChangeEvent`` EventSpec (design › Events).
+
+    ``subject`` = the promotion request id; ``order_id`` is ``None`` — a
+    non-order event, so the ``orderid`` extension is omitted. The payload is a
+    subset of the ``PromotionRequest`` resource (contract › asyncapi ›
+    PromotionStateChange), carrying the ``sourceType`` discriminator.
+    """
+    promotion_request: dict[str, Any] = {
+        "id": request_id,
+        "sourceType": source_type,
+        "familyKey": family_key,
+        "sourceVersionId": source_version_id,
+        "targetEnvironment": target_environment,
+        "state": state,
+        "requesterId": requester_id,
+    }
+    if approver_id is not None:
+        promotion_request["approverId"] = approver_id
+    if applied_version_id is not None:
+        promotion_request["appliedVersionId"] = applied_version_id
+    if rollback_point_version_id is not None:
+        promotion_request["rollbackPointVersionId"] = rollback_point_version_id
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PROMOTION_EVENT_TYPE,
+        subject=request_id,
+        event={"promotionRequest": promotion_request},
+        order_id=None,
+    )
+
+
+def write_promotion_event(
+    conn: Executor,
+    *,
+    request_id: str,
+    source_type: str,
+    family_key: str,
+    source_version_id: str,
+    target_environment: str,
+    state: str,
+    requester_id: str,
+    approver_id: str | None = None,
+    applied_version_id: str | None = None,
+    rollback_point_version_id: str | None = None,
+    correlation_id: str,
+) -> OutboxRow:
+    """Write the promotion outbox row **inside the caller's transaction**.
+
+    ``assert_no_secrets`` runs before the row is written (py-common, fail
+    closed). Returns the written row (id == envelope ``eventId``) so the caller
+    can publish it after commit."""
+    spec = promotion_event_spec(
+        request_id=request_id,
+        source_type=source_type,
+        family_key=family_key,
+        source_version_id=source_version_id,
+        target_environment=target_environment,
+        state=state,
+        requester_id=requester_id,
+        approver_id=approver_id,
+        applied_version_id=applied_version_id,
+        rollback_point_version_id=rollback_point_version_id,
+    )
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec, correlation_id=correlation_id
+    )
+
+
+def write_spec_state_change_event(
+    conn: Executor, spec: Doc, *, correlation_id: str
+) -> OutboxRow:
+    """Write a ``ServiceSpecificationStateChangeEvent`` outbox row for a spec
+    version in its current state (the promotion apply/rollback tail)."""
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, spec_event(spec), correlation_id=correlation_id
+    )
+
+
+def write_rule_state_change_event(
+    conn: Executor, rule: Doc, *, correlation_id: str
+) -> OutboxRow:
+    """Write a ``DecompositionRuleStateChangeEvent`` outbox row for a rule
+    version in its current state (the promotion apply/rollback tail)."""
+    return OutboxWriter(table=OUTBOX_TABLE).write(
+        conn, rule_event(rule), correlation_id=correlation_id
+    )
+
+
+def publish_outbox_row(row: OutboxRow) -> None:
+    """Publish a committed outbox row after the transaction; never raises.
+
+    On success the row is marked published with a conditional
+    ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
+    effect-free). On ``HubPublishError`` — or a marking failure — the row stays
+    unpublished and the hub sweeper recovers it; the caller's response is
+    unaffected (the change already committed)."""
     publisher = deps.get_publisher()
     if publisher is None:
         _logger.warning(

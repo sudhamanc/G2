@@ -50,14 +50,18 @@ from galaxy_common.secrets import assert_no_secrets
 
 __all__ = [
     "ACTOR_TYPES",
+    "CATALOG_ACTIONS",
+    "CATALOG_ENVIRONMENTS",
     "ORCHESTRATION_ACTIONS",
     "ORCHESTRATION_ENTITY_TYPES",
+    "PRODUCT_CATALOG_ENTITY_TYPES",
     "PRODUCT_ORDERING_ACTIONS",
     "PRODUCT_ORDERING_ENTITY_TYPES",
     "PROJECT_MANAGEMENT_ACTIONS",
     "PROJECT_MANAGEMENT_ENTITY_TYPES",
     "REDACTED_VALUE",
     "REDACTION_FIELD_PATTERNS",
+    "SERVICE_CATALOG_ENTITY_TYPES",
     "ActorType",
     "AuditEntry",
     "AuditWriter",
@@ -134,6 +138,34 @@ ORCHESTRATION_ACTIONS: frozenset[str] = frozenset(
         "revisionRejected",
     }
 )
+
+# Catalog vocabularies (add-catalog-effective-dates-and-promotion, design ›
+# Data model). The two catalogs share one action vocabulary and one environment
+# vocabulary; their entity_type sets differ (the service catalog also audits
+# decomposition rules). These mirror the per-catalog DDL CHECK enums and the
+# contract enums exactly (contract tests cross-check all three).
+CATALOG_ACTIONS: frozenset[str] = frozenset(
+    {
+        "created",
+        "updated",
+        "lifecycleTransition",
+        "deleted",
+        "expiryRetired",
+        "promotionCreated",
+        "promotionApproved",
+        "promotionRejected",
+        "promotionCancelled",
+        "promotionApplied",
+        "promotionRolledBack",
+    }
+)
+PRODUCT_CATALOG_ENTITY_TYPES: frozenset[str] = frozenset(
+    {"productSpecification", "promotionRequest"}
+)
+SERVICE_CATALOG_ENTITY_TYPES: frozenset[str] = frozenset(
+    {"serviceSpecification", "decompositionRule", "promotionRequest"}
+)
+CATALOG_ENVIRONMENTS: frozenset[str] = frozenset({"dev", "test", "prod"})
 
 # Table names are interpolated into SQL (identifiers cannot be parameterized),
 # so they are validated against this regex and are never user input (E-2).
@@ -252,6 +284,12 @@ class AuditEntry:
     reject-only orders that were never stored). ``old_values``/``new_values``
     carry the changed-field maps; ``context`` carries stable domain reason
     codes — never exception text or payloads.
+
+    ``environment`` is the catalog dimension (add-catalog-effective-dates-
+    and-promotion): the environment of the audited change (``dev``/``test``/
+    ``prod``). It is ``None`` for the order components (whose audit tables
+    carry ``order_id`` instead); a catalog writer constructed with an
+    ``environments`` vocabulary requires it on every entry.
     """
 
     entity_type: str
@@ -261,6 +299,7 @@ class AuditEntry:
     actor_type: ActorType
     correlation_id: str
     order_id: str | None = None
+    environment: str | None = None
     old_values: dict[str, Any] = field(default_factory=dict)
     new_values: dict[str, Any] = field(default_factory=dict)
     context: dict[str, Any] = field(default_factory=dict)
@@ -278,7 +317,45 @@ class AuditWriter:
     The table name and the vocabularies are constructor-validated code
     constants — a misconfiguration cannot point a writer at another table
     or accept an out-of-vocabulary entry (design › Configuration).
+
+    **Column shape (two variants).** The order components (product-ordering,
+    project-management, orchestration) write the ADR-0021 shape with an
+    ``order_id`` join column (the default). The catalogs (add-catalog-
+    effective-dates-and-promotion) write the same record shape **plus an
+    ``environment`` column and no ``order_id``** (catalogs have no orders):
+    constructing the writer with an ``environments`` vocabulary selects that
+    shape, validates ``entry.environment`` against it, and requires it on
+    every entry.
     """
+
+    #: The order-component column shape (ADR-0021, with ``order_id``).
+    _ORDER_COLUMNS: tuple[str, ...] = (
+        "entity_type",
+        "entity_id",
+        "order_id",
+        "action",
+        "actor_id",
+        "actor_type",
+        "correlation_id",
+        "old_values",
+        "new_values",
+        "context",
+    )
+    #: The catalog column shape (ADR-0021 + ``environment``, no ``order_id``).
+    _CATALOG_COLUMNS: tuple[str, ...] = (
+        "entity_type",
+        "entity_id",
+        "environment",
+        "action",
+        "actor_id",
+        "actor_type",
+        "correlation_id",
+        "old_values",
+        "new_values",
+        "context",
+    )
+    #: The jsonb value-map columns (serialized to JSON strings on the way out).
+    _JSONB_COLUMNS: frozenset[str] = frozenset({"old_values", "new_values", "context"})
 
     def __init__(
         self,
@@ -287,6 +364,7 @@ class AuditWriter:
         entity_types: frozenset[str],
         actions: frozenset[str],
         actor_types: frozenset[str] = ACTOR_TYPES,
+        environments: frozenset[str] | None = None,
         classifier: RedactionClassifier | None = None,
     ) -> None:
         if not _TABLE_NAME_RE.fullmatch(table):
@@ -295,23 +373,28 @@ class AuditWriter:
         self._entity_types = entity_types
         self._actions = actions
         self._actor_types = actor_types
+        self._environments = environments
         self._classifier = classifier
-        # Identifiers cannot be parameterized; the table name is validated
-        # above and is never user input (E-2, mirroring OutboxWriter). Every
-        # VALUE is parameterized (§8.4 rule 10).
+        # The column shape is fixed by whether an environments vocabulary was
+        # supplied (catalog shape) or not (order shape). Identifiers cannot be
+        # parameterized; the table name is validated above and the column names
+        # are code constants — never user input (E-2, mirroring OutboxWriter).
+        # Every VALUE is parameterized (§8.4 rule 10).
+        self._columns = (
+            self._CATALOG_COLUMNS if environments is not None else self._ORDER_COLUMNS
+        )
+        placeholders = ", ".join(["%s"] * len(self._columns))
         self._insert_sql = (
-            f"INSERT INTO {table} (entity_type, entity_id, order_id, action, "
-            "actor_id, actor_type, correlation_id, old_values, new_values, "
-            "context) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            f"INSERT INTO {table} ({', '.join(self._columns)}) VALUES ({placeholders})"
         )
 
     def write(self, conn: Executor, entry: AuditEntry) -> None:
         """Redact, guard and insert one audit entry on ``conn``.
 
         Raises :class:`ValueError` for an out-of-vocabulary
-        ``entity_type``/``action``/``actor_type`` (fail closed, before any
-        SQL) and :class:`~galaxy_common.secrets.SecretLeakError` for a
-        secret-shaped value (the caller's transaction aborts with it).
+        ``entity_type``/``action``/``actor_type``/``environment`` (fail closed,
+        before any SQL) and :class:`~galaxy_common.secrets.SecretLeakError` for
+        a secret-shaped value (the caller's transaction aborts with it).
         """
         conn.execute(self._insert_sql, self._guarded_row(entry))
 
@@ -341,18 +424,19 @@ class AuditWriter:
         no unique constraint (D4: a legitimate ``stateChange`` may repeat).
         """
         values = self._guarded_row(entry)
+        cols = ", ".join(self._columns)
+        placeholders = ", ".join(["%s"] * len(self._columns))
         sql = (
-            f"INSERT INTO {self._table} (entity_type, entity_id, order_id, action, "
-            "actor_id, actor_type, correlation_id, old_values, new_values, "
-            f"context) SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s "
+            f"INSERT INTO {self._table} ({cols}) SELECT {placeholders} "
             f"WHERE NOT EXISTS ({fold_sql})"
         )
         conn.execute(sql, (*values, *fold_params))
 
     def _guarded_row(self, entry: AuditEntry) -> tuple[Any, ...]:
         """Validate the vocabularies, redact and secret-guard one entry, and
-        return the INSERT's parameter tuple (shared by :meth:`write` and
-        :meth:`write_if_absent` — one pipeline, one guard ordering)."""
+        return the INSERT's parameter tuple in :attr:`_columns` order (shared
+        by :meth:`write` and :meth:`write_if_absent` — one pipeline, one guard
+        ordering)."""
         if entry.entity_type not in self._entity_types:
             raise ValueError(
                 f"entity_type {entry.entity_type!r} outside the component vocabulary"
@@ -365,15 +449,22 @@ class AuditWriter:
             raise ValueError(
                 f"actor_type {entry.actor_type!r} outside the actor vocabulary"
             )
+        if (
+            self._environments is not None
+            and entry.environment not in self._environments
+        ):
+            # Catalog shape: the environment is required and vocabulary-checked.
+            raise ValueError(
+                f"environment {entry.environment!r} outside the component vocabulary"
+            )
         # Redact FIRST (D3): the real PII value must never reach the guard,
         # the row or the database — both sides, every key at any depth.
         old = redact_values(entry.old_values, self._classifier)
         new = redact_values(entry.new_values, self._classifier)
         context = redact_values(entry.context, self._classifier)
-        row: dict[str, Any] = {
+        values: dict[str, Any] = {
             "entity_type": entry.entity_type,
             "entity_id": entry.entity_id,
-            "order_id": entry.order_id,
             "action": entry.action,
             "actor_id": entry.actor_id,
             "actor_type": entry.actor_type,
@@ -382,20 +473,18 @@ class AuditWriter:
             "new_values": new,
             "context": context,
         }
+        if self._environments is not None:
+            values["environment"] = entry.environment
+        else:
+            values["order_id"] = entry.order_id
         # Fail-closed secret guard (I-4): runs over the FULL built row before
         # any INSERT. A secret-shaped value raises SecretLeakError, which
         # aborts the whole state-change transaction — the audit write can
         # never be silently skipped.
-        assert_no_secrets(row, context="audit entry")
-        return (
-            row["entity_type"],
-            row["entity_id"],
-            row["order_id"],
-            row["action"],
-            row["actor_id"],
-            row["actor_type"],
-            row["correlation_id"],
-            json.dumps(old),
-            json.dumps(new),
-            json.dumps(context),
+        assert_no_secrets(values, context="audit entry")
+        return tuple(
+            json.dumps(values[column])
+            if column in self._JSONB_COLUMNS
+            else values[column]
+            for column in self._columns
         )

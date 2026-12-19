@@ -10,7 +10,11 @@ rows** (the seed is not a state change anyone subscribes to):
 
 Every insert is ``ON CONFLICT DO NOTHING``; the pointer is attached only when the
 pattern row was inserted by this run, so a designer's later detach/edit is never
-undone by a re-run. No rule is seeded (it needs a product-catalog spec id).
+undone by a re-run. Task 4.2 also seeds an expired active spec + an active
+decomposition rule targeting it (the sweep reference-guard fixture) and the
+rule + targets for the rule-promotion path; the rule's ``product_spec_id`` is a
+deterministic placeholder reference (product-catalog ids are not known at seed
+time).
 """
 
 from __future__ import annotations
@@ -104,6 +108,12 @@ def seed_ids() -> dict[str, str]:
         "cfs_char": "characteristic:Managed SD-WAN Site:1:bandwidthMbps",
         "pattern": "pattern:Managed SD-WAN Site:1:1",
         "dry_run": "dry-run:Managed SD-WAN Site:1:1",
+        # Task 4.2 fixtures: an expired active spec + an active rule targeting it
+        # (the sweep reference-guard fixture) and the rule-promotion source.
+        "expired_spec": "service-spec:Expired Demo Site:1",
+        "rule": "decomposition-rule:seed-demo:1",
+        "rule_target_cfs": "rule-target:seed-demo:1:0",
+        "rule_target_expired": "rule-target:seed-demo:1:1",
     }
     return {k: str(uuid.uuid5(SEED_NAMESPACE, v)) for k, v in names.items()}
 
@@ -134,6 +144,33 @@ _ATTACH = (
     "row_version = row_version + 1, updated_at = now() "
     "WHERE id = %s AND fulfillment_pattern_id IS NULL"
 )
+#: Task 4.2 fixtures. An expired active spec (``valid_to`` in the past) that an
+#: active decomposition rule targets — the sweep reference-guard fixture — plus
+#: the rule + targets used to exercise the rule-promotion path. The rule's
+#: ``product_spec_id`` is a deterministic placeholder reference (product-catalog
+#: ids are not known at seed time); rules carry no effective dates.
+_INSERT_SPEC_EXPIRED = (
+    "INSERT INTO service_catalog_spec (id, family_key, family_name, version_number, "
+    "name, description, service_role, lifecycle_status, environment, valid_to) "
+    "VALUES (%s, %s, %s, 1, %s, %s, %s, 'active', 'dev', %s) "
+    "ON CONFLICT DO NOTHING"
+)
+_INSERT_RULE_SEED = (
+    "INSERT INTO service_catalog_rule (id, product_spec_id, version_number, "
+    "lifecycle_status, condition_version, condition, environment) "
+    "VALUES (%s, %s, 1, 'active', '1', %s::jsonb, 'dev') "
+    "ON CONFLICT DO NOTHING"
+)
+_INSERT_RULE_TARGET_SEED = (
+    "INSERT INTO service_catalog_rule_target (id, rule_id, position, spec_id, "
+    "service_role, multiplicity, mappings, product_link_check) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s) "
+    "ON CONFLICT DO NOTHING"
+)
+#: The rule's placeholder product-specification-version reference (deterministic).
+RULE_PRODUCT_SPEC = "product-spec:seed-demo:1"
+#: A fixed past instant so the expired spec is expired at any demo time.
+EXPIRED_VALID_TO = "2020-01-01T00:00:00Z"
 
 
 def _default_canonicalizer() -> Canonicalizer:
@@ -220,3 +257,30 @@ def seed(conn: Executor, *, canonicalize: Canonicalizer | None = None) -> None:
     conn.execute(_INSERT_DRY_RUN, (ids["dry_run"], ids["pattern"], digest))
     if getattr(inserted, "rowcount", 0) == 1:
         conn.execute(_ATTACH, (ids["pattern"], ids["cfs"]))
+    # Task 4.2 fixtures: an expired active spec that an active rule targets (the
+    # sweep reference-guard fixture), plus the rule + targets for the rule-promotion
+    # path. The rule's product_spec_id is a deterministic placeholder reference.
+    conn.execute(
+        _INSERT_SPEC_EXPIRED,
+        (
+            ids["expired_spec"], "expired-demo-site", "Expired Demo Site",
+            "Expired Demo Site", "An expired active spec for the sweep guard", "CFS",
+            EXPIRED_VALID_TO,
+        ),
+    )  # fmt: skip
+    rule_psv = str(uuid.uuid5(SEED_NAMESPACE, RULE_PRODUCT_SPEC))
+    conn.execute(_INSERT_RULE_SEED, (ids["rule"], rule_psv, json.dumps([])))
+    conn.execute(
+        _INSERT_RULE_TARGET_SEED,
+        (
+            ids["rule_target_cfs"], ids["rule"], 0, ids["cfs"],
+            "CFS", "perItem", json.dumps([]), "linked",
+        ),
+    )  # fmt: skip
+    conn.execute(
+        _INSERT_RULE_TARGET_SEED,
+        (
+            ids["rule_target_expired"], ids["rule"], 1, ids["expired_spec"],
+            "CFS", "perItem", json.dumps([]), "linked",
+        ),
+    )  # fmt: skip

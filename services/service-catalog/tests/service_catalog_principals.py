@@ -13,5 +13,9 @@ CATALOG_MANAGER = Caller(kind="user", subject="cm-sub", roles=("catalogManager",
 #: A customer project manager (read-only).
 PM = Caller(kind="user", subject="pm-sub", roles=("customerProjectManager",))
 
+#: An admin user (covered by the delivered blanket ``adminFullAccess`` permit —
+#: the only role that may approve/reject a promotion).
+ADMIN = Caller(kind="user", subject="admin-sub", roles=("admin",))
+
 #: An M2M client (e.g. service-ordering evaluating decomposition).
 M2M = Caller(kind="client", subject="client-service-ordering-m2m", roles=())

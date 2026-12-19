@@ -153,6 +153,9 @@ class Harness:
                 "row_version": 0,
                 "created_at": _now(),
                 "updated_at": _now(),
+                "environment": "dev",
+                "valid_from": None,
+                "valid_to": None,
             },
         )
 
@@ -177,6 +180,7 @@ class Harness:
                 "row_version": 0,
                 "created_at": _now(),
                 "updated_at": _now(),
+                "environment": "dev",
             },
         )
         for position, spec_id in enumerate(target_spec_ids):
@@ -197,11 +201,13 @@ class Harness:
             )
 
     def seed_head(self, psv: str, active_rule_id: str | None) -> None:
+        # The head is keyed (product_spec_id, environment); _row_key joins with ":".
         self.db.seed(
             "service_catalog_rule_head",
-            psv,
+            f"{psv}:dev",
             {
                 "product_spec_id": psv,
+                "environment": "dev",
                 "active_rule_id": active_rule_id,
                 "row_version": 0,
                 "updated_at": _now(),
@@ -263,7 +269,7 @@ class Harness:
         return [row["id"] for row in rows]
 
     def head(self, psv: str) -> dict[str, Any] | None:
-        return self.db.tables["service_catalog_rule_head"].get(psv)
+        return self.db.tables["service_catalog_rule_head"].get(f"{psv}:dev")
 
     def committed_events(self) -> list[dict[str, Any]]:
         """The committed outbox rows, parsed into their envelopes."""

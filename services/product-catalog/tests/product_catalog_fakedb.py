@@ -54,7 +54,7 @@ _COUNT_RE = re.compile(
 )
 _MAX_VERSION_RE = re.compile(
     r"SELECT\s+COALESCE\(MAX\(version_number\),\s*0\)\s+FROM\s+product_specification"
-    r"\s+WHERE\s+family_key\s*=\s*%s\s*$",
+    r"\s+WHERE\s+family_key\s*=\s*%s\s+AND\s+environment\s*=\s*%s\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 _UPDATE_RE = re.compile(
@@ -67,10 +67,11 @@ _DELETE_RE = re.compile(
 )
 #: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``), ``col = ANY(%s)``,
 #: ``col op 'literal'`` (a fixed literal such as the retirement guard's
-#: ``status = 'active'``) or ``col IS [NOT] NULL``. Conditions are joined with
-#: AND by the callers; the fake applies them in order.
+#: ``status = 'active'``), ``col op now()`` (the database clock — the activation
+#: gate's ``valid_from > now()``) or ``col IS [NOT] NULL``. Conditions are joined
+#: with AND by the callers; the fake applies them in order.
 _WHERE_COND_RE = re.compile(
-    r"(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s|'(?P<lit>[^']*)')"
+    r"(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s|(?P<now>now\s*\(\s*\))|'(?P<lit>[^']*)')"
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
@@ -90,17 +91,29 @@ def _compare(row_value: Any, op: str, param: Any) -> bool:
         return str(row_value) == str(param)
     left = _as_datetime(row_value)
     right = _as_datetime(param)
-    if not isinstance(left, datetime) or not isinstance(right, datetime):
-        return False
+    if isinstance(left, datetime) and isinstance(right, datetime):
+        if op == ">=":
+            return left >= right
+        if op == "<=":
+            return left <= right
+        if op == ">":
+            return left > right
+        if op == "<":
+            return left < right
+        return bool(left != right)  # "<>"
+    # Fallback: lexicographic string comparison — the UUID keyset cursor
+    # (``id > %s``) and text ordering. The datetime path above is unchanged for
+    # date columns (both sides datetimes), so existing gates are unaffected.
+    left_s, right_s = str(row_value), str(param)
     if op == ">=":
-        return left >= right
+        return left_s >= right_s
     if op == "<=":
-        return left <= right
+        return left_s <= right_s
     if op == ">":
-        return left > right
+        return left_s > right_s
     if op == "<":
-        return left < right
-    return bool(left != right)  # "<>"
+        return left_s < right_s
+    return bool(left_s != right_s)  # "<>"
 
 
 def _sort_key(value: Any) -> tuple[int, object]:
@@ -135,8 +148,13 @@ def _apply_where(
             literal = match.group("lit")
             rows = [row for row in rows if _compare(row.get(col), op, literal)]
             continue
-        value = params[idx]
-        idx += 1
+        if match.group("now") is not None:
+            # The database clock (the activation gate's valid_from > now()) —
+            # consumes no parameter.
+            value = datetime.now(UTC)
+        else:
+            value = params[idx]
+            idx += 1
         if re.search(r"ANY", rhs, re.IGNORECASE):
             allowed = {str(item) for item in value}
             rows = [row for row in rows if str(row.get(col)) in allowed]
@@ -203,12 +221,14 @@ class FakeDSQL:
         max_version = _MAX_VERSION_RE.match(body)
         if max_version:
             family_key = params[0]
+            environment = params[1]
             rows = self.tables.get("product_specification", [])
             max_v = max(
                 (
                     int(row["version_number"])
                     for row in rows
                     if str(row.get("family_key")) == str(family_key)
+                    and str(row.get("environment") or "dev") == str(environment)
                 ),
                 default=0,
             )
@@ -267,6 +287,19 @@ class FakeDSQL:
                 for existing_row in existing
             ):
                 return _Result([])
+        # The family-guard upsert (write-skew serializer, D9): the only
+        # ``ON CONFLICT ... DO UPDATE`` statement — increment the existing
+        # row's ``row_version`` (the collision the real DSQL raises 40001 on),
+        # or insert when the family has no guard row yet.
+        if table == "product_promotion_family_guard":
+            guard_rows = self.tables.setdefault(table, [])
+            family_key = str(row.get("family_key"))
+            for existing in guard_rows:
+                if str(existing.get("family_key")) == family_key:
+                    existing["row_version"] = int(existing.get("row_version", 0)) + 1
+                    return _Result([])
+            guard_rows.append(row)
+            return _Result([])
         # Enforce the DDL's UNIQUE constraints (SQLSTATE 23505) — the
         # concurrency guard for creation is the constraint itself.
         for columns in _UNIQUE_CONSTRAINTS.get(table, ()):
@@ -378,9 +411,17 @@ class FakeDSQL:
 class _Txn:
     def __init__(self, conn: FakeDSQL) -> None:
         self._conn = conn
+        self._snapshot: dict[str, list[dict[str, Any]]] | None = None
 
     def __enter__(self) -> None:
         self._conn._in_transaction = True
+        # Snapshot the table state so a failed transaction rolls back (the real
+        # DSQL aborts the whole transaction on any error — the atomicity of the
+        # promotion apply and the sweep's conditional retire depend on it).
+        self._snapshot = {
+            table: [dict(row) for row in rows]
+            for table, rows in self._conn.tables.items()
+        }
 
     def __exit__(
         self,
@@ -388,7 +429,12 @@ class _Txn:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        self._conn._in_transaction = False
+        conn = self._conn
+        conn._in_transaction = False
+        if exc_type is not None and self._snapshot is not None:
+            # Rollback: restore the pre-transaction state.
+            conn.tables = self._snapshot
+        self._snapshot = None
 
 
 class FakeDSQLProvider:

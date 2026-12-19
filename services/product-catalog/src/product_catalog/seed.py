@@ -37,12 +37,15 @@ import json
 import logging
 import os
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from galaxy_common.db import Executor
 
 __all__ = [
     "DEMO_PRODUCT_SPEC_ID",
+    "EFFECTIVE_DATES_DEMO_FAMILY",
+    "EFFECTIVE_DATES_DEMO_FAMILY_KEY",
     "LIFECYCLE_DEMO_PRODUCT_SPEC_ID",
     "SEED_NAMESPACE",
     "lambda_handler",
@@ -82,6 +85,14 @@ LIFECYCLE_DEMO_PRODUCT_SPEC_ID = str(
     uuid.uuid5(SEED_NAMESPACE, LIFECYCLE_DEMO_SPEC_NAME)
 )
 
+#: The effective-dates/promotion demo family (add-catalog-effective-dates-and-
+#: promotion › Test design hooks). A ``dev`` family with (a) v1 ``active`` and
+#: ``valid_to`` already past (the expiry-sweep target), (b) v2 ``draft`` with a
+#: future ``valid_from`` (the activation gate), and (c) a ``test`` predecessor
+#: ``active`` version (the apply/rollback pair).
+EFFECTIVE_DATES_DEMO_FAMILY = "Effective Dates Demo"
+EFFECTIVE_DATES_DEMO_FAMILY_KEY = "effective-dates-demo"
+
 
 def seed_ids() -> dict[str, str]:
     """The deterministic ids (UUIDv5 over fixed names)."""
@@ -94,6 +105,10 @@ def seed_ids() -> dict[str, str]:
         "lifecycle_char_bandwidth": (
             "product-characteristic:lifecycle-demo-connectivity:bandwidthMbps"
         ),
+        # The effective-dates/promotion demo fixtures (task 4.1).
+        "edev_v1": "product-spec:effective-dates-demo:dev:1",
+        "edev_v2": "product-spec:effective-dates-demo:dev:2",
+        "etest_v1": "product-spec:effective-dates-demo:test:1",
     }
     return {k: str(uuid.uuid5(SEED_NAMESPACE, v)) for k, v in names.items()}
 
@@ -109,6 +124,14 @@ _INSERT_CHARACTERISTIC = (
     "(id, specification_id, name, value_type, required, min_cardinality, "
     "max_cardinality, value_constraints) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"
+)
+#: The effective-dates/promotion demo fixtures carry environment + effective
+#: dates (add-catalog-effective-dates-and-promotion task 4.1).
+_INSERT_SPEC_WITH_DATES = (
+    "INSERT INTO product_specification "
+    "(id, family_key, family_name, version_number, name, description, "
+    "lifecycle_status, environment, valid_from, valid_to) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"
 )
 
 
@@ -199,6 +222,58 @@ def seed(conn: Executor) -> None:
             1,
             1,
             json.dumps({"minValue": 10, "maxValue": 1000}),
+        ),
+    )
+    # -- the effective-dates/promotion demo fixtures (task 4.1) ---------------
+    # A ``dev`` family with (a) v1 ``active`` and ``valid_to`` already past (the
+    # expiry-sweep target), (b) v2 ``draft`` with a future ``valid_from`` (the
+    # activation gate), and (c) a ``test`` predecessor ``active`` version (the
+    # apply/rollback pair). The dates are computed relative to the seed run so
+    # the sweep target stays past and the gate stays future.
+    now = datetime.now(UTC)
+    conn.execute(
+        _INSERT_SPEC_WITH_DATES,
+        (
+            ids["edev_v1"],
+            EFFECTIVE_DATES_DEMO_FAMILY_KEY,
+            EFFECTIVE_DATES_DEMO_FAMILY,
+            1,
+            "Effective Dates Demo v1 (expired)",
+            "Seeded active with valid_to in the past — the expiry-sweep target.",
+            "active",
+            "dev",
+            now - timedelta(days=30),
+            now - timedelta(days=1),
+        ),
+    )
+    conn.execute(
+        _INSERT_SPEC_WITH_DATES,
+        (
+            ids["edev_v2"],
+            EFFECTIVE_DATES_DEMO_FAMILY_KEY,
+            EFFECTIVE_DATES_DEMO_FAMILY,
+            2,
+            "Effective Dates Demo v2 (not yet effective)",
+            "Seeded draft with valid_from in the future — the activation gate.",
+            "draft",
+            "dev",
+            now + timedelta(days=7),
+            None,
+        ),
+    )
+    conn.execute(
+        _INSERT_SPEC_WITH_DATES,
+        (
+            ids["etest_v1"],
+            EFFECTIVE_DATES_DEMO_FAMILY_KEY,
+            EFFECTIVE_DATES_DEMO_FAMILY,
+            1,
+            "Effective Dates Demo test predecessor",
+            "Seeded active in test — the promotion apply/rollback predecessor.",
+            "active",
+            "test",
+            None,
+            None,
         ),
     )
 

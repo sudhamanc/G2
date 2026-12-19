@@ -31,6 +31,7 @@ the real guard-write order — run against it.
 from __future__ import annotations
 
 import copy
+import uuid
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -64,20 +65,22 @@ class Result:
 _UNIQUE: dict[str, tuple[tuple[str, ...], ...]] = {
     "service_catalog_spec": (("family_key", "version_number"),),
     "service_catalog_pattern": (("spec_id", "version_number"),),
-    "service_catalog_rule": (("product_spec_id", "version_number"),),
-    "service_catalog_rule_head": (("product_spec_id",),),
+    "service_catalog_rule": (("product_spec_id", "version_number", "environment"),),
+    "service_catalog_rule_head": (("product_spec_id", "environment"),),
     "service_catalog_dry_run": (("pattern_id", "content_sha256"),),
 }
 
-#: Primary keys (the write-set key per table).
-_PK: dict[str, str] = {
+#: Primary keys (the write-set key per table). A tuple value means a composite
+#: key; ``_row_key`` joins the parts with ``:``.
+_PK: dict[str, str | tuple[str, ...]] = {
     "service_catalog_spec": "id",
     "service_catalog_characteristic": "id",
     "service_catalog_pattern": "id",
     "service_catalog_dry_run": "id",
     "service_catalog_rule": "id",
     "service_catalog_rule_target": "id",
-    "service_catalog_rule_head": "product_spec_id",
+    "service_catalog_rule_head": ("product_spec_id", "environment"),
+    "service_catalog_audit_record": "id",
     "service_catalog_outbox": "id",
 }
 
@@ -238,6 +241,8 @@ class ConcurrentDB:
             )
         if sql.startswith("INSERT INTO service_catalog_outbox"):
             return _insert_outbox(self, p)
+        if sql.startswith("INSERT INTO service_catalog_audit_record"):
+            return _insert_audit(self, p)
         raise AssertionError(f"ConcurrentDB: unsupported SQL {sql!r}")
 
     # -- shared helpers -----------------------------------------------------------
@@ -288,6 +293,9 @@ _SPEC_COLUMNS = (
     "row_version",
     "created_at",
     "updated_at",
+    "environment",
+    "valid_from",
+    "valid_to",
 )
 _PATTERN_COLUMNS = (
     "id",
@@ -314,6 +322,7 @@ _RULE_COLUMNS = (
     "row_version",
     "created_at",
     "updated_at",
+    "environment",
 )
 
 
@@ -384,10 +393,10 @@ def _commit(self: ConcurrentDB, tx: _Tx) -> None:
     # 2. Unique constraints on the inserts (a concurrent commit of the same
     #    business key conflicts at commit — the loser retries, design CT-4).
     for table, _key, row in tx.inserts:
-        pk = _PK[table]
+        row_key = _row_key(table, row)
         for columns in _UNIQUE.get(table, ()):
             for other in self.tables[table].values():
-                if other.get(pk) == row.get(pk):
+                if _row_key(table, other) == row_key:
                     continue
                 if all(other.get(c) == row.get(c) for c in columns):
                     self.conflicts += 1
@@ -411,7 +420,10 @@ ConcurrentDB._commit = _commit  # type: ignore[attr-defined]
 
 
 def _row_key(table: str, row: dict[str, Any]) -> str:
-    return str(row[_PK[table]])
+    pk = _PK[table]
+    if isinstance(pk, tuple):
+        return ":".join(str(row[c]) for c in pk)
+    return str(row[pk])
 
 
 def _bump(row: dict[str, Any]) -> dict[str, Any]:
@@ -454,7 +466,7 @@ def _select_spec_max_version(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
     versions = [
         int(row["version_number"])
         for row in tx.visible_table("service_catalog_spec").values()
-        if row["family_key"] == p[0]
+        if row["family_key"] == p[0] and (row.get("environment") or "dev") == p[1]
     ]
     return Result([(max(versions, default=0),)])
 
@@ -475,6 +487,9 @@ def _insert_spec(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
         "row_version": 0,
         "created_at": _now(),
         "updated_at": _now(),
+        "environment": p[7],
+        "valid_from": p[8],
+        "valid_to": p[9],
     }
     _insert_check(db, tx, "service_catalog_spec", row)
     tx.buffer("service_catalog_spec", row["id"], "insert", row)
@@ -508,6 +523,44 @@ def _update_spec_lifecycle(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
     out["lifecycle_status"] = new
     tx.buffer("service_catalog_spec", spec_id, "update", out)
     return Result(rowcount=1)
+
+
+def _select_valid_from_future(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    """The activation gate (design D6): returns ``valid_from`` when the database
+    clock says ``now() < valid_from`` (the gate blocks), else no rows."""
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = tx.visible_row("service_catalog_spec", str(p[0]))
+    if row is None:
+        return Result()
+    valid_from = row.get("valid_from")
+    if valid_from is not None and valid_from > _now():
+        return Result([(valid_from,)])
+    return Result()
+
+
+def _update_spec_effective_dates(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    valid_from, valid_to, spec_id = p[0], p[1], str(p[2])
+    row = tx.visible_row("service_catalog_spec", spec_id)
+    if row is None:
+        return Result(rowcount=0)
+    out = _bump(row)
+    out["valid_from"] = valid_from
+    out["valid_to"] = valid_to
+    tx.buffer("service_catalog_spec", spec_id, "update", out)
+    return Result(rowcount=1)
+
+
+def _select_spec_environment(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    """The read-only pre-read of the stored version's environment (Cedar context)."""
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = tx.visible_row("service_catalog_spec", str(p[0]))
+    if row is None:
+        return Result()
+    return Result([(row.get("environment") or "dev",)])
 
 
 def _delete_spec(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
@@ -847,6 +900,7 @@ def _select_rule_max_version(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
         int(row["version_number"])
         for row in tx.visible_table("service_catalog_rule").values()
         if row["product_spec_id"] == str(p[0])
+        and (row.get("environment") or "dev") == str(p[1])
     ]
     return Result([(max(versions, default=0),)])
 
@@ -864,6 +918,7 @@ def _insert_rule(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
         "row_version": 0,
         "created_at": _now(),
         "updated_at": _now(),
+        "environment": str(p[5]),
     }
     _insert_check(db, tx, "service_catalog_rule", row)
     tx.buffer("service_catalog_rule", row["id"], "insert", row)
@@ -966,35 +1021,41 @@ def _delete_targets(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
 
 
 def _upsert_head(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
-    """G1: upsert the rule head (write the key) and RETURN active_rule_id."""
+    """G1: upsert the rule head (write the key) and RETURN active_rule_id.
+
+    The head is keyed ``(product_spec_id, environment)`` (ADR-0026 §6)."""
     tx = _CURRENT_TX[0]
     assert tx is not None
     product_spec_id = str(p[0])
-    row = tx.visible_row("service_catalog_rule_head", product_spec_id)
+    environment = str(p[1])
+    key = f"{product_spec_id}:{environment}"
+    row = tx.visible_row("service_catalog_rule_head", key)
     if row is None:
         row = {
             "product_spec_id": product_spec_id,
+            "environment": environment,
             "active_rule_id": None,
             "row_version": 0,
             "updated_at": _now(),
         }
-        tx.buffer("service_catalog_rule_head", product_spec_id, "insert", row)
+        tx.buffer("service_catalog_rule_head", key, "insert", row)
     else:
-        tx.buffer("service_catalog_rule_head", product_spec_id, "update", _bump(row))
+        tx.buffer("service_catalog_rule_head", key, "update", _bump(row))
     return Result([(row["active_rule_id"],)])
 
 
 def _set_head(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
     tx = _CURRENT_TX[0]
     assert tx is not None
-    active_rule_id, product_spec_id = p[0], str(p[1])
-    row = tx.visible_row("service_catalog_rule_head", product_spec_id)
+    active_rule_id, product_spec_id, environment = p[0], str(p[1]), str(p[2])
+    key = f"{product_spec_id}:{environment}"
+    row = tx.visible_row("service_catalog_rule_head", key)
     if row is None:
         return Result(rowcount=0)
     out = dict(row)
     out["active_rule_id"] = active_rule_id
     out["updated_at"] = _now()
-    tx.buffer("service_catalog_rule_head", product_spec_id, "update", out)
+    tx.buffer("service_catalog_rule_head", key, "update", out)
     return Result(rowcount=1)
 
 
@@ -1006,7 +1067,16 @@ def _active_rule_for(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
         for row in tx.visible_table("service_catalog_rule").values()
         if row["product_spec_id"] == str(p[0]) and row["lifecycle_status"] == "active"
     ]
-    rows.sort(key=lambda row: row["version_number"], reverse=True)
+    # The decomposition-head resolution: the highest-environment active rule
+    # (prod > test > dev), highest version as the tiebreak.
+    rank = {"prod": 3, "test": 2}
+    rows.sort(
+        key=lambda row: (
+            rank.get(row.get("environment") or "dev", 1),
+            row["version_number"],
+        ),
+        reverse=True,
+    )
     if not rows:
         return Result()
     return Result([(rows[0]["id"],)])
@@ -1055,12 +1125,38 @@ def _insert_outbox(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
     return Result(rowcount=1)
 
 
+def _insert_audit(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    """The shared AuditWriter's catalog-shape INSERT (no ``id`` param — the DDL
+    ``DEFAULT gen_random_uuid()`` supplies it). Stored so audit rows are
+    inspectable; the audit table has no business unique key."""
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = {
+        "id": str(uuid.uuid4()),
+        "entity_type": p[0],
+        "entity_id": p[1],
+        "environment": p[2],
+        "action": p[3],
+        "actor_id": p[4],
+        "actor_type": p[5],
+        "correlation_id": p[6],
+        "old_values": p[7],
+        "new_values": p[8],
+        "context": p[9],
+    }
+    tx.buffer("service_catalog_audit_record", row["id"], "insert", row)
+    return Result(rowcount=1)
+
+
 _EXACT: dict[str, Callable[[ConcurrentDB, tuple[Any, ...]], Result]] = {
     repo._SELECT_SPEC: _select_spec,
     repo._SELECT_SPEC_MAX_VERSION: _select_spec_max_version,
     repo._INSERT_SPEC: _insert_spec,
     repo._UPDATE_SPEC_CONTENT: _update_spec_content,
     repo._UPDATE_SPEC_LIFECYCLE: _update_spec_lifecycle,
+    repo._SELECT_VALID_FROM_FUTURE: _select_valid_from_future,
+    repo._UPDATE_SPEC_EFFECTIVE_DATES: _update_spec_effective_dates,
+    repo._SELECT_SPEC_ENVIRONMENT: _select_spec_environment,
     repo._DELETE_SPEC: _delete_spec,
     repo._SELECT_CHARS: _select_chars,
     repo._INSERT_CHAR: _insert_char,

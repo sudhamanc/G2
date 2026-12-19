@@ -104,6 +104,9 @@ class MemStore:
             "row_version": 0,
             "created_at": self._ts(),
             "updated_at": self._ts(),
+            "environment": kw.get("environment", "dev"),
+            "valid_from": kw.get("valid_from"),
+            "valid_to": kw.get("valid_to"),
             "characteristics": copy.deepcopy(list(characteristics)),
         }
         self.writes.append("create_spec")
@@ -176,13 +179,19 @@ class MemStore:
                 }
         return None
 
-    def add_rule(self, status: str, *spec_ids: str, psv: str | None = None) -> str:
+    def add_rule(
+        self,
+        status: str,
+        *spec_ids: str,
+        psv: str | None = None,
+        environment: str = "dev",
+    ) -> str:
         rid = str(uuid.uuid4())
         self.rules.append(
             {
                 "id": rid, "lifecycle_status": status, "product_spec_id": psv or str(uuid.uuid4()),
                 "version_number": 1, "condition_version": "1", "condition": [], "row_version": 0,
-                "created_at": self._ts(), "updated_at": self._ts(),
+                "created_at": self._ts(), "updated_at": self._ts(), "environment": environment,
                 "targets": [
                     {"spec_id": s, "service_role": "CFS", "multiplicity": "perItem", "mappings": [], "product_link_check": "linked"}
                     for s in spec_ids
@@ -207,11 +216,13 @@ class MemStore:
         limit: int,
         product_spec_id: str | None = None,
         lifecycle_status: str | None = None,
+        environment: str | None = None,
     ) -> tuple[int, list[Doc]]:
         rows = [
             r for r in self.rules
             if (product_spec_id is None or r["product_spec_id"] == product_spec_id)
             and (lifecycle_status is None or r["lifecycle_status"] == lifecycle_status)
+            and (environment is None or (r.get("environment") or "dev") == environment)
         ]  # fmt: skip
         return len(rows), [copy.deepcopy(r) for r in rows[offset : offset + limit]]
 
@@ -224,16 +235,18 @@ class MemStore:
         condition_version: str,
         condition: Any,
         targets: Sequence[Doc],
+        environment: str = "dev",
     ) -> Doc:
         versions = [
             r["version_number"]
             for r in self.rules
             if r["product_spec_id"] == product_spec_id
+            and (r.get("environment") or "dev") == environment
         ]
         number = version if version is not None else max(versions, default=0) + 1
         if number in versions:
             raise _conflict("Rule version already exists", "AlreadyProcessed")
-        rid = self.add_rule("draft", psv=product_spec_id)
+        rid = self.add_rule("draft", psv=product_spec_id, environment=environment)
         rule = self._rule(rid)
         rule.update(
             version_number=number,
@@ -275,6 +288,7 @@ class MemStore:
         rule_id: str,
         product_spec_id: str,
         target_spec_ids: Sequence[str],
+        environment: str = "dev",
     ) -> str | None:
         for sid in dict.fromkeys(target_spec_ids):
             if self.specs.get(sid, {}).get("lifecycle_status") != "active":
@@ -287,12 +301,15 @@ class MemStore:
         rule = self._rule(rule_id)
         if rule["lifecycle_status"] != "draft":
             raise _conflict("Only draft rules can be activated")
+        # The head is keyed (product_spec_id, environment): the predecessor is
+        # the active rule in the SAME environment.
         predecessor = next(
             (
                 r
                 for r in self.rules
                 if r["product_spec_id"] == product_spec_id
                 and r["lifecycle_status"] == "active"
+                and (r.get("environment") or "dev") == environment
             ),
             None,
         )
@@ -302,7 +319,9 @@ class MemStore:
         self.writes.append("activate_rule")
         return str(predecessor["id"]) if predecessor else None
 
-    def retire_rule(self, conn: Any, rule_id: str, product_spec_id: str) -> None:
+    def retire_rule(
+        self, conn: Any, rule_id: str, product_spec_id: str, environment: str = "dev"
+    ) -> None:
         rule = self._rule(rule_id)
         if rule["lifecycle_status"] != "active":
             raise _conflict("Only active rules can be retired")
@@ -310,16 +329,25 @@ class MemStore:
         self.writes.append("retire_rule")
 
     def find_active_rule(self, conn: Any, product_spec_id: str) -> Doc | None:
-        found = next(
-            (
-                r
-                for r in self.rules
-                if r["product_spec_id"] == product_spec_id
-                and r["lifecycle_status"] == "active"
+        # The decomposition-head resolution: the highest-environment active rule
+        # (prod > test > dev), highest version as the tiebreak.
+        candidates = [
+            r
+            for r in self.rules
+            if r["product_spec_id"] == product_spec_id
+            and r["lifecycle_status"] == "active"
+        ]
+        if not candidates:
+            return None
+        rank = {"prod": 3, "test": 2}
+        found = max(
+            candidates,
+            key=lambda r: (
+                rank.get(r.get("environment") or "dev", 1),
+                r["version_number"],
             ),
-            None,
         )
-        return copy.deepcopy(found) if found else None
+        return copy.deepcopy(found)
 
     # -- patterns -----------------------------------------------------------
     def load_pattern(self, conn: Any, pattern_id: str) -> Doc | None:

@@ -46,6 +46,8 @@ __all__ = [
     "UnitListener",
     "activate_rule",
     "attach_pattern",
+    "copy_rule",
+    "copy_specification",
     "create_pattern",
     "create_rule",
     "create_spec",
@@ -54,21 +56,33 @@ __all__ = [
     "delete_spec",
     "detach_pattern",
     "find_active_rule",
+    "find_active_rule_in_environment",
+    "find_active_spec_in_environment",
     "has_dry_run",
+    "is_spec_guarded_by_active_rule",
+    "list_audit_records",
     "list_patterns",
     "list_rules",
     "list_specs",
+    "load_audit_record",
     "load_characteristics",
     "load_pattern",
     "load_rule",
     "load_spec",
+    "load_spec_summary",
     "mark_outbox_published",
     "pattern_referrer",
+    "query_expired_batch",
+    "reactivate_rule_version",
+    "reactivate_spec_version",
     "record_dry_run",
     "replace_characteristics",
     "retire_rule",
+    "retire_rule_version",
+    "retire_spec_version",
     "rule_referrer_of_spec",
     "set_pattern_lifecycle",
+    "set_rule_head",
     "set_spec_lifecycle",
     "update_pattern_content",
     "update_rule_content",
@@ -215,22 +229,60 @@ _ORDER_PAGE = " ORDER BY created_at, id LIMIT %s OFFSET %s"
 
 
 # --------------------------------------------------------------------------
+# Audit records (add-catalog-effective-dates-and-promotion task 5.2 — read-only;
+# the write path is the shared AuditWriter in service_catalog.audit, and the
+# router refuses every write method with a 405, so no DML path exists here)
+# --------------------------------------------------------------------------
+
+_AUDIT_COLUMNS = (
+    "id, entity_type, entity_id, action, actor_id, actor_type, environment, "
+    "correlation_id, old_values, new_values, context, recorded_at"
+)
+_AUDIT_COUNT_BASE = "SELECT COUNT(*) FROM service_catalog_audit_record"
+_AUDIT_SELECT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM service_catalog_audit_record"
+_AUDIT_SELECT_BY_ID = (
+    f"SELECT {_AUDIT_COLUMNS} FROM service_catalog_audit_record WHERE id = %s"
+)
+#: Collection filters (fixed condition literals joined with AND; values are
+#: parameters). ``fields=`` is a post-query projection, never in the SQL text.
+_AUDIT_CONDITIONS: dict[str, str] = {
+    "entityId": "entity_id = %s",
+    "entityType": "entity_type = %s",
+    "action": "action = %s",
+    "actorId": "actor_id = %s",
+    "environment": "environment = %s",
+}
+_AUDIT_CONDITION_ORDER: tuple[str, ...] = (
+    "entityId",
+    "entityType",
+    "action",
+    "actorId",
+    "environment",
+)
+_AUDIT_ORDER_BY = " ORDER BY recorded_at DESC"
+_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+
+
+# --------------------------------------------------------------------------
 # Service specifications (+ characteristics)
 # --------------------------------------------------------------------------
 
 _SPEC_COLUMNS = (
     "id, family_key, family_name, version_number, name, description, service_role, "
-    "lifecycle_status, fulfillment_pattern_id, row_version, created_at, updated_at"
+    "lifecycle_status, fulfillment_pattern_id, row_version, created_at, updated_at, "
+    "environment, valid_from, valid_to"
 )
 _SELECT_SPEC = f"SELECT {_SPEC_COLUMNS} FROM service_catalog_spec WHERE id = %s"
+#: Version numbering is per ``(family_key, environment)`` (D2/ADR-0026 §1).
 _SELECT_SPEC_MAX_VERSION = (
     "SELECT COALESCE(MAX(version_number), 0) FROM service_catalog_spec "
-    "WHERE family_key = %s"
+    "WHERE family_key = %s AND environment = %s"
 )
 _INSERT_SPEC = (
     "INSERT INTO service_catalog_spec (id, family_key, family_name, version_number, "
-    "name, description, service_role, lifecycle_status) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, 'draft')"
+    "name, description, service_role, lifecycle_status, environment, valid_from, "
+    "valid_to) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s)"
 )
 _SPEC_COUNT = "SELECT COUNT(*) FROM service_catalog_spec"
 _SPEC_LIST = f"SELECT {_SPEC_COLUMNS} FROM service_catalog_spec"
@@ -239,8 +291,15 @@ _SPEC_CONDITIONS = {
     "service_role": "service_role = %s",
     "family_key": "family_key = %s",
     "name": "name = %s",
+    "environment": "environment = %s",
 }
-_SPEC_CONDITION_ORDER = ("lifecycle_status", "service_role", "family_key", "name")
+_SPEC_CONDITION_ORDER = (
+    "lifecycle_status",
+    "service_role",
+    "family_key",
+    "name",
+    "environment",
+)
 _UPDATE_SPEC_CONTENT = (
     "UPDATE service_catalog_spec SET name = COALESCE(%s, name), "
     "description = COALESCE(%s, description), row_version = row_version + 1, "
@@ -252,6 +311,26 @@ _UPDATE_SPEC_LIFECYCLE = (
     "WHERE id = %s AND lifecycle_status = %s"
 )
 _DELETE_SPEC = "DELETE FROM service_catalog_spec WHERE id = %s"
+
+#: The activation gate (design D6): returns the row only when ``valid_from`` is
+#: in the future per the DATABASE clock (single clock). 0 rows = gate open.
+_SELECT_VALID_FROM_FUTURE = (
+    "SELECT valid_from FROM service_catalog_spec "
+    "WHERE id = %s AND valid_from IS NOT NULL AND valid_from > now()"
+)
+#: The approval-time source re-check (TM-04): returns the row only when the
+#: source's ``valid_to`` has passed per the DATABASE clock. 0 rows = not expired.
+_SELECT_VALID_TO_PASSED = (
+    "SELECT valid_to FROM service_catalog_spec "
+    "WHERE id = %s AND valid_to IS NOT NULL AND valid_to <= now()"
+)
+_UPDATE_SPEC_EFFECTIVE_DATES = (
+    "UPDATE service_catalog_spec SET valid_from = %s, valid_to = %s, "
+    "row_version = row_version + 1, updated_at = now() WHERE id = %s"
+)
+#: The read-only pre-read of the stored version's environment (the Cedar
+#: context source for patch/delete).
+_SELECT_SPEC_ENVIRONMENT = "SELECT environment FROM service_catalog_spec WHERE id = %s"
 
 _CHAR_COLUMNS = "name, value_type, required, min_value, max_value, allowed_values"
 _SELECT_CHARS = (
@@ -280,6 +359,12 @@ def _spec_from_row(row: Row) -> Doc:
         "row_version": int(row[9]),
         "created_at": _iso(row[10]),
         "updated_at": _iso(row[11]),
+        # environment defaults dev (the DDL DEFAULT backfills every row; a
+        # seeded fake row without the column reads as dev). Effective dates stay
+        # raw (datetime | None) so the gate/window checks compare directly.
+        "environment": _opt_str(row[12]) or "dev",
+        "valid_from": row[13],
+        "valid_to": row[14],
     }
 
 
@@ -341,6 +426,7 @@ def list_specs(
     service_role: str | None = None,
     family_key: str | None = None,
     name: str | None = None,
+    environment: str | None = None,
     offset: int,
     limit: int,
 ) -> tuple[int, list[Doc]]:
@@ -353,6 +439,7 @@ def list_specs(
             "service_role": service_role,
             "family_key": family_key,
             "name": name,
+            "environment": environment,
         },
     )
     total_rows = _rows(conn.execute(_SPEC_COUNT + where, params))
@@ -373,11 +460,20 @@ def create_spec(
     description: str | None,
     service_role: str,
     characteristics: Sequence[Doc],
+    environment: str = "dev",
+    valid_from: datetime | None = None,
+    valid_to: datetime | None = None,
 ) -> Doc:
     """Insert a new draft version. ``version`` defaults to ``max+1`` computed in
-    this transaction; a unique violation → 409 ``AlreadyProcessed``."""
+    this transaction for the ``(family_key, environment)`` pair (D2); a unique
+    violation → 409 ``AlreadyProcessed``. ``environment`` defaults ``dev``
+    (direct authoring is dev-only; the Cedar forbid rejects test/prod).
+    ``valid_from``/``valid_to`` are the effective dates (nullable = unbounded;
+    the window is validated at the boundary)."""
     if version is None:
-        max_rows = _rows(conn.execute(_SELECT_SPEC_MAX_VERSION, (family_key,)))
+        max_rows = _rows(
+            conn.execute(_SELECT_SPEC_MAX_VERSION, (family_key, environment))
+        )
         version = (int(max_rows[0][0]) if max_rows else 0) + 1
     spec_id = str(uuid.uuid4())
     try:
@@ -391,11 +487,15 @@ def create_spec(
                 name,
                 description,
                 service_role,
+                environment,
+                valid_from,
+                valid_to,
             ),
         )
     except psycopg.errors.UniqueViolation as exc:
         raise _already_processed(
-            f"Version {version} already exists for family '{family_key}'"
+            f"Version {version} already exists for family '{family_key}' "
+            f"in environment '{environment}'"
         ) from exc
     replace_characteristics(conn, spec_id, characteristics)
     return load_spec(conn, spec_id) or {}
@@ -447,6 +547,52 @@ def delete_spec(conn: Executor, spec_id: str) -> None:
         )
     conn.execute(_DELETE_CHARS, (spec_id,))
     conn.execute(_DELETE_SPEC, (spec_id,))
+
+
+def check_activation_gate(conn: Executor, spec_id: str) -> datetime | None:
+    """The ``test → active`` activation gate (design D6).
+
+    Returns ``valid_from`` when the gate **blocks** — ``now() < valid_from`` per
+    the database clock (single clock) — else ``None``. The comparison runs in
+    SQL (``valid_from > now()``), so the database is the only clock. The caller
+    raises a 409 ``NotYetEffective`` naming the returned date; state is unchanged
+    and no event is written (the caller never reaches the transition step)."""
+    rows = _rows(conn.execute(_SELECT_VALID_FROM_FUTURE, (spec_id,)))
+    return rows[0][0] if rows else None
+
+
+def check_source_expired(conn: Executor, spec_id: str) -> datetime | None:
+    """The approval-time ``valid_to`` re-check (TM-04): returns ``valid_to``
+    when the source's window has closed per the database clock
+    (``now() >= valid_to``), else None. The caller raises a 409
+    ``SourceExpired`` naming the returned date."""
+    rows = _rows(conn.execute(_SELECT_VALID_TO_PASSED, (spec_id,)))
+    return rows[0][0] if rows else None
+
+
+def update_spec_effective_dates(
+    conn: Executor,
+    spec_id: str,
+    valid_from: datetime | None,
+    valid_to: datetime | None,
+) -> None:
+    """Set the effective dates (caller validated the state + the window).
+
+    Editable only while the version is ``draft``/``test`` (the handler rejects a
+    change on ``active``/``retired`` with a 409 before reaching here)."""
+    conn.execute(_UPDATE_SPEC_EFFECTIVE_DATES, (valid_from, valid_to, spec_id))
+
+
+def load_spec_environment(conn: Executor, spec_id: str) -> str:
+    """Read-only pre-read of the stored version's environment (Cedar context).
+
+    An **unknown id returns ``"dev"``** so ``authorize`` passes and the
+    transactional load returns 404 — the delivered validation order is
+    preserved (the pre-read never reveals existence). Side-effect-free."""
+    rows = _rows(conn.execute(_SELECT_SPEC_ENVIRONMENT, (spec_id,)))
+    if not rows or rows[0][0] is None:
+        return "dev"
+    return str(rows[0][0])
 
 
 # --------------------------------------------------------------------------
@@ -772,7 +918,7 @@ def record_dry_run(
 
 _RULE_COLUMNS = (
     "id, product_spec_id, version_number, lifecycle_status, condition_version, "
-    "condition, row_version, created_at, updated_at"
+    "condition, row_version, created_at, updated_at, environment"
 )
 _SELECT_RULE = f"SELECT {_RULE_COLUMNS} FROM service_catalog_rule WHERE id = %s"
 _RULE_COUNT = "SELECT COUNT(*) FROM service_catalog_rule"
@@ -780,16 +926,18 @@ _RULE_LIST = f"SELECT {_RULE_COLUMNS} FROM service_catalog_rule"
 _RULE_CONDITIONS = {
     "product_spec_id": "product_spec_id = %s",
     "lifecycle_status": "lifecycle_status = %s",
+    "environment": "environment = %s",
 }
-_RULE_CONDITION_ORDER = ("product_spec_id", "lifecycle_status")
+_RULE_CONDITION_ORDER = ("product_spec_id", "lifecycle_status", "environment")
+#: Rule version numbering is per ``(product_spec_id, environment)`` (D2).
 _SELECT_RULE_MAX_VERSION = (
     "SELECT COALESCE(MAX(version_number), 0) FROM service_catalog_rule "
-    "WHERE product_spec_id = %s"
+    "WHERE product_spec_id = %s AND environment = %s"
 )
 _INSERT_RULE = (
     "INSERT INTO service_catalog_rule (id, product_spec_id, version_number, "
-    "lifecycle_status, condition_version, condition) "
-    "VALUES (%s, %s, %s, 'draft', %s, %s::jsonb)"
+    "lifecycle_status, condition_version, condition, environment) "
+    "VALUES (%s, %s, %s, 'draft', %s, %s::jsonb, %s)"
 )
 _UPDATE_RULE_CONTENT = (
     "UPDATE service_catalog_rule SET condition = %s::jsonb, "
@@ -820,24 +968,33 @@ _INSERT_TARGET = (
 _DELETE_TARGETS = "DELETE FROM service_catalog_rule_target WHERE rule_id = %s"
 
 # G1 (design): first-ever concurrent inserts conflict on the PK; later ones on the row.
+# The head is keyed ``(product_spec_id, environment)`` (ADR-0026 §6): one guard row
+# per product-spec-version AND environment.
 _UPSERT_HEAD = (
-    "INSERT INTO service_catalog_rule_head (product_spec_id, active_rule_id, row_version) "
-    "VALUES (%s, NULL, 0) ON CONFLICT (product_spec_id) DO UPDATE SET "
+    "INSERT INTO service_catalog_rule_head "
+    "(product_spec_id, environment, active_rule_id, row_version) "
+    "VALUES (%s, %s, NULL, 0) ON CONFLICT (product_spec_id, environment) DO UPDATE SET "
     "row_version = service_catalog_rule_head.row_version + 1, updated_at = now() "
     "RETURNING active_rule_id"
 )
 _SET_HEAD = (
     "UPDATE service_catalog_rule_head SET active_rule_id = %s, updated_at = now() "
-    "WHERE product_spec_id = %s"
+    "WHERE product_spec_id = %s AND environment = %s"
 )
 # G2 (design): every target must still be active and its row is written.
 _GUARD_TARGET_SPECS = (
     "UPDATE service_catalog_spec SET row_version = row_version + 1, updated_at = now() "
     "WHERE id = ANY(%s::uuid[]) AND lifecycle_status = 'active'"
 )
+#: The decomposition-head resolution (design › Handlers): the highest-environment
+#: active rule for a product spec version (prod > test > dev), highest version as
+#: the tiebreak. Preserves the delivered dev-only behaviour bit-for-bit until the
+#: first promotion (a dev-only dataset resolves identically before and after).
 _ACTIVE_RULE_FOR = (
-    "SELECT id FROM service_catalog_rule WHERE product_spec_id = %s "
-    "AND lifecycle_status = 'active' ORDER BY version_number DESC LIMIT 1"
+    "SELECT id FROM service_catalog_rule "
+    "WHERE product_spec_id = %s AND lifecycle_status = 'active' "
+    "ORDER BY CASE environment WHEN 'prod' THEN 3 WHEN 'test' THEN 2 ELSE 1 END DESC, "
+    "version_number DESC LIMIT 1"
 )
 _RULE_REFERRER = (
     "SELECT r.id, r.lifecycle_status, r.product_spec_id, r.version_number "
@@ -858,6 +1015,8 @@ def _rule_from_row(row: Row) -> Doc:
         "row_version": int(row[6]),
         "created_at": _iso(row[7]),
         "updated_at": _iso(row[8]),
+        # environment defaults dev (the DDL DEFAULT backfills every row).
+        "environment": _opt_str(row[9]) or "dev",
     }
 
 
@@ -902,13 +1061,18 @@ def list_rules(
     *,
     product_spec_id: str | None = None,
     lifecycle_status: str | None = None,
+    environment: str | None = None,
     offset: int,
     limit: int,
 ) -> tuple[int, list[Doc]]:
     where, params = _where(
         _RULE_CONDITIONS,
         _RULE_CONDITION_ORDER,
-        {"product_spec_id": product_spec_id, "lifecycle_status": lifecycle_status},
+        {
+            "product_spec_id": product_spec_id,
+            "lifecycle_status": lifecycle_status,
+            "environment": environment,
+        },
     )
     total_rows = _rows(conn.execute(_RULE_COUNT + where, params))
     total = int(total_rows[0][0]) if total_rows else 0
@@ -938,10 +1102,18 @@ def create_rule(
     condition_version: str,
     condition: Any,
     targets: Sequence[Doc],
+    environment: str = "dev",
 ) -> Doc:
-    """Insert a draft rule ``max+1`` for the product spec version (+ targets)."""
+    """Insert a draft rule ``max+1`` for the product spec version (+ targets).
+
+    Version numbering is per ``(product_spec_id, environment)`` (D2).
+    ``environment`` defaults ``dev`` (direct authoring is dev-only; the Cedar
+    forbid rejects test/prod). Rules carry **no effective dates** — they inherit
+    effective behavior through promotion."""
     if version is None:
-        max_rows = _rows(conn.execute(_SELECT_RULE_MAX_VERSION, (product_spec_id,)))
+        max_rows = _rows(
+            conn.execute(_SELECT_RULE_MAX_VERSION, (product_spec_id, environment))
+        )
         version = (int(max_rows[0][0]) if max_rows else 0) + 1
     rule_id = str(uuid.uuid4())
     try:
@@ -953,12 +1125,13 @@ def create_rule(
                 version,
                 condition_version,
                 json.dumps(condition),
+                environment,
             ),
         )
     except psycopg.errors.UniqueViolation as exc:
         raise _already_processed(
             f"Rule version {version} already exists for product specification "
-            f"{product_spec_id}"
+            f"{product_spec_id} in environment '{environment}'"
         ) from exc
     _insert_targets(conn, rule_id, targets)
     return load_rule(conn, rule_id) or {}
@@ -999,16 +1172,20 @@ def delete_rule(conn: Executor, rule_id: str) -> None:
 
 
 def activate_rule(
-    conn: Executor, rule_id: str, product_spec_id: str, target_spec_ids: Sequence[str]
+    conn: Executor,
+    rule_id: str,
+    product_spec_id: str,
+    target_spec_ids: Sequence[str],
+    environment: str = "dev",
 ) -> str | None:
     """G1+G2 activation. Returns the retired predecessor's id (or ``None``).
 
-    Order (design G1): (1) upsert ``rule_head`` (write), (2) guard-write every
-    target spec asserting ``rowcount == len(targets)`` else 400
-    ``ReferenceNotActive``, (3) retire the predecessor, (4) set this rule
+    Order (design G1): (1) upsert ``rule_head[(product_spec_id, environment)]``
+    (write), (2) guard-write every target spec asserting ``rowcount == len(targets)``
+    else 400 ``ReferenceNotActive``, (3) retire the predecessor, (4) set this rule
     ``active``, (5) point the head at it. Events are written by the caller.
     """
-    head = _rows(conn.execute(_UPSERT_HEAD, (product_spec_id,)))
+    head = _rows(conn.execute(_UPSERT_HEAD, (product_spec_id, environment)))
     predecessor = str(head[0][0]) if head and head[0][0] is not None else None
     targets = list(dict.fromkeys(target_spec_ids))
     if targets:
@@ -1029,16 +1206,18 @@ def activate_rule(
         raise _state_conflict("Rule is already active")
     if _rowcount(conn.execute(_SET_RULE_STATE, ("active", rule_id, "draft"))) != 1:
         raise _state_conflict("Only draft rules can be activated")
-    conn.execute(_SET_HEAD, (rule_id, product_spec_id))
+    conn.execute(_SET_HEAD, (rule_id, product_spec_id, environment))
     return predecessor
 
 
-def retire_rule(conn: Executor, rule_id: str, product_spec_id: str) -> None:
+def retire_rule(
+    conn: Executor, rule_id: str, product_spec_id: str, environment: str = "dev"
+) -> None:
     """G1 retirement: write the head first, retire the rule, clear the pointer."""
-    conn.execute(_UPSERT_HEAD, (product_spec_id,))
+    conn.execute(_UPSERT_HEAD, (product_spec_id, environment))
     if _rowcount(conn.execute(_SET_RULE_STATE, ("retired", rule_id, "active"))) != 1:
         raise _state_conflict("Only active rules can be retired")
-    conn.execute(_SET_HEAD, (None, product_spec_id))
+    conn.execute(_SET_HEAD, (None, product_spec_id, environment))
 
 
 def find_active_rule(conn: Executor, product_spec_id: str) -> Doc | None:
@@ -1076,3 +1255,411 @@ _MARK_OUTBOX_PUBLISHED = (
 def mark_outbox_published(conn: Executor, row_id: str) -> None:
     """Conditional ``published_at`` update (publisher/sweeper races are no-ops)."""
     conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
+
+
+# --------------------------------------------------------------------------
+# Audit-record reads (task 5.2 — auth-only; newest first by ``recordedAt``)
+# --------------------------------------------------------------------------
+
+
+def _audit_row_to_record(row: Row) -> Doc:
+    """Map a ``service_catalog_audit_record`` row to its resource attributes
+    (the handler adds ``href``/``@type``)."""
+    return {
+        "id": str(row[0]),
+        "entityType": str(row[1]),
+        "entityId": str(row[2]),
+        "action": str(row[3]),
+        "actorId": str(row[4]),
+        "actorType": str(row[5]),
+        "environment": str(row[6]),
+        "correlationId": str(row[7]),
+        "oldValues": _jsonb(row[8]),
+        "newValues": _jsonb(row[9]),
+        "context": _jsonb(row[10]),
+        "recordedAt": _iso(row[11]),
+    }
+
+
+def list_audit_records(
+    conn: Executor,
+    *,
+    entity_id: str | None,
+    entity_type: str | None,
+    action: str | None,
+    actor_id: str | None,
+    environment: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[int, list[Doc]]:
+    """One page of audit records (newest first by ``recordedAt``) plus the
+    total count. The filters use fixed condition literals (values are
+    parameters); ``fields=`` is **not** applied here — it is a post-query
+    projection in the handler."""
+    values: dict[str, Any] = {}
+    if entity_id:
+        values["entityId"] = entity_id
+    if entity_type:
+        values["entityType"] = entity_type
+    if action:
+        values["action"] = action
+    if actor_id:
+        values["actorId"] = actor_id
+    if environment:
+        values["environment"] = environment
+    conditions = [
+        _AUDIT_CONDITIONS[key] for key in _AUDIT_CONDITION_ORDER if key in values
+    ]
+    params: tuple[Any, ...] = tuple(
+        values[key] for key in _AUDIT_CONDITION_ORDER if key in values
+    )
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+
+    count_rows = _rows(conn.execute(_AUDIT_COUNT_BASE + where, params))
+    total = int(count_rows[0][0]) if count_rows else 0
+    rows = _rows(
+        conn.execute(
+            _AUDIT_SELECT_BASE + where + _AUDIT_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+            params + (limit, offset),
+        )
+    )
+    return total, [_audit_row_to_record(row) for row in rows]
+
+
+def load_audit_record(conn: Executor, record_id: str) -> Doc | None:
+    """Load one audit record, or None."""
+    rows = _rows(conn.execute(_AUDIT_SELECT_BY_ID, (record_id,)))
+    return _audit_row_to_record(rows[0]) if rows else None
+
+
+# --------------------------------------------------------------------------
+# Promotion apply / rollback / expiry-sweep primitives
+# (add-catalog-effective-dates-and-promotion tasks 7.2/7.3/8.2, design ›
+# Workflows A/B/C). Every statement is a fixed literal with ``%s`` placeholders;
+# values are only ever parameters (AGENTS.md §8.4).
+# --------------------------------------------------------------------------
+
+# -- Service specifications --------------------------------------------------
+
+#: The full source row INCLUDING ``family_key`` (the copy needs it; the public
+#: ``_spec_from_row`` keeps it too, but this projection is the copy's contract).
+_SELECT_SPEC_FOR_COPY = (
+    "SELECT id, family_key, family_name, version_number, name, description, "
+    "service_role, lifecycle_status, fulfillment_pattern_id, environment, "
+    "valid_from, valid_to FROM service_catalog_spec WHERE id = %s"
+)
+#: The active predecessor in a target environment (the rollback point), newest
+#: version first; 0 rows = the family's first promotion in that environment.
+_SELECT_ACTIVE_SPEC_IN_ENV = (
+    "SELECT id FROM service_catalog_spec "
+    "WHERE family_key = %s AND environment = %s AND lifecycle_status = 'active' "
+    "ORDER BY version_number DESC LIMIT %s"
+)
+#: The promotion copy lands ``active`` directly and carries the source's
+#: ``fulfillment_pattern_id`` pointer verbatim (pattern content is global;
+#: pattern promotion is deferred — HLD Risks).
+_INSERT_SPEC_COPY = (
+    "INSERT INTO service_catalog_spec (id, family_key, family_name, "
+    "version_number, name, description, service_role, lifecycle_status, "
+    "fulfillment_pattern_id, environment, valid_from, valid_to) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, 'active', %s, %s, %s, %s)"
+)
+#: State-guarded conditional swaps (TM-03): a 0-row match means the guard did
+#: not hold — the caller maps it to a 409 StateConflict with nothing changed.
+_RETIRE_SPEC_CONDITIONAL = (
+    "UPDATE service_catalog_spec SET lifecycle_status = 'retired', "
+    "row_version = row_version + 1, updated_at = now() "
+    "WHERE id = %s AND lifecycle_status = 'active'"
+)
+_REACTIVATE_SPEC_CONDITIONAL = (
+    "UPDATE service_catalog_spec SET lifecycle_status = 'active', "
+    "row_version = row_version + 1, updated_at = now() "
+    "WHERE id = %s AND lifecycle_status = 'retired'"
+)
+#: The characteristics of a spec version in declared order (the copy reads them).
+_SELECT_CHARS_FOR_COPY = (
+    "SELECT name, value_type, required, min_value, max_value, allowed_values "
+    "FROM service_catalog_characteristic WHERE spec_id = %s ORDER BY position"
+)
+
+
+def load_spec_summary(conn: Executor, spec_id: str) -> Doc | None:
+    """Load a spec version's key fields **including ``family_key``** (the
+    promotion source check needs the internal slug). Returns None when the
+    version does not exist. Characteristics are not loaded."""
+    return load_spec(conn, spec_id, with_characteristics=False)
+
+
+def find_active_spec_in_environment(
+    conn: Executor, family_key: str, environment: str
+) -> str | None:
+    """The id of the family's ``active`` version in ``environment`` (the
+    promotion's predecessor / rollback point), newest version first; None when
+    the family has no active version there (its first promotion)."""
+    rows = _rows(conn.execute(_SELECT_ACTIVE_SPEC_IN_ENV, (family_key, environment, 1)))
+    return str(rows[0][0]) if rows else None
+
+
+def retire_spec_version(conn: Executor, spec_id: str) -> int:
+    """State-guarded ``active → retired`` swap; returns the rows changed (0 =
+    the guard did not hold — the caller maps it to a 409, nothing changed)."""
+    return _rowcount(conn.execute(_RETIRE_SPEC_CONDITIONAL, (spec_id,)))
+
+
+def reactivate_spec_version(conn: Executor, spec_id: str) -> int:
+    """State-guarded ``retired → active`` swap (the rollback point's internal
+    re-activation — never a client lifecycle PATCH); returns the rows changed
+    (0 = the guard did not hold — the caller maps it to a 409)."""
+    return _rowcount(conn.execute(_REACTIVATE_SPEC_CONDITIONAL, (spec_id,)))
+
+
+def copy_specification(
+    conn: Executor, source_spec_id: str, target_environment: str
+) -> Doc | None:
+    """Copy a source spec version + its characteristic rows into
+    ``target_environment`` as a new version of the same family, immediately
+    ``active`` (design › Workflows B). Returns the new version's dict (with
+    characteristics), or None when the source does not exist.
+
+    The version number continues the target environment's numbering
+    (``max(version_number)+1`` for ``(family_key, target_environment)`` — D2).
+    The ``fulfillment_pattern_id`` pointer and the effective dates are copied
+    verbatim (the content approved at promotion is exactly the content at
+    creation time). The source is **not** touched.
+    """
+    source_rows = _rows(conn.execute(_SELECT_SPEC_FOR_COPY, (source_spec_id,)))
+    if not source_rows:
+        return None
+    row = source_rows[0]
+    family_key = str(row[1])
+    max_rows = _rows(
+        conn.execute(_SELECT_SPEC_MAX_VERSION, (family_key, target_environment))
+    )
+    version = (int(max_rows[0][0]) if max_rows else 0) + 1
+
+    new_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_SPEC_COPY,
+        (
+            new_id,
+            family_key,
+            str(row[2]),  # family_name
+            version,
+            str(row[4]),  # name
+            row[5],  # description
+            str(row[6]),  # service_role
+            _opt_str(row[8]),  # fulfillment_pattern_id (copied verbatim)
+            target_environment,
+            row[9],  # valid_from (copied verbatim)
+            row[10],  # valid_to (copied verbatim)
+        ),
+    )
+    # Copy the characteristic rows with new ids (payloads verbatim, declared
+    # order preserved — ``position`` is re-derived 0..n from the source order).
+    for position, char_rows in enumerate(
+        _rows(conn.execute(_SELECT_CHARS_FOR_COPY, (source_spec_id,)))
+    ):
+        allowed = char_rows[5]
+        conn.execute(
+            _INSERT_CHAR,
+            (
+                str(uuid.uuid4()),
+                new_id,
+                position,
+                str(char_rows[0]),
+                str(char_rows[1]),
+                bool(char_rows[2]),
+                char_rows[3],
+                char_rows[4],
+                None if allowed is None else json.dumps(allowed),
+            ),
+        )
+    return load_spec(conn, new_id)
+
+
+# -- Decomposition rules -----------------------------------------------------
+
+#: The full source rule row (the copy needs condition + condition_version).
+_SELECT_RULE_FOR_COPY = (
+    "SELECT id, product_spec_id, version_number, lifecycle_status, "
+    "condition_version, condition, environment FROM service_catalog_rule "
+    "WHERE id = %s"
+)
+#: The active predecessor rule in a target environment (the rollback point),
+#: newest version first; 0 rows = the first promotion in that environment.
+_SELECT_ACTIVE_RULE_IN_ENV = (
+    "SELECT id FROM service_catalog_rule "
+    "WHERE product_spec_id = %s AND environment = %s "
+    "AND lifecycle_status = 'active' ORDER BY version_number DESC LIMIT %s"
+)
+_INSERT_RULE_COPY = (
+    "INSERT INTO service_catalog_rule (id, product_spec_id, version_number, "
+    "lifecycle_status, condition_version, condition, environment) "
+    "VALUES (%s, %s, %s, 'active', %s, %s::jsonb, %s)"
+)
+_RETIRE_RULE_CONDITIONAL = (
+    "UPDATE service_catalog_rule SET lifecycle_status = 'retired', "
+    "row_version = row_version + 1, updated_at = now() "
+    "WHERE id = %s AND lifecycle_status = 'active'"
+)
+_REACTIVATE_RULE_CONDITIONAL = (
+    "UPDATE service_catalog_rule SET lifecycle_status = 'active', "
+    "row_version = row_version + 1, updated_at = now() "
+    "WHERE id = %s AND lifecycle_status = 'retired'"
+)
+#: The rule targets of a rule in declared (evaluation) order (the copy reads them).
+_SELECT_TARGETS_FOR_COPY = (
+    "SELECT position, spec_id, service_role, multiplicity, mappings, "
+    "product_link_check FROM service_catalog_rule_target "
+    "WHERE rule_id = %s ORDER BY position"
+)
+#: The head upsert that points the target environment's head at the applied
+#: rule (delivered G1 technique, keyed ``(product_spec_id, environment)``).
+_UPSERT_HEAD_SET = (
+    "INSERT INTO service_catalog_rule_head "
+    "(product_spec_id, environment, active_rule_id, row_version) "
+    "VALUES (%s, %s, %s, 1) ON CONFLICT (product_spec_id, environment) "
+    "DO UPDATE SET active_rule_id = %s, "
+    "row_version = service_catalog_rule_head.row_version + 1, updated_at = now()"
+)
+
+
+def find_active_rule_in_environment(
+    conn: Executor, product_spec_id: str, environment: str
+) -> str | None:
+    """The id of the ``active`` rule for a product spec version in
+    ``environment`` (the promotion's predecessor / rollback point), newest
+    version first; None when there is none."""
+    rows = _rows(
+        conn.execute(_SELECT_ACTIVE_RULE_IN_ENV, (product_spec_id, environment, 1))
+    )
+    return str(rows[0][0]) if rows else None
+
+
+def retire_rule_version(conn: Executor, rule_id: str) -> int:
+    """State-guarded ``active → retired`` swap for a rule; returns the rows
+    changed (0 = the guard did not hold — the caller maps it to a 409)."""
+    return _rowcount(conn.execute(_RETIRE_RULE_CONDITIONAL, (rule_id,)))
+
+
+def reactivate_rule_version(conn: Executor, rule_id: str) -> int:
+    """State-guarded ``retired → active`` swap for a rule (the rollback point's
+    internal re-activation); returns the rows changed (0 = the guard did not
+    hold — the caller maps it to a 409)."""
+    return _rowcount(conn.execute(_REACTIVATE_RULE_CONDITIONAL, (rule_id,)))
+
+
+def copy_rule(
+    conn: Executor, source_rule_id: str, target_environment: str
+) -> Doc | None:
+    """Copy a source rule version + its target rows into ``target_environment``
+    as a new version, immediately ``active`` (design › Workflows B step 5).
+
+    Returns the new rule's dict (with targets), or None when the source does not
+    exist. ``condition``/``condition_version`` and every target field
+    (``position``, ``spec_id``, ``service_role``, ``multiplicity``, ``mappings``,
+    ``product_link_check``) are copied verbatim — target order preserved. The
+    version number continues the target environment's numbering for
+    ``(product_spec_id, target_environment)`` (D2). The head is **not** touched
+    here (the caller upserts it via :func:`set_rule_head`).
+    """
+    source_rows = _rows(conn.execute(_SELECT_RULE_FOR_COPY, (source_rule_id,)))
+    if not source_rows:
+        return None
+    row = source_rows[0]
+    product_spec_id = str(row[1])
+    max_rows = _rows(
+        conn.execute(_SELECT_RULE_MAX_VERSION, (product_spec_id, target_environment))
+    )
+    version = (int(max_rows[0][0]) if max_rows else 0) + 1
+
+    new_id = str(uuid.uuid4())
+    conn.execute(
+        _INSERT_RULE_COPY,
+        (
+            new_id,
+            product_spec_id,
+            version,
+            str(row[4]),  # condition_version
+            json.dumps(row[5]) if not isinstance(row[5], str) else row[5],
+            target_environment,
+        ),
+    )
+    # Copy the target rows with new ids (payloads verbatim, order preserved).
+    for position, target in enumerate(
+        _rows(conn.execute(_SELECT_TARGETS_FOR_COPY, (source_rule_id,)))
+    ):
+        conn.execute(
+            _INSERT_TARGET,
+            (
+                str(uuid.uuid4()),
+                new_id,
+                position,
+                str(target[1]),  # spec_id
+                str(target[2]),  # service_role
+                str(target[3]),  # multiplicity
+                json.dumps(target[4]) if not isinstance(target[4], str) else target[4],
+                str(target[5]),  # product_link_check
+            ),
+        )
+    return load_rule(conn, new_id)
+
+
+def set_rule_head(
+    conn: Executor, product_spec_id: str, environment: str, rule_id: str
+) -> None:
+    """Point the ``(product_spec_id, environment)`` head at ``rule_id`` (the
+    applied rule), upserting the guard row (delivered G1 technique)."""
+    conn.execute(_UPSERT_HEAD_SET, (product_spec_id, environment, rule_id, rule_id))
+
+
+# -- Expiry sweep (task 8.2) -------------------------------------------------
+
+#: One keyset-paginated batch of the expired ``active`` spec versions (design ›
+#: Workflows A step 1). ``cursor`` is the keyset cursor (``id > cursor``; empty
+#: for the first batch); ``limit`` the batch size. Retirement never alters
+#: content — the caller writes no child rows.
+_SELECT_EXPIRED_BATCH = (
+    "SELECT id, name, version_number, family_name, environment, service_role "
+    "FROM service_catalog_spec "
+    "WHERE lifecycle_status = 'active' AND valid_to IS NOT NULL "
+    "AND valid_to <= now() AND id > %s "
+    "ORDER BY id LIMIT %s"
+)
+#: The reference-guard (design › Workflows A step 2): a candidate is skipped if
+#: an **active** decomposition rule version in the **same environment** targets
+#: it (mirrors the delivered retire-while-referenced rule; ADR-0027 §3).
+_SELECT_ACTIVE_RULE_GUARD = (
+    "SELECT 1 FROM service_catalog_rule r "
+    "JOIN service_catalog_rule_target t ON t.rule_id = r.id "
+    "WHERE t.spec_id = %s AND r.lifecycle_status = 'active' "
+    "AND r.environment = %s LIMIT 1"
+)
+
+
+def query_expired_batch(conn: Executor, cursor: str, limit: int) -> list[Doc]:
+    """One keyset-paginated batch of the expired ``active`` spec versions.
+
+    Returns the candidates with the fields the retire-one transaction needs
+    (id, name, version, family_name, environment)."""
+    rows = _rows(conn.execute(_SELECT_EXPIRED_BATCH, (cursor, limit)))
+    return [
+        {
+            "id": str(row[0]),
+            "name": str(row[1]),
+            "version": int(row[2]),
+            "family_name": str(row[3]),
+            "environment": _opt_str(row[4]) or "dev",
+            "service_role": _opt_str(row[5]) or "CFS",
+        }
+        for row in rows
+    ]
+
+
+def is_spec_guarded_by_active_rule(
+    conn: Executor, spec_id: str, environment: str
+) -> bool:
+    """True when an **active** decomposition rule version in ``environment``
+    targets ``spec_id`` (the sweep reference-guard). The comparison runs in SQL
+    (same-environment scoping: a dev rule does not guard a ``test`` spec)."""
+    return bool(_rows(conn.execute(_SELECT_ACTIVE_RULE_GUARD, (spec_id, environment))))

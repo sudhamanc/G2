@@ -212,6 +212,7 @@ def authorize(
     resource_id: str | None = None,
     target_customer: str | None = None,
     extra_context: dict[str, Any] | None = None,
+    require_environment: bool = False,
     policy_store_id: str | None = None,
     vp_client: PolicyClient | None = None,
     provider: ConnectionProvider | None = None,
@@ -223,6 +224,15 @@ def authorize(
     (→ TMF 503) when no decision could be produced (fail closed). A failure of
     the deny/503 audit write propagates as a contained 500 — the request stays
     denied (TM-05).
+
+    ``require_environment`` (add-catalog-effective-dates-and-promotion, TM-01
+    defense-in-depth): when True, the call site **must** attach an
+    ``environment`` key to ``extra_context`` (the authoring actions carry it so
+    the dev-only ``has``-guarded forbid can fire). A call site that omits it is
+    a programming mistake — it fails loudly with 503
+    ``PolicyServiceUnavailable`` **before** the VP call, rather than relying on
+    the policy-level missing-key deny alone. The order components (which have no
+    environment dimension) leave it False.
     """
     # 1. The verified caller (the handler authenticated first).
     caller = current_caller()
@@ -269,6 +279,19 @@ def authorize(
         context["targetCustomer"] = _to_cedar_value(target_customer)
     for key, value in (extra_context or {}).items():
         context[key] = _to_cedar_value(value)
+
+    # TM-01 defense-in-depth (add-catalog-effective-dates-and-promotion): an
+    # authoring evaluation must carry the environment key. A call site that
+    # omits it is a programming mistake — fail loudly with a 503 BEFORE the VP
+    # call, rather than relying on the policy-level missing-key deny alone.
+    if require_environment and "environment" not in context:
+        _logger.warning(
+            "authoring evaluation missing context.environment; failing closed",
+            extra={"action": action, "target": resource},
+        )
+        raise TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE, reason="PolicyServiceUnavailable"
+        )
 
     action_ref = {"actionType": _ACTION_ENTITY_TYPE, "actionId": action}
     resource_ref = {
