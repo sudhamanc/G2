@@ -16,8 +16,10 @@
   "stage": "build",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2241"
+  "id": "m-2241",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-19T22:52:32.523Z"
 }

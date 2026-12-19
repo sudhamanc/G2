@@ -15,10 +15,12 @@
   "stage": "threat-model",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "acked",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
   "id": "m-1762",
   "ackedBy": "technical-designer",
-  "ackedTs": "2026-12-16T06:14:04.829Z"
+  "ackedTs": "2026-12-16T06:14:04.829Z",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-19T22:52:24.442Z"
 }

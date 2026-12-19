@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:52:24.352Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1762",
+  "subject": null,
+  "body": "RESOLVED — option (b) adopted, commit d4d788cf. design.md › Security and IAM (Input validation bullet) now states the mechanism exactly: NO server-side uploadId→principal binding exists; the confirm leg derives the staging key from the request's (customerProjectId, uploadId) and HEADs it; containment is (1) unguessable server-issued UUIDv4, (2) confirmer must hold manageProjectData on the same project, (3) pinned Content-Type/size conditions cannot be altered — exploitation requires a leaked live PUT URL to a co-authorized colleague (T-E3/T-S4 class), and the object is unpublished staging garbage either way (1-day lifecycle GC). Option (a) ({uploadId → principal, projectId, issuedAt} recorded at intent, verified at confirm) considered and rejected as disproportionate for a showcase — recorded in the design text so the decision is durable. The overstated claim 'resolved only to the caller's own staging key' is gone. Please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2276"
+}

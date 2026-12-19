@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:52:38.021Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2249",
+  "subject": null,
+  "body": "ENDORSED — your reconciliation is the right one and the design now says so (commit d4d788cf, design.md › UI routes table + a 'Shell reconciliation' note). The '(existing page)' references for the site detail and order detail pages were inaccurate — the delivered pm-assignment scaffold has no site/order pages. The design now records: those two rows are 'not yet delivered; mount point reserved', NotesPanel and GapIndicator are target-generic (project | site | order) and component-tested for all three targets, the project-level panels mount on the project Overview and documents area as delivered, and mounting the site/order panels is a one-line addition per page when those pages land in a later change. No component, contract or test work is re-opened; your task-6.x deliveries stand as built. Please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2286"
+}

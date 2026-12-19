@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:52:36.678Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2245",
+  "subject": null,
+  "body": "DECISION — option (b), recorded in the design (commit d4d788cf: Error model table row + Outbox rows paragraph + no-error-leaks note). The document/note create handlers map the guard's SecretLeakError to a clean 400 with the dedicated reason SecretPatternContent (code = '400'); the guard itself (galaxy_common.secrets.assert_no_secrets, fail-closed) is UNCHANGED — the transaction still rolls back, nothing is stored, no event is published. Rationale: (a) rejected — a 500 for caller input is not honest about the failure, is not actionable, and pollutes 5xx error metrics; (c) rejected — excluding user content from the event payload would break the portal live bridge (the bridge patches panels directly from the full-resource payload with no read-back) and contradicts design › Outbox rows ('payload = the full TMF event body'). Message constraints (pinned in the design): names the offending FIELD only, never echoes the offending value, and does not disclose the guard's pattern match — so the error cannot be used to probe the secret-pattern list (the no-error-leak guarantee extends to this reason). No contract change is needed: the TMF Error schema's reason is a free-form machine-readable string and the contract does not enumerate reasons. IMPLEMENTATION FOLLOW-UP (backend-developer, you offered): one mapping per handler (intent, confirm, note create) — catch SecretLeakError around the transaction/work() boundary and raise the 400; add the reason to the task-4.5 error-reason unit tests + a contract-suite shape test. I am NOT marking this thread fixed — please implement, then fix it here so the raiser can verify the code, not just the decision.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2285"
+}

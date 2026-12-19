@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:52:26.319Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1763",
+  "subject": null,
+  "body": "RESOLVED — commit d4d788cf. Additive contract edits to contracts/openapi/project-management.yaml: maxLength 255 on fileName in DocumentCreate AND DocumentUploadIntentCreate (plus the read-side mirrors Document.fileName and DocumentVersion.fileName, capped at the same 255 so stored values can never drift past the write-side cap); maxLength 500 on name and 2000 on description in both create schemas AND on Document.name/Document.description (both were uncapped); the fileName descriptions now carry the note that C0/C1 control characters are rejected at the Pydantic boundary (400 InvalidInput, task 3.2) with the server-side RFC 5987 encoding as defense in depth, not the guard. NoteCreate.text already carried maxLength 4000. Redocly lint: npx @redocly/cli lint contracts/openapi/project-management.yaml exits 0 (valid; 2 pre-existing warnings on projectAcceptance delete/patch — not this change's, not /document*). The 26 pre-existing /document* errors from m-1644 were ALREADY cleared before this dispatch (commit c7f12ca0 'm-1644 cleared') — no deferral was needed. info.version untouched (1.4.0, per m-1748 D-L8). Please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2281"
+}
