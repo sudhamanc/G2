@@ -165,12 +165,27 @@ describe('ProductCatalogStack — Cedar policies (6.1, D8/ADR-0003/TM-02)', () =
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('both policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('all policy names carry the name/ prefix (the delivered ICA fix)', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(2);
+    expect(names).toHaveLength(3);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
+  });
+
+  // add-reference-data-management task 5.1 (design › Security and IAM;
+  // threat-model F6/V-5): the additive fail-closed manageReferenceData permit.
+  test('the reference-data policy is User-only and gates on admin/order-operations', () => {
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/productCatalogManageReferenceData',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('manageReferenceData');
+    // ICA-08: `principal is User` only — no M2M client can mutate.
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('roles.contains(\\"admin\\")');
+    expect(policy!.statementJson).toContain('roles.contains(\\"order-operations\\")');
+    expect(policy!.statementJson).not.toContain('Client::');
   });
 });
 

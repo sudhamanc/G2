@@ -302,10 +302,25 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('exactly two policies, both with the name/ prefix', () => {
+  test('exactly three policies, all with the name/ prefix', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(2);
+    expect(names).toHaveLength(3);
     for (const n of names) expect(n).toMatch(/^name\//);
+  });
+
+  // add-reference-data-management task 5.1 (design › Security and IAM;
+  // threat-model F6/V-5): the additive fail-closed manageReferenceData permit.
+  test('the reference-data policy is User-only and gates on admin/order-operations', () => {
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/serviceCatalogManageReferenceData',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('manageReferenceData');
+    // ICA-08: `principal is User` only — no M2M client can mutate.
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('roles.contains(\\"admin\\")');
+    expect(policy!.statementJson).toContain('roles.contains(\\"order-operations\\")');
+    expect(policy!.statementJson).not.toContain('Client::');
   });
 
   test('serviceDesigner Cognito group is declared', () => {

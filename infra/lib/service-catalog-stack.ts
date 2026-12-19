@@ -125,6 +125,25 @@ export class ServiceCatalogStack extends cdk.Stack {
       definition: { static: { statement: publishBindingStatement } },
     });
 
+    // name/serviceCatalogManageReferenceData — additive fail-closed Cedar
+    // action for the reference-data registry (add-reference-data-management,
+    // design › Security and IAM; threat-model F6/V-5). `principal is User`
+    // only (delivered ICA-08 pattern): a Client principal has no `roles`, so
+    // the type guard short-circuits and fails closed — no M2M system client
+    // can ever mutate the registry. `admin` is also covered by the delivered
+    // `adminFullAccess` blanket; naming it documents the intent (the
+    // inventory-sync `manageInventoryAssignment` precedent).
+    const manageReferenceDataStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageReferenceData", resource) ' +
+      'when { principal is User && (principal.roles.contains("admin") ' +
+      '|| principal.roles.contains("order-operations")) };';
+
+    new verifiedpermissions.CfnPolicy(this, 'ServiceCatalogManageReferenceData', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/serviceCatalogManageReferenceData',
+      definition: { static: { statement: manageReferenceDataStatement } },
+    });
+
     // ------------------------------------------------- DSQL migrations (CR)
     // Applies the bundled service-catalog migrations (spec, characteristic,
     // pattern, dry-run, rule, rule-target, rule-head + async indexes and the
