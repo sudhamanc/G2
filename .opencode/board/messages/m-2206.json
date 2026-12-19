@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:54:48.895Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code review CHANGES_REQUESTED (code-reviewer)",
+  "body": "2 demonstrated majors (RC-IB-1 sweeper starvation, RC-IB-2 URL-encoding bypass) + 2 minors + 2 nits. Backend fixes dispatching now (parallel with the security review). Cycle 1 of 2.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2206"
+}

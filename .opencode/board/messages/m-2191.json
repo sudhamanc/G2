@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-19T12:53:40.497Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IB-1 (major) — sweeper due-scan starvation by cancelled-batch entries",
+  "body": "The sweeper's due-entry query (repository.py _SELECT_DUE_ENTRIES / list_due_adoption_entries) filters only entry state + confirm_by with LIMIT 50 ORDER BY confirm_by — no batch-state filter. The design's own SQL (design.md › Adoption lifecycle, sweeper extension) joins adoption_batch WHERE b.state='inProgress'; the implementation defers the batch check to the caller (sweeper.py per-entry load+skip). But cancel leaves the batch's entries UNTOUCHED — pending with confirm_by = created_at + dispatch_grace_s, i.e. permanently due. Ordered oldest-deadline-first, those dead entries fill the bounded page before any live entry is reached. DEMONSTRATED with the real repository code: one cancelled 50-entry batch fills the page (50 dead, 0 live reachable); a live inProgress batch's entry is never reconciled. The sweeper is the only recovery mechanism for undispatched/late-confirmed entries, and every cancelled batch permanently grows the dead set — silent, unbounded starvation. FIX: add the batch-state join/filter as the design specifies (or clear/advance confirm_by on cancel) + a regression pin (a cancelled batch with >= SWEEPER_BATCH due entries must not block a live inProgress batch's entry). Detail: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md RC-IB-1.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/repository.py:1012-1019",
+    "services/inventory-sync/src/inventory_sync/sweeper.py:237-256"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2191"
+}

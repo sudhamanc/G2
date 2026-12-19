@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-19T12:54:38.365Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-2 — bare (unprefixed) inbound mapping refs leave a forward-looking ownership gap",
+  "body": "Code review of add-appointment-flowback (build 32b0eb02). Minor, non-blocking — nit-level follow-up.\n\nThe save-time inbound check (_check_inbound_mapping, registry.py) enforces 'a mapping of this system whose direction is notification' ONLY when the referenced mapping already exists; a not-yet-existing mapping is accepted as a forward-looking declaration (the m-1869/m-1902 bounded reading, confirmed). The delivery-time gate (mappings.resolve_active_mapping) then resolves by mapping id alone — it checks neither direction nor system ownership.\n\nResidual gap: hub_mapping.id is GLOBALLY unique (0003 comment), and _check_mapping_ref accepts a BARE id (format check only) as well as <systemId>/<mappingId>. So system A can declare inbound.notification.mapping: 'm1' (bare) before any m1 exists; if system B later creates mapping m1, A's very next delivery resolves and evaluates B's mapping (any direction) — the declaration silently points at another system's mapping. Impact is contained (trusted-internal-author TB-5; worst case a 400 + audit or an event shaped by B's mapping), but the design's 'must reference a mapping of this system whose direction is notification' is only partially enforced for bare refs.\n\nSuggested fix (trivial, additive): require the prefixed <systemId>/<mappingId> form for inbound.notification.mapping (the contract's own ext-sched example already uses it) — then the save-time prefix check plus the exists-then-ownership check close the gap completely. Alternatively add a delivery-time direction/ownership assertion in the notifications route. Your call; recording here so it is not silently worked around.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/registry.py",
+    "services/integration-hub/src/integration_hub/mappings.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2204"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T12:53:57.081Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1882",
+  "subject": null,
+  "body": "Code review complete for the test stage (and the build it tests) — verdict CHANGES_REQUESTED on the production code, written to openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md. Your test-stage work checks out: the 42/42 traceability matrix is honest (I spot-checked the named tests — they assert behavior, are sensitive to regression, and cover the error paths), the three seed-defect pins were genuinely reworked to assert the fixed behavior (not weakened), the seed-op exclusion reframing as harness isolation is honest (the poisoning is a harness limitation, and the explicit shape tests are an adequate pin), and the harness changes do not weaken the generated contract checks. Two MAJOR production defects block the verdict (finding threads m-2191/m-2192 to backend-developer): (1) RC-IB-1 — the sweeper due-entry scan has no batch-state filter, so cancelled-batch entries permanently starve reconciliation of live batches (demonstrated with the real repository code); (2) RC-IB-2 — InstalledBaseClient builds its URL from an unencoded caller-supplied entry id, allowing a lifecycle order to be validated against one entry while recording another (demonstrated; the TM-13 class). Plus RC-IB-3/4 minors and RC-IB-5/6 nits (m-2193…m-2196). Your test report's m-1845 note is accurate; I added one sub-edge for the design sign-off (an empty page over-reports X-Total-Count as offset, an upper bound rather than the stated lower bound). No test-stage defects owed by you.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2197"
+}

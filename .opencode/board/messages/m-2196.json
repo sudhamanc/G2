@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-19T12:53:53.294Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IB-6 (nit) — _parse_read_at docstring contradicts its behavior",
+  "body": "_parse_read_at's docstring says a malformed readAt 'fail[s] the acceptance cleanly', but the code silently substitutes datetime.now(UTC). Practical risk is negligible (readAt is inventory-sync's own ISO stamp), but the docstring is wrong and the silent substitution is undocumented behavior. FIX: align the docstring with the code (or fail cleanly as the docstring claims). Detail: factory/review-code.md RC-IB-6.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/accept.py:635-644"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2196"
+}

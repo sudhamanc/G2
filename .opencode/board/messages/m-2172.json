@@ -15,10 +15,12 @@
   "stage": "build",
   "severity": "minor",
   "owner": "tech-writer",
-  "status": "acked",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
   "id": "m-2172",
   "ackedBy": "tech-writer",
-  "ackedTs": "2026-12-19T12:50:58.942Z"
+  "ackedTs": "2026-12-19T12:50:58.942Z",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-19T12:54:04.905Z"
 }

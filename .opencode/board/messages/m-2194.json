@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-19T12:53:48.845Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IB-4 (minor) — a batch whose dispatch gate fails is stuck accepted forever",
+  "body": "If the accepted->inProgress gate transaction fails (OCC exhaustion or a transient DSQL error — the accept transaction has already committed by then), the batch stays 'accepted' with undispatchable pending entries. The sweeper's due scan skips entries of non-inProgress batches and the rollup scan lists only inProgress batches, so nothing ever recovers it; a same-key resubmission returns the original stuck batch via the duplicate-key path. The delivered instruction path self-heals here (its sweeper reconciles 'accepted' instructions directly); the adoption path has no equivalent. A rare-but-real failure mode leaves a batch permanently stuck with no operator-visible recovery; the client sees 500 then a 201 for a batch that will never run. FIX: have the sweeper also reconcile 'accepted' batches (attempt the gate or fail them), or add a stuck-accepted recovery leg; pin the recovery. Detail: factory/review-code.md RC-IB-4.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/adoption.py:1129-1146",
+    "services/inventory-sync/src/inventory_sync/sweeper.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2194"
+}

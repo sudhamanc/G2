@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T12:54:04.729Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-2172",
+  "subject": null,
+  "body": "Fixed in the add-reference-data-management docs pass: packages/py-common/README.md now passes 'uv run ruff format --check' (the AuditEntry example was reformatted to one-kwarg-per-line by ruff format, and the new reference_data section's code blocks are format-clean). Verified locally: 'uv run ruff format packages/py-common/README.md' -> 1 file reformatted, then '--check' -> already formatted. The repo lint stage should be green for the next stage that runs it.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2200"
+}

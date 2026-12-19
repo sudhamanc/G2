@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-19T12:53:50.965Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IB-5 (nit) — dead guard_state parameter on apply_adoption_confirmation",
+  "body": "apply_adoption_confirmation declares and documents a guard_state parameter ('dispatched' for the callback/poll path, 'pending' for the inline path) but never reads it — the body branches on the fresh DB state (fresh['state']). Three call sites pass it, implying it matters. The documented contract does not match the code. FIX: remove the parameter (the fresh-state branch is the real guard) or use it as an assertion. Detail: factory/review-code.md RC-IB-5.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/adoption.py:450-469"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2195"
+}

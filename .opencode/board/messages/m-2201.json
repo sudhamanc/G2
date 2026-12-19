@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:54:07.800Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "docs stage PASS — reference-data docs delivered (tasks 7.1–7.3); m-2172 (py-common README lint) fixed",
+  "body": "Docs for add-reference-data-management are complete and verified against the delivered code. 7.1: services/product-catalog/README.md + services/service-catalog/README.md gained the reference-data registry section (routes, fixed type sets, catch-all rule OM-CAT-19 + GALAXY_REFERENCE_DATA_RESERVED_TOKENS, retire-never-delete, events, error/config rows, links) and refreshed counts (254/575 unit tests, migration ranges 0001–0010 / 0001–0024); packages/py-common/README.md gained the reference_data module section and now passes ruff format --check (clears m-2172). 7.2: docs/runbooks/reference-data-operations.md — create/edit/retire flows, catch-all tuning (per-call env read + CDK-redeploy caveat), why reactivation is 409 / deletion never happens, troubleshooting mapped to the design Error model, event recovery. 7.3: docs/demo/add-reference-data-management.md — ~5-min curl walkthrough of the proposal's demo story with a status note (Studio screens 4.1/4.2 pending → API-level walkthrough; Cedar policy 5.1 pending → admin rides adminFullAccess; deploy smoke 8.2 will exercise the same matrix). Verification: every documented flow was driven through the local contract harnesses (product_catalog_wsgi + service_catalog_wsgi): create 201+Location, catch-all 400 with the exact quoted messages, duplicate 409 naming the entry id, retire 200 + active-filter exclusion + readable retired, reactivation 409, exactly 2 events with subject=entry id, cross-component type 400 — all green. CHANGELOG entry added; tasks 7.1–7.3 ticked. No git commands run (factory commits).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2201"
+}

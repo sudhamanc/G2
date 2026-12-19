@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-19T12:53:43.150Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-IB-2 (major) — installed-base read URL built from an unencoded caller-supplied entry id",
+  "body": "InstalledBaseClient.read_by_id builds url = f'{base}{path}/installedBase/{type}Inventory/{entry_id}' interpolating entry_id (caller-supplied via the TMF622 item's installedBaseReference.id; contract + Pydantic bound it only by minLength:1, no pattern) WITHOUT percent-encoding. DEMONSTRATED: entry_id='svc-1?x=2' produces .../installedBase/serviceInventory/svc-1?x=2 — inventory-sync's item handler reads the path segment 'svc-1', so the platform validates entry svc-1 while the order RECORDS 'svc-1?x=2': a reference to an entry that does not exist is accepted (the spec requires the referenced entry to exist and be active) and the recorded reference is unusable downstream (change 12 acts on it). entry_id='../adoptionBatch' traverses to other inventory-sync routes — currently blocked only by the Cedar gate (403->503), not by the client. This is the same defect class the threat model pinned for the hub (TM-13, quote(value, safe='')); the hub fixed this class for its own substitution, but this new edge (product-ordering -> inventory-sync, a direct M2M call that builds its own URL) reintroduced it. FIX: quote(entry_id, safe='') before interpolation + a regression pin asserting the request URL's path segment is exactly the encoded id for crafted values (svc-1?x=2, ../adoptionBatch, a#b). Detail: factory/review-code.md RC-IB-2.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/installed_base.py:260-263"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2192"
+}
