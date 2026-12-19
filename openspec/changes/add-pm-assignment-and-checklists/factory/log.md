@@ -35,3 +35,13 @@ Plan PASS: tasks.md — 51 owner-tagged verifiable tasks in 14 dependency-ordere
 - Artifacts: openspec/changes/add-pm-assignment-and-checklists/tasks.md
 - Issues: none
 - Decision: Gate PASS. Build dispatch queued.
+## 8. build · backend-developer · PASS · 2026-12-19T17:24:48Z
+pm-assignment backend build PASS — 22/23 backend tasks (7.2 hub/bridge routing deferred to devops 11.4 — the bridge event-type filter is infra, handoff forbids infra). 1163 tests green per-package (py-common 426, identity-access 134, project-management 603); ruff + mypy --strict clean. Full PM-assignment surface: 22 PM migrations + 2 identity, py-common supervision/directory/audit-lift, domain (OCC claims, TM-2 guard, fail-safe rules, checklists/gates/acceptance, workspace), identity programAssignment, handlers + router, 3 event types, both creation paths, 12-tool MCP manifest + validation + 5 eval cases.
+- Artifacts: services/project-management/src/project_management/domain/assignment.py,services/identity-access/src/identity_access/program_assignments.py
+- Issues: build-1 (major, devops): task 7.2 bridge routing → devops 11.4. build-2 (minor, technical-designer): Cedar alignment gaps for devops 11.2 (rule-read collection permit, template-CRUD action, listMyFollowUps permit) — proceed-on-documented-choice.
+- Decision: Backend dispatch PASS. Committing. Next: pm-assignment frontend group (api-clients/ui-kit/project-portal — safe now, no conflict with running agents). project-documents + outbox stay held until pm-assignment's build fully completes (api-clients + project-management contention).
+## 9. build · frontend-developer · PASS · 2026-12-19T17:33:28Z
+pm-assignment frontend build PASS — all 8 frontend tasks. api-clients regenerated (byte-identical to committed state; #16 /document* paths did not block codegen; exports-map .ts fix). Scaffolded apps/project-portal (Vite7+React19+TS strict, TanStack Router/Query, Cognito PKCE in-memory tokens, role-gated guards) + packages/ui-kit (DataTable/StatusBadge/ConfirmAction/EmptyState/ErrorState/AgentChatPanel stub, 18 tests incl axe WCAG 2.2 AA). PM workspace: /queue, /follow-ups, /oversight, /overdue, project detail (handoff/closure/gate panels), read-only mode, AppSync JWT-authorizer wiring (no API key in bundle). 36 portal tests green; vite build + preview verified.
+- Artifacts: apps/project-portal,packages/ui-kit
+- Issues: none
+- Decision: Frontend dispatch PASS. Committing. pm-assignment build now backend+frontend done; devops infra group (Cedar 11.2, bridge 11.4) + test + docs remain. project-documents/outbox still held on api-clients+project-management contention until pm-assignment build completes.
