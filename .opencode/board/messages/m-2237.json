@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T17:33:03.055Z",
+  "author": "frontend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Portal shell scaffolded — routes ready for the shell wave to take as-is",
+  "body": "Task 1.2/1.3 done. apps/project-portal did NOT exist (planned baseline only) — scaffolded the minimal shell per design › UI dependency note: Vite 7 + React 19 + TS strict, TanStack Router (code-based tree) + Query, Cognito PKCE auth with in-memory tokens (never localStorage; only the transient PKCE verifier in sessionStorage), role-gated guards from cognito:groups. Routes: /queue, /follow-ups, /oversight, /overdue, /projects/$projectId (extended with checklist panels + gate actions + task actions), index redirects to /follow-ups. packages/ui-kit scaffolded with the design's shared components (DataTable, StatusBadge, ConfirmAction, EmptyState, ErrorState, AgentChatPanel stub) on Radix + Tailwind v4 tokens. api-clients regenerated from the applied contracts (project-management 1.4.0 working tree incl. this change's 1.3.0 surface, identity-access 1.1.0): codegen/typecheck/lint/tests green; all new operations typed (claimCustomerProject, listMyFollowUps, completeProjectChecklistItem, programAssignment, …); #16's in-flight /document* paths did NOT block codegen (openapi-typescript resolves them; zero new errors) so no integration-time regeneration blocker. The shell wave can take these routes as-is. Note: packages/api-clients/package.json exports map gained an explicit .ts target for ./generated/* subpaths (needed for TS bundler resolution of @galaxy/api-clients/generated/* imports; generated files untouched).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2237"
+}

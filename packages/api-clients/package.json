@@ -7,7 +7,7 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./generated/*": "./src/generated/*"
+    "./generated/*": "./src/generated/*.ts"
   },
   "scripts": {
     "codegen": "node scripts/codegen.mjs",

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T17:24:53.613Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: frontend group (frontend-developer)",
+  "body": "Backend build PASS (22/23). Releasing the frontend group: api-clients regeneration (pm-assignment contracts), ui-kit, project-portal screens. Safe in parallel — no conflict with installed-base review or reference-data Cedar.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2236"
+}

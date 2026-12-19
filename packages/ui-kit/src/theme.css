@@ -1,0 +1,88 @@
+/*
+ * Galaxy design tokens (Tailwind v4 CSS-first). Consuming apps pull this in
+ * with `@import "@galaxy/ui-kit/theme.css";` and compile with @tailwindcss/vite.
+ * Status colors follow the galaxy-ui skill: completed green, in-progress blue,
+ * waiting/pending slate, jeopardy amber, fallout/failed red, cancelled gray.
+ * Status is never conveyed by color alone — components pair color with an icon
+ * and a label.
+ */
+@import 'tailwindcss';
+
+:root {
+  --background: oklch(0.99 0.002 250);
+  --foreground: oklch(0.22 0.02 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.02 255);
+  --muted: oklch(0.955 0.006 255);
+  --muted-foreground: oklch(0.5 0.02 255);
+  --border: oklch(0.9 0.008 255);
+  --primary: oklch(0.52 0.15 255);
+  --primary-foreground: oklch(0.99 0.002 250);
+  --radius: 0.5rem;
+
+  /* Status palette (skill-consistent). */
+  --status-success: oklch(0.62 0.15 155);
+  --status-success-bg: oklch(0.95 0.05 155);
+  --status-info: oklch(0.58 0.15 250);
+  --status-info-bg: oklch(0.95 0.04 250);
+  --status-pending: oklch(0.55 0.02 255);
+  --status-pending-bg: oklch(0.95 0.005 255);
+  --status-jeopardy: oklch(0.72 0.15 80);
+  --status-jeopardy-bg: oklch(0.96 0.06 85);
+  --status-danger: oklch(0.58 0.2 25);
+  --status-danger-bg: oklch(0.95 0.04 25);
+  --status-cancelled: oklch(0.6 0.01 255);
+  --status-cancelled-bg: oklch(0.94 0.005 255);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.2 0.015 255);
+    --foreground: oklch(0.94 0.005 250);
+    --card: oklch(0.25 0.015 255);
+    --card-foreground: oklch(0.94 0.005 250);
+    --muted: oklch(0.28 0.012 255);
+    --muted-foreground: oklch(0.72 0.015 255);
+    --border: oklch(0.34 0.012 255);
+    --primary: oklch(0.68 0.14 255);
+    --primary-foreground: oklch(0.16 0.02 255);
+
+    --status-success: oklch(0.72 0.14 155);
+    --status-success-bg: oklch(0.3 0.05 155);
+    --status-info: oklch(0.7 0.13 250);
+    --status-info-bg: oklch(0.3 0.05 250);
+    --status-pending: oklch(0.75 0.015 255);
+    --status-pending-bg: oklch(0.3 0.01 255);
+    --status-jeopardy: oklch(0.8 0.14 80);
+    --status-jeopardy-bg: oklch(0.35 0.06 85);
+    --status-danger: oklch(0.7 0.17 25);
+    --status-danger-bg: oklch(0.32 0.07 25);
+    --status-cancelled: oklch(0.65 0.01 255);
+    --status-cancelled-bg: oklch(0.3 0.008 255);
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-success: var(--status-success);
+  --color-success-bg: var(--status-success-bg);
+  --color-info: var(--status-info);
+  --color-info-bg: var(--status-info-bg);
+  --color-pending: var(--status-pending);
+  --color-pending-bg: var(--status-pending-bg);
+  --color-jeopardy: var(--status-jeopardy);
+  --color-jeopardy-bg: var(--status-jeopardy-bg);
+  --color-danger: var(--status-danger);
+  --color-danger-bg: var(--status-danger-bg);
+  --color-cancelled: var(--status-cancelled);
+  --color-cancelled-bg: var(--status-cancelled-bg);
+  --radius-galaxy: var(--radius);
+}

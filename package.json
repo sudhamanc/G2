@@ -28,5 +28,8 @@
   "devDependencies": {
     "@fission-ai/openspec": "2.3.0",
     "@playwright/test": "^1.65.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

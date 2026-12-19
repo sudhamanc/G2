@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-19T17:33:05.753Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists frontend build (tasks 1.2, 1.3, 10.1–10.6) for test review",
+  "body": "Files changed: packages/api-clients (regenerated — byte-identical to committed state; package.json exports map .ts target for ./generated/* subpaths), packages/ui-kit (NEW workspace: DataTable, StatusBadge, ConfirmAction, EmptyState, ErrorState, AgentChatPanel stub + theme.css tokens; 18 Vitest tests incl. axe WCAG 2.2 AA), apps/project-portal (NEW workspace: shell + /queue, /follow-ups, /oversight, /overdue, /projects/$projectId; 36 Vitest tests). Gates green: lint + typecheck (tsc --strict) + test in all three workspaces; vite build + preview serve verified; dist bundle grep-clean of API-key material; no dangerouslySetInnerHTML anywhere. Risky spots to check: (1) O-1 liveness — queue/follow-ups/oversight/overdue/project/checklists queries all carry refetchInterval = FALLBACK_POLL_MS (30 s, asserted ≥ 30 s in tests; never faster); no event-only-liveness claim for the whole queue. (2) TM-1 frontend side — LiveEventsProvider passes the caller JWT to the AppSync Events Lambda authorizer via connection_init; the shared events API key appears nowhere in src or the built bundle (test greps every source file + asserts no apiKey assignment); the real-authorizer e2e (own channel works, cross-user refused) lands with 12.5 as the task states. (3) readOnlyHidden is the single auditable control list (12 controls); read-only tests assert zero mutating controls on every view + readonly-mode root testid. (4) data-testid hooks for Playwright per design: queue-row/queue-claim, followups-panel-*/followup-overdue, oversight-row, overdue-row, checklist-item/checklist-complete, gate-open-items, gate-banner-ready/closed, readonly-mode. (5) ConfirmAction now passes the reason to onConfirm (ui-kit API change) — bypass reason is mandatory-gated. (6) Oversight view is backed by listCustomerProject (the API row-scopes PGMs to their decision-time customer union — the oversight scope); there is no dedicated oversight operation in the contract. (7) The 409 gate bodies are parsed from the TMF Error extension (openItems[]) — contract tests (12.2) should confirm the exact GateConflictError shape against the real API. Not run: root npm run check (Python workspaces + infra are other agents' scope); Playwright e2e belongs to 12.x.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2238"
+}
