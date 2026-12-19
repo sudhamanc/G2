@@ -19,26 +19,41 @@ at order intake — and the registry's system-kind enum gains `agreement`.
 Components never call external systems directly (design D1): orchestration
 plan items (change 6) and inventory-sync reach fulfillment, billing and
 inventory systems **through this hub**; every inbound completion arrives at
-this hub's callback receiver. The hub emits **no bus events** and consumes
-none (design D13 — no AsyncAPI contract, no outbox table).
+this hub's callback receiver. The hub emitted **no bus events** for its whole
+delivered life (design D13) — change `add-appointment-flowback` reverses that
+fact, scoped to one inbound surface: a registered system can deliver
+appointment scheduling notifications to `POST /notifications/{systemId}`, and
+the hub maps, dedupes and publishes **exactly one TMF646-named event per
+accepted notification** under the hub source (ADR-0030;
+[Inbound appointment notifications](#inbound-appointment-notifications-adr-0030)
+below). The hub still consumes no events.
 
 Contracts:
 [`contracts/openapi/integration-hub.yaml`](../../contracts/openapi/integration-hub.yaml)
-1.1.0 (19 operations, OpenAPI 3.1). Spec delta:
+1.2.0 (21 operations, OpenAPI 3.1) and
+[`contracts/asyncapi/integration-hub.yaml`](../../contracts/asyncapi/integration-hub.yaml)
+(the two hub-produced event channels — new with `add-appointment-flowback`).
+Spec deltas:
 [`openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md)
 (9 requirements / 43 scenarios; delivered behavior now in
-[`openspec/specs/integration-hub/spec.md`](../../openspec/specs/integration-hub/spec.md)). Design:
-[`openspec/changes/archive/2026-12-08-add-integration-hub/design.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/design.md).
+[`openspec/specs/integration-hub/spec.md`](../../openspec/specs/integration-hub/spec.md))
+and
+[`openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`](../../openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md)
+(3 ADDED requirements / 8 scenarios — the notification ingress). Designs:
+[`openspec/changes/archive/2026-12-08-add-integration-hub/design.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/design.md)
+and
+[`openspec/changes/add-appointment-flowback/design.md`](../../openspec/changes/add-appointment-flowback/design.md).
 ADRs:
 [0011 — the GALAXY_HUB_SEAM contract](../../docs/adr/0016-galaxy-hub-seam-contract.md),
 [0012 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md),
-[0018 — invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md).
+[0018 — invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md),
+[0030 — inbound notifications published as TMF646 events](../../docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md).
 
-## The 19-operation API surface
+## The 21-operation API surface
 
 One HTTP API (`galaxy-dev-integration-hub`), dispatched by the single router
 Lambda entry point `integration_hub.router.handler` (handler-side auth — 401s
-keep the TMF `Error` body; unknown routes get a TMF-shaped 404). Three path
+keep the TMF `Error` body; unknown routes get a TMF-shaped 404). Four path
 families:
 
 **Management** — `/tmf-api/integrationHubManagement/v5` (Cognito JWT; every
@@ -79,6 +94,12 @@ actions are **not** granted to `customerProjectManager`, F-01):
 | Operation | Method + path | Auth |
 |---|---|---|
 | `receiveCallback` | `POST /callbacks/{systemId}` | per-entry HMAC (`X-Galaxy-Signature` + `X-Galaxy-Timestamp`) **or** OAuth bearer — **never user tokens** (TM-IH-03: no JWT fallback path exists) |
+
+**Notification receiver (Galaxy extension — `add-appointment-flowback`, ADR-0030):**
+
+| Operation | Method + path | Auth |
+|---|---|---|
+| `receiveNotification` | `POST /notifications/{systemId}` | the **same** per-entry callback verification (shared `verify_inbound` helper — one implementation, two routes; never user tokens) |
 
 TMF630 conventions throughout: `id`/`href`/`@type`, paging with totals
 headers, top-level-only `fields=`, merge-patch, the TMF `Error` schema,
@@ -242,6 +263,142 @@ commands — inert until change 6 seeds a durable `hub_caller` row).
 `confirmationId` (UUIDv4) is generated at completion time and stable across
 redeliveries; the caller dedupes on `externalRef`.
 
+## Inbound appointment notifications (ADR-0030)
+
+`add-appointment-flowback` gives the hub its **first inbound event surface**
+and its **first event production**: a registered system (e.g. an external
+scheduling tool) delivers appointment scheduling notifications — booked,
+rescheduled, state change — to `POST /notifications/{systemId}`; the hub maps
+each delivery through the system's **active** notification mapping and
+publishes exactly one platform event per accepted notification
+(`AppointmentCreateEvent` / `AppointmentStateChangeEvent`, hub as `source`).
+Project-management consumes those events into the single appointment view
+(see `services/project-management/README.md` › Appointment flowback). A
+callback resolves *waiting work*; a notification is unsolicited — nothing
+waits on it — so the route never touches the correlation store (design D1).
+
+### Registry declaration and mapping direction
+
+- **`inbound` declaration (optional, additive):** a registry entry gains an
+  optional `inbound.notification.mapping` ref (one notification channel per
+  system in v1; the ref is a mapping id or `<systemId>/<mappingId>` of this
+  system). Entries without it are exactly as before. Save-time validation:
+  when the referenced mapping **exists**, it must belong to this system and
+  have `direction: notification` — else `400 InvalidInput`; a not-yet-existing
+  mapping is accepted (forward-looking declaration — the contract's own
+  `ext-sched` example declares it before the mapping exists), with
+  delivery-time resolution as the enforcement point.
+- **`notification` mapping direction:** the mapping `direction` enum is
+  `request | response | notification` (the DSQL CHECK widened via the
+  delivered 0013–0015 drop/recreate/async-validate precedent). The mapping
+  lifecycle (`proposed → active → retired`) is reused unchanged: **activating
+  a new version takes effect on the very next delivery — no deploy** (the
+  route resolves the active version with no cache, like every other
+  call-time read).
+
+### The ingress pipeline (ordered, one route handler)
+
+1. **Correlation id** — the delivered `tmf_handler` correlation step (accept
+   or generate `X-Correlation-Id`, echoed in the response).
+2. **System lookup** — point-read `hub_system` (no cache); unknown/deleted
+   **or no `inbound.notification` declaration** → `404 NotFound` (logged with
+   the correlation id; nothing else runs).
+3. **Authentication** — the shared `receiver.verify_inbound(entry, headers,
+   raw_body)`: the entry's `callback.verification` config — `hmac-sha256`
+   (HMAC-SHA256 over the canonical string `"<X-Galaxy-Timestamp>.<raw body>"`,
+   constant-time compare, **5-minute absolute replay window**) or
+   `oauth-bearer` (pinned to the registered host through the SSRF guard).
+   Failure → `401`; nothing mapped, nothing published. One auth
+   implementation serves both inbound routes (pinned by a test that proves
+   both routes verify identically).
+4. **Size bound** — raw body over **256 KB** → `400 PayloadTooLarge`, checked
+   **before** any evaluation.
+5. **Mapping** — the declared mapping's **active** version (no cache) is
+   evaluated against the raw body through the delivered compile-validated,
+   data-only, time-limited JSONata path.
+6. **Closed-model validation** — the mapped output must satisfy the closed
+   `NotificationMapped` model: `eventKind ∈ {create, update}`; non-empty
+   `externalRef` / `notificationId` / `projectRef`; `create` requires a valid
+   window (`validForStart < validForEnd`); `update` requires at least one of
+   state / window / place / participants; `state` is the TMF646 enum. Any
+   failure (mapping evaluation, model validation) → audit row
+   (`outcome=rejected_mapping`, SHA-256 `payload_hash` — never the body) →
+   `400 InvalidNotificationPayload`; nothing published.
+7. **Accept transaction** — one OCC-retried DSQL transaction: the `hub_outbox`
+   row (via the delivered `OutboxWriter` — `assert_no_secrets` over the full
+   envelope; the raw vendor body never enters it) **plus** the `hub_notification`
+   accepted row (`event_id` = the outbox row id = the envelope `eventId`).
+8. **Post-commit publish** — the envelope through the hub publisher, then the
+   conditional `published_at` mark. Publish failure → `503 ServiceUnavailable`
+   (retryable — see below).
+9. **Response** — `200 {result: accepted}` (+ `X-Correlation-Id`).
+
+**Notification-id derivation contract (mapping authors):** a vendor that sends
+no explicit notification id must have its mapping *derive* a deterministic
+one — the recommended derivation is a digest of the identifying fields
+(`externalRef|eventKind|state|validForStart|validForEnd`). The platform
+requires only a non-empty string **stable across re-deliveries of the same
+notification**: an unstable id defeats hub-side dedupe but never double-creates
+downstream (the PM-side `(system, external ref)` match is the backstop).
+
+### Dedupe triple and exactly-once publication
+
+The dedupe key is the **triple `(system_id, external_ref, notification_id)`**
+— a unique index on `hub_notification` (migration 0018), committed in the same
+transaction as the outbox row. A re-delivered identical notification hits the
+unique key inside the transaction; the route rolls back and runs the
+**dedupe-hit branch**: point-read the winning row's outbox row, best-effort
+single republish if `published_at IS NULL`, then respond `200 {result:
+duplicate}` **unconditionally** (the notification is durably accepted — a 5xx
+here would push the external system into a retry loop against a committed
+fact). Exactly one event is ever published per triple; the outbox + sweeper
+guarantee an accepted notification's event publishes even if the immediate
+publish fails (a `503` retry converges on the dedupe branch; the sweeper
+republishes the unpublished row within ~60–120 s regardless —
+`hub_outbox` is in the event-hub sweeper's `GALAXY_OUTBOX_TABLES`, config
+only). Rejected rows carry NULLs on the triple (DSQL treats NULLs as distinct),
+so every mapping-failed delivery appends its own audit row — re-delivery of a
+bad payload stays visible, which is the audit-correct behavior.
+
+### Hub event production (the publisher identity)
+
+The envelope (contract › `contracts/asyncapi/integration-hub.yaml`):
+
+| Field | Value |
+|---|---|
+| `type` | `galaxy.integration-hub.AppointmentCreateEvent` / `galaxy.integration-hub.AppointmentStateChangeEvent` |
+| `source` | `urn:galaxy:integration-hub` (the boundary-enforced form — the publish boundary's regex rejects any other shape) |
+| `subject` | the external appointment reference (the only stable id at publish time) |
+| extensions | `systemid` (registry system id), `externalid` (external reference), `correlationid` (the delivery's) — all required; **no `orderid`** (the event names contain no `Order`) |
+| `data` | the platform `TmfEventPayload` + `event: {appointment, projectRef, siteRef?, notificationId}` — the mapped, validated appointment; the raw vendor payload never rides it |
+
+The hub's publisher is a **dedicated M2M client** (`galaxy-dev-integration-hub-m2m`,
+provisioned by `Galaxy-dev-ComponentIdentities`) bound by a Cedar
+`publishEvent` permit to `context.sourceComponent == "integration-hub"` — the
+hub can publish **only as its own source**. `integration_hub.m2m` (a
+verbatim-shaped copy of the delivered PM publisher pattern) reads the secret
+from Secrets Manager (`galaxy/dev/integration-hub/m2m-client-secret`) at run
+time, caches the token 55 min, and never logs or echoes the secret.
+
+### Response table
+
+| Situation | Status | `reason` |
+|---|---|---|
+| Unregistered / deleted `systemId`; live entry without `inbound.notification` | 404 | `NotFound` |
+| Missing / malformed / mismatched / stale signature; invalid bearer | 401 | `InvalidSignature` / `Unauthorized` |
+| Body over 256 KB | 400 | `PayloadTooLarge` |
+| Mapping evaluation or closed-model validation failure | 400 | `InvalidNotificationPayload` (audited; nothing published) |
+| Accepted but the immediate publish failed | 503 | `ServiceUnavailable` (retryable; converges on the dedupe branch) |
+| Identical re-delivery | 200 | `{result: duplicate}` (no second event) |
+| Unhandled fault | 500 | delivered `map_exception` mapping |
+
+The route performs **no internal retries** beyond the OCC transaction retry —
+every failure answer is final for that delivery (4xx = the external system
+must not retry unchanged; 503 = may retry). There is no compensation and no
+jeopardy timer (appointments deliberately never feed the order jeopardy
+roll-up). The rate-limit posture for this route is documented under
+[Rate limiting and health checks](#rate-limiting-and-health-checks) (tm-2).
+
 ## Mappings (JSONata, versioned, data-only)
 
 Versioned JSONata templates (`hub_mapping`, PK `(id, version)`) translate
@@ -342,16 +499,18 @@ compromised registry secret cannot forge caller completions and vice versa.
 
 ## Data model
 
-Five DSQL tables (shared cluster, migrations in `migrations/`, all enums
+Seven DSQL tables (shared cluster, migrations in `migrations/`, all enums
 `text` + `CHECK`, `CREATE INDEX ASYNC`, soft delete on `hub_system`):
 
 | Table | Purpose |
 |---|---|
-| `hub_system` | the current registry entry (the version that determines call behavior, D6); `kind` enum gains `agreement` (`add-intake-routing-and-agreement` — a system that serves TMF651 Agreements; first-class and filterable `?kind=agreement`, not load-bearing for the read itself). The seeded entry `agreement-system` (kind `agreement`, api-key auth, operation `getAgreement`) is registered by `scripts/register-agreement-simulator.py` — the deploy-plan step, repointable to a live URL with no deploy |
+| `hub_system` | the current registry entry (the version that determines call behavior, D6); `kind` enum gains `agreement` (`add-intake-routing-and-agreement` — a system that serves TMF651 Agreements; first-class and filterable `?kind=agreement`, not load-bearing for the read itself). The seeded entry `agreement-system` (kind `agreement`, api-key auth, operation `getAgreement`) is registered by `scripts/register-agreement-simulator.py` — the deploy-plan step, repointable to a live URL with no deploy. `add-appointment-flowback` adds the optional `inbound` jsonb column (migration 0016 — never filtered, so jsonb is correct) |
 | `hub_system_version` | immutable version rows — the audit trail (actor + changed fields); no update path |
-| `hub_mapping` | versioned JSONata mappings (`proposed`/`active`/`retired`) |
+| `hub_mapping` | versioned JSONata mappings (`proposed`/`active`/`retired`); `direction` enum is `request`/`response`/`notification` (migrations 0021–0023 widen the CHECK) |
 | `hub_openapi` | upload metadata (the document lives in S3: `galaxy-dev-integration-hub-openapi`, encrypted, public access blocked) |
 | `hub_caller` | the CDK-seeded caller registry (above) |
+| `hub_notification` | **append-only** notification audit + dedupe (`add-appointment-flowback`, migrations 0017–0018): every received notification with its outcome (`accepted` / `rejected_mapping`), the event type + `event_id` link, SHA-256 `payload_hash` (never the body) and correlation id; the unique `(system_id, external_ref, notification_id)` key **is** the dedupe mechanism |
+| `hub_outbox` | the hub's transactional outbox (migrations 0019–0020, statement-for-statement from py-common's `OUTBOX_DDL` — parity-tested), so the event-hub sweeper covers it with **zero code change** (`GALAXY_OUTBOX_TABLES` config only) |
 
 Plus two hub-owned DynamoDB tables (`galaxy-hub-callback-correlation` with
 TTL, `galaxy-hub-rate-limit`) and the shared `galaxy-idempotency` table.
@@ -390,6 +549,10 @@ parameters, no secret values in config, no feature flags — design §8.4):
 | `GALAXY_HUB_AUDIENCE_CLIENT_IDS` | ComponentIdentities output | additional M2M audience entries (merged with `GALAXY_AUTH_AUDIENCE`) |
 | `GALAXY_VP_POLICY_STORE_ID` | Identity stack | Cedar policy store |
 | `GALAXY_POLICY_FORCE_FAIL` | never set | **test-only** fail-closed toggle |
+| `GALAXY_HUB_PUBLISH_URL` | EventHub output | the event-hub publish endpoint (`{hubApiUrl}/tmf-api/event/v4/publish`) — the hub publisher's target (**router function**, `add-appointment-flowback`) |
+| `GALAXY_M2M_CLIENT_ID` | ComponentIdentities output | the hub's dedicated publisher client id (**router function**, `add-appointment-flowback`) |
+| `GALAXY_AUTH_TOKEN_ENDPOINT` | Identity output | the Cognito token endpoint for the publisher's client-credentials grant (**router function**, `add-appointment-flowback`) |
+| `GALAXY_M2M_SECRET_NAME` | this stack | `galaxy/dev/integration-hub/m2m-client-secret` — the publisher secret's name (**router function**; the value is read from Secrets Manager at run time, never an env var) |
 
 The health sweeper additionally reads the DSQL connection vars; the delivery
 sweeper reads `GALAXY_HUB_CORRELATION_TABLE`, the DSQL vars (it resolves
@@ -412,10 +575,16 @@ against `contracts/openapi/integration-hub.yaml`), the security suite
 test-scoped stub target `services/integration-hub-stub`) live under
 `tests/contract/`, `tests/security/` and `tests/integration/` at the repo
 root. The real-AWS suite (`tests/integration/test_integration_hub_dev.py`,
-task 8.4) runs **after deploy**.
+task 8.4) runs **after deploy**; the flowback ingress legs
+(`tests/integration/test_appointment_flowback_dev.py`) run after the
+`add-appointment-flowback` deploy (task 11.1) with
+`GALAXY_RUN_CLOUD_TESTS=1`.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3j, §5).
-Demo script: `docs/demo/add-integration-hub.md`.
+Flowback operations (DLQ redrive, `hub_outbox` quarantine):
+`docs/runbooks/appointment-flowback.md`.
+Demo scripts: `docs/demo/add-integration-hub.md`,
+`docs/demo/add-appointment-flowback.md`.
 
 ## TM-IH-26 forward obligation (agents/MCP)
 
@@ -441,23 +610,33 @@ Gateway without rework. When that agent lands:
   registered as ordinary registry entries (their own OpenAPI specs, vendor-like
   auth). The test-scoped stub target (`services/integration-hub-stub`) is
   **retired or absorbed** when they land — it must never become a de-facto
-  simulator.
+  simulator. The appointment-flowback demo
+  (`docs/demo/add-appointment-flowback.md`) is driven against a registered
+  `ext-sched` entry with signed deliveries today; when the fulfillment
+  simulators land (skeleton #8), the demo re-cuts against a real Cosmos
+  simulator through the same registry entry with **no platform change**
+  (design D12; board m-1524).
 - **Change 9 (Studio):** the registry/mapping/onboarding screens consume this
   management API; live updates are a UI concern (AppSync Events), not a hub
   event.
 
 ## Links
 
-- Contract: `contracts/openapi/integration-hub.yaml` (1.1.0)
+- Contract: `contracts/openapi/integration-hub.yaml` (1.2.0); event contract:
+  `contracts/asyncapi/integration-hub.yaml`
 - Spec deltas: `openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md`,
-  `openspec/changes/add-intake-routing-and-agreement/specs/integration-hub/spec.md`
+  `openspec/changes/add-intake-routing-and-agreement/specs/integration-hub/spec.md`,
+  `openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`
 - Changes: `openspec/changes/archive/2026-12-08-add-integration-hub/`,
-  `openspec/changes/add-intake-routing-and-agreement/` (proposal, design,
+  `openspec/changes/add-intake-routing-and-agreement/`,
+  `openspec/changes/add-appointment-flowback/` (proposal, design,
   tasks, `factory/threat-model.md`, `factory/test-report.md`)
 - ADRs: `docs/adr/0016-galaxy-hub-seam-contract.md`,
   `docs/adr/0017-hub-callback-completion-routing.md`,
-  `docs/adr/0018-hub-invoke-path-parameter-substitution.md`
+  `docs/adr/0018-hub-invoke-path-parameter-substitution.md`,
+  `docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md`
 - Runbook (agreement-system registry, repoint-to-live):
-  `docs/runbooks/intake-routing-and-agreement.md`
+  `docs/runbooks/intake-routing-and-agreement.md`; flowback operations:
+  `docs/runbooks/appointment-flowback.md`
 - Skill: `.opencode/skills/galaxy-integration-hub` (registry shape, control
   vocabulary, live-onboarding demo path)

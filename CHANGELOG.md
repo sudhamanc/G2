@@ -3,6 +3,64 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-appointment-flowback (2026-12-19)
+
+### Added
+
+- **integration-hub** (modified capability — strictly additive delta, 3
+  requirements / 8 scenarios; ADR-0030): an **inbound appointment-notification
+  ingress** — the hub's first inbound event surface and first event
+  production. A registered system delivers appointment scheduling
+  notifications (booked / rescheduled / state change) to
+  `POST /notifications/{systemId}`, authenticated with the delivered
+  callback rules via one shared `verify_inbound` helper (per-entry HMAC with a
+  5-minute replay window, or OAuth bearer — never user tokens). The registry
+  gains an optional `inbound.notification` declaration and mappings a third
+  `notification` direction (the lifecycle `proposed → active → retired` is
+  reused: **activating a version takes effect on the very next delivery, no
+  deploy**). Each delivery is mapped through the system's **active** JSONata
+  mapping to the internal appointment shape, validated against a closed model,
+  and — in one OCC-retried DSQL transaction — audited + deduped on the
+  `(system_id, external_ref, notification_id)` triple + written to a
+  transactional `hub_outbox`. The hub then publishes **exactly one** TMF646-named
+  event per accepted notification (`AppointmentCreateEvent` /
+  `AppointmentStateChangeEvent`, `source = urn:galaxy:integration-hub`,
+  extensions `systemid`/`externalid`/`correlationid`, no `orderid`) through a
+  dedicated M2M publisher identity bound by a source-scoped Cedar
+  `publishEvent` permit. Re-deliveries ack `200 duplicate` with no second
+  event; unregistered systems 404; unsigned deliveries 401; payloads failing
+  the mapping are rejected (400) and audited (payload hash, never the body);
+  a publish failure answers retryable 503 and converges on the dedupe branch.
+- **project-management** (modified capability — strictly additive delta, 4
+  requirements / 11 scenarios; ADR-0031): the **appointment flowback leg** —
+  externally scheduled appointments flow back into the single appointment view
+  **without re-entry**. A new flowback consumer (a fourth Lambda, over a
+  pre-provisioned `project-management-flowback` queue + DLQ fed by a second
+  deploy-time hub listener registration, query `component=integration-hub`)
+  ingests the hub events idempotently (eventId claim + match-first by
+  `(source_system_id, source_external_ref)` + unique-index backstop), creating
+  or updating **one record per external appointment** with additive readOnly
+  source-attribution fields (`source` / `sourceSystemId` / `sourceExternalRef`)
+  — served in the same project/site-filtered list as native appointments under
+  unchanged scoping (zero new Cedar policy). A pure flowback transition policy
+  (forward-only TMF646 machine; reschedules apply while `initialized` **or**
+  `confirmed`; terminal records refuse resurrection) applies external
+  lifecycle changes; unresolvable / disallowed notifications are rejected and
+  audited in a new `project_flowback_rejection` table (closed reason set) and
+  publish nothing. First ingestion and each applied state change announce
+  exactly-once via the delivered `project_outbox` writers with the inbound
+  event's `correlationid` carried. **Native mutation of an externally sourced
+  appointment is refused** (`PATCH` → 409 `StateConflict`, the external system
+  is authoritative; commits nothing, publishes no event) — native-path behavior
+  is bit-for-bit unchanged.
+- **Docs:** `services/integration-hub/README.md` › Inbound appointment
+  notifications; `services/project-management/README.md` › Appointment
+  flowback; runbook `docs/runbooks/appointment-flowback.md` (flowback DLQ
+  redrive + `hub_outbox` quarantine redrive, tm-4); demo
+  `docs/demo/add-appointment-flowback.md` (scripted per board m-1524 option b
+  — registered `ext-sched` entry + signed deliveries; re-cuts against the
+  Cosmos simulator when skeleton #8 lands, no platform change).
+
 ## add-reference-data-management (2026-12-19)
 
 ### Added

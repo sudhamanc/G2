@@ -2,27 +2,35 @@
 
 The Galaxy **customer-project core** (change `add-project-management-core`,
 roadmap change 6 of the full-platform roadmap, extended by change
-`add-project-reporting-and-appointments`, roadmap change 7): a
-TMF630-conformant **`customerProject`** resource — a Galaxy-custom resource
-grouping a customer's orders, sites, milestones, RAID items, tasks,
-**appointments (TMF646)** and **status reports** — fed **automatically by
-product-ordering events**. An accepted order (TMF622) creates or joins the
-customer's project, registers the order's sites from its `place[]` and derives
-a milestone from its requested completion date; order state changes move the
-per-site roll-up and the milestone; the PM raises risks and tasks against a
-project or a site, books site-visit appointments and generates exportable
-status reports; every read and write is scoped to the caller's assigned
-customers through the platform policy service. The seven
-`galaxy.project-management.*` events are the live-update feed the Project
-Portal (roadmap #20–23) builds on.
+`add-project-reporting-and-appointments`, roadmap change 7, and change
+`add-appointment-flowback`): a TMF630-conformant **`customerProject`**
+resource — a Galaxy-custom resource grouping a customer's orders, sites,
+milestones, RAID items, tasks, **appointments (TMF646)** and **status
+reports** — fed **automatically by product-ordering events**. An accepted
+order (TMF622) creates or joins the customer's project, registers the order's
+sites from its `place[]` and derives a milestone from its requested
+completion date; order state changes move the per-site roll-up and the
+milestone; the PM raises risks and tasks against a project or a site, books
+site-visit appointments and generates exportable status reports; every read
+and write is scoped to the caller's assigned customers through the platform
+policy service. The seven `galaxy.project-management.*` events are the
+live-update feed the Project Portal (roadmap #20–23) builds on.
 
-This component is **three plain event-driven Lambdas** (an API router, an SQS
-event-source consumer for the order-feed projection, and an SQS command
-consumer for the async command entry) plus the shared event-hub outbox sweeper
-— no durable executions, no callbacks, no scheduled sweep of its own (design
-D11; #7 design D9). It **references but does not own** customer data
-(party-account), order data (product-ordering) and the PM-to-customer
-assignments (identity-access).
+`add-appointment-flowback` adds the **flowback leg** (ADR-0031): appointments
+scheduled in an **external fulfillment tool** flow back as hub events into the
+**same** appointment view — one record per external appointment with source
+attribution, a forward-only lifecycle policy, rejection-and-audit paths and
+exactly-once announcements, **without re-entry** (see
+[Appointment flowback](#appointment-flowback-add-appointment-flowback)).
+
+This component is **four plain event-driven Lambdas** (an API router, an SQS
+event-source consumer for the order-feed projection, an SQS command consumer
+for the async command entry, and — `add-appointment-flowback` — an SQS
+flowback consumer for the hub-sourced appointment events) plus the shared
+event-hub outbox sweeper — no durable executions, no callbacks, no scheduled
+sweep of its own (design D11; #7 design D9). It **references but does not
+own** customer data (party-account), order data (product-ordering) and the
+PM-to-customer assignments (identity-access).
 
 Contracts: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
 (the API) and [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
@@ -70,7 +78,7 @@ The nine operations added by change #7 (`add-project-reporting-and-appointments`
 | `listAppointment` | `GET /appointment` (`offset`/`limit`, `fields=`, filters `customerProjectId`/`siteId`/`status`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getAppointment` | `GET /appointment/{id}` | n/a (read) | `readProjectData` per item |
 | `createAppointment` | `POST /appointment` (closed payload; `status` **not** settable — always created `initialized`) | **required** | `manageProjectData` |
-| `patchAppointment` | `PATCH /appointment/{id}` (merge-patch; patchable `category`/`description`/`validFor`/`relatedParty`/`relatedPlace`/`relatedEntity`/`status`) | **required** | `manageProjectData` |
+| `patchAppointment` | `PATCH /appointment/{id}` (merge-patch; patchable `category`/`description`/`validFor`/`relatedParty`/`relatedPlace`/`relatedEntity`/`status`; **externally sourced records → 409** — see [Appointment flowback](#appointment-flowback-add-appointment-flowback)) | **required** | `manageProjectData` |
 | `getJeopardySummary` | `GET /customerProject/{id}/jeopardySummary` (read-time roll-up — not a resource) | n/a (read) | `readProjectData` per item |
 | `listStatusReport` | `GET /statusReport` (filter `customerProjectId`, newest first) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `generateStatusReport` | `POST /statusReport` (closed payload `{customerProjectId}`) | **required** | `readProjectData` per item |
@@ -148,6 +156,166 @@ stateDiagram-v2
   `failed_at` / `cancelled_at`).
 - `created_by` is derived from the verified JWT `sub`, never from the request
   body (threat-model R3).
+- **Externally sourced appointments** (flowback, `add-appointment-flowback`)
+  follow a **different** policy: the state machine above is the *native* rule
+  — an external record is mutated only by the ingestion path (reschedules
+  apply while `initialized` **or** `confirmed`, D7) and native `PATCH` on it
+  is refused with a 409 (D8). See
+  [Appointment flowback](#appointment-flowback-add-appointment-flowback).
+
+## Appointment flowback (add-appointment-flowback)
+
+Appointments scheduled in an **external fulfillment tool** (registered in the
+integration hub, e.g. `ext-sched`) flow back into the single appointment view
+as events — **one record per external appointment, no re-entry** (ADR-0031;
+the hub side is documented in `services/integration-hub/README.md` › Inbound
+appointment notifications).
+
+### The flowback consumer
+
+`project_management.flowback_consumer.handler` — a fourth Lambda entry, an
+SQS event-source consumer (batch 10, `ReportBatchItemFailures`, structured
+outcome log + `FlowbackOutcomes` metric) over the **pre-provisioned**
+`galaxy-eventhub-project-management-flowback` queue + DLQ
+(`maxReceiveCount` 5). The queue is fed by a **second deploy-time hub listener
+registration** (callback `sqs:project-management-flowback`, query
+`component=integration-hub`) — the delivered product-ordering consumer, its
+queue and its bus rule are untouched (failure isolation: a poison flowback
+message cannot stall order-event consumption). The consumer runs **no
+JWT/Cedar step** (ingestion is system-initiated and makes no user-level
+decision, D11 — the queue policy is the authorization boundary).
+
+Per message, in order:
+
+1. **Envelope parse** — the EventBridge event whose `detail` is the CloudEvents
+   envelope; malformed → permanent ack (logged).
+2. **Dedupe claim** — conditional `PutItem` on the platform dedupe table
+   (`galaxy-event-dedupe`), claim key `project-management-flowback#<eventId>`,
+   TTL 7 days; claim exists → ack (`outcome=duplicate`). The claim is
+   **released** on a transient failure before raising, so a post-fix DLQ
+   redrive reprocesses (the delivered operator path —
+   `docs/runbooks/appointment-flowback.md`).
+3. **Branch on `detail.type`** — the two hub types
+   (`galaxy.integration-hub.Appointment{Create,StateChange}Event`) drive
+   ingestion; any other `galaxy.integration-hub.*` type → dedupe + log, no
+   behavior (the listener query future-proofs the channel).
+4. **Ingestion transaction** (one OCC-retried DSQL transaction): resolve
+   `projectRef` → `project_customer_project` and `siteRef` **verified to
+   belong to the project** (parameterized SQL); unresolvable →
+   `project_flowback_rejection` row (closed reason code + correlation id) and
+   ack (permanent — never retried into a double effect). Resolvable →
+   **match-first** `project_appointment` by
+   `(source_system_id, source_external_ref)` → create / state-change /
+   reschedule / no-op / reject per the pure flowback policy, with
+   `created_by = 'system:' || source_system_id` and the delivered timestamp
+   columns.
+5. **Post-commit publish** — the delivered `events.publish_rows` path; the
+   announcement outbox row is written **inside the same transaction** (below).
+6. **Ack** — permanent outcomes (rejections, duplicates, malformed) ack;
+   transient outcomes (DSQL/OCC exhaustion, publish-secret unavailability)
+   release the claim + report the batch-item failure → SQS redelivery → DLQ
+   after 5 attempts.
+
+**Three independent idempotency layers:** the `eventId` claim, the
+in-transaction `(system, external ref)` match (a re-sent create with a *fresh*
+notification id still updates the one record — never double-creates), and the
+`CREATE UNIQUE INDEX ASYNC` backstop on `(source_system_id,
+source_external_ref)` (native rows carry `(NULL, NULL)` — distinct under
+unique semantics, so the index constrains external rows only).
+
+### Source attribution fields
+
+`project_appointment` gains three additive typed columns (migrations
+0115–0118): `source` (`native` | `external`, DEFAULT `native` backfills
+existing rows), `source_system_id`, `source_external_ref`. The read path
+serializes them as **readOnly** response fields — `source`, `sourceSystemId`,
+`sourceExternalRef` — through the delivered `appointment_to_resource`; list
+and get serve **both sources** through the delivered query, same scoping, same
+`X-Total-Count`/`X-Result-Count` headers, `fields=` unchanged. `source` is
+**immutable for the row's lifetime** (created native or external, never
+flipped), and the three fields are outside the closed patchable set — a
+merge-patch carrying them is a 400 naming the key (the tm-3 mass-assignment
+proof).
+
+### The flowback transition policy (pure module)
+
+`project_management.flowback.apply_notification(record_state, notification)`
+is a **pure function** (no I/O, no clock) — the states × notification
+transition table, run inside the ingestion transaction against the row as
+re-read at OCC-retry time (a stale notification's rejection is re-derived from
+the committed state — permanent, acked, never retried):
+
+| Record state | Create notification | State signal | Reschedule fields |
+|---|---|---|---|
+| *(no record)* | **apply** — insert (`source=external`); initial state `initialized` (default) or `confirmed` when signalled; **any other initial state rejected** `initial-state-not-allowed` | (a state signal for an unknown record is a create-with-state — same rule) | n/a |
+| `initialized` | no-op duplicate | forward-only TMF646 transitions → **apply** + event; backward → reject `state-transition-not-allowed`; same state → **no-op** | **apply** (window re-validated); publishes nothing |
+| `confirmed` | no-op duplicate | `completed` / `failed` / `cancelled` → **apply** + event; `initialized` → reject (backward); `confirmed` → no-op | **apply** — the D7 bound: reschedules apply while `initialized` **or** `confirmed` (the native ADR-0018 rule stays untouched for native records) |
+| terminal (`completed`/`failed`/`cancelled`) | no-op duplicate | any state signal → reject `state-transition-not-allowed` (no resurrection) | **reject** `terminal-reschedule-not-allowed` |
+
+The **closed rejection reason set** (all non-empty `code` + `reason` in the
+audit row): `project-unresolvable`, `site-unresolvable`,
+`initial-state-not-allowed`, `state-transition-not-allowed`,
+`terminal-reschedule-not-allowed`, `payload-invalid` (defense in depth — a
+hub-published event that still fails the consumer's closed model; should never
+occur). Every rejection: record **unchanged**, audit row appended **in the
+same transaction** as the (non-)change, structured log with `correlation_id`,
+**no event published**.
+
+### Rejection audit table
+
+`project_flowback_rejection` (migration 0119, inside the allocated 0115–0139
+range): `source_system_id`, `source_external_ref`, nullable
+`customer_project_id` (an unresolvable project has none), `event_id`
+(**unique index**, 0120 — the second dedupe layer if a redrive ever slips past
+the claim TTL), `reason_code` + `reason_message` (the TMF-`Error`-shaped
+outcome — there is no HTTP responder on an event path, so the rejection is
+expressed as a stored `code` + `reason` and a structured log), `correlation_id`,
+`error_code`, `created_at` (async index, 0121 — the operations browse path).
+The table is component-owned, not the `audit_record` trail of
+`add-entity-audit-trail` (that change was undelivered when this design was
+written; mirroring rejections into `audit_record` is a recorded additive
+follow-up).
+
+### Announcements (exactly once per change)
+
+The consumer reuses the **delivered** event writers (the same spec builders
+the native path uses — one envelope definition, no drift) writing into
+`project_outbox` inside the same transaction:
+
+- `AppointmentCreateEvent` **exactly once** — the first successful ingestion
+  of an external appointment (not yet announced);
+- `AppointmentStateChangeEvent` **per applied state change** — payload
+  reporting the new state, the typed timestamp column set as the native path
+  does;
+- **the inbound event's `correlationid` is carried** into the announcement
+  (processing runs under `use_correlation(inbound)`) — one notification traces
+  end to end;
+- applied **reschedules** publish nothing (neither a first ingestion nor a
+  state change — the delivered native reschedule semantics) and **rejected
+  flowbacks** publish nothing (the outbox row exists only inside successful
+  transactions).
+
+### The D8 native-mutation guard
+
+The external system is **authoritative for its own appointments** — accepting
+native edits would create two writers on one record with divergent truth.
+`appointments.patch_appointment` (PATCH is the only mutation path;
+cancellation is a status patch) checks the probe-loaded row **after the Cedar
+decision and before any transaction**: `source == "external"` →
+`409 StateConflict` — message names the system + external reference
+("appointment is externally sourced (system 'ext-sched', external reference
+'ext-appt-1'); the external system is authoritative"), commits nothing,
+publishes no event, logged at WARNING with the correlation id. `source` is
+immutable, so the probe-time check is sound. **Native-path behavior is
+bit-for-bit unchanged** (the delivered appointment suite stays green
+unmodified).
+
+### Scoping (unchanged — D11)
+
+External records are rows in `project_appointment` like any other: they
+inherit the delivered `readProjectData` row-filter and per-item decisions —
+an unassigned PM gets a TMF `403` with **no data**, and the ingestion path
+makes **zero new Cedar policy** (no Cedar call at all on the consumer).
 
 ## Jeopardy roll-up and status reports (change #7)
 
@@ -328,8 +496,8 @@ binding — it can never forge another component's events):
 | `galaxy.project-management.MilestoneStateChangeEvent` | consumer | a milestone's state or jeopardy changed (raise / clear / achieved) |
 | `galaxy.project-management.RaItemStateChangeEvent` | write handlers | a RAID item status transition |
 | `galaxy.project-management.ProjectTaskStateChangeEvent` | write handlers | a task status transition |
-| `galaxy.project-management.AppointmentCreateEvent` | write handlers + command consumer (change #7) | an appointment is booked — carries the **full created `Appointment` resource** (referenced from the OpenAPI schema — one definition, no drift) |
-| `galaxy.project-management.AppointmentStateChangeEvent` | write handlers + command consumer (change #7) | an appointment's status transition is accepted — carries `{appointment: {id, status}}` (mirrors the `MilestoneStateChangeEvent` shape) |
+| `galaxy.project-management.AppointmentCreateEvent` | write handlers + command consumer (change #7) + **flowback consumer** (`add-appointment-flowback`) | an appointment is booked — carries the **full created `Appointment` resource** (referenced from the OpenAPI schema — one definition, no drift). On the flowback path: the **first successful ingestion** of an external appointment, exactly once, with the inbound event's `correlationid` carried |
+| `galaxy.project-management.AppointmentStateChangeEvent` | write handlers + command consumer (change #7) + **flowback consumer** (`add-appointment-flowback`) | an appointment's status transition is accepted — carries `{appointment: {id, status}}` (mirrors the `MilestoneStateChangeEvent` shape). On the flowback path: one event per **applied** external state change (reschedules and rejections publish nothing) |
 
 Envelope invariants: `source = urn:galaxy:project-management`, `subject` = the
 resource id (for the appointment events, **the appointment id**),
@@ -455,6 +623,17 @@ block allocated on the board, m-1647): **`project_audit_record`** — the
 append-only audit trail (shape and hooks: see
 [Entity audit trail](#entity-audit-trail-add-entity-audit-trail) above).
 
+`add-appointment-flowback` adds additive columns and one table (migrations
+`0115`–`0121`, inside the allocated 0115–0139 range — the parallel cluster's
+merge-time renumbering headroom): **`project_appointment`** gains the typed
+`source` / `source_system_id` / `source_external_ref` columns (the
+`(source_system_id, source_external_ref)` unique index ASYNC is the
+double-create backstop; native rows `(NULL, NULL)` are distinct) and
+**`project_flowback_rejection`** — the append-only rejection audit (unique
+`event_id` index = the redrive dedupe backstop; `created_at` async index for
+the operations browse path). No delivered table is altered destructively; no
+backfill (the `source` DEFAULT backfills to `native`).
+
 ## Configuration (design › §8)
 
 | Variable | Set by | Purpose |
@@ -463,7 +642,7 @@ append-only audit trail (shape and hooks: see
 | `GALAXY_VP_POLICY_STORE_ID` | Identity output | Cedar policy store (**API + command consumer**) |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | Identity outputs | JWT verification; audience = PKCE web client + the M2M client (**API function only**) |
 | `IDEMPOTENCY_TABLE_NAME` | Foundation output | shared idempotency table (**API + command consumer**) |
-| `EVENT_DEDUPE_TABLE_NAME` | EventHub output | consumer event-dedupe table (**consumer function only**) |
+| `EVENT_DEDUPE_TABLE_NAME` | EventHub output | consumer event-dedupe table (**both consumer functions** — the order-feed projection consumer and the flowback consumer, `add-appointment-flowback`) |
 | `GALAXY_HUB_PUBLISH_URL` | EventHub output | hub-boundary publish endpoint (API + consumer) |
 | `PRODUCT_ORDERING_BASE_URL` | ProductOrdering output | the order-context read base URL (fixed — no SSRF; API + consumer) |
 | `PARTY_ACCOUNT_BASE_URL` | PartyAccount `ApiEndpoint` output | the customer-reference resolution base URL for `resolveReferenceByExternalId` (fixed — no SSRF; **consumer only**) |
@@ -482,12 +661,21 @@ consumer** drops only the three JWT vars (`GALAXY_AUTH_ISSUER`,
 JWT; the acting context is rebuilt from the envelope's `principal` by a
 trusted producer) and keeps `GALAXY_VP_POLICY_STORE_ID` and
 `IDEMPOTENCY_TABLE_NAME` (it makes the same Cedar decision and uses the
-shared idempotency gateway on every message). Secrets:
+shared idempotency gateway on every message). The **flowback consumer**
+(`add-appointment-flowback`) drops the same five vars as the event consumer
+(the queue path has no JWT/Cedar/idempotency step — D11) and has **no**
+order/party base URLs (ingestion resolves `projectRef` against
+`project_customer_project` in the same cluster — no cross-service read); it
+keeps the DSQL connection vars, `EVENT_DEDUPE_TABLE_NAME` (fail-fast at
+module load) and the publisher identity vars (`GALAXY_HUB_PUBLISH_URL`,
+`GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`,
+`GALAXY_M2M_SECRET_NAME`). Secrets:
 `galaxy/dev/project-management/m2m-client-secret` (Secrets Manager only — read
-at run time by `m2m.py` from **all three** functions with `GetSecretValue`
+at run time by `m2m.py` from **all four** functions with `GetSecretValue`
 scoped to the secret path; no secret values in config, logs, responses or step
 results; `assert_no_secrets` on every outbox envelope before the row write).
-No new secret and no SSM parameter ships with change #7. Feature flags: none.
+No new secret and no SSM parameter ships with change #7 (the flowback
+consumer reuses the delivered PM publisher secret). Feature flags: none.
 
 ## Run and test locally
 
@@ -515,20 +703,27 @@ uv run --with schemathesis pytest tests/contract/test_project_management_contrac
 uv run --with cedarpy pytest tests/security/test_project_management_security.py -q
 # real-AWS integration (run AFTER deploy; needs the dev stack + credentials):
 GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management_dev.py -q
+# flowback legs (run AFTER the add-appointment-flowback deploy — task 11.1):
+GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_appointment_flowback_dev.py -q
 ```
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3o, §5).
+Flowback operations (DLQ redrive, `hub_outbox` quarantine):
+`docs/runbooks/appointment-flowback.md`.
 Demo notes: `docs/demo/add-project-management-core.md`,
-`docs/demo/add-project-reporting-and-appointments.md` and
-`docs/demo/add-entity-audit-trail.md`.
+`docs/demo/add-project-reporting-and-appointments.md`,
+`docs/demo/add-entity-audit-trail.md` and
+`docs/demo/add-appointment-flowback.md`.
 
 ## Links
 
 - Spec delta (#6 core): [`specs/project-management`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
 - Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md)
 - Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/add-entity-audit-trail/specs/project-management/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md)
+- Spec delta (flowback): [`specs/project-management`](../../openspec/changes/add-appointment-flowback/specs/project-management/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-- Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)
-- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md)
+- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md)
+- Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
+- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md)

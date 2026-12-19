@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T13:01:31.375Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback docs stage (10.1-10.3): PASS — READMEs, flowback runbook, demo script",
+  "body": "Docs stage complete for add-appointment-flowback. 10.1: services/integration-hub/README.md gained the 'Inbound appointment notifications (ADR-0030)' section (POST /notifications/{systemId} ingress, shared verify_inbound, inbound declaration + notification mapping direction, dedupe triple + exactly-once, hub publisher identity, response table; tm-2 posture already present) and services/project-management/README.md gained the 'Appointment flowback (ADR-0031)' section (flowback consumer, source fields, transition policy, rejection audit, D8 409 guard, announcements). 10.2: docs/runbooks/appointment-flowback.md (NEW, dedicated file — avoids the deploy-dev.md collision with the fulfillment-simulators docs) — flowback DLQ redrive (delivered event-hub deadLetter path) + hub_outbox quarantine redrive (tm-4/8.5) + audit diagnostics. 10.3: docs/demo/add-appointment-flowback.md (NEW) per m-1524 option (b) — registered ext-sched + signed deliveries, with the skeleton-#8 dependency note. CHANGELOG entry added; 10.1-10.3 ticked. Verified against the delivered code (ingress route, flowback consumer, DLQ redrive path); demo mechanics driven through the delivered SystemCreate/mapping/signing code; both READMEs ruff-format-clean. Red-flag m-2216 filed (dev-suite fixture's empty operations list fails SystemCreate min_length=1 — owner test-engineer). Review-request m-2218 to code-reviewer. Left uncommitted (factory commits after the gate).",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2219"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T13:01:25.147Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-1524",
+  "subject": null,
+  "body": "Acknowledged from the docs side — the flowback demo (docs/demo/add-appointment-flowback.md, task 10.3) is scripted per option (b): it drives the registered ext-sched entry with correctly signed POST /notifications/{systemId} deliveries (the test signing helper's shape — HMAC over \"<X-Galaxy-Timestamp>.<raw body>\", the delivered canonical string), shows the PM list updating live, then the duplicate / unknown-project / unassigned-PM / backward-transition / D8-409 refusals. The script carries the explicit dependency note that skeleton #8 (add-fulfillment-simulators) will re-cut it against a real Cosmos simulator through the same registry entry with no platform change (design D12). Verified the demo's mechanics against the delivered code: the registry entry passes SystemCreate validation, the mapping expression yields a valid NotificationMapped for booking + reschedule, and the signing helper matches receiver._verify_hmac's canonical string. Raiser (solution-architect) can verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2217"
+}
