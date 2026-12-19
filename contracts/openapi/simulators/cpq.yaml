@@ -52,9 +52,18 @@ info:
       published TMF651 v4.0.0 shape with declared Galaxy extensions for the
       contracted values (v4.0.0's `AgreementItem` cannot express them; the
       v5.0.0 OAS is portal-only).
-    - **Scripted, deterministic scenarios.** Seven scenarios (`happy`,
+    - **Scripted, deterministic scenarios.** Twelve scenarios (`happy`,
       `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`,
-      `slow`, `downstream-error`) are seeded, data-defined scripts. A seeded
+      `slow`, `downstream-error`, `retired-disconnect`, `retired-change`,
+      `retired-new-sales`, `retired-revision`,
+      `retired-revision-rejected`) are seeded, data-defined scripts. The
+      `retired-*` scripts exercise the action-aware retired-version acceptance
+      rule (change allow-retired-versions-for-lifecycle-orders): they cite the
+      lifecycle-demo catalog spec, which the demo retires in Studio first —
+      `retired-disconnect`/`retired-change` (lifecycle actions `delete`/
+      `modify`) are accepted, `retired-new-sales` (action `add`) is rejected
+      with the target's TMF 400, and the two `retired-revision*` scripts amend
+      a related in-flight order. A seeded
       RNG derived from `(seed, scenario, submission counter, attempt)` decides
       which attempts fail and what latencies apply, so the same seed plus the
       same scenario replays the same outcome pattern.
@@ -333,7 +342,9 @@ paths:
       description: >
         Returns the seeded scenario scripts — the curated set the simulator
         supports (`happy`, `invalid-payload`, `duplicate-submission`,
-        `revision`, `cancellation`, `slow`, `downstream-error`) — each with
+        `revision`, `cancellation`, `slow`, `downstream-error`,
+        `retired-disconnect`, `retired-change`, `retired-new-sales`,
+        `retired-revision`, `retired-revision-rejected`) — each with
         its template, submission kind, identity policy, related-order
         requirement and default injection. Read-only; authentication requires
         the `admin` role.
@@ -354,7 +365,7 @@ paths:
                   $ref: "#/components/schemas/ScenarioDescriptor"
               examples:
                 catalog:
-                  summary: The seven seeded scenarios
+                  summary: The seeded scenario scripts
                   value:
                     - name: "happy"
                       description: "One clean submission of the three-site bundle."
@@ -1360,7 +1371,7 @@ components:
       description: Filter the collection by scenario (exact match).
       schema:
         type: string
-        enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+        enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error, retired-disconnect, retired-change, retired-new-sales, retired-revision, retired-revision-rejected]
     ChannelFilter:
       name: channel
       in: query
@@ -1613,7 +1624,7 @@ components:
       properties:
         scenario:
           type: string
-          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error, retired-disconnect, retired-change, retired-new-sales, retired-revision, retired-revision-rejected]
           description: The active scripted scenario.
         seed:
           type: string
@@ -1692,7 +1703,7 @@ components:
       properties:
         scenario:
           type: string
-          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error, retired-disconnect, retired-change, retired-new-sales, retired-revision, retired-revision-rejected]
         seed:
           type: string
           minLength: 1
@@ -1807,7 +1818,7 @@ components:
       properties:
         scenario:
           type: string
-          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error, retired-disconnect, retired-change, retired-new-sales, retired-revision, retired-revision-rejected]
           description: The scenario to activate for subsequent submissions.
     ScenarioDescriptor:
       type: object
@@ -1828,7 +1839,7 @@ components:
         name:
           type: string
           description: The scenario name.
-          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error, retired-disconnect, retired-change, retired-new-sales, retired-revision, retired-revision-rejected]
         description:
           type: string
           description: Human-readable description of the scenario.
@@ -2012,7 +2023,7 @@ components:
         scenario:
           type: string
           description: The scenario active when the submission ran.
-          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error]
+          enum: [happy, invalid-payload, duplicate-submission, revision, cancellation, slow, downstream-error, retired-disconnect, retired-change, retired-new-sales, retired-revision, retired-revision-rejected]
         channel:
           type: string
           enum: [sync, async]

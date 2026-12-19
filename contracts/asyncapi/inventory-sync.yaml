@@ -3,7 +3,7 @@ info:
   title: Galaxy Inventory Sync — inventory-update and inventory state events
   version: 1.0.0
   description: |
-    The `inventory-sync` component's event contract. It emits exactly four
+    The `inventory-sync` component's event contract. It emits exactly five
     event types:
 
     - `InventoryUpdateStateChangeEvent` — the Galaxy-internal instruction
@@ -18,6 +18,22 @@ info:
       inventory.
     - `ResourceStateChangeEvent` — the TMF639 equivalent for resource
       inventory.
+    - `InventoryAdoptionStateChangeEvent` — the Galaxy-internal adoption-batch
+      tracking event (**add-installed-base-read-and-adopt**): exactly one per
+      **committed** adoption-batch state transition (`accepted`, `inProgress`,
+      `completed`, `partial`, `failed`, `cancelled`), zero for rejected ones;
+      retries within `inProgress` emit no event (the state does not change).
+      **Batch-scoped**: there is no order, so the `orderid` extension is
+      absent and `subject` is the batch id.
+
+    Each of the three per-type state-change events has **two emission
+    variants** (same wire type name, one channel): the delivered
+    **order-scoped** variant (carries the order item reference and the
+    `orderid` extension) and the **adoption** variant for a confirmed adopted
+    entry (carries the **batch reference** `adoptionBatch.id` and no
+    `orderid` — batch-scoped). A listener registered on the event type
+    receives both; it distinguishes them by the presence of `orderid` /
+    `adoptionBatch`.
 
     The envelope is the **platform event contract** defined in
     `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
@@ -25,24 +41,36 @@ info:
     redefined here** — this contract adds only the concrete `data.event`
     resource bodies.
 
-    **Envelope invariants for all four events** (HLD D9):
+    **Envelope invariants for every event** (HLD D9 + the adoption delta):
 
     - `type` = `galaxy.inventory-sync.<TmfEventType>`;
     - `source` = `urn:galaxy:inventory-sync`;
-    - `subject` = the **instruction** id (`InventoryUpdateStateChangeEvent`)
-      or the **projection entry** id (the three state-change events);
+    - `subject` = the **instruction** id (`InventoryUpdateStateChangeEvent`),
+      the **projection entry** id (the three order-scoped state-change
+      events), the **batch** id (`InventoryAdoptionStateChangeEvent`) or the
+      **projection entry** id (the three adoption-variant state-change
+      events);
     - `datacontenttype` = `application/json`;
     - the `correlationid` extension is present and equals the acting
       request's correlation id (the `X-Correlation-Id` of the request,
-      callback or sweeper poll that caused the event);
-    - the `orderid` extension is present and equals the order id. **All four
-      events are order-scoped** (the spec requires `orderid` on all of them).
-      Note the hub's deterministic order-scoped rule keys on the TMF event
-      name containing `Order` — these three state-change names do not, so the
-      hub would treat `orderid` as optional; Galaxy carries it anyway (the
-      envelope schema permits it on any event, and the spec requires it).
-      Listeners in this change's scenarios register with
-      `component=inventory-sync` (the reliable pattern, board m-0082);
+      callback or sweeper poll that caused the event) — required on **every**
+      envelope;
+    - the `orderid` extension is present and equals the order id on the
+      **order-scoped** variants (the instruction event and the three
+      order-scoped state-change events; the spec requires `orderid` on all of
+      them). **The adoption variants are batch-scoped: no order exists, so
+      `orderid` is absent** — `InventoryAdoptionStateChangeEvent` and the
+      adoption-variant state-change events carry the batch reference in
+      `data.event` instead. Note the hub boundary's deterministic order-scoped
+      rule keys on the TMF event name containing `Order` (board ruling
+      m-0025): none of these five event names contains `Order`, so the
+      boundary requires `orderid` on **none** of them — the order-scoped
+      events carry it because the spec requires it, and the batch-scoped
+      adoption events omit it by design (verified at LLD against the
+      delivered boundary, `services/event-hub` publish rule 4 — no boundary
+      configuration change is needed). Listeners in this change's scenarios
+      register with `component=inventory-sync` (the reliable pattern, board
+      m-0082);
     - `data.eventId` equals the envelope `id` (consumers deduplicate on it);
     - the outbox row is written in the **same DSQL transaction** as the state
       change (`inventory_sync_outbox`); publication is at-least-once — the
@@ -94,6 +122,8 @@ channels:
     messages:
       ProductStateChangeEvent:
         $ref: "#/components/messages/ProductStateChangeEvent"
+      AdoptedProductStateChangeEvent:
+        $ref: "#/components/messages/AdoptedProductStateChangeEvent"
   serviceStateChange:
     address: galaxy-events
     title: Confirmed service-inventory state changes
@@ -104,6 +134,8 @@ channels:
     messages:
       ServiceStateChangeEvent:
         $ref: "#/components/messages/ServiceStateChangeEvent"
+      AdoptedServiceStateChangeEvent:
+        $ref: "#/components/messages/AdoptedServiceStateChangeEvent"
   resourceStateChange:
     address: galaxy-events
     title: Confirmed resource-inventory state changes
@@ -114,6 +146,21 @@ channels:
     messages:
       ResourceStateChangeEvent:
         $ref: "#/components/messages/ResourceStateChangeEvent"
+      AdoptedResourceStateChangeEvent:
+        $ref: "#/components/messages/AdoptedResourceStateChangeEvent"
+  inventoryAdoptionStateChange:
+    address: galaxy-events
+    title: Adoption-batch state changes
+    description: |
+      One message per committed adoption-batch state transition
+      (add-installed-base-read-and-adopt). Consumers read the EventBridge
+      event JSON whose `detail` is exactly the CloudEvents envelope below
+      and deduplicate on `detail.data.eventId`. **Batch-scoped**: `subject`
+      is the batch id and the `orderid` extension is absent (no order
+      exists).
+    messages:
+      InventoryAdoptionStateChangeEvent:
+        $ref: "#/components/messages/InventoryAdoptionStateChangeEvent"
 operations:
   publishInventoryUpdateStateChange:
     action: send
@@ -174,6 +221,78 @@ operations:
       inventory).
     messages:
       - $ref: "#/channels/resourceStateChange/messages/ResourceStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishInventoryAdoptionStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/inventoryAdoptionStateChange"
+    title: Publish an adoption-batch state-change event
+    summary: inventory-sync publishes one envelope per committed adoption-batch transition
+    description: |
+      Called by the `inventory-sync` component after each committed
+      adoption-batch state-change transaction (outbox row in the same
+      transaction): acceptance (`accepted`), dispatch start (`inProgress`),
+      the rollup outcomes (`completed`, `partial`, `failed`) and
+      cancellation (`cancelled`). A rejected command publishes nothing;
+      retries within `inProgress` publish nothing (the state does not
+      change). **Batch-scoped**: no `orderid` extension, `subject` is the
+      batch id. On publish failure the committed state is unaffected and the
+      hub outbox sweeper republishes the row — at-least-once delivery;
+      consumers deduplicate on `data.eventId`.
+    messages:
+      - $ref: "#/channels/inventoryAdoptionStateChange/messages/InventoryAdoptionStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAdoptedProductStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/productStateChange"
+    title: Publish an adopted product-inventory state-change event
+    summary: inventory-sync publishes one envelope per confirmed adopted product entry
+    description: |
+      The adoption variant of `ProductStateChangeEvent` (add-installed-base-
+      read-and-adopt): emitted inside the confirmation transaction of a
+      confirmed adopted product entry — the body carries the **batch
+      reference** (`adoptionBatch.id`) and the confirmation timestamp; the
+      envelope is batch-scoped (no `orderid`). A failed or rejected entry
+      publishes nothing.
+    messages:
+      - $ref: "#/channels/productStateChange/messages/AdoptedProductStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAdoptedServiceStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/serviceStateChange"
+    title: Publish an adopted service-inventory state-change event
+    summary: inventory-sync publishes one envelope per confirmed adopted service entry
+    description: |
+      The adoption variant of `ServiceStateChangeEvent` (add-installed-base-
+      read-and-adopt): emitted inside the confirmation transaction of a
+      confirmed adopted service entry — the body carries the **batch
+      reference** and the confirmation timestamp; the envelope is
+      batch-scoped (no `orderid`). A failed or rejected entry publishes
+      nothing.
+    messages:
+      - $ref: "#/channels/serviceStateChange/messages/AdoptedServiceStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishAdoptedResourceStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/resourceStateChange"
+    title: Publish an adopted resource-inventory state-change event
+    summary: inventory-sync publishes one envelope per confirmed adopted resource entry
+    description: |
+      The adoption variant of `ResourceStateChangeEvent` (add-installed-base-
+      read-and-adopt): emitted inside the confirmation transaction of a
+      confirmed adopted resource entry — the body carries the **batch
+      reference** and the confirmation timestamp; the envelope is
+      batch-scoped (no `orderid`). A failed or rejected entry publishes
+      nothing.
+    messages:
+      - $ref: "#/channels/resourceStateChange/messages/AdoptedResourceStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
 components:
@@ -585,6 +704,367 @@ components:
                     id: "site-c"
                     role: "install"
                   confirmedAt: "2026-12-06T18:02:00Z"
+    AdoptedProductStateChangeEvent:
+      name: ProductStateChangeEvent
+      title: Confirmed adopted product-inventory state change — adoption variant (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One confirmed adopted product entry (add-installed-base-read-and-adopt).
+        The envelope is the platform contract (event-hub.yaml ›
+        CloudEventsEnvelope) and is **batch-scoped**: the `orderid` extension
+        is absent (no order exists — the hub boundary does not require it for
+        this event name) and `data.event` carries the **batch reference**.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.ProductStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The projection entry id (the confirmed adopted entry).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirmation's
+              source), preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ProductStateChangeEventAdoptionBody"
+      examples:
+        - name: adopted
+          summary: A confirmed adopted entry
+          payload:
+            specversion: "1.0"
+            id: "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.ProductStateChangeEvent"
+            subject: "c3d4e5f6-0000-4000-8000-000000000009"
+            datacontenttype: "application/json"
+            correlationid: "corr-adpt-001"
+            data:
+              eventId: "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+              eventTime: "2026-12-14T09:00:20Z"
+              eventType: "ProductStateChangeEvent"
+              correlationId: "corr-adpt-001"
+              event:
+                product:
+                  id: "inv-adopt-cust1-0002"
+                  status: "active"
+                  adoptionBatch:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                  place:
+                    - id: "site-3"
+                      role: "install"
+                  confirmedAt: "2026-12-14T09:00:20Z"
+    AdoptedServiceStateChangeEvent:
+      name: ServiceStateChangeEvent
+      title: Confirmed adopted service-inventory state change — adoption variant (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One confirmed adopted service entry (add-installed-base-read-and-adopt).
+        The envelope is the platform contract (event-hub.yaml ›
+        CloudEventsEnvelope) and is **batch-scoped**: the `orderid` extension
+        is absent (no order exists — the hub boundary does not require it for
+        this event name) and `data.event` carries the **batch reference**.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.ServiceStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The projection entry id (the confirmed adopted entry).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirmation's
+              source), preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ServiceStateChangeEventAdoptionBody"
+      examples:
+        - name: adopted
+          summary: A confirmed adopted entry
+          payload:
+            specversion: "1.0"
+            id: "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.ServiceStateChangeEvent"
+            subject: "c3d4e5f6-0000-4000-8000-000000000009"
+            datacontenttype: "application/json"
+            correlationid: "corr-adpt-001"
+            data:
+              eventId: "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+              eventTime: "2026-12-14T09:00:20Z"
+              eventType: "ServiceStateChangeEvent"
+              correlationId: "corr-adpt-001"
+              event:
+                service:
+                  id: "svc-adopt-0002"
+                  state: "active"
+                  adoptionBatch:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                  place:
+                    - id: "site-7"
+                      role: "install"
+                  confirmedAt: "2026-12-14T09:00:20Z"
+    AdoptedResourceStateChangeEvent:
+      name: ResourceStateChangeEvent
+      title: Confirmed adopted resource-inventory state change — adoption variant (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One confirmed adopted resource entry (add-installed-base-read-and-adopt).
+        The envelope is the platform contract (event-hub.yaml ›
+        CloudEventsEnvelope) and is **batch-scoped**: the `orderid` extension
+        is absent (no order exists — the hub boundary does not require it for
+        this event name) and `data.event` carries the **batch reference**.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.ResourceStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The projection entry id (the confirmed adopted entry).
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the confirmation's
+              source), preserved end to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/ResourceStateChangeEventAdoptionBody"
+      examples:
+        - name: adopted
+          summary: A confirmed adopted entry
+          payload:
+            specversion: "1.0"
+            id: "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.ResourceStateChangeEvent"
+            subject: "c3d4e5f6-0000-4000-8000-000000000009"
+            datacontenttype: "application/json"
+            correlationid: "corr-adpt-001"
+            data:
+              eventId: "4a5b6c7d-8e9f-0a1b-2c3d-4e5f6a7b8c9d"
+              eventTime: "2026-12-14T09:00:20Z"
+              eventType: "ResourceStateChangeEvent"
+              correlationId: "corr-adpt-001"
+              event:
+                resource:
+                  id: "res-adopt-0003"
+                  state: "active"
+                  adoptionBatch:
+                    id: "e5f6a7b8-0000-4000-8000-000000000001"
+                  place:
+                    id: "site-3"
+                    role: "install"
+                  confirmedAt: "2026-12-14T09:00:20Z"
+    InventoryAdoptionStateChangeEvent:
+      name: InventoryAdoptionStateChangeEvent
+      title: Adoption-batch state change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One committed adoption-batch state transition
+        (add-installed-base-read-and-adopt). The envelope is the platform
+        contract (event-hub.yaml › CloudEventsEnvelope) and is
+        **batch-scoped**: the `orderid` extension is absent (no order
+        exists) and `data.event` carries the batch's rollup subset.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the
+              `inventory_sync_outbox` row id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:inventory-sync
+          type:
+            type: string
+            const: galaxy.inventory-sync.InventoryAdoptionStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The adoption batch id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id (the accept, confirmation
+              or sweeper action that caused the transition), preserved end
+              to end.
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/InventoryAdoptionStateChangeEventBody"
+      examples:
+        - name: inProgress
+          summary: A batch started dispatching
+          payload:
+            specversion: "1.0"
+            id: "5b6c7d8e-9f0a-1b2c-3d4e-5f6a7b8c9d0e"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.InventoryAdoptionStateChangeEvent"
+            subject: "e5f6a7b8-0000-4000-8000-000000000001"
+            datacontenttype: "application/json"
+            correlationid: "corr-adpt-002"
+            data:
+              eventId: "5b6c7d8e-9f0a-1b2c-3d4e-5f6a7b8c9d0e"
+              eventTime: "2026-12-14T09:00:05Z"
+              eventType: "InventoryAdoptionStateChangeEvent"
+              correlationId: "corr-adpt-002"
+              event:
+                adoptionBatch:
+                  id: "e5f6a7b8-0000-4000-8000-000000000001"
+                  state: "inProgress"
+                  entryCount: 3
+                  adoptedCount: 0
+                  rejectedCount: 0
+                  failedCount: 0
+                  dispatchedAt: "2026-12-14T09:00:05Z"
+        - name: completed
+          summary: A batch rolled up to completed
+          payload:
+            specversion: "1.0"
+            id: "6c7d8e9f-0a1b-2c3d-4e5f-6a7b8c9d0e1f"
+            source: "urn:galaxy:inventory-sync"
+            type: "galaxy.inventory-sync.InventoryAdoptionStateChangeEvent"
+            subject: "e5f6a7b8-0000-4000-8000-000000000001"
+            datacontenttype: "application/json"
+            correlationid: "corr-adpt-003"
+            data:
+              eventId: "6c7d8e9f-0a1b-2c3d-4e5f-6a7b8c9d0e1f"
+              eventTime: "2026-12-14T09:00:40Z"
+              eventType: "InventoryAdoptionStateChangeEvent"
+              correlationId: "corr-adpt-003"
+              event:
+                adoptionBatch:
+                  id: "e5f6a7b8-0000-4000-8000-000000000001"
+                  state: "completed"
+                  entryCount: 3
+                  adoptedCount: 3
+                  rejectedCount: 0
+                  failedCount: 0
+                  dispatchedAt: "2026-12-14T09:00:05Z"
+
   schemas:
     InventoryUpdateStateChangeEventBody:
       type: object
@@ -813,3 +1293,198 @@ components:
           description: >
             The confirmation timestamp (Galaxy extension — the spec requires
             it on the event).
+    InventoryAdoptionStateChangeEventBody:
+      type: object
+      description: >
+        The `data.event.adoptionBatch` body — a subset of the `AdoptionBatch`
+        resource in `contracts/openapi/inventory-sync.yaml` plus the new
+        state. Exactly one per committed batch transition; retries within
+        `inProgress` emit none.
+      required:
+        - id
+        - state
+        - entryCount
+        - adoptedCount
+        - rejectedCount
+        - failedCount
+      properties:
+        id:
+          type: string
+          description: The adoption batch id (the envelope `subject`).
+        state:
+          type: string
+          description: The new batch state.
+          enum:
+            - accepted
+            - inProgress
+            - completed
+            - partial
+            - failed
+            - cancelled
+        entryCount:
+          type: integer
+          minimum: 0
+          description: The total number of entries.
+        adoptedCount:
+          type: integer
+          minimum: 0
+          description: Entries confirmed by the source of truth.
+        rejectedCount:
+          type: integer
+          minimum: 0
+          description: Entries rejected for invalid input.
+        failedCount:
+          type: integer
+          minimum: 0
+          description: Entries failed downstream or with exhausted retries.
+        dispatchedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: The PONR moment (first entry dispatched), when past it.
+        cancelledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the batch was cancelled (pre-dispatch only).
+    ProductStateChangeEventAdoptionBody:
+      type: object
+      description: >
+        The `data.event.product` body of the adoption variant — the changed
+        product inventory item (TMF637 v4 shape subset): the entry id, the
+        new state (`status`), the **batch reference** (the Galaxy extension
+        `adoptionBatch` — replaces the order item reference, which does not
+        exist for an adopted entry), the site and the confirmation timestamp.
+      required:
+        - id
+        - status
+        - adoptionBatch
+        - confirmedAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's inventory item id (the external reference).
+        status:
+          type: string
+          description: The new confirmed state (TMF637 v4 `ProductStatusType`).
+          enum:
+            - active
+            - terminated
+        adoptionBatch:
+          type: object
+          description: The adoption batch the entry was confirmed in.
+          required:
+            - id
+          properties:
+            id:
+              type: string
+        place:
+          type: array
+          description: The site, when the entry is site-scoped.
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+        confirmedAt:
+          type: string
+          format: date-time
+          description: The confirmation timestamp (Galaxy extension).
+    ServiceStateChangeEventAdoptionBody:
+      type: object
+      description: >
+        The `data.event.service` body of the adoption variant — the changed
+        service inventory item (TMF638 v4 shape subset): the entry id, the
+        new state (`state`), the **batch reference**, the site and the
+        confirmation timestamp.
+      required:
+        - id
+        - state
+        - adoptionBatch
+        - confirmedAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's inventory item id (the external reference).
+        state:
+          type: string
+          description: The new confirmed state (TMF638 v4 `ServiceStateType`).
+          enum:
+            - active
+            - terminated
+        adoptionBatch:
+          type: object
+          description: The adoption batch the entry was confirmed in.
+          required:
+            - id
+          properties:
+            id:
+              type: string
+        place:
+          type: array
+          description: The site, when the entry is site-scoped.
+          items:
+            type: object
+            required:
+              - id
+            properties:
+              id:
+                type: string
+              role:
+                type: string
+        confirmedAt:
+          type: string
+          format: date-time
+          description: The confirmation timestamp (Galaxy extension).
+    ResourceStateChangeEventAdoptionBody:
+      type: object
+      description: >
+        The `data.event.resource` body of the adoption variant — the changed
+        resource inventory item: the entry id, the new state, the **batch
+        reference**, the site and the confirmation timestamp. **Galaxy
+        extension:** `state` carries the Galaxy projection vocabulary
+        (`active` / `terminated`) because TMF639 v4 publishes no such status
+        vocabulary (as in the order-scoped variant).
+      required:
+        - id
+        - state
+        - adoptionBatch
+        - confirmedAt
+      properties:
+        id:
+          type: string
+          description: The source of truth's inventory item id (the external reference).
+        state:
+          type: string
+          description: The new confirmed state (Galaxy projection vocabulary).
+          enum:
+            - active
+            - terminated
+        adoptionBatch:
+          type: object
+          description: The adoption batch the entry was confirmed in.
+          required:
+            - id
+          properties:
+            id:
+              type: string
+        place:
+          description: The site, when the entry is site-scoped (TMF639 v4 — singular).
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+            role:
+              type: string
+        confirmedAt:
+          type: string
+          format: date-time
+          description: The confirmation timestamp (Galaxy extension).

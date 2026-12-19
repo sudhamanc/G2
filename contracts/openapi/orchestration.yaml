@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Galaxy Orchestration — TMF701 process flows (orchestration plans) and Galaxy-extension commands
-  version: 1.0.0
+  version: 1.1.0
   description: |
     The `orchestration` component's REST surface: orchestration **plans** exposed
     as TMF701 v4 `processFlow` resources and **plan items** exposed as `job`
@@ -71,6 +71,16 @@ info:
     keyed on the service order id (a duplicate trigger returns the original
     plan and publishes nothing further).
 
+    **Audit trail (add-entity-audit-trail).** Every plan and plan-item state
+    transition, every fallout operator action (retry, skip, compensate),
+    jeopardy raise/clear, and every amendment-diff classification (untouched /
+    added / amended / cancelled / rejected, per plan item per revision, with
+    post-PONR rejections naming their reason) produces an immutable
+    `AuditRecord` entry written in the same DSQL transaction as the change —
+    naming the acting operator (or the component for system steps), the
+    correlation id and the order id. The trail is exposed as the read-only
+    `AuditRecord` collection below; entries are never published as events.
+
     **Events.** The seven `galaxy.orchestration.*` events are contracted in
     `contracts/asyncapi/orchestration.yaml` (not here). The TMF688 hub/listener
     endpoints live on the event-hub API (`contracts/openapi/event-hub.yaml`).
@@ -97,6 +107,14 @@ tags:
     description: Plan items as Galaxy-extension job resources (reads)
   - name: galaxyExtensions
     description: Galaxy-extension commands and resources (plan-building trigger, amendment, cancellation, hold/unhold, falloutTask, orderStatus)
+  - name: auditRecord
+    description: >
+      Galaxy-internal, TMF630-style **read-only** audit trail of plan and
+      plan-item changes (add-entity-audit-trail). Entries are written in the
+      same transaction as the change they describe and can never be created,
+      updated or deleted through this API — no write operation exists; a write
+      method is refused with a TMF-shaped `405`. Reads require the
+      `viewOrchestrationData` authorization (Cedar, fail closed).
   - name: errors
     description: TMF Error responses (shared)
 
@@ -913,6 +931,98 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /auditRecord:
+    get:
+      operationId: listAuditRecord
+      summary: List audit-history entries (read-only)
+      description: |
+        Returns a page of audit-history entries for plans (`plan`) and plan
+        items (`planItem`), **newest first** — the immutable trail written in
+        the same DSQL transaction as each change (add-entity-audit-trail;
+        Galaxy-internal TMF630-style resource). Supports the filters
+        `entityId`, `entityType`, `action`, `actorId`, `actorType`,
+        `createdFrom`, `createdTo` (RFC 3339 bounds of `recordedAt`) and
+        `orderId` (all plans and plan items of one order), plus TMF630
+        `offset`/`limit` paging with `X-Total-Count` / `X-Result-Count`
+        headers and `fields=` attribute selection.
+
+        **Authorization:** the `viewOrchestrationData` Cedar read action —
+        the same read authorization as plan retrieval (D14, m-1129; fail
+        closed: policy service unavailable → 503, never access; unauthorized
+        → 403 TMF-shaped, no entries disclosed). Validation order: `fields=`
+        filters (400) → authorize (403/503) → entity-existence check (404) —
+        an `entityId` that is not a known plan or plan item is a TMF `404`.
+
+        **Read-only by construction:** no write operation exists on this
+        collection — entries are append-only and are written exclusively by
+        the state-change transactions (including the amendment transaction
+        that materializes one classification entry per plan item per
+        revision). A `POST`, `PUT`, `PATCH` or `DELETE` against this path is
+        refused with a TMF-shaped `405` (`MethodNotAllowed`) and the entry set
+        is unchanged; the operation is deliberately absent from this contract.
+      tags: [auditRecord]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/AuditEntityId"
+        - $ref: "#/components/parameters/AuditEntityType"
+        - $ref: "#/components/parameters/AuditAction"
+        - $ref: "#/components/parameters/AuditActorId"
+        - $ref: "#/components/parameters/AuditActorType"
+        - $ref: "#/components/parameters/AuditOrderId"
+        - $ref: "#/components/parameters/AuditCreatedFrom"
+        - $ref: "#/components/parameters/AuditCreatedTo"
+      responses:
+        "200":
+          description: A page of audit entries, newest first.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditRecordCollection"
+              examples:
+                itemHistory:
+                  summary: A plan item's fallout-action history
+                  value:
+                    - id: "b8c9d0e1-0000-4000-8000-000000000003"
+                      href: "/tmf-api/processFlowManagement/v4/auditRecord/b8c9d0e1-0000-4000-8000-000000000003"
+                      "@type": "AuditRecord"
+                      entityType: "planItem"
+                      entityId: "c3d4e5f6-0000-4000-8000-0000000000b2"
+                      orderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      action: "retry"
+                      actorId: "ops-1"
+                      actorType: "human"
+                      correlationId: "corr-5d18"
+                      oldValues:
+                        state: "fallout"
+                      newValues:
+                        state: "pending"
+                      context:
+                        failureReason: "adapter-timeout"
+                        falloutTaskId: "d4e5f6a7-0000-4000-8000-0000000000c3"
+                      recordedAt: "2027-01-11T14:02:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     bearerJWT:
@@ -990,6 +1100,68 @@ components:
         bound is enforced (an over-length key is accepted); none is declared
         (m-0139/m-0168 precedent).
       schema: { type: string, minLength: 1 }
+    AuditEntityId:
+      name: entityId
+      in: query
+      required: false
+      description: >
+        Filter by the audited entity's id — a plan (`processFlow`) id or a
+        plan item (`job`) id. An unknown entity is a TMF `404`.
+      schema: { type: string, minLength: 1 }
+    AuditEntityType:
+      name: entityType
+      in: query
+      required: false
+      description: Filter by the audited entity type (exact match).
+      schema:
+        $ref: "#/components/schemas/AuditEntityType"
+    AuditAction:
+      name: action
+      in: query
+      required: false
+      description: Filter by the audit action (exact match).
+      schema:
+        $ref: "#/components/schemas/AuditAction"
+    AuditActorId:
+      name: actorId
+      in: query
+      required: false
+      description: >
+        Filter by the acting principal's id — the Cognito `sub` of an
+        operator, the M2M client id of a system caller, or the component id
+        for an internal step (coordinator, sweeper, timer).
+      schema: { type: string, minLength: 1 }
+    AuditActorType:
+      name: actorType
+      in: query
+      required: false
+      description: Filter by the actor type (exact match).
+      schema:
+        $ref: "#/components/schemas/AuditActorType"
+    AuditOrderId:
+      name: orderId
+      in: query
+      required: false
+      description: >
+        Filter by product order id — returns the audit entries of all plans
+        and plan items of that order (the typed `order_id` join key).
+      schema: { type: string, maxLength: 128 }
+    AuditCreatedFrom:
+      name: createdFrom
+      in: query
+      required: false
+      description: >
+        Lower bound (inclusive) of the entry's `recordedAt` — an RFC 3339
+        date-time. A malformed value is a TMF `400`.
+      schema: { type: string, format: date-time }
+    AuditCreatedTo:
+      name: createdTo
+      in: query
+      required: false
+      description: >
+        Upper bound (inclusive) of the entry's `recordedAt` — an RFC 3339
+        date-time. A malformed value is a TMF `400`.
+      schema: { type: string, format: date-time }
 
   headers:
     XTotalCount:
@@ -1137,6 +1309,141 @@ components:
         "@type":
           type: string
           description: When sub-classing, the sub-class entity name.
+
+    AuditEntityType:
+      type: string
+      description: The audited entity type (orchestration vocabulary).
+      enum:
+        - plan
+        - planItem
+    AuditAction:
+      type: string
+      description: >
+        The audit action (orchestration vocabulary): `stateChange` (a plan or
+        plan-item state transition — including the cancellation flow and the
+        saga states), `retry` / `skip` / `compensate` / `cancel` (fallout
+        operator actions, naming the acting operator), `jeopardyRaised` /
+        `jeopardyCleared` (timer- or recovery-driven, system actor), and the
+        amendment-diff classifications materialized one entry per plan item
+        per revision — `revisionUntouched`, `revisionAdded`, `revisionAmended`
+        (changed fields old/new), `revisionCancelled`, `revisionRejected`
+        (post-PONR, with reason).
+      enum:
+        - stateChange
+        - retry
+        - skip
+        - compensate
+        - cancel
+        - jeopardyRaised
+        - jeopardyCleared
+        - revisionUntouched
+        - revisionAdded
+        - revisionAmended
+        - revisionCancelled
+        - revisionRejected
+    AuditActorType:
+      type: string
+      description: The actor type — a human operator, a system step, or an agent.
+      enum:
+        - human
+        - system
+        - agent
+    AuditRecord:
+      type: object
+      description: >
+        An immutable audit-history entry (add-entity-audit-trail). Written in
+        the same DSQL transaction as the change it describes; **append-only** —
+        no create, update or delete path exists. PII-classified values
+        (contact and identity fields) are redacted at write time — both old
+        and new values read `[redacted]` and the real values appear nowhere in
+        the entry. Secret-shaped values fail the write closed (the state
+        change fails with them; nothing partial is stored).
+      required:
+        - id
+        - href
+        - "@type"
+        - entityType
+        - entityId
+        - action
+        - actorId
+        - actorType
+        - correlationId
+        - recordedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier of the audit entry (server-assigned).
+        href:
+          type: string
+          description: Unique URI of the audit entry (within this collection).
+        "@type":
+          type: string
+          description: The resource type, `AuditRecord`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        entityType:
+          $ref: "#/components/schemas/AuditEntityType"
+        entityId:
+          type: string
+          description: The audited entity's id — a plan (`processFlow`) id or a plan item (`job`) id.
+        orderId:
+          type:
+            - string
+            - "null"
+          description: >
+            The product order the entry relates to — the typed join key for
+            order-filtered history (every plan item carries its order).
+        action:
+          $ref: "#/components/schemas/AuditAction"
+        actorId:
+          type: string
+          description: >
+            The acting principal — an operator's Cognito `sub`, an M2M client
+            id, or the component id for an internal unauthenticated step
+            (coordinator, jeopardy sweeper, timer). Never anonymous.
+        actorType:
+          $ref: "#/components/schemas/AuditActorType"
+        correlationId:
+          type: string
+          description: The request's / event's correlation id (end-to-end trace).
+        oldValues:
+          type: object
+          description: >
+            The changed fields' previous values — for `stateChange`, the
+            previous state; for `revisionAmended`, the previous field values
+            (compared against the item's stored build inputs). Values are
+            redacted where classified PII. Opaque payload — never queried.
+          additionalProperties: true
+        newValues:
+          type: object
+          description: >
+            The changed fields' new values — for `stateChange`, the new
+            state; for `revisionAmended`, the amended field values. Values
+            are redacted where classified PII. Opaque payload — never queried.
+          additionalProperties: true
+        context:
+          type: object
+          description: >
+            Stable domain detail — revision ref and plan generation (amendment
+            entries), the revision's submitting actor, failure reason codes,
+            jeopardy timer context, PONR position and rejection reasons. Never
+            exception text, payloads or secrets (a secret-shaped value fails
+            the write closed).
+          additionalProperties: true
+        recordedAt:
+          type: string
+          format: date-time
+          description: The append time — the trail's sort key (newest first).
+    AuditRecordCollection:
+      type: array
+      description: A page of audit entries, newest first.
+      items:
+        $ref: "#/components/schemas/AuditRecord"
 
     ProcessFlow:
       title: Orchestration plan (TMF701 v4 processFlow + Galaxy extensions)

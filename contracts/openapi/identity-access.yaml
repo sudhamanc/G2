@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Galaxy Identity & Access Management API
   summary: TMF672-shaped administration of users, roles and PM-to-customer assignments, plus the customer-scoped demonstration collection
-  version: 1.0.0
+  version: 1.1.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -57,6 +57,11 @@ tags:
     description: Galaxy-extended user directory status mirror and deactivation.
   - name: customerAssignment
     description: Galaxy-extended PM-to-customer assignments (the Cedar scoping source of truth).
+  - name: programAssignment
+    description: >
+      Galaxy-extended program-manager supervision assignments — PM-to-program-manager
+      pairs the shared policy helper reads at decision time (ADR-0024); admin-managed,
+      effective for the next policy decision.
   - name: auditEntry
     description: Galaxy-extended, admin-readable audit trail of security-relevant operations.
   - name: demoCustomer
@@ -721,6 +726,190 @@ paths:
           $ref: "#/components/responses/InternalServerError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /programAssignment:
+    get:
+      operationId: listProgramAssignment
+      summary: List program-manager supervision assignments
+      description: >
+        Returns a paginated list of program-manager-to-project-manager
+        supervision assignments — the decision-time source of truth the
+        shared policy helper reads (ADR-0024): a program manager's oversight
+        scope is exactly the set of PMs assigned to it, and its per-customer
+        scoping is the union of its supervised PMs' customer assignments.
+        Changes take effect for the **very next** policy decision, with no
+        redeployment and no sync step. Admin-readable. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by
+        `programManager` or `projectManager`.
+      tags: [programAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Fields"
+        - name: programManager
+          in: query
+          required: false
+          description: Filter by the program manager's identifier (Cognito `sub`).
+          schema:
+            type: string
+        - name: projectManager
+          in: query
+          required: false
+          description: Filter by the supervised project manager's identifier (Cognito `sub`).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of supervision assignments.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgramAssignmentCollection"
+              examples:
+                list:
+                  summary: The seeded supervision assignment
+                  value:
+                    - id: "8d3f7b2c-0000-4000-8000-000000000001"
+                      href: "/tmf-api/identityAccessManagement/v1/programAssignment/8d3f7b2c-0000-4000-8000-000000000001"
+                      "@type": "ProgramAssignment"
+                      programManager:
+                        id: "pgm-demo-sub"
+                        "@type": "User"
+                      projectManager:
+                        id: "pm-demo-sub"
+                        "@type": "User"
+                      assignedAt: "2026-12-14T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createProgramAssignment
+      summary: Assign a project manager to a program manager
+      description: >
+        Assigns a project-manager user to a program manager, giving the
+        program manager read/assign/transfer rights over that PM's projects
+        (decision-time effect; ADR-0024). Both users must exist; the
+        project-manager side must hold the **project-manager** role (an
+        invalid target is rejected with a TMF-shaped `400`). Requires an
+        `Idempotency-Key`; a duplicate submission returns the original result
+        and creates exactly one assignment record. **Admin-only** — a
+        non-admin caller is refused with a TMF-shaped `403` and no assignment
+        changes.
+      tags: [programAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgramAssignmentCreate"
+            examples:
+              create:
+                summary: Assign pm-demo-sub to pgm-demo-sub
+                value:
+                  programManager:
+                    id: "pgm-demo-sub"
+                  projectManager:
+                    id: "pm-demo-sub"
+      responses:
+        "201":
+          description: The created supervision assignment.
+          headers:
+            Location:
+              description: URI of the created assignment.
+              schema:
+                type: string
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgramAssignment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /programAssignment/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProgramAssignmentId"
+    get:
+      operationId: getProgramAssignment
+      summary: Read a supervision assignment
+      description: Returns the assignment with the given id. Admin-readable.
+      tags: [programAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: The assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgramAssignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteProgramAssignment
+      summary: Unassign a project manager from a program manager
+      description: >
+        Removes a supervision assignment, revoking the program manager's
+        oversight of that PM for **subsequent** policy decisions (the next
+        decision already denies). Requires an `Idempotency-Key`. **Admin-only.**
+      tags: [programAssignment]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: The assignment was removed.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /auditEntry:
     get:
       operationId: listAuditEntry
@@ -1106,6 +1295,13 @@ components:
       in: path
       required: true
       description: The assignment id.
+      schema:
+        type: string
+    ProgramAssignmentId:
+      name: id
+      in: path
+      required: true
+      description: The supervision assignment id.
       schema:
         type: string
     AuditEntryId:
@@ -1551,6 +1747,69 @@ components:
       description: A page of assignments.
       items:
         $ref: "#/components/schemas/CustomerAssignment"
+    ProgramAssignment:
+      type: object
+      description: >
+        A program-manager-to-project-manager supervision assignment (Galaxy
+        extension). The decision-time source of truth the shared policy helper
+        reads (ADR-0024): a program manager's oversight scope is exactly the
+        set of PMs assigned to it, and its per-customer scoping is the union of
+        its supervised PMs' customer assignments. Changes take effect for the
+        very next policy decision.
+      required:
+        - id
+        - href
+        - "@type"
+        - programManager
+        - projectManager
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the supervision assignment.
+        href:
+          type: string
+          description: Unique URI used to access the assignment resource.
+        "@type":
+          type: string
+          description: The resource type, `ProgramAssignment`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        programManager:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The program manager (by Cognito `sub`).
+        projectManager:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The supervised project manager (by Cognito `sub`; must hold the project-manager role).
+        assignedAt:
+          type: string
+          format: date-time
+          description: Timestamp the supervision assignment was made.
+    ProgramAssignmentCreate:
+      type: object
+      description: Payload to assign a project manager to a program manager.
+      required:
+        - programManager
+        - projectManager
+      properties:
+        programManager:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The program manager (by Cognito `sub`; must exist).
+        projectManager:
+          allOf:
+            - $ref: "#/components/schemas/Reference"
+          description: The project manager to supervise (by Cognito `sub`; must exist and hold the project-manager role).
+    ProgramAssignmentCollection:
+      type: array
+      description: A page of supervision assignments.
+      items:
+        $ref: "#/components/schemas/ProgramAssignment"
     AuditEntry:
       type: object
       description: >
