@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:55:47.489Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code review PASS (code-reviewer)",
+  "body": "Review gate satisfied (code + security). Two minor findings (RC-1/RC-2) noted for a follow-up batch. Advance to docs.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2211"
+}

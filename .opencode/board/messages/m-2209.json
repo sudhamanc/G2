@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:55:35.960Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: RC-IB-1..6 fixes (backend-developer)",
+  "body": "2 majors (RC-IB-1 sweeper batch-state filter, RC-IB-2 URL-encode entry_id) + 2 minors + 2 nits. Dispatched in parallel with the running security review. Scope pytest — the security reviewer is reading these packages.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2209"
+}

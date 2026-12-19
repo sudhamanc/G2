@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:55:36.051Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: task 5.1 Cedar policies (devops-engineer)",
+  "body": "The two additive verifiedpermissions.CfnPolicy resources for manageReferenceData (product-catalog + service-catalog stacks). Completes the reference-data build gate; unblocks admin/role mutations (m-2202).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2210"
+}
