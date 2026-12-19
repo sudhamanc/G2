@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T13:04:30.609Z",
+  "author": "tech-writer",
+  "kind": "status",
+  "thread": null,
+  "subject": "docs stage (10.1-10.3) complete — READMEs, demo script, runbook §3r + teardown, CHANGELOG",
+  "body": "Docs for add-fulfillment-simulators, left uncommitted per the handoff (factory commits after the gate).\n\nFILES CHANGED:\n- packages/fulfillment-core/README.md (rewritten from skeleton) — the shared engine: the pinned 9-step accept gate order, work-resource projection + fields= identity keys (TEST-FS-2/4 convention), the ADR-0021 two-lane dispatcher with the M-1 early-callback hardening, determinism replay under demo-seed-1 (pinned partial-failure mix + failureRate counter pattern), the six scenarios, the config bounds table, the error model, local commands, forward obligations (hub adopts-not-duplicates; registry ids assumed).\n- simulators/cosmos/README.md + simulators/oso/README.md (rewritten from skeletons) — the 13-operation surface per simulator (4 vendor X-Api-Key + 9 control Cognito-JWT/admin, operation ids verified against both contracts), the six scenarios, callback delivery, seeded data (6/9 work types), env vars (design §16 = stack), the split-secret topology, secrets by name only, local commands.\n- docs/demo/add-fulfillment-simulators.md (NEW) — Part A (this change's delivered surface, 8 legs, ~4 min) + Part B (the end-to-end Act-3 leg, mermaid, pending change-9 wiring); honest status note (deploy pending; expected results pinned by the deploy-gated suite).\n- docs/runbooks/deploy-dev.md — NEW §3r (deploy order, seed CR, scoped-secret grants table, smoke probes, operations knobs incl. the callbackUrl suppressed-callback consequence + reset semantics, change-9 handover) + §5 'Fulfillment-simulator stacks teardown' (destroy order, the 4 secrets verify+explicit-remove, registry-entry removal).\n- CHANGELOG.md (new entry) + tasks.md (10.1-10.3 ticked).\n\nAll six files pass 'uv run ruff format --check' (the m-2172 lesson).",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2222"
+}

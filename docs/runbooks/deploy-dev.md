@@ -2036,6 +2036,140 @@ cost stays ≈ $0.
 
 Rollback of this change: §5 "Notifications stack teardown".
 
+## 3r. Cosmos and OSO fulfillment-simulator stacks — deploy (add-fulfillment-simulators)
+
+Two independent new stacks (`Galaxy-dev-CosmosSimulator` +
+`Galaxy-dev-OsoSimulator`, one parameterized stack class
+`infra/lib/fulfillment-simulator-stack.ts` instantiated twice — design §9).
+Both are **additive**: no existing stack, table, policy or contract changes.
+They consume the Identity stack's `userPoolId` / `webClientClientId` as
+props (strings — no CFN dependency), so there is **no deploy-time dependency
+on IntegrationHub**: the callback endpoint is runtime configuration (the
+`callbackUrl` knob). The two simulator stacks are independent of each other —
+deploy order between them is free.
+
+```text
+Foundation → Identity → … → IntegrationHub → CosmosSimulator · OsoSimulator
+                                              (order free between the two)
+```
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-CosmosSimulator Galaxy-dev-OsoSimulator \
+  --profile aws-toolkit --outputs-file cdk-outputs.dev.json
+node scripts/merge-cdk-outputs.mjs   # refresh infra/cdk-outputs.dev.json
+```
+
+Each stack creates: the `<sys>-simulator-state` DynamoDB table (on-demand,
+DESTROY, GSI1 `records-by-time` + GSI2 `callbacks-due`), **two Secrets
+Manager secrets** (`galaxy/dev/<sys>-simulator/api-key` and the
+hub-managed-namespace `galaxy/dev/integration-hub/registry/<sys>/callback-hmac`
+— both with generated placeholder values, immediately functional), the HTTP
+API (authorizer seam deliberately unset — handler-side JWT, APIG4 ack; stage
+throttle rate 100 / burst 50), the router Lambda (120 s timeout — the
+bounded-injection budget), the callback queue + DLQ (`maxReceiveCount` 5,
+SSL-only deny), the dispatcher Lambda (SQS ESM + Scheduler `rate(1 minute)`
+backstop — one function, two triggers, one delivery path), and the seed
+custom resource.
+
+### The seed custom resource
+
+The CFN Provider `onEvent` seed is **get-or-create, never overwrite**:
+`CONFIG#global` is created **only if absent** (a redeploy never wipes an
+operator's configuration); the `WORKTYPE#` / `SCENARIO#` definitions are put
+(identical data every deploy — safe to re-put). Its IAM is narrowed to
+`GetItem` + `PutItem` only (the m-0227/RC-4 lesson). The provisioner's Delete
+is a **no-op** — nothing to clean up on the table side beyond the CFN-managed
+resources.
+
+### The scoped-secret grants (the split-secret topology)
+
+The two function roles read **disjoint** secrets — neither can read any
+receiver secret (the hub/billing-bridge side owns those):
+
+| Principal | Secret grant | Other grants |
+|---|---|---|
+| Router role | `secretsmanager:GetSecretValue` on the **api-key secret only** (the router never signs) | DynamoDB on the table + indexes; `sqs:SendMessage` on its callback queue |
+| Dispatcher role | `secretsmanager:GetSecretValue` on the **callback-hmac secret only** (never the api-key, never any receiver secret) | DynamoDB Get/Update/Query + indexes (no Put/Scan/Delete); SQS via the event source mapping |
+| SeedFunction role | none | `dynamodb:GetItem` + `PutItem` only |
+| Scheduler invoke role | none | `lambda:InvokeFunction` on the dispatcher only |
+
+No M2M client, no ComponentIdentities entry (the simulators are targets, not
+clients — D8), no `events:PutEvents` grant (they publish **no hub events**),
+no DSQL, no VP.
+
+### Smoke (deploy verification, Migration Plan step 3)
+
+`npm run smoke` from the repo root, then the deploy-stage probes (each must
+be a TMF-shaped `401` — unauthenticated control call; non-admin → `403`):
+
+| Probe | Expected |
+|---|---|
+| `PUT <ApiEndpoint>/_sim/cosmos/config` (no token) | `401` `{code:401, reason:MissingToken}` |
+| `PUT <ApiEndpoint>/_sim/oso/config` (no token) | `401` TMF |
+| `POST <ApiEndpoint>/v1/workOrders` (no `X-Api-Key`) | vendor `401` `{"error":{"code":"UNAUTHORIZED",…}}` |
+| `POST …/v1/workOrders` (valid key + `Idempotency-Key`) | `201` with `workOrderId` + status `pending` |
+| re-send the same key | the **original** work item (one work item) |
+| missing `siteRef` | vendor `400` naming the field, nothing created |
+| unknown work reference | vendor `404` |
+| `PUT …/config` `{"failureRate": 150}` | TMF `400`, **previous config in effect** |
+| `POST …/reset` then `GET …/workRecords` | empty collection, `X-Total-Count` 0 |
+
+The full Migration-Plan-step-3 list (status materialization progression,
+`partial-failure` determinism reset→run→reset→run, `fail-first-succeeds-on-
+retry`, `timeout` hold + same-key retry, cancel in-flight/completed,
+`late-callback` with a stub receiver + repoint) is the **deploy-gated
+real-AWS suite** `tests/integration/test_fulfillment_simulators_dev.py` (24
+checks, `@pytest.mark.cloud`) — run it after the deploy with
+`GALAXY_RUN_CLOUD_TESTS=1` (API keys are read from Secrets Manager at run
+time). The demo walkthrough is
+`docs/demo/add-fulfillment-simulators.md`.
+
+### Operations knobs
+
+- **`callbackUrl`** (admin, `PUT /_sim/<sys>/config`): the hub callback
+  receiver's URL — read at **delivery** time, so a repoint applies to every
+  undelivered callback. **Seeded default: `null`** (fail-safe — callbacks are
+  not delivered until an operator points them). Consequence: works accepted
+  while it is unset have their callbacks held **`suppressed`** at delivery —
+  a later repoint does **not** resurrect them (the work still completes via
+  polling). Only an explicit `PUT {"callbackUrl": null}` clears it.
+- **Reset semantics** (`POST /_sim/<sys>/reset`): clears run state and
+  restores the seeded config **except `callbackUrl`, which is preserved** —
+  it is environment wiring, not run state.
+- **Scenario / seed / latency / failure rate / callback delay**: all
+  admin-configurable without redeployment; changes take effect for
+  **subsequent accepts** (in-flight works keep their persisted plans).
+  Bounds: `latencyMs`/`timeoutHoldMs` 0–25 000, `failureRate` 0–100,
+  `callbackDelayMs` ≥ 0 (unbounded — ADR-0021), `seed` 1–64 chars.
+- **Callback delivery**: fast lane ≤ 900 s (SQS `DelaySeconds` ceiling) +
+  `rate(1 minute)` backstop; 5 delivery attempts then recorded `failed`;
+  the DLQ is a defect channel, not a retry channel.
+- **Secret rotation**: both secrets are plain updates — the router caches the
+  api-key value per warm environment for 300 s (rotation picked up within the
+  TTL); the dispatcher reads the callback-hmac at delivery time.
+
+### Change-9 handover (registration is `wire-walking-skeleton-demo`, not here)
+
+1. **Registry ids** `cosmos` / `oso` are **assumed** — coordinate the final
+   ids with change 9 before its wiring. If the ids differ, only the
+   hub-managed secret paths (`galaxy/dev/integration-hub/registry/<sys>/callback-hmac`)
+   and the registry entry change (configuration; no simulator or stack-shape
+   change).
+2. **JSONata mappings** are authored in change 9 from the published contracts
+   (`contracts/openapi/simulators/{cosmos,oso}.yaml` — the mapping source).
+3. **Pattern-step bindings**: the fulfillment patterns' steps bind to the
+   registry operations (`activateWork` → `POST /v1/workOrders` with
+   completion `callback` + `externalRefPath: $.workOrderId` /
+   `$.provisioningJobId`; `getWorkStatus` → `GET /v1/workOrders/{id}`;
+   `cancelWork` → `POST /v1/workOrderCancellations`; `listWork` →
+   `GET /v1/workOrders`).
+4. **The hub must adopt, not duplicate**, the registry-namespace callback
+   secrets (TM-IS-01 / NRM precedent) — the simulator stacks create them
+   until the hub takes namespace ownership.
+
+Rollback of this change: §5 "Fulfillment-simulator stacks teardown".
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -3429,6 +3563,74 @@ It must report **no changes** (idempotent re-deployment).
   `Foundation → Identity → ComponentIdentities → EventHub → ProductOrdering /
   ProjectManagement / IdentityAccess → EmailCaptureSimulator → Notifications`
   (§3q).
+
+- **Fulfillment-simulator stacks teardown** (`Galaxy-dev-CosmosSimulator` +
+  `Galaxy-dev-OsoSimulator`, added by `add-fulfillment-simulators`; design ›
+  Migration Plan step 4; §3r). The two stacks are independent of each other
+  and of every other stack at deploy time, so destroy them **before**
+  `Galaxy-dev-Identity` and `Galaxy-dev-Foundation` (either order between
+  them works):
+
+  ```bash
+  cd infra
+  npx cdk destroy Galaxy-dev-CosmosSimulator Galaxy-dev-OsoSimulator \
+    --profile aws-toolkit
+  ```
+
+  Most resources are CFN-managed and go with the stacks: both HTTP APIs +
+  router/dispatcher Lambdas, the two `<sys>-simulator-state` DynamoDB tables
+  (DESTROY policy), the callback queues + DLQs, the Scheduler backstop rules,
+  the seed custom resources and the four Secrets Manager secrets
+  (`galaxy/dev/cosmos-simulator/api-key`, `galaxy/dev/oso-simulator/api-key`,
+  `galaxy/dev/integration-hub/registry/cosmos/callback-hmac`,
+  `galaxy/dev/integration-hub/registry/oso/callback-hmac`). **Verify after
+  the destroy** — a retained secret is a valid signing credential:
+
+  ```bash
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-CosmosSimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws cloudformation describe-stacks --stack-name Galaxy-dev-OsoSimulator \
+    --profile aws-toolkit --region us-east-2   # expect "does not exist"
+  aws secretsmanager list-secrets \
+    --filters Key=name,Values=galaxy/dev/cosmos-simulator galaxy/dev/oso-simulator \
+      galaxy/dev/integration-hub/registry/cosmos galaxy/dev/integration-hub/registry/oso \
+    --profile aws-toolkit --region us-east-2   # expect no matches
+  ```
+
+  If any of the **four secrets** survived (the provisioner's Delete is a
+  no-op; CFN rollback can also leave them), remove them explicitly:
+
+  ```bash
+  for SID in galaxy/dev/cosmos-simulator/api-key \
+             galaxy/dev/oso-simulator/api-key \
+             galaxy/dev/integration-hub/registry/cosmos/callback-hmac \
+             galaxy/dev/integration-hub/registry/oso/callback-hmac; do
+    aws secretsmanager delete-secret --secret-id "$SID" \
+      --force-delete-without-recovery --profile aws-toolkit --region us-east-2
+  done
+  ```
+
+  No M2M client, no ComponentIdentities entry, no Cedar policies, no DSQL
+  tables and no hub-event registrations belong to these stacks — nothing else
+  needs explicit attention. If change 9 already registered the `cosmos` /
+  `oso` registry entries (via the hub management API), remove them too
+  (otherwise a later redeploy would resolve a dead `baseUrl`):
+
+  ```bash
+  HUB_MGMT=<IntegrationHub management base, /tmf-api/integrationHubManagement/v5>
+  curl -si -X DELETE "$HUB_MGMT/integrationSystem/cosmos" \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  curl -si -X DELETE "$HUB_MGMT/integrationSystem/oso" \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  ```
+
+  **Rollback of a failed deploy:** CloudFormation rolls back automatically —
+  diagnose with the `describe-stack-events` command in §5 "Failed deploy".
+  The change is purely additive (two new stacks); **no delivered component's
+  data or behavior changes**, so rolling back = redeploying the previous
+  template (or simply not deploying the two stacks). To redeploy after a
+  rollback, use the deploy order `Foundation → Identity → … →
+  CosmosSimulator · OsoSimulator` (§3r).
 
 - **Component-identities stack teardown** (`Galaxy-dev-ComponentIdentities`,
   added by `add-product-catalog` deploy-fix; ADR-0004). Destroy it **before**

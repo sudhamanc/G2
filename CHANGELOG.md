@@ -3,6 +3,62 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-fulfillment-simulators (2026-12-19)
+
+### Added
+
+- **simulators** (modified capability — planned baseline refined with the
+  delivered fulfillment-simulator behavior): the **Cosmos** and **OSO**
+  fulfillment simulators (`simulators/cosmos`, `simulators/oso`; stacks
+  `Galaxy-dev-CosmosSimulator` / `Galaxy-dev-OsoSimulator`; contracts
+  `contracts/openapi/simulators/{cosmos,oso}.yaml` — 13 operations each, no
+  AsyncAPI: the simulators emit no platform events). The last missing leg of
+  the walking skeleton's fulfillment edge: Act-3 plan items now have a
+  vendor-like target to call.
+  - **Shared engine** `packages/fulfillment-core` (package
+    `galaxy-fulfillment-core`): one engine parameterized by a validated
+    `VendorProfile`, two thin shells, one conformance suite run against both
+    voices (92% line coverage each).
+  - **Vendor-style work APIs** (deliberately not TMF-shaped): idempotent
+    acceptance of activation/termination/amend work per order item and site
+    (6 Cosmos + 9 OSO seeded work types — data, not code), external work
+    references, status progressing through **plausible transitions only**
+    (a pure materialization function feeding the status read, the listing,
+    the callback delivery and the record read), completed work retrievable.
+  - **Signed callbacks to the hub** (ADR-0021 two lanes): fast lane (SQS
+    delay ≤ 900 s) + `rate(1 minute)` backstop over GSI2; HMAC-SHA256 over
+    `"<epochSeconds>.<rawBody>"` with the registry entry's callback-hmac
+    secret (read at delivery time, never logged); conditional delivery mark,
+    5-attempt bound, `suppressed` when `callbackUrl` is unset; **M-1
+    early-callback hardening** — an early-surfacing fast-lane message performs
+    no POST and leaves the work `scheduled`.
+  - **Pollable status fallback** — a plan item whose callback is late or lost
+    completes from polled status; the late callback arrives to a no-op
+    (exactly-once wait resolution).
+  - **Six scripted, deterministic scenarios** (`happy-path`,
+    `partial-failure`, `timeout`, `late-callback`,
+    `rejection-after-accept`, `fail-first-succeeds-on-retry`) + the
+    `failureRate` overlay (call-counter-keyed — a rejected call never poisons
+    its idempotency key). Determinism by construction: one sha256 `frac`
+    derivation, deterministic ids, no `random` module (grep-pinned); the
+    `demo-seed-1` partial-failure mix is pinned exactly (site-a/b completed,
+    site-c failed).
+  - **Configurable without redeployment**: scenario, seed, latency
+    (0–25 000 ms), failure rate (0–100), callback delay (unbounded —
+    ADR-0021) and the callback endpoint via the admin-protected control API
+    (`/_sim/cosmos`, `/_sim/oso`; Cognito JWT + `admin`, handler-side);
+    invalid config → TMF `400`, previous config in effect; merge semantics;
+    `callbackUrl` read at delivery time (a repoint applies to every
+    undelivered callback).
+  - **Work history**: every work request and callback delivery recorded and
+    retrievable by id and as a paginated collection
+    (`X-Total-Count`/`X-Result-Count`, `fields=` with required-field identity
+    keys); reset clears the run state and **preserves `callbackUrl`**.
+  - **Split-secret topology**: the router role reads the api-key secret only;
+    the dispatcher role reads the registry callback-hmac secret only; the
+    seed function has `GetItem`+`PutItem` only. No M2M client (targets, not
+    clients), no hub-event permissions, no DSQL.
+
 ## add-appointment-flowback (2026-12-19)
 
 ### Added

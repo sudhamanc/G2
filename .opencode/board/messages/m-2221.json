@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T13:02:07.569Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: docs (tech-writer)",
+  "body": "Review gate PASS. Tasks 10.1/10.2/10.3: fulfillment-core + Cosmos/OSO READMEs, demo script, deploy-dev.md runbook section. Unblocked — the appointment docs used a dedicated runbook, so deploy-dev.md is free.",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2221"
+}
