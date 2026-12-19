@@ -3,6 +3,54 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-reference-data-management (2026-12-19)
+
+### Added
+
+- **product-catalog / service-catalog** (modified capabilities — strictly
+  additive deltas, 10 requirements / 27 scenarios each): an operational
+  **reference-data registry** — the vocabulary the platform runs on
+  (vendors, access providers, reason codes; milestone and jeopardy codes) —
+  maintained by operations **without a code release** (OM-CAT-19 governance
+  for downstream capability routing, jeopardy reporting and fallout reasons).
+  - **One `referenceData` TMF630-style resource family per component**
+    (Galaxy extension under the existing TMF620/TMF633 API bases; ADR-0021):
+    product-catalog owns `vendor` / `accessProvider` / `reasonCode`,
+    service-catalog owns `milestoneCode` / `jeopardyCode` — fixed per
+    component in code; entries within a type are pure data. Create (closed
+    payload, `Idempotency-Key` required), read, filterable collection
+    (`type`/`status`, `fields=`, `X-Total-Count` = filtered total) and
+    merge-patch incl. retirement; **no DELETE route exists** —
+    retire-never-delete is structural.
+  - **No catch-all values (OM-CAT-19):** one shared `py-common` validator
+    (`galaxy_common.reference_data`) rejects a reserved token in `code` or
+    `name` (case-insensitive after NFKC + Cc/Cf-strip + trim normalization —
+    `GENERIC`, `Ｕｎｋｎｏｗｎ`, zero-width-injected and padded variants all
+    caught; comparison-only, so the case-sensitive `UNIQUE (type, code)` is
+    unaffected) with a TMF 400 naming the offending value; nothing stored,
+    no event. The reserved list is tunable by config only
+    (`GALAXY_REFERENCE_DATA_RESERVED_TOKENS`, read per call), never by API.
+  - **Retire-never-delete lifecycle:** `active → retired` is the only
+    transition (guarded conditional update + outbox row in the same
+    transaction — concurrent retires are effect-free); retired entries stay
+    readable with their status exposed; reactivation is refused (409);
+    re-applying the current status is a 200 no-op; content-only patches
+    publish nothing.
+  - **Events:** exactly one `ReferenceDataStateChangeEvent` per accepted
+    create/retirement (`galaxy.product-catalog.` /
+    `galaxy.service-catalog.ReferenceDataStateChangeEvent`; subject = entry
+    id, `correlationid` extension, no `orderid`) via the transactional
+    outbox + hub boundary (both outbox tables already sweeper-registered —
+    zero hub change); zero events on every rejection path.
+  - **Auth:** mutations gated by a fail-closed Cedar action
+    `manageReferenceData` (`order-operations` + admin, `principal is User`
+    only — no M2M client can mutate); reads auth-only. New DSQL tables
+    `product_catalog_reference_data` / `service_catalog_reference_data`
+    (migrations 0008–0010 / 0022–0024). No cache, no projection — entries
+    are visible to every reader immediately. Docs:
+    `docs/runbooks/reference-data-operations.md`,
+    `docs/demo/add-reference-data-management.md`.
+
 ## add-entity-audit-trail (2026-12-17)
 
 ### Added

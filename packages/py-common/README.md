@@ -5,10 +5,11 @@ conventions (AGENTS.md §2.4, §8.1–§8.6) that every Galaxy component inherit
 correlation-aware structured logging, TMF base resource and error models,
 optimistic-concurrency-safe data access, transactional outbox events in the
 CloudEvents/TMF688 envelope, idempotent command handling, handler-side JWT
-authentication, fail-closed policy-service authorization, secret hygiene, and
-the immutable entity audit trail.
-One distribution, src layout, consumed by every Python service through the uv
-workspace — zero tooling configuration required.
+authentication, fail-closed policy-service authorization, secret hygiene, the
+immutable entity audit trail, and the shared reference-data validation
+(no catch-all values, OM-CAT-19). One distribution, src layout, consumed by
+every Python service through the uv workspace — zero tooling configuration
+required.
 
 Design rule: nothing imports boto3/psycopg in a way that requires an AWS
 environment at import time, so unit tests import `galaxy_common` anywhere.
@@ -411,9 +412,13 @@ actor_id, actor_type = resolve_actor(caller, component="product-ordering")
 writer.write(
     conn,  # the caller's transaction — same connection as the state change
     AuditEntry(
-        entity_type="productOrder", entity_id="po-1001", action="create",
-        actor_id=actor_id, actor_type=actor_type,
-        correlation_id=correlation_id, order_id=order_uuid,
+        entity_type="productOrder",
+        entity_id="po-1001",
+        action="create",
+        actor_id=actor_id,
+        actor_type=actor_type,
+        correlation_id=correlation_id,
+        order_id=order_uuid,
         new_values={"state": "acknowledged"},
     ),
 )
@@ -424,6 +429,70 @@ Per-component vocabulary constants (`PRODUCT_ORDERING_ENTITY_TYPES` /
 `CHECK` enums and the contract enums exactly (contract tests cross-check all
 three). The writer validates every entry against the vocabularies the
 component passes to it, before any SQL.
+
+### reference_data — the shared catch-all validator and status state machine (add-reference-data-management)
+
+`galaxy_common.reference_data` is **one module, two catalog components**: the
+operational reference-data registries (`product_catalog_reference_data` —
+types `vendor`/`accessProvider`/`reasonCode`; `service_catalog_reference_data`
+— types `milestoneCode`/`jeopardyCode`) enforce OM-CAT-19 (no catch-all
+values) and their tiny status state machine through the functions here, so
+the rule is literally one implementation in two places. It is a direct module
+(`from galaxy_common.reference_data import …`), **not** part of the curated
+`__init__` re-export surface.
+
+- **`RESERVED_CATCHALL_TOKENS`** — the frozen default reserved list
+  (casefolded): `generic, unknown, n/a, none, other, misc, tbd, various,
+  multiple, all, default`.
+- **`reserved_tokens()`** — the tokens in force **right now**: reads the env
+  override `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` (comma-separated) on
+  **every call** (low-volume admin path — no module reload needed), each
+  entry normalized exactly like a compared value; entries empty after
+  normalization are ignored (never fatal); unset/empty/all-malformed falls
+  back to the constant. Tuning the list is a **config change, never a code
+  release** — and deliberately **not** API-maintainable (operations editing
+  the rule through the registry the rule governs would be circular; ADR-0021
+  decision 3).
+- **`assert_entry_values_ok(code, name)`** / **`assert_value_ok(field,
+  value)`** — reject a reserved catch-all value with
+  `TmfApiError(VALIDATION, reason="InvalidInput")` naming the offending
+  value. The comparison is the **F-1 normalization** (threat-model): NFKC
+  normalize → strip every Cc/Cf character (zero-width space, bidi controls,
+  soft hyphen) → whitespace trim → casefold. So `GENERIC`, `Ｕｎｋｎｏｗｎ`
+  (fullwidth), ``Gen\u200beric`` (zero-width space) and `" Generic "` (padded)
+  are all caught — and the normalization is **comparison-only**: stored values
+  are never rewritten, so the case-sensitive `UNIQUE (type, code)` rule is
+  unaffected. The patch path uses `assert_value_ok` for the new `name` alone
+  (`code` is immutable and was validated at create).
+- **`REFERENCE_STATUS_TRANSITIONS`** + **`next_status(current, requested)`** —
+  the state machine as a pure function (unit-testable without a DB):
+  `active → retired` is the only transition (retirement is final);
+  `requested == current` is an idempotent **no-op** (200, no event);
+  `retired → active` **raises** `TmfApiError(STATE_CONFLICT, reason=
+  "StateConflict")` — reactivation is refused, state unchanged, no event.
+
+```python
+from galaxy_common.reference_data import (
+    assert_entry_values_ok,
+    next_status,
+    reserved_tokens,
+)
+
+assert "generic" in reserved_tokens()
+assert_entry_values_ok("SITE_ACCESS_DENIED", "Site access denied")  # ok
+try:
+    assert_entry_values_ok("ACME", "Generic")
+except Exception as exc:  # TmfApiError → TMF 400 InvalidInput
+    assert "Generic" in str(exc)
+assert next_status("active", "retired") == "retired"
+assert next_status("retired", "retired") == "retired"  # no-op
+# next_status("retired", "active") raises TmfApiError (409 StateConflict)
+```
+
+Consumers: `services/product-catalog` and `services/service-catalog`
+(`reference_data.py` route modules — create validates `code` then `name`;
+patch validates the new `name`). Operations runbook:
+`docs/runbooks/reference-data-operations.md`.
 
 ## Handler factory — `tmf_handler`
 
@@ -526,6 +595,7 @@ secret values):
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | auth | user-pool issuer, JWKS endpoint (derived from the issuer when unset), allowed `aud`/`client_id` values (comma-separated) |
 | `GALAXY_VP_POLICY_STORE_ID` | policy | Cedar policy store for `authorize()` |
 | `GALAXY_POLICY_FORCE_FAIL` | policy | **test-only** fail-closed toggle — never set by any stack |
+| `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` | reference_data | **optional** comma-separated override of the reserved catch-all list; read on every validation call; unset/empty → the `RESERVED_CATCHALL_TOKENS` constant |
 | `GALAXY_ALLOW_TESTING_IMPORT` | `galaxy_common.testing` import guard | unset; set to `1` only in demo contexts |
 
 Idempotency record retention is fixed at 24 h (`expires_after_seconds=86400`).
@@ -572,3 +642,8 @@ direction) rather than leaking.
   (`openspec/changes/add-entity-audit-trail/design.md` › Shared library;
   ADR-0021 per-component transactional audit trail); reference consumers:
   `services/{product-ordering,project-management,orchestration}/src/*/audit.py`.
+- The `reference_data` module was added by `add-reference-data-management`
+  (`openspec/changes/add-reference-data-management/design.md` › Handlers ›
+  "Shared py-common module"; ADR-0021
+  `docs/adr/0021-reference-data-registry-per-component-tmf630.md`); reference
+  consumers: `services/{product-catalog,service-catalog}/src/*/reference_data.py`.

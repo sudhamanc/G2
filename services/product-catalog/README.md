@@ -13,14 +13,18 @@ constraints.
 
 Contracts: [`contracts/openapi/product-catalog.yaml`](../../contracts/openapi/product-catalog.yaml)
 (the API) and [`contracts/asyncapi/product-catalog.yaml`](../../contracts/asyncapi/product-catalog.yaml)
-(the `ProductSpecificationStateChangeEvent`). Spec:
+(the `ProductSpecificationStateChangeEvent` and the
+`ReferenceDataStateChangeEvent`). Spec:
 [`openspec/changes/add-product-catalog/specs/product-catalog/spec.md`](../../openspec/changes/add-product-catalog/specs/product-catalog/spec.md)
-(8 requirements / 28 scenarios). Design:
-[`openspec/changes/add-product-catalog/design.md`](../../openspec/changes/add-product-catalog/design.md).
+(8 requirements / 28 scenarios) plus the reference-data delta
+[`openspec/changes/add-reference-data-management/specs/product-catalog/spec.md`](../../openspec/changes/add-reference-data-management/specs/product-catalog/spec.md)
+(10 requirements / 27 scenarios). Design:
+[`openspec/changes/add-product-catalog/design.md`](../../openspec/changes/add-product-catalog/design.md)
+and [`openspec/changes/add-reference-data-management/design.md`](../../openspec/changes/add-reference-data-management/design.md).
 
 ## Resources
 
-Six operations under the base path `/tmf-api/productCatalogManagement/v5`
+Operations under the base path `/tmf-api/productCatalogManagement/v5`
 (TMF620 v5), all dispatched by the single Lambda entry point
 `product_catalog.router.handler` (an unknown route gets a TMF-shaped 404
 carrying the request's correlation id):
@@ -29,6 +33,7 @@ carrying the request's correlation id):
 |---|---|---|---|
 | `productSpecification` | list / create / get / patch / delete | TMF620 v5 | reads auth-only; mutations need `catalogManager` |
 | `productSpecification/{id}/serviceLink` | add | Galaxy extension (link is a child of the version) | `catalogManager` |
+| `referenceData` | list / create / get / patch (incl. retirement) — **no DELETE** | Galaxy extension, TMF630 style (`add-reference-data-management`) | reads auth-only; mutations need `order-operations` or `admin` (`manageReferenceData`) |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -87,6 +92,75 @@ PATCH/DELETE — the state machine is idempotent by design), `X-Correlation-Id`
   transaction as the delete. Child rows are removed explicitly (no FK-cascade
   reliance); a subsequent read → 404.
 
+## Reference-data registry (`add-reference-data-management`)
+
+The operational vocabulary the platform runs on — **vendors, access
+providers and reason codes** — maintained by operations **without a code
+release**. One `referenceData` resource family (Galaxy extension, TMF630
+style) under the same API base:
+
+- **Fixed types** (`REFERENCE_DATA_TYPES`): `vendor`, `accessProvider`,
+  `reasonCode`. An unknown or missing `type` is a TMF `400` naming the value;
+  a cross-component type (e.g. `milestoneCode`) is rejected here too. Adding
+  a *type* is a code change by design — entries within a type are pure data.
+- **Entry shape** (closed create payload `{type, code, name, description,
+  attributes}`; any other key — including `status` — is a `400` naming the
+  key): `code` matches `^[A-Za-z0-9._-]{1,128}$`, `name` ≤ 256 chars,
+  `description` ≤ 2000 chars, `attributes` is jsonb capped at 16 KB
+  serialized (never filtered or indexed on). Entries always start `active`;
+  status is reached only through the state machine below.
+- **Uniqueness**: `UNIQUE (type, code)` — exact and **case-sensitive**
+  (`ACME` and `acme` are distinct codes); a duplicate pair is a TMF `409`
+  `StateConflict` naming the existing entry (SQLSTATE `23505` → reload → 409,
+  race-safe by constraint). The same `code` under a **different** type is
+  accepted. Uniqueness holds irrespective of status — a retired code can
+  never be reused.
+- **No catch-all values (OM-CAT-19)**: a `code` or `name` matching a reserved
+  catch-all token (`Generic`, `Unknown`, `N/A`, `None`, `Other`, `Misc`,
+  `TBD`, `Various`, `Multiple`, `All`, `Default`) is rejected with a TMF
+  `400` naming the offending value — nothing stored, no event. The check is
+  the shared [`py-common`](../../packages/py-common) validator
+  (`galaxy_common.reference_data`): **case-insensitive** after NFKC
+  normalization, Cc/Cf-character stripping and whitespace trim (so `GENERIC`,
+  `Ｕｎｋｎｏｗｎ`, `Gen\u200beric` and `" Generic "` are all caught; stored
+  values are never rewritten). Enforced at create (`code` then `name`) and at
+  patch (the new `name` only — `code`/`type` are immutable). The token list
+  is tunable by config, never by API: env override
+  `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` (comma-separated, read on every
+  call; unset/empty → the default constant). Operations runbook:
+  [`docs/runbooks/reference-data-operations.md`](../../docs/runbooks/reference-data-operations.md).
+- **Retire-never-delete lifecycle**: `PATCH {"status": "retired"}` on an
+  active entry → `200` + one event (guarded conditional update
+  `WHERE status = 'active'` + outbox row in the same transaction — a
+  concurrent retire is effect-free). A retired entry stays readable with its
+  status exposed; **reactivation is refused** (`PATCH {"status": "active"}`
+  on retired → `409 StateConflict`, state unchanged, no event). Re-applying
+  the entry's current status is a `200` no-op with no event; content-only
+  patches (`name`/`description`/`attributes`) publish nothing. **No DELETE
+  route exists in the contract or the router at all** — retire-never-delete
+  is structural (ADR-0021 decision 2).
+- **Authorization**: every mutation makes one fail-closed Cedar decision
+  (`manageReferenceData` on `ReferenceData`) before any work — permitted for
+  the `order-operations` role and admin (delivered `adminFullAccess`
+  blanket); deny → `403` + `denied` audit, VP unavailable → `503`
+  `PolicyServiceUnavailable` + `failed` audit. **Reads are auth-only** (no
+  Cedar call — there is no scoping dimension on catalog data).
+- **Idempotent creation**: `Idempotency-Key` **required** on create
+  (principal-scoped, shared `galaxy-idempotency` table; a replay returns the
+  original status and entry id; a failed command does not consume its key).
+- **Events**: every successful create and retirement publishes exactly one
+  `galaxy.product-catalog.ReferenceDataStateChangeEvent` (see
+  [Events](#events)); every rejection path publishes nothing.
+- **Storage**: `product_catalog_reference_data` (migrations `0008`–`0010` —
+  table + two `CREATE INDEX ASYNC` on `type`/`status`); `UNIQUE(type, code)`
+  + `text` + `CHECK` enums (DSQL has no `CREATE TYPE`); `attributes` jsonb
+  never indexed. No cache and no projection — reads hit DSQL directly, so a
+  new entry is visible to every reader immediately (no deploy anywhere in
+  the write-to-visible path).
+
+Demo script:
+[`docs/demo/add-reference-data-management.md`](../../docs/demo/add-reference-data-management.md).
+
 ## Authentication and authorization model
 
 **Authentication — handler-side JWT (Cognito).** Every handler is built with
@@ -109,6 +183,14 @@ decision could only ever be "allow").
 
 ## Events
 
+Two event types, both written to `product_catalog_outbox` in the **same DSQL
+transaction** as the change and published post-commit (mechanics below):
+
+| `type` | Subject | Fires on |
+|---|---|---|
+| `galaxy.product-catalog.ProductSpecificationStateChangeEvent` | the version id | each successful spec lifecycle transition |
+| `galaxy.product-catalog.ReferenceDataStateChangeEvent` | the entry id | each successful reference-data **create** (status `active`) and **retirement** (status `retired`) |
+
 Every successful lifecycle transition publishes exactly one
 `ProductSpecificationStateChangeEvent` (CloudEvents 1.0,
 `type = galaxy.product-catalog.ProductSpecificationStateChangeEvent`,
@@ -118,6 +200,11 @@ order-scoped). Payload:
 `data.event.productSpecification = {id, name, version, familyName,
 lifecycleStatus}`. Creation publishes nothing (creation is not a transition);
 rejected transitions publish nothing.
+
+`ReferenceDataStateChangeEvent` payload:
+`data.event.referenceData = {id, type, code, name, status}`. Content-only
+patches publish nothing; every rejection path (400/403/409/503) publishes
+nothing — exactly one event per accepted create/retirement, zero otherwise.
 
 The outbox row (`product_catalog_outbox`) is written in the **same DSQL
 transaction** as the state change (`OutboxWriter`, with `assert_no_secrets`
@@ -133,7 +220,7 @@ row via the `GALAXY_OUTBOX_TABLES` registry — no retry in the API path
 
 ## Data model and migrations
 
-Five tables in the shared DSQL cluster (Foundation stack), all owned by
+Six tables in the shared DSQL cluster (Foundation stack), all owned by
 `product-catalog`, all `product_`-prefixed (design › §2):
 
 | Table | Contents |
@@ -142,19 +229,22 @@ Five tables in the shared DSQL cluster (Foundation stack), all owned by
 | `product_characteristic` | typed definition columns; `value_constraints` jsonb (never filtered on — DSQL's "jsonb is not indexable" rule) |
 | `product_service_link` | TMF633 references; role CHECK (`CFS`/`RFS`); non-empty-reference CHECK |
 | `product_spec_usage` | the order-reference registry (change-4 seam; **no writer yet** — the delete guard reads it) |
+| `product_catalog_reference_data` | the reference-data registry (`add-reference-data-management`): `type`/`status` text + CHECK enums, `UNIQUE (type, code)`, `attributes` jsonb (never filtered on), `created_by` (caller `sub`) + timestamps |
 | `product_catalog_outbox` | py-common `OUTBOX_DDL` renamed per the m-0027/D9 resolution (a parity unit test proves the derivation) |
 
 Foreign keys are plain `REFERENCES` without cascade — the delete path removes
-child rows explicitly in the same transaction. Three `CREATE INDEX ASYNC`
-files cover the collection filter and child loads.
+child rows explicitly in the same transaction. `CREATE INDEX ASYNC` files
+cover the collection filter, child loads and the reference-data `type`/
+`status` filters.
 
-`migrations/0001..0007` (four tables + three async indexes) and
-`outbox/0001..0002` hold one DDL statement per file, applied by the
-`Galaxy-dev-ProductCatalog` stack's `Custom::GalaxyProductCatalogMigrations`
-custom resource (byte-identical bundled copies, parity enforced by a unit
-test; `schema_migrations` ledger — re-deploys are no-ops). No new DynamoDB
-tables: idempotency uses the shared `galaxy-idempotency` table
-(principal-scoped keys; failed commands do not consume their key).
+`migrations/0001..0010` (six tables + five async indexes — `0008`–`0010` are
+the reference-data table and its two indexes) and `outbox/0001..0002` hold
+one DDL statement per file, applied by the `Galaxy-dev-ProductCatalog` stack's
+`Custom::GalaxyProductCatalogMigrations` custom resource (byte-identical
+bundled copies, parity enforced by a unit test; `schema_migrations` ledger —
+re-deploys are no-ops). No new DynamoDB tables: idempotency uses the shared
+`galaxy-idempotency` table (principal-scoped keys; failed commands do not
+consume their key).
 
 ## Seeded demo content
 
@@ -193,14 +283,16 @@ The lifecycle-demo spec is the retired-version demo fixture:
 | Failure | Status | `reason` |
 |---|---|---|
 | Missing / invalid / expired token, wrong audience | 401 | `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` |
-| Cedar deny on a mutation (no `catalogManager`) | 403 | `Forbidden` (+ `denied` audit) |
+| Cedar deny on a mutation (product spec: no `catalogManager`; reference data: no `order-operations`/`admin`) | 403 | `Forbidden` (+ `denied` audit) |
 | VP unavailable on a mutation | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
-| Unknown specification id | 404 | `NotFound` |
+| Unknown specification or reference-data id (also malformed/non-UUID reference-data ids) | 404 | `NotFound` |
 | Invalid payload (missing `name`, bad `valueType`, contradictory range, numeric bound on a non-numeric type, duplicate characteristic name, empty link reference, bad role, **any key outside the merge-patch allowlist**, `X-Correlation-Id` > 128 chars, `null` in a merge-patch, unknown `fields=` attribute) | 400 | `InvalidInput` — `message` names the offending field/key |
-| Command without `Idempotency-Key` (create, serviceLink) | 400 | `MissingIdempotencyKey` |
+| Reference-data: unknown/missing `type`, reserved catch-all `code`/`name` (case-insensitive, create or patch), empty/oversized `code`/`name`, `description` > 2000, serialized `attributes` > 16 KB, `code` outside `^[A-Za-z0-9._-]{1,128}$`, create carrying `status`, immutable `type`/`code` on patch | 400 | `InvalidInput` — `message` names the offending value/key (OM-CAT-19) |
+| Command without `Idempotency-Key` (create, serviceLink, reference-data create) | 400 | `MissingIdempotencyKey` |
 | Invalid lifecycle transition (backwards, no-op, retired→*) | 409 | `StateConflict` — state unchanged, no event |
 | Content edit / link on an `active` or `retired` version | 409 | `StateConflict` — "Active versions are immutable; create a new draft version" |
 | Delete of an `active` or referenced version | 409 | `StateConflict` — still readable |
+| Reference-data: duplicate `(type, code)` on create (irrespective of status) / reactivation of a retired entry | 409 | `StateConflict` — the duplicate names the existing entry; state unchanged, no event |
 | Explicit `version` conflict / concurrent version collision | 409 | `AlreadyProcessed` |
 | OCC retries exhausted | 503 | `ServiceUnavailable` |
 | Concurrent duplicate command in progress | 503 | `CommandInProgress` |
@@ -262,6 +354,7 @@ parameters, no secret values in config):
 | `GALAXY_HUB_PUBLISH_URL` | hub-boundary publish endpoint |
 | `GALAXY_M2M_CLIENT_ID` | the dedicated publisher client |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | client-credentials token exchange |
+| `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` | **optional** comma-separated override of the reserved catch-all list (read on every validation call; unset/empty → the py-common default constant). Tuning it is a config change, never a code release — see the [runbook](../../docs/runbooks/reference-data-operations.md) |
 | `GALAXY_POLICY_FORCE_FAIL` | **test-only** fail-closed toggle — never set by the stack |
 
 Secrets: `galaxy/dev/product-catalog/m2m-client-secret` (Secrets Manager
@@ -272,15 +365,17 @@ only; the value is never logged, cached or returned).
 From this directory (the workspace is discovered automatically):
 
 ```bash
-uv run pytest -q                          # unit tests (181 passing — no AWS: fakes + moto)
+uv run pytest -q                          # unit tests (254 passing — no AWS: fakes + moto)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
 
 Or from the repo root: `npm run test` (runs this workspace's pytest among all
-workspaces). Contract tests (Schemathesis against the OpenAPI contract) and
-the real-AWS integration suite (`GALAXY_RUN_CLOUD_TESTS=1`, run after the
-deploy) land with the test stage — see `tasks.md` group 7.
+workspaces). Contract tests (Schemathesis against the OpenAPI contract,
+`tests/contract/test_product_catalog_contract.py`) and the real-AWS
+integration suite (`GALAXY_RUN_CLOUD_TESTS=1`, run after the deploy) are
+delivered — see
+`openspec/changes/add-reference-data-management/factory/test-report.md`.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3e, §5).
 Demo notes: `docs/demo/add-product-catalog.md`.
@@ -289,15 +384,24 @@ Demo notes: `docs/demo/add-product-catalog.md`.
 
 - Contracts: `contracts/openapi/product-catalog.yaml`,
   `contracts/asyncapi/product-catalog.yaml`
-- Spec: `openspec/changes/add-product-catalog/specs/product-catalog/spec.md`
+- Spec: `openspec/changes/add-product-catalog/specs/product-catalog/spec.md`;
+  reference-data delta:
+  `openspec/changes/add-reference-data-management/specs/product-catalog/spec.md`
 - Change: `openspec/changes/add-product-catalog/` (proposal, design, tasks,
+  `factory/threat-model.md`);
+  `openspec/changes/add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
   lifecycle-demo seed spec + the per-state reference rule, spec text only)
-- ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
+- ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
+  registry lives per component, TMF630-style),
+  `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0001-hub-boundary-publish-api.md` (the
   publish boundary this component calls)
 - Architecture page: `docs/architecture/product-catalog.md`
-- Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
+- Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`;
+  reference-data operations runbook:
+  `docs/runbooks/reference-data-operations.md`
 - Demo notes: `docs/demo/add-product-catalog.md`,
-  `docs/demo/allow-retired-versions-for-lifecycle-orders.md`
+  `docs/demo/allow-retired-versions-for-lifecycle-orders.md`,
+  `docs/demo/add-reference-data-management.md`

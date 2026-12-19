@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-19T12:54:49.402Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: RC-1 — hub NotificationMapped participant/place shape is open while the PM closed model is strict (accept-vs-reject divergence)",
+  "body": "Code review of add-appointment-flowback (build 32b0eb02). Minor, non-blocking — nit-level follow-up.\n\nThe hub's closed model NotificationMapped (notifications.py:134-135) types relatedParty as list[dict[str, Any]] and relatedPlace as dict[str, Any] — any dict shape passes the ingress gate. The PM consumer's closed model (flowback_consumer.py:136-144) is strict: _Participant requires id (min_length=1) + role, _Place allows id/name only. So a mapping that yields a participant without an id (or a place with an unexpected key) is ACCEPTED by the hub (200, published) and then REJECTED downstream as payload-invalid — the external system sees 'accepted' while the appointment is never created. The design (Handlers›3) calls the PM-side payload-invalid 'defense in depth, should never occur', but this asymmetry makes it reachable.\n\nSuggested fix (trivial, additive): tighten the hub model to the same closed participant/place shape the PM enforces (a relatedParty item requires a non-empty id + role; relatedPlace is a closed id/name object), so a malformed mapping is caught at ingress (400 InvalidNotificationPayload + audit) instead of silently diverging after publish. Alternatively, document the divergence as accepted. Your call; recording here so it is not silently worked around.",
+  "refs": [
+    "services/integration-hub/src/integration_hub/notifications.py",
+    "services/project-management/src/project_management/flowback_consumer.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-appointment-flowback",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2207"
+}
