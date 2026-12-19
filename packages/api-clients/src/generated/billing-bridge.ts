@@ -546,7 +546,7 @@ export interface components {
         BillingFalloutId: string;
         /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, propagated to the hub `/invoke` call (the outbound `X-Correlation-Id`), and set as the event's `correlationid` extension on any state change this request causes. */
         CorrelationId: string;
-        /** @description ISO 8601 timestamp of the signed callback (part of the HMAC signature input; 5-minute replay window). Required on the callback operation only. */
+        /** @description Timestamp of the signed callback (part of the HMAC signature input; 5-minute replay window). **Unix epoch seconds** is the platform convention — the integration hub (the only signer on this leg) delivers epoch seconds; the receiver also accepts an ISO 8601 timestamp, since the signature covers the exact header value (a value that parses as neither is a malformed signature). Required on the callback operation only. */
         GalaxyTimestamp: string;
         /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect — **on either entry** (sync REST or the async SQS channel): the key's `UNIQUE(idempotency_key)` constraint on the instruction table is the cross-entry, cross-principal guard, and the principal-scoped `IdempotencyGateway` is the sync-entry fast path. The same key is forwarded to the billing system through the hub, so a retried instruction is applied exactly once there (and the operator retry re-sends the **same** key). A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
         IdempotencyKey: string;
@@ -938,7 +938,7 @@ export interface operations {
             header: {
                 /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, propagated to the hub `/invoke` call (the outbound `X-Correlation-Id`), and set as the event's `correlationid` extension on any state change this request causes. */
                 "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
-                /** @description ISO 8601 timestamp of the signed callback (part of the HMAC signature input; 5-minute replay window). Required on the callback operation only. */
+                /** @description Timestamp of the signed callback (part of the HMAC signature input; 5-minute replay window). **Unix epoch seconds** is the platform convention — the integration hub (the only signer on this leg) delivers epoch seconds; the receiver also accepts an ISO 8601 timestamp, since the signature covers the exact header value (a value that parses as neither is a malformed signature). Required on the callback operation only. */
                 "X-Galaxy-Timestamp": components["parameters"]["GalaxyTimestamp"];
             };
             path?: never;

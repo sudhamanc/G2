@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:49:13.458Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Re-dispatch: docs (tech-writer)",
+  "body": "Orphaned by the overnight session interruption — re-dispatching. reference-data test+review PASS; tasks 7.1/7.2/7.3 (READMEs, runbook, demo).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2183"
+}

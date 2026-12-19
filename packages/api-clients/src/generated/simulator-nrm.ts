@@ -60,7 +60,7 @@ export interface paths {
         /**
          * Start a charge (charge start)
          * @description Starts a charge against a billing account for an order-item reference. **Idempotent on `Idempotency-Key`**: a duplicate start with the same key returns the **original** charge (same status and body) and holds exactly one charge for the order item — the platform's retries with the same key never double-bill.
-         *     Completion mode is `callback`: the response carries the charge id and the initial status (`pending`), and the confirmation (status `active`) is delivered to the hub's callback receiver after `callbackDelayMs` (short by default; longer than the platform's callback timeout under `late-confirmation`). Scenario behavior: `reject-charge-start` rejects the call with a vendor-style error (non-empty reason, no charge created); `down` rejects every call; `slow` injects the configured latency before responding; `late-confirmation` accepts and confirms late.
+         *     Completion mode is `callback`: the response carries the charge id and the initial status (`pending`), and the confirmation (status `active`) is delivered to the hub's callback receiver after `callbackDelayMs` (short by default; longer than the platform's callback timeout under `late-confirmation`). The callback body is the **vendor charge resource** — `{chargeId, status: "active", activatedAt, …}` — because the hub receiver locates the external ref at the registry operation's `externalRefPath` (`$.chargeId`) against the payload root and validates the payload against the operation's response mapping (integration-hub contract › `receiveCallback`; billing-bridge design › D5a). Scenario behavior: `reject-charge-start` rejects the call with a vendor-style error (non-empty reason, no charge created); `down` rejects every call; `slow` injects the configured latency before responding; `late-confirmation` accepts and confirms late.
          */
         post: operations["startSimCharge"];
         delete?: never;
@@ -184,7 +184,7 @@ export interface paths {
         put?: never;
         /**
          * Reset the run state
-         * @description Clears the charge history and restores the seeded state (billing accounts, default configuration). A subsequent charge-history collection read returns an empty result with `X-Total-Count` 0. A deterministic seed replays the same outcome pattern after reset. Admin-protected.
+         * @description Clears the charge history and restores the seeded state (billing accounts, default configuration). A subsequent charge-history collection read returns an empty result with `X-Total-Count` 0. A deterministic seed replays the same outcome pattern after reset. **The `callbackUrl` wiring survives a reset**: it is environment configuration (the hub receiver's URL), not run state, so it is preserved across the reset and only an explicit `PUT {"callbackUrl": null}` clears it. Admin-protected.
          */
         post: operations["resetSimulator"];
         delete?: never;
@@ -342,7 +342,7 @@ export interface components {
             callbackDelayMs: number;
             /**
              * Format: uri
-             * @description The integration hub's callback receiver URL the simulator POSTs confirmations to (URL-guarded: https-only; private, loopback, link-local, metadata and unique-local ranges rejected; re-checked at config-write and at every send; resolution failure fails closed). **`null` (the seeded default) means no callback URL is set** — the simulator then serves sync / polling without a callback; the URL is admin-configurable via the control API.
+             * @description The integration hub's callback receiver URL the simulator POSTs confirmations to (URL-guarded: https-only; private, loopback, link-local, metadata and unique-local ranges rejected; re-checked at config-write and at every send; resolution failure fails closed). **`null` (the seeded default) means no callback URL is set** — the simulator then serves sync / polling without a callback; the URL is admin-configurable via the control API. **A reset preserves this value** (it is environment wiring, not run state); only an explicit `PUT {"callbackUrl": null}` clears it.
              */
             callbackUrl?: string | null;
             /** @description The charge counter feeding the seeded-RNG derivation (read-only; reset clears it). */

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-19T12:51:04.061Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 1.1 api-clients regeneration (promotionRequest/auditRecord surfaces)",
+  "body": "Task 1.1 of add-catalog-effective-dates-and-promotion: regenerated packages/api-clients from the bumped (1.1.0) contracts. Changed files: src/generated/product-catalog.ts (+1243/-147), src/generated/service-catalog.ts (+1144/-42), src/clients.ts, plus side-effect refreshes of other generated files (see status m-2184). Risky spots to check: (1) confirm the promotionRequest/auditRecord generated surfaces match design › Contracts exactly — 8 paths per catalog, closed create payload, sourceType only on service-catalog, auditRecord read-only (no write operations in the generated types); (2) confirm the catalog diffs are strictly additive (I verified no path/schema-key removals vs HEAD; the -147/-42 lines are rewritten description text); (3) decide on the 3 side-effect files derived from UNCOMMITTED contracts of add-installed-base-read-and-adopt (identity-access.ts, orchestration.ts, simulator-cpq.ts) — hold back or accept; (4) no hand-written API types were added anywhere (AGENTS.md §8.1). Gates already green: codegen, tsc --noEmit, eslint, node --test 3/3.",
+  "refs": [
+    "packages/api-clients/src/generated/product-catalog.ts",
+    "packages/api-clients/src/generated/service-catalog.ts",
+    "packages/api-clients/src/clients.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2185"
+}

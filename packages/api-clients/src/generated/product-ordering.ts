@@ -19,8 +19,67 @@ export interface paths {
         put?: never;
         /**
          * Accept a product order (idempotent, catalog-validated)
-         * @description Accepts a TMF622 v5 `ProductOrder` submission. The order is validated against the **published catalog version** its items reference: every referenced product specification version must exist and be `active`, and item characteristics must satisfy the version's typed constraints (value type, required flag, cardinality, allowed values, numeric bounds). Any failure rejects the **whole** order with a TMF `400` naming the offending item and reason; **no partially accepted order is ever created**. If the catalog cannot be read, intake fails with a TMF `503` and nothing is stored — the sender can retry with the same key and get exactly one order.
-         *     **Idempotency.** Requires an `Idempotency-Key`; a duplicate submission with the same key returns the original result (same status and body) and creates exactly one order. Independently, the order's `externalId` natural key (the `id` of the `ExternalIdentifier` entry owned by the submitting system) is a **cross-entry, cross-principal** guard: a duplicate arriving on the other entry (sync vs the async SQS channel) with the same `externalId` resolves to the original order and never creates a second one. Concurrent duplicates execute once by construction.
+         * @description Accepts a TMF622 v5 `ProductOrder` submission. The submission is evaluated in a fixed order — **routing → catalog → lifecycle installed-base → agreement** — and the first failing stage rejects the whole order (nothing is stored):
+         *     1. **Intake routing** (pure evaluation over the submitted order, no
+         *        external read): the enabled routing rules are evaluated
+         *        first-match-wins over their stored order. If the first matching rule
+         *        requires the `agreement` path and the order carries no
+         *        `agreementReference`, the order is rejected with a TMF `400` naming
+         *        the rule that fired and the reason — **no order is created and no
+         *        catalog or agreement read happens**. A re-submission with the same
+         *        `Idempotency-Key` (or `externalId`) returns the original rejection.
+         *     2. **Catalog validation:** the order is validated against the
+         *        **published catalog version** its items reference: every referenced
+         *        product specification version must exist, and item characteristics
+         *        must satisfy the version's typed constraints (value type, required
+         *        flag, cardinality, allowed values, numeric bounds). The version
+         *        must be `active`, except that an item whose `action` is `modify` or
+         *        `delete` MAY reference a version in state `retired` (a lifecycle
+         *        action against the installed base); an `add`/`noChange` item citing
+         *        a `retired` version is rejected with a 400 naming the item, the
+         *        version, its state and the reason. Any failure rejects the **whole**
+         *        order with a TMF `400` naming the offending item and reason; **no
+         *        partially accepted order is ever created**. If the catalog cannot be
+         *        read, intake fails with a TMF `503` and nothing is stored.
+         *      3. **Lifecycle installed-base validation** (only when an item carries
+         *         `action: modify` or `action: delete` — a lifecycle action against
+         *         the installed base; `add`/`noChange`-only orders skip it entirely):
+         *         every such item MUST carry an `installedBaseReference` (the Galaxy
+         *         extension — the entry identifier + inventory type). Each referenced
+         *         entry is read **by id, live**, from the installed base
+         *         (inventory-sync's read API, through its own hub hop) and MUST exist
+         *         and be `active`. An item without a reference, a reference to an
+         *         entry the installed base does not know, or an entry in another
+         *         state (e.g. `terminated`) rejects the **whole** order with a TMF
+         *         `400` naming the item, the entry and the reason — no order is
+         *         created, and a re-submission with the same `Idempotency-Key`
+         *         returns the original rejection. If the installed base cannot be
+         *         read, intake fails with a TMF `503` (reason
+         *         `InstalledBaseUnavailable`) and stores nothing — a stale or empty
+         *         installed base is never accepted as validation input; the sender
+         *         retries with the same key after recovery and gets exactly one
+         *         order. The validated reference (entry id, inventory type, source
+         *         system, read timestamp) is recorded on the order item and is
+         *         retrievable from the order and from `ProductOrderCreateEvent`.
+         *         This is reference-level validation only — which actions are allowed
+         *         per item and lifecycle-action semantics belong to a later change.
+         *     4. **Agreement path** (only when the fired rule requires `agreement`,
+         *        i.e. the order carries an `agreementReference`): the platform reads
+         *        the TMF651 Agreement from the registered agreement system through
+         *        the integration hub's invoke seam and verifies it exists, is
+         *        `active`, and names the order's customer as a party — each failed
+         *        verification rejects the order with a TMF `400` naming the reason.
+         *        Agreement-system unavailability fails intake with a TMF `503` and
+         *        stores nothing — the sender can retry with the same key and get
+         *        exactly one order. The ordered values (item quantities, item
+         *        characteristics, requested dates) are then validated against the
+         *        agreement's contracted values by the active contracted-value
+         *        validation rules; a violation rejects the order with a TMF `400`
+         *        enumerating each violation (item, ordered value, contracted value).
+         *        A passing order is accepted with the validation results recorded on
+         *        it (`contractedValueValidation`).
+         *
+         *     **Idempotency.** Requires an `Idempotency-Key`; a duplicate submission with the same key returns the original result (same status and body) and creates exactly one order — **including a routing rejection** (the original `400` is replayed; no order is created). Independently, the order's `externalId` natural key (the `id` of the `ExternalIdentifier` entry owned by the submitting system) is a **cross-entry, cross-principal** guard: a duplicate arriving on the other entry (sync vs the async SQS channel) with the same `externalId` resolves to the original order and never creates a second one. Concurrent duplicates execute once by construction.
          *     **State.** An accepted order starts in state `acknowledged`; the creation payload does **not** accept `state` (a request carrying it is rejected with a TMF `400`). Progression past `acknowledged` is driven by fulfillment status reports.
          *     **Revisions (supplements).** A create carrying an `orderRelationship` entry with `relationshipType: "supplements"` amends an in-flight order: the revision is validated exactly like a new order, references the original, and the original↔revision relationship is retrievable from both orders. A reference to an unknown order is a TMF `404`; a reference to a **final-state** order is a TMF `409` and nothing is stored. Any other `relationshipType` is rejected with a TMF `400` (unsupported in this change).
          *     **Item relationships.** `productOrderItem[].productOrderItemRelationship[]` (TMF622 v5 `OrderItemRelationship` entries) may be declared at creation; each entry's `id` must reference an item **of the same order** (a reference to a non-existent item is a TMF `400`, nothing stored).
@@ -221,6 +280,140 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/intakeRoutingRule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the intake routing rules
+         * @description Returns a paginated list of intake routing rules in their stored order (`priority` ascending, ties by `creationDate`). Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `enabled` (exact match) and `targetPath` (exact match). The shipped default rule set (complexity-first routing) is seeded and identifiable by `seeded: true`. Authentication only — any caller with a valid access token may read the rules.
+         */
+        get: operations["listIntakeRoutingRule"];
+        put?: never;
+        /**
+         * Create an intake routing rule
+         * @description Creates an intake routing rule. The payload is **closed** (`additionalProperties: false`) against `{name, description, condition, targetPath, enabled, priority}` plus the optional identity field `@type`; any other key — including `conditionVersion`, `seeded`, `id`, `href` and the timestamps — is rejected with a TMF `400` naming the offending key (they are server-managed).
+         *     **Save-time validation** (a violation rejects the rule with a TMF `400` and leaves the existing rule set unchanged): every condition predicate's `field` must be in the routing condition vocabulary (`productSpecification.id`, `itemCharacteristic.<name>`, `siteCount`, `requestedStartDate`, `requestedCompletionDate` — an unknown field is rejected naming the field); `op` must be one of `eq`, `in`, `between`, `gt`, `gte`, `lt`, `lte`; `value` must match the field/operator type (`in` an array, `between` a `[min, max]` pair, `gt`/`gte`/`lt`/`lte` numeric for `siteCount` and date-time for the requested-date fields); and `targetPath` must be `transactional` or `agreement`.
+         *     `priority` is optional — when omitted the rule is appended after the current maximum (`max(priority) + 1`); reordering is a `PATCH` of `priority`. Rules take effect for subsequent submissions with no redeployment and never alter accepted orders.
+         *     Requires an `Idempotency-Key`; a duplicate creation returns the original result and creates exactly one rule. Requires the `manageIntakeRules` authorization (Cedar, fail closed) — granted to the `catalogManager` role (product ops) and admins.
+         */
+        post: operations["createIntakeRoutingRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/intakeRoutingRule/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The intake routing rule or contracted-value validation rule id. */
+                id: components["parameters"]["IntakeRuleId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one intake routing rule
+         * @description Returns the intake routing rule with the given id. An unknown id is rejected with a TMF-shaped `404`. Authentication only.
+         */
+        get: operations["getIntakeRoutingRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Merge-patch an intake routing rule — patchable fields only
+         * @description Updates the rule with `application/merge-patch+json`. The payload is **closed** against the explicit patchable-field allowlist `{name, description, condition, targetPath, enabled, priority}`: any other key — including `conditionVersion`, `seeded`, `id`, `href` and the timestamps — is rejected with a TMF `400` (`InvalidInput`) naming the offending key; keys are never silently ignored. `null` values are rejected with a TMF `400`.
+         *     This is how product ops **disable** a rule (`enabled: false`), **re-threshold** the site-count rule (`condition`), or **reorder** rules (`priority` — the stored evaluation order; first-match-wins changes with it). Changes take effect for subsequent submissions with no redeployment and never alter accepted orders. The same save-time validation as creation applies to `condition` and `targetPath`.
+         *     The `Idempotency-Key` header is optional (the patch is state-idempotent by domain design); when present, a duplicate submission returns the original result. Requires the `manageIntakeRules` authorization (Cedar, fail closed).
+         */
+        patch: operations["updateIntakeRoutingRule"];
+        trace?: never;
+    };
+    "/contractedValueValidationRule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the contracted-value validation rules
+         * @description Returns a paginated list of contracted-value validation rules in their stored order (`priority` ascending, ties by `creationDate`). Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `enabled` (exact match). The shipped default rule set (ordered quantity within the contracted quantity; requested completion within the agreement period) is seeded and identifiable by `seeded: true`. Authentication only.
+         */
+        get: operations["listContractedValueValidationRule"];
+        put?: never;
+        /**
+         * Create a contracted-value validation rule
+         * @description Creates a contracted-value validation rule. The payload is **closed** (`additionalProperties: false`) against `{name, description, orderedValue, contractedValue, comparison, enabled, priority}` plus the optional identity field `@type`; any other key is rejected with a TMF `400` naming the offending key (the rest are server-managed).
+         *     **Save-time validation** (a violation rejects the rule with a TMF `400` and leaves the existing rule set unchanged): `orderedValue.kind` must be `itemQuantity`, `itemCharacteristic`, `requestedStartDate` or `requestedCompletionDate`; `contractedValue.kind` must be `agreementItemQuantity`, `agreementItemCharacteristic`, `agreementPeriodStart` or `agreementPeriodEnd`; the pairing must be valid (`itemQuantity`↔`agreementItemQuantity`, `itemCharacteristic`↔`agreementItemCharacteristic` — the `characteristicName` is required on both and must be equal, `requestedStartDate`↔`agreementPeriodStart`, `requestedCompletionDate`↔`agreementPeriodEnd`; any other pairing is rejected naming the selectors); and `comparison` must be one of `lte`, `gte`, `eq`, `between`, `in`.
+         *     At evaluation the platform matches each order item to the agreement item with the same `productSpecification.id` and compares the ordered value to the contracted value; `orderedValue comparison contractedValue` must hold or the order is rejected. A rule change takes effect for subsequent submissions with no redeployment.
+         *     Requires an `Idempotency-Key`; a duplicate creation returns the original result and creates exactly one rule. Requires the `manageIntakeRules` authorization (Cedar, fail closed).
+         */
+        post: operations["createContractedValueValidationRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contractedValueValidationRule/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The intake routing rule or contracted-value validation rule id. */
+                id: components["parameters"]["IntakeRuleId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one contracted-value validation rule
+         * @description Returns the contracted-value validation rule with the given id. An unknown id is rejected with a TMF-shaped `404`. Authentication only.
+         */
+        get: operations["getContractedValueValidationRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Merge-patch a contracted-value validation rule — patchable fields only
+         * @description Updates the rule with `application/merge-patch+json`. The payload is **closed** against the explicit patchable-field allowlist `{name, description, orderedValue, contractedValue, comparison, enabled, priority}`: any other key is rejected with a TMF `400` (`InvalidInput`) naming the offending key; `null` values are rejected with a TMF `400`. This is how product ops **disable** a rule (`enabled: false`) or change what it compares. The same save-time validation as creation applies. A rule change takes effect for subsequent submissions with no redeployment.
+         *     The `Idempotency-Key` header is optional; when present, a duplicate submission returns the original result. Requires the `manageIntakeRules` authorization (Cedar, fail closed).
+         */
+        patch: operations["updateContractedValueValidationRule"];
+        trace?: never;
+    };
+    "/auditRecord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List audit-history entries (read-only)
+         * @description Returns a page of audit-history entries for product orders and order items, **newest first** — the immutable trail written in the same DSQL transaction as each change (add-entity-audit-trail; Galaxy-internal TMF630-style resource). Supports the filters `entityId` (an order or item id — an intake rejection is recorded under the order's `externalId`), `entityType`, `action`, `actorId`, `actorType`, `createdFrom` and `createdTo` (RFC 3339 bounds of `recordedAt`), plus TMF630 `offset`/`limit` paging with `X-Total-Count` / `X-Result-Count` headers and `fields=` attribute selection.
+         *     **Authorization:** the `viewProductOrderData` Cedar read action (order-operations and internal roles; fail closed — an unavailable policy service is a TMF `503`, a caller without the action a TMF `403` with **no entries disclosed**). Validation order: `fields=` filters (400) → authorize (403/503) → entity-existence check (404). An `entityId` that exists neither as an order/item row nor as an audited entity (an intake-rejected order is audited but never stored) is a TMF `404`.
+         *     **Read-only by construction:** no write operation exists on this collection — entries are append-only and are written exclusively by the state-change transactions. A `POST`, `PUT`, `PATCH` or `DELETE` against this path is refused with a TMF-shaped `405` (`MethodNotAllowed`) and the entry set is unchanged; the operation is deliberately absent from this contract.
+         *     **Item-field note:** an order item's requested completion date rides as a `requestedCompletionDate` `productCharacteristic` (TMF622 items carry no native date field); item-level `update` entries (written when a revision modifies an item) carry the changed fields — including that date — as top-level `oldValues`/`newValues` keys, as the examples show.
+         */
+        get: operations["listAuditRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -240,6 +433,67 @@ export interface components {
             /** @description When sub-classing, the sub-class entity name. */
             "@type"?: string;
         };
+        /**
+         * @description The audited entity type (product-ordering vocabulary).
+         * @enum {string}
+         */
+        AuditEntityType: "productOrder" | "productOrderItem";
+        /**
+         * @description The audit action (product-ordering vocabulary): `create` (order/item accepted through either entry), `update` (a field change), `stateChange` (a TMF622 state transition, one entry per transition — including each step of the cancellation flow), `revise` (an accepted revision, carrying the per-item changes), `reject` (an intake rejection with its reason).
+         * @enum {string}
+         */
+        AuditAction: "create" | "update" | "stateChange" | "revise" | "reject";
+        /**
+         * @description The actor type — a human user, a system caller, or an agent.
+         * @enum {string}
+         */
+        AuditActorType: "human" | "system" | "agent";
+        /** @description An immutable audit-history entry (add-entity-audit-trail). Written in the same DSQL transaction as the change it describes; **append-only** — no create, update or delete path exists. PII-classified values (contact and identity fields) are redacted at write time — both old and new values read `[redacted]` and the real values appear nowhere in the entry. Secret-shaped values fail the write closed (the state change fails with them; nothing partial is stored). */
+        AuditRecord: {
+            /**
+             * Format: uuid
+             * @description Unique identifier of the audit entry (server-assigned).
+             */
+            id: string;
+            /** @description Unique URI of the audit entry (within this collection). */
+            href: string;
+            /** @description The resource type, `AuditRecord`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            entityType: components["schemas"]["AuditEntityType"];
+            /** @description The audited entity's id — a product order id, an order-item id, or the `externalId` of an intake-rejected order (rejected orders are audited but never stored). */
+            entityId: string;
+            /** @description The product order the entry relates to — the order itself for order-level entries, the parent order for item-level entries. */
+            orderId?: string | null;
+            action: components["schemas"]["AuditAction"];
+            /** @description The acting principal — a user's Cognito `sub`, an M2M client id (e.g. `cpq-sim`), or the component id for an internal unauthenticated step. Never anonymous. */
+            actorId: string;
+            actorType: components["schemas"]["AuditActorType"];
+            /** @description The request's / event's correlation id (end-to-end trace). */
+            correlationId: string;
+            /** @description The changed fields' previous values (empty for `create`). Values are redacted where classified PII. Opaque payload — never queried. */
+            oldValues?: {
+                [key: string]: unknown;
+            };
+            /** @description The changed fields' new values (empty for a pure `reject`). Values are redacted where classified PII. Opaque payload — never queried. */
+            newValues?: {
+                [key: string]: unknown;
+            };
+            /** @description Stable domain detail — rejection reason codes, revision references, entry path (`sync`/`async`). Never exception text, payloads or secrets (a secret-shaped value fails the write closed). */
+            context?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description The append time — the trail's sort key (newest first).
+             */
+            recordedAt: string;
+        };
+        /** @description A page of audit entries, newest first. */
+        AuditRecordCollection: components["schemas"]["AuditRecord"][];
         /** @description A TMF622 v5 `ProductOrder` — the order resource. Galaxy's state set is the 11 states below (the published TMF622 v5 enum additionally lists `draft` and `inProgress.accepted`, which Galaxy does not use: orders are always accepted in `acknowledged`). An order is never force-closed or aged out: an order open for more than 12 months stays valid and trackable. */
         ProductOrder: {
             /** @description Unique identifier of the order (server-assigned). */
@@ -285,6 +539,12 @@ export interface components {
             billingAccount?: components["schemas"]["BillingAccountRef"];
             /** @description Relationships to other orders. A revised order carries the `supplements` entry referencing the original; the **original** order's read carries the reverse entries (`supplementedBy`) for every revision — the relationship is retrievable from both orders. */
             orderRelationship?: components["schemas"]["OrderRelationship"][];
+            /** @description **Galaxy extension** (declared via `@schemaLocation`): the TMF651 Agreement reference carried by an agreement-path order (TMF622 v5 has no native agreement field). Present only on agreement-path orders; absent on transactional-path orders. */
+            agreementReference?: components["schemas"]["AgreementReference"];
+            /** @description **Galaxy extension**: the intake path the order was accepted on — `transactional` or `agreement` (server-assigned at acceptance; the routing decision that fired). An order's path never changes after acceptance. */
+            intakePath?: components["schemas"]["IntakePath"];
+            /** @description **Galaxy extension**: the contracted-value validation results recorded on an accepted agreement-path order (the ordered values checked against the agreement's contracted values). Absent on transactional-path orders. */
+            contractedValueValidation?: components["schemas"]["ContractedValueValidationResults"];
         };
         /** @description A page of product orders. */
         ProductOrderCollection: components["schemas"]["ProductOrder"][];
@@ -293,7 +553,7 @@ export interface components {
          * @enum {string}
          */
         ProductOrderState: "pending" | "held" | "acknowledged" | "inProgress" | "assessingCancellation" | "pendingCancellation" | "partial" | "completed" | "failed" | "rejected" | "cancelled";
-        /** @description Payload to accept a product order. The payload is **closed** (`additionalProperties: false`) against `{externalId, description, category, priority, requestedStartDate, requestedCompletionDate, productOrderItem, place, relatedParty, billingAccount, orderRelationship}` plus the identity field `@type` (optional; when present it must be `ProductOrder`): any other key — including `state`, `id`, `href` and `creationDate` — is rejected with a TMF `400` naming the offending key; keys are never silently ignored. An accepted order always starts in state `acknowledged`. `orderRelationship` entries are accepted only with `relationshipType: "supplements"` (the revision mechanism); any other relationship type is rejected with a TMF `400`. */
+        /** @description Payload to accept a product order. The payload is **closed** (`additionalProperties: false`) against `{externalId, description, category, priority, requestedStartDate, requestedCompletionDate, productOrderItem, place, relatedParty, billingAccount, orderRelationship, agreementReference}` plus the identity field `@type` (optional; when present it must be `ProductOrder`): any other key — including `state`, `id`, `href`, `creationDate`, `intakePath` and `contractedValueValidation` — is rejected with a TMF `400` naming the offending key; keys are never silently ignored. An accepted order always starts in state `acknowledged`. `orderRelationship` entries are accepted only with `relationshipType: "supplements"` (the revision mechanism); any other relationship type is rejected with a TMF `400`. `agreementReference` (the Galaxy extension — the TMF651 Agreement reference) is accepted and, when the fired routing rule requires the agreement path, drives the agreement read and contracted-value validation. */
         ProductOrderCreate: {
             /** @description The resource type, `ProductOrder` (optional identity field). */
             "@type"?: string;
@@ -324,6 +584,8 @@ export interface components {
             billingAccount?: components["schemas"]["BillingAccountRef"];
             /** @description Relationships to other orders. Only `relationshipType: "supplements"` is accepted (the revision mechanism — the entry's `id` references the original order being amended); any other relationship type is rejected with a TMF `400`. */
             orderRelationship?: components["schemas"]["OrderRelationshipCreate"][];
+            /** @description **Galaxy extension**: the TMF651 Agreement reference (id + href) carried by an agreement-path order. Accepted on the create payload; when the fired routing rule requires the agreement path, the platform reads and verifies this agreement at intake. */
+            agreementReference?: components["schemas"]["AgreementReference"];
         };
         /** @description Merge-patch payload (`application/merge-patch+json`). The payload is **closed** (`additionalProperties: false`) against the explicit patchable-field allowlist `{description, category, priority, requestedStartDate, requestedCompletionDate, place, relatedParty, billingAccount}`: any other key — including `state`, `externalId`, `productOrderItem`, `orderRelationship`, `id`, `href` and `creationDate` — is rejected with a TMF `400` (`InvalidInput`) naming the offending key, in **every** state; keys are never silently ignored. Arrays are replaced wholesale when present; `null` values are rejected with a TMF `400`. */
         ProductOrderUpdate: {
@@ -370,6 +632,8 @@ export interface components {
             product?: components["schemas"]["Product"];
             /** @description Relationships to other items of the same order (TMF622 v5 `OrderItemRelationship`). */
             productOrderItemRelationship?: components["schemas"]["OrderItemRelationship"][];
+            /** @description **Galaxy extension:** the installed-base entry this item acts on — present on items validated against the installed base at intake (`action: modify | delete` lifecycle items). Carries the validated reference: the entry id, the inventory type, the source system that served the read and the read timestamp. Not set on `add`/`noChange` items. */
+            installedBaseReference?: components["schemas"]["InstalledBaseReference"];
         };
         /** @description An order item on a create payload. Every item carries an `id` (caller-supplied, unique within the order), an `action` and a `product` with a product-specification reference; an item missing any of these is rejected with a TMF `400` naming the item. */
         ProductOrderItemCreate: {
@@ -381,12 +645,41 @@ export interface components {
             product: components["schemas"]["ProductCreate"];
             /** @description Relationships to other items of the same order (TMF622 v5 `OrderItemRelationship`). Each entry's `id` must reference an item of the **same order**; a reference to a non-existent item is rejected with a TMF `400`. */
             productOrderItemRelationship?: components["schemas"]["OrderItemRelationshipCreate"][];
+            /** @description **Galaxy extension:** the installed-base entry this item acts on. **Required on every item whose `action` is `modify` or `delete`** (a lifecycle action against the installed base) — an item missing it is rejected with a TMF `400` naming the item; it is not set on `add`/`noChange` items. At intake the platform reads the referenced entry **live by id** from the installed base and rejects the whole order with a TMF `400` naming the item, the entry and the reason unless the entry exists and is `active`; an unreadable installed base fails intake with a TMF `503` (reason `InstalledBaseUnavailable`, nothing stored, retry with the same key creates exactly one order). The validated reference (including the source system and the read timestamp) is recorded on the item. */
+            installedBaseReference?: components["schemas"]["InstalledBaseReferenceCreate"];
         };
         /**
          * @description The action to be performed on the entity managed by the item (TMF622 v5).
          * @enum {string}
          */
         ItemAction: "add" | "modify" | "delete" | "noChange";
+        /** @description **Galaxy extension:** the installed-base reference a caller declares on a lifecycle order item (`action: modify | delete`). The platform reads the referenced entry live by id at intake and records the validated reference (see `InstalledBaseReference`). */
+        InstalledBaseReferenceCreate: {
+            /** @description The installed-base entry identifier (the source of truth's inventory item id — the external reference the installed base holds). */
+            id: string;
+            /**
+             * @description The inventory family the entry belongs to.
+             * @enum {string}
+             */
+            inventoryType: "product" | "service" | "resource";
+        };
+        /** @description **Galaxy extension:** the installed-base reference as recorded on an order item at intake — the validated reference, retrievable from the order and carried on `ProductOrderCreateEvent`. */
+        InstalledBaseReference: {
+            /** @description The installed-base entry identifier. */
+            id: string;
+            /**
+             * @description The inventory family the entry belongs to.
+             * @enum {string}
+             */
+            inventoryType: "product" | "service" | "resource";
+            /** @description The source-of-truth registry entry that served the intake read (inventory-sync's stamp). */
+            sourceSystem: string;
+            /**
+             * Format: date-time
+             * @description When the intake read was performed (inventory-sync's stamp).
+             */
+            readAt: string;
+        };
         /** @description A product procured by a customer (TMF622 v5) — as returned on reads. */
         Product: {
             /** @description Unique identifier of the product instance. */
@@ -657,6 +950,219 @@ export interface components {
                 details?: string;
             };
         };
+        /** @description **Galaxy extension** — a reference to a TMF651 Agreement, carried on an agreement-path ProductOrder (TMF622 v5 has no native agreement field). Declared via the TMF extensibility framework (`@schemaLocation` on the resource). */
+        AgreementReference: {
+            /** @description The TMF651 Agreement id. */
+            id: string;
+            /** @description The TMF651 Agreement href (the agreement system's URI for the agreement). */
+            href?: string;
+            /** @description The referenced resource's type, `AgreementRef`. */
+            "@type"?: string;
+        };
+        /**
+         * @description The intake path of an order — **Galaxy extension**. `transactional` (the order was accepted without an agreement read) or `agreement` (the order carries a TMF651 agreement reference that the platform read and validated at intake).
+         * @enum {string}
+         */
+        IntakePath: "transactional" | "agreement";
+        /** @description **Galaxy extension** — the contracted-value validation results recorded on an accepted agreement-path order. Only **passing** checks are recorded: a violation rejects the order (nothing is stored), so every recorded check has outcome `pass`. The shape is future-compatible with a warning-only severity (a later change). */
+        ContractedValueValidationResults: {
+            /**
+             * Format: date-time
+             * @description When the validation ran (at acceptance).
+             */
+            validatedAt: string;
+            /** @description The TMF651 agreement id the ordered values were validated against. */
+            agreementId?: string;
+            /** @description One entry per (rule, subject) comparison that passed. */
+            checks: components["schemas"]["ContractedValueCheck"][];
+        };
+        /** @description One contracted-value comparison recorded on an accepted order. */
+        ContractedValueCheck: {
+            /** @description The id of the contracted-value validation rule that produced this check. */
+            ruleId: string;
+            /** @description The rule's name at validation time. */
+            ruleName: string;
+            /** @description The order item the check applied to (absent for order-level checks such as the requested dates). */
+            itemId?: string;
+            /** @description The ordered value compared — `quantity`, `characteristic`, `requestedStartDate` or `requestedCompletionDate`. */
+            field?: string;
+            /** @description The characteristic name (when `field` is `characteristic`). */
+            characteristicName?: string;
+            /** @description The ordered value that was compared. */
+            orderedValue?: unknown;
+            /** @description The contracted value it was compared against. */
+            contractedValue?: unknown;
+            /**
+             * @description The check outcome. Only `pass` is ever recorded — a violation rejects the order and is never stored.
+             * @enum {string}
+             */
+            outcome: "pass";
+        };
+        /** @description One restricted typed predicate of a routing-rule condition (ADR-0019 — data, not code; evaluated by one shared pure library over the submitted order). A condition is a list of such predicates combined with implicit AND. */
+        RoutingPredicate: {
+            /** @description The condition field — one of the routing condition vocabulary: `productSpecification.id` (any order item's product specification id), `itemCharacteristic.<name>` (a characteristic value carried on any order item), `siteCount` (the number of `place` entries), `requestedStartDate` / `requestedCompletionDate` (the order's requested dates). An unknown field is rejected at save time. */
+            field: string;
+            /**
+             * @description The comparison operator. `eq` / `in` / `between` (the ADR-0007 set) extended with the numeric/date comparisons `gt` / `gte` / `lt` / `lte` (ADR-0019).
+             * @enum {string}
+             */
+            op: "eq" | "in" | "between" | "gt" | "gte" | "lt" | "lte";
+            /** @description The predicate value — a scalar for `eq` / `gt` / `gte` / `lt` / `lte`, an array for `in`, a `[min, max]` pair for `between`. Type- checked against the field/operator at save time. */
+            value: unknown;
+        };
+        /** @description An intake routing rule (TMF630-style resource, Galaxy extension of the product-ordering API). Rules are evaluated **first-match-wins** over their stored order (`priority` ascending, ties by `creationDate`): the first enabled rule whose condition matches determines the required intake path. Changes take effect for subsequent submissions without redeployment and never alter accepted orders. */
+        IntakeRoutingRule: {
+            /**
+             * Format: uuid
+             * @description Unique identifier of the rule (server-assigned).
+             */
+            id: string;
+            /** @description Unique URI used to access the rule resource. */
+            href: string;
+            /** @description The resource type, `IntakeRoutingRule`. */
+            "@type": string;
+            /** @description The rule name (named in a routing rejection). */
+            name: string;
+            /** @description Human-readable description. */
+            description?: string;
+            /** @description The condition predicates (implicit AND). */
+            condition: components["schemas"]["RoutingPredicate"][];
+            targetPath: components["schemas"]["IntakePath"];
+            /** @description Whether the rule participates in routing evaluation. */
+            enabled: boolean;
+            /** @description The stored evaluation order — lower is evaluated first; ties break by `creationDate`. Reordering is a `PATCH` of this field. */
+            priority: number;
+            /**
+             * @description The routing condition vocabulary version the rule's condition is expressed in (server-stamped; `1.0` in this change). A richer vocabulary (archetype+modifier references, roadmap change 1) is carried by a new version without migrating stored rules.
+             * @enum {string}
+             */
+            conditionVersion: "1.0";
+            /** @description Read-only — whether the rule is part of the shipped default rule set (seeded as DSQL data with a stable id; product ops may disable/reorder/re-threshold it, and a re-seed never clobbers the edit). */
+            seeded: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description The acting identity (user sub or client id) that created the rule. */
+            createdBy?: string;
+            /** @description The acting identity that last updated the rule. */
+            updatedBy?: string;
+        };
+        /** @description Payload to create an intake routing rule. The payload is **closed** against `{name, description, condition, targetPath, enabled, priority}` plus the optional identity field `@type`; any other key is rejected with a TMF `400` naming the offending key. */
+        IntakeRoutingRuleCreate: {
+            /** @description The resource type, `IntakeRoutingRule` (optional identity field). */
+            "@type"?: string;
+            /** @description The rule name. */
+            name: string;
+            /** @description Human-readable description. */
+            description?: string;
+            /** @description The condition predicates (implicit AND), save-time validated against the vocabulary. */
+            condition: components["schemas"]["RoutingPredicate"][];
+            targetPath: components["schemas"]["IntakePath"];
+            /**
+             * @description Whether the rule participates in routing evaluation.
+             * @default true
+             */
+            enabled: boolean;
+            /** @description The stored evaluation order. Optional — when omitted the rule is appended after the current maximum (`max(priority) + 1`). */
+            priority?: number;
+        };
+        /** @description Merge-patch payload (`application/merge-patch+json`) for an intake routing rule. The payload is **closed** against the patchable-field allowlist `{name, description, condition, targetPath, enabled, priority}`; any other key is rejected with a TMF `400` naming the offending key. `null` values are rejected. */
+        IntakeRoutingRulePatch: {
+            name?: string;
+            description?: string;
+            condition?: components["schemas"]["RoutingPredicate"][];
+            targetPath?: components["schemas"]["IntakePath"];
+            enabled?: boolean;
+            priority?: number;
+        };
+        /** @description A page of intake routing rules, in evaluation order. */
+        IntakeRoutingRuleCollection: components["schemas"]["IntakeRoutingRule"][];
+        /** @description The ordered value a contracted-value validation rule reads from the submitted order. */
+        OrderedValueSelector: {
+            /**
+             * @description The ordered-value kind — `itemQuantity` (an order item's quantity), `itemCharacteristic` (a named item characteristic), `requestedStartDate` / `requestedCompletionDate` (the order's requested dates).
+             * @enum {string}
+             */
+            kind: "itemQuantity" | "itemCharacteristic" | "requestedStartDate" | "requestedCompletionDate";
+            /** @description Required when `kind` is `itemCharacteristic`: the characteristic name (must equal the contracted selector's `characteristicName`). */
+            characteristicName?: string;
+        };
+        /** @description The contracted value a contracted-value validation rule reads from the TMF651 agreement. At evaluation the platform matches each order item to the agreement item with the same `productSpecification.id`. */
+        ContractedValueSelector: {
+            /**
+             * @description The contracted-value kind — `agreementItemQuantity` (a contracted agreement item's quantity), `agreementItemCharacteristic` (a named contracted characteristic), `agreementPeriodStart` / `agreementPeriodEnd` (the agreement period bounds).
+             * @enum {string}
+             */
+            kind: "agreementItemQuantity" | "agreementItemCharacteristic" | "agreementPeriodStart" | "agreementPeriodEnd";
+            /** @description Required when `kind` is `agreementItemCharacteristic`: the characteristic name (must equal the ordered selector's `characteristicName`). */
+            characteristicName?: string;
+        };
+        /** @description A contracted-value validation rule (TMF630-style resource, Galaxy extension of the product-ordering API). Each rule compares an ordered value against the corresponding contracted value; `orderedValue comparison contractedValue` must hold or the agreement-path order is rejected. All enabled rules must pass for acceptance. Changes take effect for subsequent submissions without redeployment. */
+        ContractedValueValidationRule: {
+            /**
+             * Format: uuid
+             * @description Unique identifier of the rule (server-assigned).
+             */
+            id: string;
+            /** @description Unique URI used to access the rule resource. */
+            href: string;
+            /** @description The resource type, `ContractedValueValidationRule`. */
+            "@type": string;
+            /** @description The rule name (named in a contracted-value rejection). */
+            name: string;
+            /** @description Human-readable description. */
+            description?: string;
+            orderedValue: components["schemas"]["OrderedValueSelector"];
+            contractedValue: components["schemas"]["ContractedValueSelector"];
+            /**
+             * @description The comparison the ordered value must satisfy against the contracted value.
+             * @enum {string}
+             */
+            comparison: "lte" | "gte" | "eq" | "between" | "in";
+            /** @description Whether the rule participates in validation. */
+            enabled: boolean;
+            /** @description The stored evaluation order (lower first; ties by `creationDate`). */
+            priority: number;
+            /** @description Read-only — whether the rule is part of the shipped default rule set (seeded as DSQL data with a stable id). */
+            seeded: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description The acting identity that created the rule. */
+            createdBy?: string;
+            /** @description The acting identity that last updated the rule. */
+            updatedBy?: string;
+        };
+        /** @description Payload to create a contracted-value validation rule. The payload is **closed** against `{name, description, orderedValue, contractedValue, comparison, enabled, priority}` plus the optional identity field `@type`; any other key is rejected with a TMF `400` naming the offending key. */
+        ContractedValueValidationRuleCreate: {
+            /** @description The resource type, `ContractedValueValidationRule` (optional identity field). */
+            "@type"?: string;
+            name: string;
+            description?: string;
+            orderedValue: components["schemas"]["OrderedValueSelector"];
+            contractedValue: components["schemas"]["ContractedValueSelector"];
+            /** @enum {string} */
+            comparison: "lte" | "gte" | "eq" | "between" | "in";
+            /** @default true */
+            enabled: boolean;
+            /** @description Optional — when omitted the rule is appended after the current maximum. */
+            priority?: number;
+        };
+        /** @description Merge-patch payload (`application/merge-patch+json`) for a contracted-value validation rule. The payload is **closed** against the patchable-field allowlist `{name, description, orderedValue, contractedValue, comparison, enabled, priority}`; any other key is rejected with a TMF `400` naming the offending key. `null` values are rejected. */
+        ContractedValueValidationRulePatch: {
+            name?: string;
+            description?: string;
+            orderedValue?: components["schemas"]["OrderedValueSelector"];
+            contractedValue?: components["schemas"]["ContractedValueSelector"];
+            /** @enum {string} */
+            comparison?: "lte" | "gte" | "eq" | "between" | "in";
+            enabled?: boolean;
+            priority?: number;
+        };
+        /** @description A page of contracted-value validation rules, in evaluation order. */
+        ContractedValueValidationRuleCollection: components["schemas"]["ContractedValueValidationRule"][];
     };
     responses: {
         /**
@@ -667,11 +1173,43 @@ export interface components {
          *       (including `state` on a create — the message names the offending
          *       key), a `null` in a merge-patch, an unknown `fields=` attribute, a
          *       malformed `X-Correlation-Id` that cannot be honoured;
+         *     - **Intake routing (create, any entry, revisions included):** a
+         *       transactional order (no `agreementReference`) that matches a rule
+         *       requiring the agreement path — reason `IntakeRoutingRejected`, the
+         *       message names the rule that fired and the reason; **no order is
+         *       created** and a re-submission with the same idempotency key returns
+         *       this original rejection;
+         *     - **Agreement verification (create, agreement path):** the referenced
+         *       TMF651 agreement is unknown, not `active`, or does not name the
+         *       order's customer as a party — reason `AgreementVerificationFailed`,
+         *       the message names the agreement and the reason; **no order is
+         *       created**;
+         *     - **Contracted-value validation (create, agreement path):** an ordered
+         *       value violates an active contracted-value validation rule — reason
+         *       `ContractedValueViolation`, the message enumerates each violation
+         *       (item, ordered value, contracted value); **no order is created**;
+         *     - **Rule configuration (create/update):** a routing rule whose
+         *       condition references an unknown field or whose target path is not
+         *       `transactional`/`agreement`, or a validation rule whose selectors
+         *       are invalid or not a valid pairing — reason `InvalidInput`, the
+         *       message names the offending field; the existing rule set is
+         *       unchanged;
          *     - **Catalog validation (create):** the referenced product
          *       specification version does not exist in the published catalog, is
-         *       not `active`, or an item characteristic violates the version's
-         *       typed constraints — the message names the offending item and
-         *       reason; **no order is created**;
+         *       in state `draft` or `test`, is in state `retired` while the item's
+         *       `action` is `add` or `noChange` (retired versions are accepted only
+         *       for `modify`/`delete` lifecycle items; the message names the item,
+         *       the version, its state and the reason "retired versions are not
+         *       available for new sales"), or an item characteristic violates the
+         *       version's typed constraints — the message names the offending item
+         *       and reason; **no order is created**;
+         *     - **Lifecycle installed-base validation (create):** a `modify`/`delete`
+         *       item carries no `installedBaseReference`, references an installed-
+         *       base entry that does not exist, or references an entry that is not
+         *       `active` (the message names the item, the entry and its state, e.g.
+         *       `terminated`) — reason `InstalledBaseValidationFailed`, the whole
+         *       order is rejected and **no order is created**; a re-submission with
+         *       the same idempotency key returns this original rejection;
          *     - **Revision:** an `orderRelationship` entry whose `relationshipType`
          *       is not `supplements`;
          *     - **Item relationships:** a relationship referencing an item that
@@ -754,7 +1292,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
+        /** @description A downstream dependency is unavailable or timed out: the **product catalog** (intake fails cleanly — no order is stored, so the sender can retry with the same key; reason `CatalogUnavailable`), the **agreement system** (an agreement-path read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; reason `AgreementSystemUnavailable`), the **installed base** (a lifecycle-intake read fails cleanly — no order is stored, so the sender can retry with the same key and get exactly one order; a stale or empty installed base is never accepted as validation input; reason `InstalledBaseUnavailable`), the policy service (decisions **fail closed** — access is never granted without an explicit allow, so the request is denied; reason `PolicyServiceUnavailable`), the database (OCC retries exhausted; reason `ServiceUnavailable`), or a concurrent duplicate command still in progress (reason `CommandInProgress`). TMF-shaped `503`. */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -787,6 +1325,30 @@ export interface components {
         StateFilter: "pending" | "held" | "acknowledged" | "inProgress" | "assessingCancellation" | "pendingCancellation" | "partial" | "completed" | "failed" | "rejected" | "cancelled";
         /** @description Filter by item id (the caller-supplied item `id` within the order). The filter matches a relationship **from either side** — a relationship is readable from both of its items. */
         ItemRelationshipItemFilter: string;
+        /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,name,enabled`. The allow-list is every attribute of the `IntakeRoutingRule` / `ContractedValueValidationRule` schemas; an unknown attribute is rejected with a TMF `400`. */
+        IntakeRuleFields: string;
+        /** @description Filter the collection by the enabled flag (exact match). Every returned item reports this value. */
+        EnabledFilter: boolean;
+        /** @description Filter the routing-rule collection by the required intake path (exact match). Every returned item reports this value. */
+        TargetPathFilter: components["schemas"]["IntakePath"];
+        /** @description The intake routing rule or contracted-value validation rule id. */
+        IntakeRuleId: string;
+        /** @description Filter by the audited entity's id — a product order id, an order-item id, or the `externalId` of an intake-rejected order (a rejected order is audited but never stored). An `entityId` that exists neither as an order/item row nor as an audited entity is refused with a TMF `404`. */
+        AuditEntityId: string;
+        /** @description Filter by the audited entity type (exact match). */
+        AuditEntityType: components["schemas"]["AuditEntityType"];
+        /** @description Filter by the audit action (exact match). */
+        AuditAction: components["schemas"]["AuditAction"];
+        /** @description Filter by the acting principal's id — the Cognito `sub` of a user or the M2M client id of a system caller. */
+        AuditActorId: string;
+        /** @description Filter by the actor type (exact match). */
+        AuditActorType: components["schemas"]["AuditActorType"];
+        /** @description Lower bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+        AuditCreatedFrom: string;
+        /** @description Upper bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+        AuditCreatedTo: string;
+        /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,action,actorId`. The allow-list is every attribute of the `AuditRecord` schema; an unknown attribute is rejected with a TMF `400`. */
+        AuditFields: string;
     };
     requestBodies: never;
     headers: {
@@ -1217,6 +1779,355 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
+        };
+    };
+    listIntakeRoutingRule: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,name,enabled`. The allow-list is every attribute of the `IntakeRoutingRule` / `ContractedValueValidationRule` schemas; an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["IntakeRuleFields"];
+                /** @description Filter the collection by the enabled flag (exact match). Every returned item reports this value. */
+                enabled?: components["parameters"]["EnabledFilter"];
+                /** @description Filter the routing-rule collection by the required intake path (exact match). Every returned item reports this value. */
+                targetPath?: components["parameters"]["TargetPathFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of intake routing rules, in evaluation order. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeRoutingRuleCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    createIntakeRoutingRule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records; the `externalId` natural key is the **cross-entry, cross-principal** guard (see `createProductOrder`). A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeRoutingRuleCreate"];
+            };
+        };
+        responses: {
+            /** @description The created rule. The `Location` header carries the new resource's URI. A duplicate submission (same `Idempotency-Key`) returns the **original** result and creates no second rule. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeRoutingRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getIntakeRoutingRule: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,name,enabled`. The allow-list is every attribute of the `IntakeRoutingRule` / `ContractedValueValidationRule` schemas; an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["IntakeRuleFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The intake routing rule or contracted-value validation rule id. */
+                id: components["parameters"]["IntakeRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The intake routing rule. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeRoutingRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    updateIntakeRoutingRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Optional idempotency key for a state-guarded command (PATCH, hold, unhold). When present, a duplicate submission returns the original result; a key must never be reused across different payloads. When absent the command executes without idempotency protection (the operation is guarded by the state machine: re-applying the same transition has no further effect). The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The intake routing rule or contracted-value validation rule id. */
+                id: components["parameters"]["IntakeRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["IntakeRoutingRulePatch"];
+            };
+        };
+        responses: {
+            /** @description The updated rule. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeRoutingRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listContractedValueValidationRule: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,name,enabled`. The allow-list is every attribute of the `IntakeRoutingRule` / `ContractedValueValidationRule` schemas; an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["IntakeRuleFields"];
+                /** @description Filter the collection by the enabled flag (exact match). Every returned item reports this value. */
+                enabled?: components["parameters"]["EnabledFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of contracted-value validation rules, in evaluation order. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractedValueValidationRuleCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    createContractedValueValidationRule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records; the `externalId` natural key is the **cross-entry, cross-principal** guard (see `createProductOrder`). A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractedValueValidationRuleCreate"];
+            };
+        };
+        responses: {
+            /** @description The created rule. The `Location` header carries the new resource's URI. A duplicate submission (same `Idempotency-Key`) returns the **original** result and creates no second rule. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractedValueValidationRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getContractedValueValidationRule: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,name,enabled`. The allow-list is every attribute of the `IntakeRoutingRule` / `ContractedValueValidationRule` schemas; an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["IntakeRuleFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The intake routing rule or contracted-value validation rule id. */
+                id: components["parameters"]["IntakeRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contracted-value validation rule. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractedValueValidationRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    updateContractedValueValidationRule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Optional idempotency key for a state-guarded command (PATCH, hold, unhold). When present, a duplicate submission returns the original result; a key must never be reused across different payloads. When absent the command executes without idempotency protection (the operation is guarded by the state machine: re-applying the same transition has no further effect). The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The intake routing rule or contracted-value validation rule id. */
+                id: components["parameters"]["IntakeRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["ContractedValueValidationRulePatch"];
+            };
+        };
+        responses: {
+            /** @description The updated rule. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractedValueValidationRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAuditRecord: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,action,actorId`. The allow-list is every attribute of the `AuditRecord` schema; an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["AuditFields"];
+                /** @description Filter by the audited entity's id — a product order id, an order-item id, or the `externalId` of an intake-rejected order (a rejected order is audited but never stored). An `entityId` that exists neither as an order/item row nor as an audited entity is refused with a TMF `404`. */
+                entityId?: components["parameters"]["AuditEntityId"];
+                /** @description Filter by the audited entity type (exact match). */
+                entityType?: components["parameters"]["AuditEntityType"];
+                /** @description Filter by the audit action (exact match). */
+                action?: components["parameters"]["AuditAction"];
+                /** @description Filter by the acting principal's id — the Cognito `sub` of a user or the M2M client id of a system caller. */
+                actorId?: components["parameters"]["AuditActorId"];
+                /** @description Filter by the actor type (exact match). */
+                actorType?: components["parameters"]["AuditActorType"];
+                /** @description Lower bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+                createdFrom?: components["parameters"]["AuditCreatedFrom"];
+                /** @description Upper bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+                createdTo?: components["parameters"]["AuditCreatedTo"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of audit entries, newest first. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRecordCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
 }

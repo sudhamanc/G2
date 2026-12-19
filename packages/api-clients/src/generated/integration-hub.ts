@@ -340,6 +340,34 @@ export interface paths {
          *     never used for routing or durable completion) and the signed
          *     completion POST is delivered to its registered callback URL as
          *     usual.
+         *
+         *     **Path-parameter substitution (ADR-0018 — additive; the wire shape is
+         *     unchanged).** When the invoked operation declares `pathParams`, the hub
+         *     resolves each `{name}` placeholder in the operation's path from the
+         *     request payload, URL-encodes it and substitutes it **before** the SSRF
+         *     guard validates the fully-substituted URL (the target host is always
+         *     the registry entry's base endpoint — a value can never redirect the
+         *     call). A missing or empty payload value fails the invoke as `failed`
+         *     with the non-retryable code `missing-path-param` naming the field; no
+         *     request is sent to the target. Operations without `pathParams` behave
+         *     exactly as before. This is what makes a read-by-id operation — the
+         *     TMF651 `GET /agreement/{id}` the agreement path needs at intake —
+         *     expressible through the seam.
+         *
+         *     **Query-parameter substitution (ADR-0025 — additive; the wire shape is
+         *     unchanged).** When the invoked operation declares `queryParams`, the
+         *     hub appends each declared pair `name=urlEncode(payload[field])` to the
+         *     target URL — **only when the payload field is present and non-empty**;
+         *     absent or empty fields are omitted, so one operation serves filtered,
+         *     partially filtered and unfiltered reads. Values are URL-encoded
+         *     (`quote(value, safe="")`), the SSRF guard then validates the
+         *     **fully-built URL** (host pinning unchanged — a query value can never
+         *     redirect the call or inject a parameter), and there is **no**
+         *     `missing-query-param` failure mode: unlike a path segment, an absent
+         *     query value simply omits the parameter. Operations without `queryParams`
+         *     keep the verbatim `baseUrl + path` behaviour. This is what makes a
+         *     filtered, paginated collection read — the TMF637/638/639 inventory
+         *     reads the installed-base surface needs — expressible through the seam.
          */
         post: operations["invoke"];
         delete?: never;
@@ -437,6 +465,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/{systemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive an inbound appointment scheduling notification from a registered system
+         * @description The inbound notification ingress (add-appointment-flowback,
+         *     ADR-0030). A registered system whose registry entry declares an
+         *     `inbound.notification` channel delivers appointment scheduling
+         *     notifications (booked, rescheduled, state change) here. Authentication
+         *     is per registry-entry configuration — **the delivered callback
+         *     verification rules, verbatim, and never user tokens**:
+         *
+         *     - **HMAC** (`callback.verification: hmac-sha256`):
+         *       `X-Galaxy-Signature` = HMAC-SHA256 over
+         *       `"<X-Galaxy-Timestamp>.<raw body>"` with the registry entry's
+         *       callback secret
+         *       (`galaxy/dev/integration-hub/registry/<systemId>/callback-hmac`),
+         *       compared in constant time; `X-Galaxy-Timestamp` is a Unix epoch
+         *       seconds value and signatures older than **5 minutes** are rejected.
+         *     - **OAuth bearer** (`callback.verification: oauth-bearer`): a bearer
+         *       token verified against the entry's configured token introspection
+         *       endpoint (`callback.tokenUrl`), pinned to the entry's registered
+         *       host and fetched through the SSRF guard. Invalid token or failed
+         *       verification → `401`.
+         *
+         *     **There is no correlation lookup** — a notification announces a fact;
+         *     nothing in Galaxy waits on it, so it never enters the callback
+         *     correlation store. The processing order is:
+         *
+         *     1. system lookup — unknown or deleted `systemId`, or an entry with no
+         *        `inbound.notification` declaration → `404`, logged with the
+         *        correlation id, nothing mapped, nothing published;
+         *     2. authentication per the entry's callback config — bad or stale
+         *        signature / invalid bearer → `401`, logged, nothing mapped,
+         *        nothing published;
+         *     3. the raw body is size-bounded at the route (256 KB — the publish
+         *        boundary's bound); an oversized body → `400 InvalidInput`;
+         *     4. the registry entry and the **active** version of the declared
+         *        `notification` mapping are point-read at delivery time (**no
+         *        cache** — a mapping activation or registry edit takes effect
+         *        without redeploy); the vendor payload is evaluated through the
+         *        JSONata expression into the closed internal appointment shape;
+         *     5. a payload failing the active mapping (missing time window, unknown
+         *        event kind, no extractable external reference, no stable
+         *        notification identity, …) → `400 InvalidNotificationPayload`, an
+         *        audit row is stored (`outcome=rejected_mapping`), **no event is
+         *        published**;
+         *     6. otherwise one DSQL transaction inserts the audit row
+         *        (`hub_notification`, unique dedupe triple
+         *        `(system_id, external_ref, notification_id)`) **and** the
+         *        `hub_outbox` row, then commits;
+         *     7. after commit the event is published through the platform publish
+         *        boundary (envelope
+         *        `type = galaxy.integration-hub.<AppointmentCreateEvent|AppointmentStateChangeEvent>`,
+         *        `source = urn:galaxy:integration-hub`, `subject` = the external
+         *        reference, extensions `systemid` / `externalid` / `correlationid`);
+         *        a publish failure answers `503` (retryable — the acceptance is
+         *        durable via the committed rows, and the outbox sweeper republishes
+         *        the unpublished row).
+         *
+         *     **Re-delivery of an identical notification** (same system id,
+         *     external reference and notification identity) hits the unique dedupe
+         *     key: it is acknowledged (`result: duplicate`) **without publishing a
+         *     second event** — the already-committed outbox row guarantees the first
+         *     one publishes (immediate attempt, retry path or sweeper).
+         *
+         *     The notification identity must be stable: the active mapping extracts
+         *     `notificationId` from the vendor payload, and a system that sends no
+         *     explicit id derives a deterministic one from the notification's
+         *     identifying fields (design › Detailed design › Hub ingress mechanics).
+         */
+        post: operations["receiveNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -452,10 +564,10 @@ export interface components {
             "@type"?: string;
         };
         /**
-         * @description The registry entry kind (DSQL text + CHECK; no CREATE TYPE).
+         * @description The registry entry kind (DSQL text + CHECK; no CREATE TYPE). `agreement` (add-intake-routing-and-agreement) marks a system that serves TMF651 Agreements — the agreement path reads it at order intake; the kind is first-class and filterable (`?kind=agreement`) but not load-bearing for the read (product-ordering resolves the system by a configured id).
          * @enum {string}
          */
-        SystemKind: "fulfillment" | "billing" | "inventory" | "party" | "cpq";
+        SystemKind: "fulfillment" | "billing" | "inventory" | "party" | "cpq" | "agreement";
         /**
          * @description `simulator` or `live`. Switching this (with the endpoint) is the no-deploy demo moment; in `live` mode only the registered host is allowed.
          * @enum {string}
@@ -490,6 +602,13 @@ export interface components {
              * @description Required for `oauth-bearer`: the token introspection endpoint the hub verifies the bearer against. Pinned to the entry's registered `baseUrl` host (save-time validation; the verification call runs through the SSRF guard)."
              */
             tokenUrl?: string;
+        };
+        /** @description The optional inbound-notification declaration (add-appointment-flowback, ADR-0030). A registry entry that carries it accepts unsolicited appointment scheduling notifications at `POST /notifications/{systemId}`, authenticated with the entry's existing callback verification configuration. One notification channel per system in v1. The delivered operation vocabulary describes calls the hub *makes* and cannot express an unsolicited inbound channel, so this declaration is additive and strictly optional — entries without it behave exactly as before. Save-time validation (`400 InvalidInput` otherwise): `notification.mapping` is required and must reference a mapping of this system whose `direction` is `notification` (a bare mapping id or `<systemId>/<mappingId>` of this entry, the delivered mapping-ref rule). */
+        InboundNotificationConfig: {
+            notification: {
+                /** @description Mapping id or `<systemId>/<mappingId>` of this system, with `direction: notification` (resolved to the **active** version at delivery time — no cache; a mapping activation takes effect without redeploy). */
+                mapping: string;
+            };
         };
         Timeouts: {
             connectMs: number;
@@ -534,10 +653,10 @@ export interface components {
             method: "GET";
             /** @description Status path; `{id}` is substituted with the external ref. */
             path: string;
-            /** @description Mapping id (or `<systemId>/<mappingId>`) mapping the status payload to `{state, data?}`. Without it the raw response is returned as `data` and `state` is read from a top-level `state` field. */
+            /** @description Mapping id (or `<systemId>/<mappingId>`) mapping the status payload to the canonical state — either the state string (`"pending" | "completed" | "failed"`) or a `{state, data?}` object. Without it the raw response is returned as `data` and `state` is read from a top-level `state` field. A target whose status resource does not expose a top-level `state` field (e.g. the NRM simulator's `status: "active"`) MUST provide this mapping — without it every poll resolves `pending` and the caller's reconciliation never converges (billing-bridge design › D5a). */
             responseMapping?: string;
         };
-        /** @description A named operation of a registry entry. `requestMapping` / `responseMapping` reference mappings by id or `<systemId>/<mappingId>` (resolved to the **active** version at call time). Conditional requirements (enforced at save time, `400 InvalidInput` otherwise): `transport: rest` requires `method` and `path`; `callback` and `poll` operations require `externalRefPath` (JSONata extracting the external ref from the target's invoke response — for `transport: queue` it is evaluated against the callback payload, which echoes the transport message id); `poll` operations additionally require `status`; `transport: queue` requires the entry's `queue` configuration. */
+        /** @description A named operation of a registry entry. `requestMapping` / `responseMapping` reference mappings by id or `<systemId>/<mappingId>` (resolved to the **active** version at call time). Conditional requirements (enforced at save time, `400 InvalidInput` otherwise): `transport: rest` requires `method` and `path`; `callback` and `poll` operations require `externalRefPath` (JSONata extracting the external ref from the target's invoke response — for `transport: queue` it is evaluated against the callback payload, which echoes the transport message id); `poll` operations additionally require `status`; `transport: queue` requires the entry's `queue` configuration; a `queryParams` entry must map to a non-empty payload field name and is not allowed on an operation without a path (queue transport) — violations are rejected at save time with `400 InvalidInput`. */
         IntegrationSystemOperation: {
             /** @description Unique within the entry (e.g. `activateService`). */
             name: string;
@@ -552,8 +671,16 @@ export interface components {
              * @enum {string}
              */
             method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-            /** @description Required when `transport: rest`. Path appended to the base URL; `{id}` is substituted with the external ref for status queries. */
+            /** @description Required when `transport: rest`. Path appended to the base URL; `{id}` is substituted with the external ref for status queries. A `{name}` placeholder may also be substituted at **invoke** time from the payload via `pathParams` (ADR-0018). */
             path?: string;
+            /** @description **Invoke path-parameter substitution (ADR-0018 — additive; the invoke wire shape is unchanged).** Maps each `{name}` placeholder in the operation's `path` to the **payload field name** the hub reads the value from. At invoke time — after the registry/operation lookup and **before** the SSRF guard — the hub resolves each placeholder to `payload[pathParams[name]]`, stringifies and URL-encodes it (`quote(value, safe="")`, so a value can never break out of its path segment or redirect the call to another host) and substitutes it; the SSRF guard then validates the fully-substituted URL (the target host is always the registry entry's base endpoint). Values resolve from the **request payload** (pre-request-mapping). A missing or empty payload value fails the invoke as `failed` with the non-retryable code `missing-path-param` naming the field — **no request is sent to the target**. Save-time validation: a path containing a `{name}` with no matching `pathParams` entry, a `pathParams` value that is not a non-empty payload field name, or a `pathParams` entry with no placeholder in the path is rejected `400` naming the offending operation. Operations without `pathParams` behave exactly as before (backward compatible). */
+            pathParams?: {
+                [key: string]: string;
+            };
+            /** @description **Invoke query-parameter substitution (ADR-0025 — additive; the invoke wire shape is unchanged).** Maps each query-parameter name to the **payload field name** the hub reads the value from. At invoke time — after the registry/operation lookup and **before** the SSRF guard — the hub appends `name=urlEncode(payload[field])` for every declared entry whose payload field is **present and non-empty**; absent or empty fields are **omitted**, so one operation serves filtered, partially filtered and unfiltered reads (all query parameters are optional — there is no `missing-query-param` failure mode). **"Present and non-empty" treats the integer `0` as present** — `offset=0` is the first page and IS appended (only missing, `null` or empty-string fields are omitted; the falsy-zero trap is pinned by test). Values are URL-encoded (`quote(value, safe="")`), and the SSRF guard validates the **fully-built URL** against the registry entry's base endpoint (host pinning unchanged — a value can never inject a parameter or redirect the call). Values resolve from the **request payload** (pre-request-mapping; a GET carries no body). Save-time validation mirrors `pathParams`: a `queryParams` entry whose value is not a non-empty payload field name, whose **name** does not match `^[A-Za-z0-9._-]{1,64}$` (names enter the URL raw — the charset bound is defense-in-depth, threat-model SR-TM-2), or that is declared on an operation with no path (queue transport), is rejected `400` naming the offending operation, and no entry is created or changed. Per-value length bounds at invoke time are the **caller component's** responsibility (inventory-sync pins `maxLength: 256` on its filter parameters so over-length values never reach the query string). Operations without `queryParams` behave exactly as before (backward compatible). */
+            queryParams?: {
+                [key: string]: string;
+            };
             /** @enum {string} */
             completion: "sync" | "callback" | "poll";
             /** @description Mapping id or `<systemId>/<mappingId>` for the request payload. */
@@ -585,6 +712,8 @@ export interface components {
             operations: components["schemas"]["IntegrationSystemOperation"][];
             health: components["schemas"]["HealthConfig"];
             queue?: components["schemas"]["QueueConfig"];
+            /** @description Optional inbound-notification declaration (additive; entries without it are unchanged). Present ⇒ the entry accepts signed appointment notifications at `POST /notifications/{systemId}`. */
+            inbound?: components["schemas"]["InboundNotificationConfig"];
             /** @description The current version number. */
             version: number;
             /**
@@ -618,6 +747,8 @@ export interface components {
             operations: components["schemas"]["IntegrationSystemOperation"][];
             health: components["schemas"]["HealthConfig"];
             queue?: components["schemas"]["QueueConfig"];
+            /** @description Optional inbound-notification declaration (additive; omit for entries that receive no notifications). */
+            inbound?: components["schemas"]["InboundNotificationConfig"];
         };
         /** @description `application/merge-patch+json` against the closed mutable-field allow-list. Unknown keys are `400`; arrays are replaced wholesale; `null` is rejected. `id` and `kind` are immutable. */
         IntegrationSystemPatch: {
@@ -633,6 +764,8 @@ export interface components {
             operations?: components["schemas"]["IntegrationSystemOperation"][];
             health?: components["schemas"]["HealthConfig"];
             queue?: components["schemas"]["QueueConfig"];
+            /** @description The inbound-notification declaration (additive to the mutable allow-list). Patched like every other array/object field: replaced wholesale; a subsequent delivery reads the new version with no deploy. */
+            inbound?: components["schemas"]["InboundNotificationConfig"];
         };
         /** @description An immutable registry version — the audit record. `changedFields` names what the update touched (the create row lists every field). */
         IntegrationSystemVersion: {
@@ -658,8 +791,11 @@ export interface components {
             "@type": "Mapping";
             /** @description The registry entry this mapping belongs to. */
             systemId: string;
-            /** @enum {string} */
-            direction: "request" | "response";
+            /**
+             * @description `request` / `response` map the hub's outbound call payloads; `notification` maps an inbound appointment notification to the internal appointment shape (add-appointment-flowback — the direction CHECK is extended via the delivered 0013–0015 drop/recreate precedent; the proposed → active → retired lifecycle is reused unchanged, so a notification mapping activation takes effect without redeploy).
+             * @enum {string}
+             */
+            direction: "request" | "response" | "notification";
             version: number;
             /** @enum {string} */
             status: "proposed" | "active" | "retired";
@@ -678,7 +814,7 @@ export interface components {
             id: string;
             systemId: string;
             /** @enum {string} */
-            direction: "request" | "response";
+            direction: "request" | "response" | "notification";
             description?: string;
             /**
              * @description `proposed` (default — not used by calls until activated) or `active` (activated immediately, same compile validation).
@@ -746,7 +882,7 @@ export interface components {
         /** @description The classified failure (the hub's classification — never an HTTP error on the seam). `retryable: true` covers connection errors, read timeouts, 429, 5xx, throttling, rate-limit rejection, mapping timeout, mapping evaluation errors and hub faults; `retryable: false` covers 4xx validation/auth, unknown system/operation, SSRF rejection, unexpected redirects and mapping-not-active. */
         ConnectorError: {
             retryable: boolean;
-            /** @description Stable machine code: `target-timeout`, `target-4xx`, `target-5xx`, `target-429`, `rate-limited`, `mapping-timeout`, `mapping-error`, `mapping-not-active`, `unknown-system`, `unknown-operation`, `ssrf-blocked`, `connection-error`, `duplicate-external-ref`, `target-redirect`. */
+            /** @description Stable machine code: `target-timeout`, `target-4xx`, `target-5xx`, `target-429`, `rate-limited`, `mapping-timeout`, `mapping-error`, `mapping-not-active`, `unknown-system`, `unknown-operation`, `ssrf-blocked`, `connection-error`, `duplicate-external-ref`, `target-redirect`, `missing-path-param` (ADR-0018 — a path parameter's payload field is missing or empty; non-retryable, no request sent to the target). */
             code: string;
             /** @description Human-readable detail. No secrets or payload content. */
             message: string;
@@ -792,6 +928,14 @@ export interface components {
              * @enum {string}
              */
             result: "completed" | "duplicate" | "stored-for-audit";
+        };
+        /** @description The notification receiver's `200` body (add-appointment-flowback). The notification was authenticated, mapped and accepted: its audit row and outbox row committed in one transaction and the event was published (or its immediate publish failed — the acceptance is durable and the sweeper republishes the unpublished row). */
+        NotificationResponse: {
+            /**
+             * @description `accepted` — this delivery is the first for the notification identity triple `(systemId, externalRef, notificationId)`; the event was (or will be, via the outbox + sweeper) published. `duplicate` — an identical notification was already accepted; no second event is published.
+             * @enum {string}
+             */
+            result: "accepted" | "duplicate";
         };
     };
     responses: {
@@ -882,13 +1026,13 @@ export interface components {
         MappingFields: string;
         /** @description Top-level attributes. Allow-list: `id, href, @type, systemId, version, format, checksum, sizeBytes, uploadedBy, createdAt`. Nested paths are `400`. */
         OpenApiFields: string;
-        KindFilter: "fulfillment" | "billing" | "inventory" | "party" | "cpq";
+        KindFilter: "fulfillment" | "billing" | "inventory" | "party" | "cpq" | "agreement";
         ModeFilter: "simulator" | "live";
         SystemIdFilter: string;
         /** @description Filter by mapping id (exact match). */
         MappingIdFilter: string;
         MappingStatusFilter: "proposed" | "active" | "retired";
-        MappingDirectionFilter: "request" | "response";
+        MappingDirectionFilter: "request" | "response" | "notification";
     };
     requestBodies: never;
     headers: {
@@ -1669,6 +1813,78 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
+        };
+    };
+    receiveNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The registry entry id the notification belongs to (must declare an `inbound.notification` channel). */
+                systemId: string;
+            };
+            cookie?: never;
+        };
+        /** @description The system's appointment notification payload (vendor shape). The active `notification` mapping extracts the internal appointment shape: event kind (create|update), external reference, stable notification identity, project reference, optional site reference, category, time window, participants, place and (for updates) the reported state. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description The notification was authenticated, mapped and accepted: the audit row and the outbox row committed, and the event was published (or the immediate publish failed — the acceptance is durable and the sweeper republishes; the response is still the accepted status because the commit succeeded). A re-delivery of an identical notification is acknowledged as `duplicate` without a second event. */
+            200: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationResponse"];
+                };
+            };
+            /** @description TMF `Error` — the payload fails the active notification mapping (`reason: InvalidNotificationPayload`), or the body exceeds the route's size bound (`reason: PayloadTooLarge`). No event is published; a mapping failure is stored for audit with the notification and its correlation id. */
+            400: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description TMF `Error` — missing, malformed, mismatched or stale signature, or an invalid OAuth bearer (`reason: InvalidSignature` / `Unauthorized`). The notification is not processed; the rejection is logged with its correlation id. */
+            401: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description TMF `Error` — the `systemId` is not a live registry entry, or the entry declares no `inbound.notification` channel. The notification is not processed. */
+            404: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description TMF `Error` — the notification was **accepted** (audit + outbox rows committed) but the immediate publish attempt failed. The response is retryable: an external system that retries re-delivers the identical notification, which is then acknowledged as `duplicate` without a second event; the committed outbox row is republished by the retry path or the sweeper either way. */
+            503: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

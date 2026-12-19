@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:49:12.829Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Re-dispatch: security review (security-reviewer)",
+  "body": "Orphaned by the overnight session interruption — re-dispatching. Review installed-base for security defects vs threat-model + §8.6.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2178"
+}

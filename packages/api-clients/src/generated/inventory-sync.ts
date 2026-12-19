@@ -218,6 +218,265 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/installedBase/productInventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live product installed base (assigned source of truth)
+         * @description Returns the **live** product-inventory entries held by the source of truth assigned for the `product` inventory type — read through the integration hub's invoke seam (a filtered collection read via the entry's declared `queryParams`, ADR-0025), never from the local projection and never cached. Filters are optional and combinable (`customerId`, `siteId`, `specificationId`, `state` — exact matches); `offset`/`limit` page the result and `X-Total-Count` / `X-Result-Count` are consistent with the query. Every returned entry is stamped with its `sourceSystem` (the registry entry id) and `readAt` (the read timestamp, Galaxy extensions).
+         *     **Failure behavior (no projection fallback):** no source of truth is assigned for the type → TMF `400` (reason `NoSourceOfTruthAssigned`) naming the type; the source times out or cannot be read → TMF `503` (reason `SourceSystemUnavailable`) naming the source system — a stale projection or an empty result is never substituted; a retry after the source becomes readable returns the current entries. Requires a valid token (401) **and** the fail-closed `readInstalledBase` Cedar decision (403).
+         */
+        get: operations["listInstalledBaseProductInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installedBase/productInventory/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one live product-inventory entry by id
+         * @description Reads one product-inventory entry **by id** from the assigned source of truth (the entry's declared read-by-id operation, `pathParams` substitution — ADR-0018), stamped with `sourceSystem` and `readAt`. The entry does not exist in the source of truth → TMF `404`; the same 400/503 failure behavior as the collection read (no projection fallback). Authentication + `readInstalledBase` Cedar decision.
+         */
+        get: operations["getInstalledBaseProductInventoryById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installedBase/serviceInventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live service installed base (assigned source of truth)
+         * @description Returns the **live** service-inventory entries held by the source of truth assigned for the `service` inventory type — read through the integration hub's invoke seam, never from the local projection and never cached. Filters are optional and combinable (`customerId`, `siteId`, `specificationId`, `state`); `offset`/`limit` page the result and the totals headers are consistent with the query. Every returned entry is stamped with `sourceSystem` and `readAt`. Failure behavior (no projection fallback): unassigned type → TMF `400` `NoSourceOfTruthAssigned`; unavailable source → TMF `503` `SourceSystemUnavailable` naming the source system; retry after recovery returns the current entries. Authentication + `readInstalledBase` Cedar decision.
+         */
+        get: operations["listInstalledBaseServiceInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installedBase/serviceInventory/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one live service-inventory entry by id
+         * @description Reads one service-inventory entry **by id** from the assigned source of truth (read-by-id via `pathParams`, ADR-0018), stamped with `sourceSystem` and `readAt`. This is the read product-ordering's lifecycle-intake validation performs (via inventory-sync's M2M identity). Entry unknown to the source → TMF `404`; the same 400/503 failure behavior as the collection read (no projection fallback). Authentication + `readInstalledBase` Cedar decision.
+         */
+        get: operations["getInstalledBaseServiceInventoryById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installedBase/resourceInventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live resource installed base (assigned source of truth)
+         * @description Returns the **live** resource-inventory entries held by the source of truth assigned for the `resource` inventory type — read through the integration hub's invoke seam, never from the local projection and never cached. Filters are optional and combinable (`customerId`, `siteId`, `specificationId`, `state`); `offset`/`limit` page the result and the totals headers are consistent with the query. Every returned entry is stamped with `sourceSystem` and `readAt`. Failure behavior (no projection fallback): unassigned type → TMF `400` `NoSourceOfTruthAssigned`; unavailable source → TMF `503` `SourceSystemUnavailable` naming the source system; retry after recovery returns the current entries. Authentication + `readInstalledBase` Cedar decision.
+         */
+        get: operations["listInstalledBaseResourceInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installedBase/resourceInventory/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one live resource-inventory entry by id
+         * @description Reads one resource-inventory entry **by id** from the assigned source of truth (read-by-id via `pathParams`, ADR-0018), stamped with `sourceSystem` and `readAt`. Entry unknown to the source → TMF `404`; the same 400/503 failure behavior as the collection read (no projection fallback). Authentication + `readInstalledBase` Cedar decision.
+         */
+        get: operations["getInstalledBaseResourceInventoryById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adoptionBatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List adoption batches
+         * @description Returns a paginated list of adoption batches, newest first, filterable by `state` (exact match), with `offset`/`limit` paging and totals headers consistent with the query. Requires a valid token **and** the fail-closed `viewAdoptionBatch` Cedar decision — batches carry cross-customer inventory payloads, so the read is gated exactly like the installed-base reads (the `viewOrchestrationData` precedent): granted to the order-operations and integration roles, deliberately NOT to customerProjectManager (403 without the decision; VP outage → 503, never access).
+         */
+        get: operations["listAdoptionBatch"];
+        put?: never;
+        /**
+         * Submit a bulk-adoption batch (create inventory only)
+         * @description Accepts a bulk-adoption request: a closed payload of 1–200 existing inventory entries (each with `inventoryType`, `customerId` and the type's `inventory` reference) that loads them into the assigned installed base as a lifecycle action that creates **inventory only** — **no product order, service order, orchestration plan or fulfillment instruction is ever created**.
+         *     The payload is **closed** (`additionalProperties: false`): a missing batch-level field, an entry missing `inventoryType` / `customerId` / `inventory`, an entry count above the ceiling, or any key outside the allowlist is rejected with a TMF `400` naming the field and **no batch is created**. Per-entry *content* faults (e.g. a missing `productSpecification` inside an entry's `inventory`, or an `@type` mismatching the entry's `inventoryType`) do **not** fail the request: the batch is created and that entry's result becomes `rejected` with a reason naming the fault, while the valid entries proceed (the batch rolls up to `partial`). An entry whose inventory type has **no source of truth assigned** is likewise `rejected` (reason names the type) — the batch continues.
+         *     **One idempotent handler, both entries.** The `Idempotency-Key` header is required; the same payload + key over the async channel (`inventory-adoption-intake` SQS + DLQ) returns the original batch — the principal-scoped `IdempotencyGateway` fast path plus the global `UNIQUE(idempotency_key)` constraint on `adoption_batch` is the cross-entry, cross-principal guard. A failed command does not consume its key. The response is always `201` with the batch in state `accepted`; dispatch, confirmation and the rollup are asynchronous (read the batch and its `adoptionEntry` children for progress). Requires a valid token and the fail-closed `submitAdoptionBatch` Cedar decision.
+         */
+        post: operations["createAdoptionBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adoptionBatch/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The adoption batch id. */
+                id: components["parameters"]["AdoptionBatchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one adoption batch
+         * @description Returns the batch with its rollup counts. The per-entry results live in the `adoptionEntry` child collection (`GET /adoptionEntry?batchId=<id>`). Requires a valid token **and** the fail-closed `viewAdoptionBatch` Cedar decision (the batch carries cross-customer inventory payloads; deliberately NOT granted to customerProjectManager — 403 without the decision; VP outage → 503).
+         */
+        get: operations["getAdoptionBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adoptionBatch/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The adoption batch id. */
+                id: components["parameters"]["AdoptionBatchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an adoption batch (before dispatch only)
+         * @description Cancels the batch: **PONR is the first entry dispatched**. A batch in state `accepted` (no entry dispatched yet) moves to `cancelled` — **no call is made to any source of truth** and the entries are untouched. Once any entry has been dispatched, the cancellation is a TMF `409` (reason `PastPointOfNoReturn`) reporting past the point of no return: dispatched entries are **not** recalled and the batch runs to its rollup state (`completed` / `partial` / `failed`). Cancelling an already-`cancelled` batch is a no-op `200` (the original resource); cancelling a batch in a rollup state is a `409` (reason `StateConflict`). The cancel-vs-inline-dispatch race is handled by the guarded transition plus the divergence record: a confirmation landing on a cancelled batch is recorded (log + metric + fallout item), never silently dropped. Requires a valid token and the fail-closed `manageAdoptionBatch` Cedar decision.
+         */
+        post: operations["cancelAdoptionBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adoptionBatch/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The adoption batch id. */
+                id: components["parameters"]["AdoptionBatchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Operator retry of the failed entries of a batch
+         * @description An authorized operator retries the `failed` entries of the batch (downstream rejections or exhausted retries, each carrying a fallout item): every `failed` entry re-enters dispatch with the **same per-entry idempotency key** (`<batchId>#e<index>`) — the source of truth applies each entry exactly once. The batch re-enters `inProgress` until the guarded rollup re-evaluates it. `rejected` entries (invalid input) are **not** retryable — they are terminal and keep their reason. A batch with no `failed` entry is a `409` (reason `StateConflict`, the batch is unchanged); a `cancelled` or pre-dispatch batch is likewise `409`. Requires a valid token and the fail-closed `manageAdoptionBatch` Cedar decision.
+         */
+        post: operations["retryAdoptionBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adoptionEntry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List adoption entries (child records of batches)
+         * @description Returns a paginated list of adoption entries, newest first, filterable by `batchId`, `result` and `inventoryType` (exact matches), with `offset`/`limit` paging and totals headers consistent with the query. Requires a valid token **and** the fail-closed `viewAdoptionBatch` Cedar decision (entries carry the customers' inventory payloads; deliberately NOT granted to customerProjectManager — 403 without the decision; VP outage → 503).
+         */
+        get: operations["listAdoptionEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adoptionEntry/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The adoption entry id. */
+                id: components["parameters"]["AdoptionEntryId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one adoption entry
+         * @description Requires a valid token **and** the fail-closed `viewAdoptionBatch` Cedar decision (the entry carries the customer's inventory payload; deliberately NOT granted to customerProjectManager — 403 without the decision; VP outage → 503).
+         */
+        get: operations["getAdoptionEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/callbacks/inventory-sync": {
         parameters: {
             query?: never;
@@ -229,8 +488,9 @@ export interface paths {
         put?: never;
         /**
          * Internal signed callback receiver (integration-hub delivery)
-         * @description **Internal Galaxy-extension operation — not a TMF operation.** The integration hub delivers connector completions of `accepted` dispatches here (HLD D5.2). Authentication is the hub's HMAC signature, **not** a Cognito JWT: the request must carry `X-Galaxy-Signature` (HMAC-SHA256 over `"<timestamp>.<raw body>"` with the shared callback secret) and `X-Galaxy-Timestamp` (ISO 8601); the signature is verified with a 5-minute replay window and a constant-time comparison before any state change. A missing, malformed or mismatched signature is rejected with a TMF-shaped `401` and logged with its correlation id; no state changes.
+         * @description **Internal Galaxy-extension operation — not a TMF operation.** The integration hub delivers connector completions of `accepted` dispatches here (HLD D5.2). Authentication is the hub's HMAC signature, **not** a Cognito JWT: the request must carry `X-Galaxy-Signature` (HMAC-SHA256 over `"<timestamp>.<raw body>"` with the shared callback secret) and `X-Galaxy-Timestamp` (Unix epoch seconds — the platform convention; ISO 8601 is also accepted); the signature is verified with a 5-minute replay window and a constant-time comparison before any state change. A missing, malformed or mismatched signature is rejected with a TMF-shaped `401` and logged with its correlation id; no state changes.
          *     The payload carries the external reference (the source of truth's update/inventory-item id), the confirmation identifier and the result. Processing is the **same guarded transition** as every other confirmation path (`sent → confirmed`, projection + events in one transaction): a confirmation for an unknown external reference is rejected (`404`) and logged; a **redelivered confirmation is a no-op** (`200`, the instruction is already confirmed — no second projection change, no second event). A `failed` result is classified like an invoke failure: retryable → the instruction stays `sent` for the sweeper's retry; non-retryable → `failed` + fallout.
+         *     **Adoption entries resolve through this receiver too.** An external reference is looked up first in the instruction table, then in the adoption-entry table (an entry `dispatched` with that external ref): an adoption confirmation applies the shared guarded entry transition (`dispatched → adopted`, projection + the per-type state event with the batch reference, in one transaction) and the guarded batch rollup; a redelivered adoption confirmation is a no-op (confirmation-id idempotency). A confirmation landing on a **cancelled** batch (the cancel-vs-dispatch race) is recorded as a divergence (log + metric + fallout item) — never silently dropped, never applied.
          */
         post: operations["inventorySyncCallback"];
         delete?: never;
@@ -463,7 +723,7 @@ export interface components {
             /** @description The registered integration-hub system id that becomes the source of truth for this type. Registration validity is enforced at dispatch (the hub's registry lookup and SSRF guard), not here. */
             systemId: string;
         };
-        /** @description A Galaxy-extension fallout item — the ops queue entry for an update whose retry policy is exhausted. Names the instruction, the order item, the target system and the failure reason. Resolved when an operator retry confirms (same transaction as the projection update). */
+        /** @description A Galaxy-extension fallout item — the ops queue entry for an update whose retry policy is exhausted, or for an adoption entry that failed downstream or with exhausted retries. An item names **either** the failed instruction (with its order item) **or** the failed adoption entry (with its batch), plus the target system and the failure reason. Resolved when an operator retry confirms (same transaction as the projection update). */
         InventoryFallout: {
             /** @description Unique identifier of the fallout item (server-assigned). */
             id: string;
@@ -471,12 +731,16 @@ export interface components {
             href: string;
             /** @description The resource type, `InventoryFallout`. */
             "@type": string;
-            /** @description The instruction that failed. */
-            updateId: string;
+            /** @description The instruction that failed (null for an adoption-entry fallout item). */
+            updateId?: string | null;
             /** @description The originating product order id. */
-            orderId?: string;
-            /** @description The originating order item id. */
-            orderItemId: string;
+            orderId?: string | null;
+            /** @description The originating order item id (null for an adoption-entry fallout item). */
+            orderItemId?: string | null;
+            /** @description The adoption entry that failed (null for an instruction fallout item) — names the entry for the ops queue. */
+            adoptionEntryId?: string | null;
+            /** @description The adoption batch the failed entry belongs to (null for an instruction fallout item). */
+            batchId?: string | null;
             /** @description The target system's registry entry id. */
             systemId: string;
             /** @description The failure reason (the source of truth's rejection or the exhaustion summary). */
@@ -526,6 +790,191 @@ export interface components {
                     message?: string;
                 };
             };
+        };
+        /**
+         * @description The adoption-batch lifecycle state. Forward lifecycle: `accepted → inProgress → completed | partial | failed`; `cancelled` is reachable from `accepted` only (**PONR = the first entry dispatched** — cancelling after dispatch is a 409 `PastPointOfNoReturn`). The state is a **guarded rollup** of the entry results, recomputed in one OCC-safe transaction whenever an entry resolves: all `adopted` → `completed`; at least one `adopted` and any `rejected`/`failed` (the rest resolved) → `partial`; none `adopted` and at least one `rejected`/`failed` (the rest resolved) → `failed`.
+         * @enum {string}
+         */
+        AdoptionBatchState: "accepted" | "inProgress" | "completed" | "partial" | "failed" | "cancelled";
+        /**
+         * @description The adoption-entry lifecycle/result. Resolved results (the spec's vocabulary): `adopted` (the source of truth confirmed — the entry is installed base), `rejected` (invalid input, with a reason naming the fault; never dispatched; **terminal** — not retryable) or `failed` (downstream rejection or exhausted retries, with a fallout item; retryable by an authorized operator with the same per-entry idempotency key). In-flight observations: `pending` (accepted, not yet dispatched) and `dispatched` (sent to the source of truth, awaiting confirmation — `externalRef` set, confirmation deadline running).
+         * @enum {string}
+         */
+        AdoptionEntryResult: "pending" | "dispatched" | "adopted" | "rejected" | "failed";
+        /** @description The closed create payload for a bulk-adoption batch. Closed against `{@type, entries}` plus each entry's allowlist: any other key is rejected with a TMF `400` naming the offending key. `entries` holds 1–200 entries (the ceiling is a deployment configuration; the contract pins the platform maximum). Structural faults (a missing batch-level field, an entry missing `inventoryType`/`customerId`/`inventory`, too many entries, an unknown key) reject the **whole request** (400, no batch); per-entry **content** faults (a missing field inside an entry's `inventory`, an `@type` mismatching the entry's `inventoryType`, an unassigned inventory type) resolve at processing time as that entry's `rejected` result with a reason — the batch is created and the valid entries proceed. */
+        AdoptionBatchCreate: {
+            /** @description The resource type, `AdoptionBatch` (optional identity field). */
+            "@type"?: string;
+            /** @description The existing inventory entries to adopt. */
+            entries: components["schemas"]["AdoptionEntryCreate"][];
+        };
+        /** @description One existing inventory entry to adopt. Closed against `{@type, inventoryType, customerId, siteId, inventoryItemId, inventory}`: an unknown key is rejected with a TMF `400`. `inventory` is the same type-specific reference shape the instruction lifecycle uses (the `@type` member must match `inventoryType` — a mismatch makes the entry `rejected`, not the request). The outbound create stamps the customer (`galaxyCustomerId`) and the batch reference (`galaxyAdoptionBatchId`) as characteristics so the source of truth serves the entry to installed-base reads; `inventoryItemId`, when present, adopts/updates that existing source-of-truth item (the same idempotent upsert the instruction lifecycle uses). */
+        AdoptionEntryCreate: {
+            /** @description The child record type, `AdoptionEntry` (optional identity field). */
+            "@type"?: string;
+            inventoryType: components["schemas"]["InventoryType"];
+            /** @description The customer the entry belongs to — installed-base reads filter on it and later lifecycle orders reference the adopted entry by it. */
+            customerId: string;
+            /** @description The site the entry serves, when site-scoped. */
+            siteId?: string;
+            /** @description The source of truth's existing item id to adopt/update; absent, the source of truth creates a new item. */
+            inventoryItemId?: string;
+            inventory: components["schemas"]["InventoryInput"];
+        };
+        /** @description An adoption batch — a TMF630-style resource whose state is the guarded rollup of its entry results. Adoption creates inventory only: no product order, service order, orchestration plan or fulfillment instruction is ever created for a batch or its entries. */
+        AdoptionBatch: {
+            /** @description The batch id (the envelope `subject` of its state events). */
+            id: string;
+            /** @description The batch's URI. */
+            href: string;
+            /** @constant */
+            "@type": "AdoptionBatch";
+            state: components["schemas"]["AdoptionBatchState"];
+            /** @description The total number of entries. */
+            entryCount: number;
+            /** @description Entries confirmed by the source of truth. */
+            adoptedCount: number;
+            /** @description Entries rejected for invalid input (terminal, with reasons). */
+            rejectedCount: number;
+            /** @description Entries failed downstream or with exhausted retries (each carries a fallout item). */
+            failedCount: number;
+            /**
+             * Format: date-time
+             * @description When the first entry was dispatched — the PONR moment; `null` before any dispatch (the batch is still cancellable).
+             */
+            dispatchedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the batch was cancelled (pre-dispatch only).
+             */
+            cancelledAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description One adoption entry — the batch's child record with its per-entry result. The per-entry idempotency key (`<batchId>#e<index>`, internal) is stable across resubmission and operator retry, so the source of truth applies each entry exactly once. */
+        AdoptionEntry: {
+            /** @description The entry id. */
+            id: string;
+            /** @description The entry's URI. */
+            href: string;
+            /** @constant */
+            "@type": "AdoptionEntry";
+            /** @description The parent batch id. */
+            batchId: string;
+            /** @description The entry's zero-based position in the submission (the payload order); together with the batch id it forms the per-entry idempotency key. */
+            entryIndex: number;
+            inventoryType: components["schemas"]["InventoryType"];
+            /** @description The customer the entry belongs to. */
+            customerId: string;
+            /** @description The site, when site-scoped. */
+            siteId?: string | null;
+            /** @description The source of truth item id being adopted/updated, when given. */
+            inventoryItemId?: string | null;
+            result: components["schemas"]["AdoptionEntryResult"];
+            /** @description The source of truth's reference for the adopted entry (set once dispatched). */
+            externalRef?: string | null;
+            /** @description The rejection/failure reason (names the missing field for a `rejected` entry; the downstream rejection for a `failed` one). */
+            lastError?: string | null;
+            /** @description Dispatch attempts made with the entry's idempotency key. */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description When the entry was dispatched (the confirmation deadline runs from here).
+             */
+            dispatchedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description When the source of truth confirmed (present on `adopted`).
+             */
+            confirmedAt?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description One live product-inventory entry as held by the assigned source of truth (TMF637 v4 `Product` shape — Galaxy is the reader, never the owner), stamped by Galaxy with `sourceSystem` and `readAt`. The state filter matches the entry's `status`. */
+        InstalledBaseProductEntry: {
+            /** @description The source of truth's product-inventory item id. */
+            id: string;
+            /** @description The source of truth's URI for the item, when it exposes one. */
+            href?: string;
+            /** @constant */
+            "@type": "Product";
+            /** @description The TMF637 v4 `ProductStatusType` (the simulator serves `active`/`terminated`). */
+            status: string;
+            productSpecification?: components["schemas"]["SpecificationRef"];
+            /** @description The site(s) the entry serves (TMF637 v4 shape). */
+            place?: {
+                id: string;
+                role?: string;
+            }[];
+            /** @description The entry's characteristics (opaque name/value pairs) — including the `galaxyCustomerId` and `galaxyAdoptionBatchId` stamps when the entry was created through Galaxy. */
+            productCharacteristic?: components["schemas"]["Characteristic"][];
+            /** @description **Galaxy stamp:** the registry entry id of the source of truth that served this read. */
+            sourceSystem: string;
+            /**
+             * Format: date-time
+             * @description **Galaxy stamp:** when the read was performed (ISO 8601).
+             */
+            readAt: string;
+        };
+        /** @description One live service-inventory entry as held by the assigned source of truth (TMF638 v4 `Service` shape), stamped with `sourceSystem` and `readAt`. The state filter matches the entry's `state`. */
+        InstalledBaseServiceEntry: {
+            /** @description The source of truth's service-inventory item id. */
+            id: string;
+            /** @description The source of truth's URI for the item, when it exposes one. */
+            href?: string;
+            /** @constant */
+            "@type": "Service";
+            /** @description The TMF638 v4 `ServiceStateType` (the simulator serves `active`/`terminated`). */
+            state: string;
+            serviceSpecification?: components["schemas"]["SpecificationRef"];
+            /** @description The site(s) the entry serves (TMF638 v4 shape). */
+            place?: {
+                id: string;
+                role?: string;
+            }[];
+            /** @description The entry's characteristics (opaque name/value pairs) — including the `galaxyCustomerId` and `galaxyAdoptionBatchId` stamps when the entry was created through Galaxy. */
+            serviceCharacteristic?: components["schemas"]["Characteristic"][];
+            /** @description **Galaxy stamp:** the registry entry id of the source of truth. */
+            sourceSystem: string;
+            /**
+             * Format: date-time
+             * @description **Galaxy stamp:** when the read was performed (ISO 8601).
+             */
+            readAt: string;
+        };
+        /** @description One live resource-inventory entry as held by the assigned source of truth (TMF639 v4 `Resource` shape), stamped with `sourceSystem` and `readAt`. The state filter matches the entry's `usageState`. */
+        InstalledBaseResourceEntry: {
+            /** @description The source of truth's resource-inventory item id. */
+            id: string;
+            /** @description The source of truth's URI for the item, when it exposes one. */
+            href?: string;
+            /** @constant */
+            "@type": "Resource";
+            /** @description The TMF639 v4 administrative state. */
+            administrativeState?: string;
+            /** @description The TMF639 v4 operational state. */
+            operationalState?: string;
+            /** @description The TMF639 v4 usage state (the state filter matches it; the simulator serves `active`/`idle`). */
+            usageState?: string;
+            resourceSpecification?: components["schemas"]["SpecificationRef"];
+            /** @description The site the entry serves (TMF639 v4 — singular). */
+            place?: {
+                id: string;
+                role?: string;
+            };
+            /** @description The entry's characteristics (opaque name/value pairs) — including the `galaxyCustomerId` and `galaxyAdoptionBatchId` stamps when the entry was created through Galaxy. */
+            resourceCharacteristic?: components["schemas"]["Characteristic"][];
+            /** @description **Galaxy stamp:** the registry entry id of the source of truth. */
+            sourceSystem: string;
+            /**
+             * Format: date-time
+             * @description **Galaxy stamp:** when the read was performed (ISO 8601).
+             */
+            readAt: string;
         };
     };
     responses: {
@@ -617,6 +1066,36 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The assigned source of truth could not be read: it timed out, answered 5xx or was unreachable through the integration hub (or the read is misconfigured — an unknown system/operation on the registry entry). TMF-shaped `503` with reason `SourceSystemUnavailable`, the message naming the **source system** and the reason. **No projection-derived or empty result is ever substituted**; a retry after the source becomes readable again returns the current entries (the source is re-read — nothing is cached). */
+        SourceSystemUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
+         * @description An adoption command conflicts with the batch's current state. TMF-shaped `409` with non-empty `code` and `reason`. The conflicts this API produces:
+         *     - **Cancellation past the point of no return** — reason
+         *       `PastPointOfNoReturn`: at least one entry has been dispatched (the
+         *       first dispatch is the PONR); dispatched entries are **not** recalled
+         *       and the batch is unchanged — it runs to its rollup state.
+         *     - **Cancellation of a rolled-up batch** — reason `StateConflict`: the
+         *       batch is `completed`, `partial` or `failed`; it is unchanged.
+         *     - **Retry of a batch with no `failed` entry** — reason `StateConflict`:
+         *       only a `failed` entry is retryable (with the same per-entry
+         *       idempotency key); `rejected` entries are terminal and the batch is
+         *       unchanged.
+         */
+        AdoptionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description The inventory update instruction id. */
@@ -629,7 +1108,7 @@ export interface components {
         InventoryTypePath: "product" | "service" | "resource";
         /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
         CorrelationId: string;
-        /** @description ISO 8601 timestamp of the signed callback (part of the HMAC signature input; 5-minute replay window). Required on the callback operation only. */
+        /** @description Signing time of the signed callback, in **Unix epoch seconds** — the platform convention the hub's delivery uses (part of the HMAC signature input; 5-minute replay window). The receiver also accepts an ISO 8601 timestamp. Required on the callback operation only. */
         GalaxyTimestamp: string;
         /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect — **on either entry** (sync REST or the async SQS channel): the key's `UNIQUE(idempotency_key)` constraint on the instruction table is the cross-entry, cross-principal guard, and the principal-scoped `IdempotencyGateway` is the sync-entry fast path. The same key is forwarded to the source of truth, so a retried update is applied exactly once there. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
         IdempotencyKey: string;
@@ -653,12 +1132,36 @@ export interface components {
         OrderIdFilter: string;
         /** @description Filter by the originating order item id (exact match). */
         OrderItemIdFilter: string;
-        /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. */
+        /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
         SiteIdFilter: string;
         /** @description Filter by inventory type (exact match). */
         InventoryTypeFilter: components["schemas"]["InventoryType"];
         /** @description Filter by the target system's registry entry id (exact match). */
         SystemIdFilter: string;
+        /** @description The source of truth's inventory item id of the installed-base entry (the external reference the source of truth holds). */
+        InstalledBaseId: string;
+        /** @description The adoption batch id. */
+        AdoptionBatchId: string;
+        /** @description The adoption entry id. */
+        AdoptionEntryId: string;
+        /** @description Filter the installed-base collection by customer id (exact match). The source of truth matches the entry's customer reference (the `galaxyCustomerId` characteristic stamped at create, or the target system's own customer attribute). Values longer than 256 characters are rejected with a TMF `400` at this boundary (they never reach the hub query string — threat-model SR-TM-2 / ADR-0025 accepted-risk bound). */
+        CustomerIdFilter: string;
+        /** @description Filter the installed-base collection by the entry's specification reference id (exact match) — `productSpecification.id` for product inventory, `serviceSpecification.id` for service inventory, `resourceSpecification.id` for resource inventory. Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+        SpecificationIdFilter: string;
+        /** @description Filter the installed-base collection by the entry's state (exact match). The state vocabulary is the source of truth's (the inventory simulator serves `active` / `terminated`). Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+        InstalledBaseStateFilter: string;
+        /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+        InstalledBaseFields: string;
+        /** @description Comma-separated list of attributes to include in each batch (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the `AdoptionBatch` schema; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+        AdoptionBatchFields: string;
+        /** @description Filter the batch collection by batch state (exact match). Every returned item reports this state; no item in another state is returned. */
+        BatchStateFilter: components["schemas"]["AdoptionBatchState"];
+        /** @description Filter by the parent adoption batch id (exact match). Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+        AdoptionBatchIdFilter: string;
+        /** @description Filter the adoption-entry collection by entry result (exact match): `pending`, `dispatched`, `adopted`, `rejected` or `failed`. */
+        EntryResultFilter: components["schemas"]["AdoptionEntryResult"];
+        /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,result`. The allow-list is every attribute of the `AdoptionEntry` schema; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+        AdoptionEntryFields: string;
     };
     requestBodies: never;
     headers: {
@@ -868,7 +1371,7 @@ export interface operations {
                 orderId?: components["parameters"]["OrderIdFilter"];
                 /** @description Filter by the originating order item id (exact match). */
                 orderItemId?: components["parameters"]["OrderItemIdFilter"];
-                /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. */
+                /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
                 siteId?: components["parameters"]["SiteIdFilter"];
                 /** @description Filter by inventory type (exact match). */
                 inventoryType?: components["parameters"]["InventoryTypeFilter"];
@@ -1098,13 +1601,517 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    listInstalledBaseProductInventory: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["InstalledBaseFields"];
+                /** @description Filter the installed-base collection by customer id (exact match). The source of truth matches the entry's customer reference (the `galaxyCustomerId` characteristic stamped at create, or the target system's own customer attribute). Values longer than 256 characters are rejected with a TMF `400` at this boundary (they never reach the hub query string — threat-model SR-TM-2 / ADR-0025 accepted-risk bound). */
+                customerId?: components["parameters"]["CustomerIdFilter"];
+                /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter the installed-base collection by the entry's specification reference id (exact match) — `productSpecification.id` for product inventory, `serviceSpecification.id` for service inventory, `resourceSpecification.id` for resource inventory. Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+                specificationId?: components["parameters"]["SpecificationIdFilter"];
+                /** @description Filter the installed-base collection by the entry's state (exact match). The state vocabulary is the source of truth's (the inventory simulator serves `active` / `terminated`). Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+                state?: components["parameters"]["InstalledBaseStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of live product-inventory entries matching the filters, each stamped with `sourceSystem` and `readAt`. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledBaseProductEntry"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["SourceSystemUnavailable"];
+        };
+    };
+    getInstalledBaseProductInventoryById: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["InstalledBaseFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The source of truth's inventory item id of the installed-base entry (the external reference the source of truth holds). */
+                id: components["parameters"]["InstalledBaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live entry, stamped with `sourceSystem` and `readAt`. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledBaseProductEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["SourceSystemUnavailable"];
+        };
+    };
+    listInstalledBaseServiceInventory: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["InstalledBaseFields"];
+                /** @description Filter the installed-base collection by customer id (exact match). The source of truth matches the entry's customer reference (the `galaxyCustomerId` characteristic stamped at create, or the target system's own customer attribute). Values longer than 256 characters are rejected with a TMF `400` at this boundary (they never reach the hub query string — threat-model SR-TM-2 / ADR-0025 accepted-risk bound). */
+                customerId?: components["parameters"]["CustomerIdFilter"];
+                /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter the installed-base collection by the entry's specification reference id (exact match) — `productSpecification.id` for product inventory, `serviceSpecification.id` for service inventory, `resourceSpecification.id` for resource inventory. Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+                specificationId?: components["parameters"]["SpecificationIdFilter"];
+                /** @description Filter the installed-base collection by the entry's state (exact match). The state vocabulary is the source of truth's (the inventory simulator serves `active` / `terminated`). Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+                state?: components["parameters"]["InstalledBaseStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of live service-inventory entries matching the filters, each stamped with `sourceSystem` and `readAt`. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledBaseServiceEntry"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["SourceSystemUnavailable"];
+        };
+    };
+    getInstalledBaseServiceInventoryById: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["InstalledBaseFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The source of truth's inventory item id of the installed-base entry (the external reference the source of truth holds). */
+                id: components["parameters"]["InstalledBaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live entry, stamped with `sourceSystem` and `readAt`. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledBaseServiceEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["SourceSystemUnavailable"];
+        };
+    };
+    listInstalledBaseResourceInventory: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["InstalledBaseFields"];
+                /** @description Filter the installed-base collection by customer id (exact match). The source of truth matches the entry's customer reference (the `galaxyCustomerId` characteristic stamped at create, or the target system's own customer attribute). Values longer than 256 characters are rejected with a TMF `400` at this boundary (they never reach the hub query string — threat-model SR-TM-2 / ADR-0025 accepted-risk bound). */
+                customerId?: components["parameters"]["CustomerIdFilter"];
+                /** @description Filter by site id (exact match). Entries with no site (the empty sentinel) are returned only when this filter is omitted. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter the installed-base collection by the entry's specification reference id (exact match) — `productSpecification.id` for product inventory, `serviceSpecification.id` for service inventory, `resourceSpecification.id` for resource inventory. Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+                specificationId?: components["parameters"]["SpecificationIdFilter"];
+                /** @description Filter the installed-base collection by the entry's state (exact match). The state vocabulary is the source of truth's (the inventory simulator serves `active` / `terminated`). Values longer than 256 characters are rejected with a TMF `400` at this boundary (SR-TM-2). */
+                state?: components["parameters"]["InstalledBaseStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of live resource-inventory entries matching the filters, each stamped with `sourceSystem` and `readAt`. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledBaseResourceEntry"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["SourceSystemUnavailable"];
+        };
+    };
+    getInstalledBaseResourceInventoryById: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the returned entry schema plus the Galaxy stamps `sourceSystem` and `readAt`; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["InstalledBaseFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The source of truth's inventory item id of the installed-base entry (the external reference the source of truth holds). */
+                id: components["parameters"]["InstalledBaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live entry, stamped with `sourceSystem` and `readAt`. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledBaseResourceEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["SourceSystemUnavailable"];
+        };
+    };
+    listAdoptionBatch: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each batch (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the `AdoptionBatch` schema; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["AdoptionBatchFields"];
+                /** @description Filter the batch collection by batch state (exact match). Every returned item reports this state; no item in another state is returned. */
+                state?: components["parameters"]["BatchStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of adoption batches. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionBatch"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createAdoptionBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect — **on either entry** (sync REST or the async SQS channel): the key's `UNIQUE(idempotency_key)` constraint on the instruction table is the cross-entry, cross-principal guard, and the principal-scoped `IdempotencyGateway` is the sync-entry fast path. The same key is forwarded to the source of truth, so a retried update is applied exactly once there. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdoptionBatchCreate"];
+            };
+        };
+        responses: {
+            /** @description The batch was created in state `accepted` (dispatch is asynchronous). A duplicate submission — same key on either entry — returns the **original** batch result (same status and body). */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionBatch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getAdoptionBatch: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each batch (TMF630 attribute selection), for example `id,state`. The allow-list is every attribute of the `AdoptionBatch` schema; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["AdoptionBatchFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The adoption batch id. */
+                id: components["parameters"]["AdoptionBatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionBatch"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    cancelAdoptionBatch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Optional idempotency key for a state-guarded command (cancel, retry). When present, a duplicate submission returns the original result; a key must never be reused across different payloads. When absent the command executes without idempotency protection (the operation is guarded by the state machine: re-applying the same transition has no further effect). The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The adoption batch id. */
+                id: components["parameters"]["AdoptionBatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch is `cancelled` (pre-dispatch) or was already `cancelled` (no-op). */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionBatch"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdoptionConflict"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    retryAdoptionBatch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Optional idempotency key for a state-guarded command (cancel, retry). When present, a duplicate submission returns the original result; a key must never be reused across different payloads. When absent the command executes without idempotency protection (the operation is guarded by the state machine: re-applying the same transition has no further effect). The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The adoption batch id. */
+                id: components["parameters"]["AdoptionBatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch after re-queueing its `failed` entries (state `inProgress` while the retried entries are in flight, or the re-evaluated rollup state when the retry completed synchronously). */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionBatch"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AdoptionConflict"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    listAdoptionEntry: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,result`. The allow-list is every attribute of the `AdoptionEntry` schema; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["AdoptionEntryFields"];
+                /** @description Filter by the parent adoption batch id (exact match). Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                batchId?: components["parameters"]["AdoptionBatchIdFilter"];
+                /** @description Filter the adoption-entry collection by entry result (exact match): `pending`, `dispatched`, `adopted`, `rejected` or `failed`. */
+                result?: components["parameters"]["EntryResultFilter"];
+                /** @description Filter by inventory type (exact match). */
+                inventoryType?: components["parameters"]["InventoryTypeFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of adoption entries. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionEntry"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getAdoptionEntry: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each entry (TMF630 attribute selection), for example `id,result`. The allow-list is every attribute of the `AdoptionEntry` schema; an unknown attribute is rejected with a TMF `400`. Values longer than 256 characters are rejected with a TMF `400` (SR-TM-2). */
+                fields?: components["parameters"]["AdoptionEntryFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The adoption entry id. */
+                id: components["parameters"]["AdoptionEntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionEntry"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     inventorySyncCallback: {
         parameters: {
             query?: never;
             header: {
                 /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any state change this request causes. */
                 "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
-                /** @description ISO 8601 timestamp of the signed callback (part of the HMAC signature input; 5-minute replay window). Required on the callback operation only. */
+                /** @description Signing time of the signed callback, in **Unix epoch seconds** — the platform convention the hub's delivery uses (part of the HMAC signature input; 5-minute replay window). The receiver also accepts an ISO 8601 timestamp. Required on the callback operation only. */
                 "X-Galaxy-Timestamp": components["parameters"]["GalaxyTimestamp"];
             };
             path?: never;
@@ -1128,6 +2135,8 @@ export interface operations {
                         applied: boolean;
                         /** @description The instruction the confirmation resolved to. */
                         instructionId?: string;
+                        /** @description The adoption entry the confirmation resolved to (present instead of `instructionId` when the external reference belongs to an adoption entry). */
+                        adoptionEntryId?: string;
                     };
                 };
             };

@@ -13,10 +13,11 @@
   "stage": "threat-model",
   "severity": "minor",
   "owner": "backend-developer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
   "id": "m-1758",
   "ackedBy": "backend-developer",
-  "ackedTs": "2026-12-16T07:46:06.949Z"
+  "ackedTs": "2026-12-16T07:46:06.949Z",
+  "closedTs": "2026-12-19T12:52:13.029Z"
 }

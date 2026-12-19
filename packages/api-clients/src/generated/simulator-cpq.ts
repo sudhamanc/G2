@@ -58,7 +58,7 @@ export interface paths {
         };
         /**
          * List the available scenario scripts
-         * @description Returns the seeded scenario scripts — the curated set the simulator supports (`happy`, `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`, `slow`, `downstream-error`) — each with its template, submission kind, identity policy, related-order requirement and default injection. Read-only; authentication requires the `admin` role.
+         * @description Returns the seeded scenario scripts — the curated set the simulator supports (`happy`, `invalid-payload`, `duplicate-submission`, `revision`, `cancellation`, `slow`, `downstream-error`, `retired-disconnect`, `retired-change`, `retired-new-sales`, `retired-revision`, `retired-revision-rejected`) — each with its template, submission kind, identity policy, related-order requirement and default injection. Read-only; authentication requires the `admin` role.
          */
         get: operations["listScenarios"];
         put?: never;
@@ -201,6 +201,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List agreements (TMF651 collection)
+         * @description Returns a paginated list of the seeded agreements per TMF630 conventions: `offset` / `limit` paging with `X-Total-Count` and `X-Result-Count` headers, and `fields=` attribute selection. This is the read surface the platform (and a live client) reads; it is authenticated with the registry entry's API key (`X-Api-Key`), not the control API's admin JWT. A request without a valid API key is rejected with a TMF-shaped `401`.
+         */
+        get: operations["listAgreement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agreement/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The TMF651 agreement id. */
+                id: components["parameters"]["AgreementId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one agreement (TMF651)
+         * @description Returns the agreement with the given id — its `status`, engaged parties, agreement period and agreement items with contracted values. This is the read the platform performs at order intake (through the integration hub's invoke seam, with the `{id}` path parameter substituted). An unknown id is rejected with a TMF-shaped `404`. Authenticated with the registry entry's API key (`X-Api-Key`).
+         */
+        get: operations["getAgreement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seed one agreement (control surface)
+         * @description Seeds one agreement into the simulator's agreement store so the agreement read surface can serve it — agreements are seedable without redeployment. The payload is the full TMF651 `Agreement` document (id, `status`, engaged parties, agreement period, agreement items with contracted values). An id that already exists is rejected with a TMF `409` (use the state-control endpoint to change an existing agreement's state). The `Idempotency-Key` header is optional (seeding is idempotent by domain design). Requires the `admin` role.
+         */
+        post: operations["seedAgreement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agreements/{id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The TMF651 agreement id. */
+                id: components["parameters"]["AgreementId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an agreement's state (control surface)
+         * @description Changes the seeded agreement's `status` (for example `active` → `suspended`) without redeployment — subsequent reads of the agreement report the new state. An unknown id is rejected with a TMF-shaped `404`; an invalid state with a TMF `400`. The `Idempotency-Key` header is optional (the state change is idempotent by domain design). Requires the `admin` role.
+         */
+        put: operations["setAgreementState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -226,7 +312,7 @@ export interface components {
              * @description The active scripted scenario.
              * @enum {string}
              */
-            scenario: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error";
+            scenario: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error" | "retired-disconnect" | "retired-change" | "retired-new-sales" | "retired-revision" | "retired-revision-rejected";
             /** @description The deterministic seed. The same seed plus the same scenario replays the same outcome pattern. */
             seed: string;
             /** @description Injected-latency override in milliseconds per attempt (`null` = use the scenario's default). Bounded by the injection budget. */
@@ -242,6 +328,7 @@ export interface components {
             /** @description The order-intake target base URL (`https` only; private, loopback, link-local, unique-local and metadata ranges are rejected). `null` is the fail-safe default — submissions are then rejected with `400 TargetNotConfigured`. The simulator appends the TMF630 resource paths (`/tmf-api/productOrderingManagement/v5/productOrder` and `/cancelProductOrder`) to this base URL. */
             targetUrl?: string | null;
             channel: components["schemas"]["ChannelConfig"];
+            agreementReads?: components["schemas"]["AgreementReadConfig"];
             /** @description Server-managed run state — the number of submission triggers run so far. Read-only; not settable through `PUT /config`. Feeds the seeded-RNG derivation and the default external-id derivation. */
             submissionCounter: number;
             /**
@@ -250,10 +337,10 @@ export interface components {
              */
             updatedAt?: string;
         };
-        /** @description Payload to replace the run configuration. The payload is **closed** (`additionalProperties: false`) against the mutable fields `{scenario, seed, latencyMs, failureRate, readTimeoutMs, retryPolicy, targetUrl, channel}`; the server-managed `submissionCounter` and the resource identity fields are rejected with a TMF `400` naming the offending key. `submissionCounter` is preserved across changes. Every value is validated before it is written; an invalid value is rejected with a TMF `400` and the previous configuration remains in effect. */
+        /** @description Payload to replace the run configuration. The payload is **closed** (`additionalProperties: false`) against the mutable fields `{scenario, seed, latencyMs, failureRate, readTimeoutMs, retryPolicy, targetUrl, channel, agreementReads}`; the server-managed `submissionCounter` and the resource identity fields are rejected with a TMF `400` naming the offending key. `submissionCounter` is preserved across changes. Every value is validated before it is written; an invalid value is rejected with a TMF `400` and the previous configuration remains in effect. */
         SimulatorConfigUpdate: {
             /** @enum {string} */
-            scenario?: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error";
+            scenario?: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error" | "retired-disconnect" | "retired-change" | "retired-new-sales" | "retired-revision" | "retired-revision-rejected";
             seed?: string;
             latencyMs?: number | null;
             failureRate?: number | null;
@@ -262,6 +349,7 @@ export interface components {
             /** Format: uri */
             targetUrl?: string | null;
             channel?: components["schemas"]["ChannelConfig"];
+            agreementReads?: components["schemas"]["AgreementReadConfig"];
         };
         /** @description The retry policy for retryable target failures (5xx, timeouts, connection errors, 429). Non-retryable classes (4xx validation and auth) are never retried. Retries reuse the same `externalId` and `Idempotency-Key`. The worst-case total `maxAttempts × (latencyMs + readTimeoutMs) + Σ backoff intervals` must fit the bounded injection budget (HLD D3); a combination over the budget is rejected with a TMF `400`. */
         RetryPolicy: {
@@ -307,7 +395,7 @@ export interface components {
              * @description The scenario to activate for subsequent submissions.
              * @enum {string}
              */
-            scenario: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error";
+            scenario: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error" | "retired-disconnect" | "retired-change" | "retired-new-sales" | "retired-revision" | "retired-revision-rejected";
         };
         /** @description A seeded, data-defined scenario script. The scenario deterministically controls the simulator's submissions: the template it submits, the submission kind, the identity policy, whether a related order id is required, and the default injection. The same seed plus the same scenario replays the same outcome pattern. */
         ScenarioDescriptor: {
@@ -315,7 +403,7 @@ export interface components {
              * @description The scenario name.
              * @enum {string}
              */
-            name: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error";
+            name: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error" | "retired-disconnect" | "retired-change" | "retired-new-sales" | "retired-revision" | "retired-revision-rejected";
             /** @description Human-readable description of the scenario. */
             description?: string;
             /** @description The order template the scenario submits. Empty for the `cancellation` scenario (which builds a `CancelProductOrder` from the related order id). */
@@ -404,7 +492,7 @@ export interface components {
              * @description The scenario active when the submission ran.
              * @enum {string}
              */
-            scenario?: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error";
+            scenario?: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error" | "retired-disconnect" | "retired-change" | "retired-new-sales" | "retired-revision" | "retired-revision-rejected";
             /**
              * @description The delivery channel used.
              * @enum {string}
@@ -489,6 +577,8 @@ export interface components {
             submissionsCleared: number;
             /** @description The number of order templates (re)created. */
             templatesSeeded: number;
+            /** @description The number of agreements (re)created on the agreement read surface. */
+            agreementsSeeded: number;
             /** @description Whether the run configuration was restored to its seeded defaults. */
             configRestored: boolean;
         };
@@ -501,6 +591,8 @@ export interface components {
             seededAt: string;
             /** @description The number of order templates (re)created. */
             templatesSeeded: number;
+            /** @description The number of agreements (re)created on the agreement read surface. */
+            agreementsSeeded: number;
             /** @description Whether the default run configuration was created (false when one already existed). */
             configCreated: boolean;
         };
@@ -549,6 +641,8 @@ export interface components {
             billingAccount?: components["schemas"]["BillingAccountRef"];
             /** @description Relationships to other orders. The `revision` scenario carries an entry referencing the in-flight order being amended. */
             orderRelationship?: components["schemas"]["OrderRelationship"][];
+            /** @description **Galaxy extension** (declared via `@schemaLocation`): the TMF651 Agreement reference (id + href) carried by an agreement-path order. The agreement-path and mis-routed templates carry or omit it; a recorded submission's request body validates against the published TMF622 schema with this declared extension. */
+            agreementReference?: components["schemas"]["AgreementReference"];
         };
         /**
          * @description The TMF622 v5 `ProductOrder` state.
@@ -717,6 +811,126 @@ export interface components {
          * @enum {string}
          */
         TaskState: "acknowledged" | "rejected" | "inProgress" | "cancelled" | "done" | "terminatedWithError";
+        /** @description **Galaxy extension** — a reference to a TMF651 Agreement, carried on an agreement-path ProductOrder (TMF622 v5 has no native agreement field). */
+        AgreementReference: {
+            /** @description The TMF651 Agreement id. */
+            id: string;
+            /** @description The TMF651 Agreement href (the agreement system's URI for the agreement). */
+            href?: string;
+            /** @description The referenced resource's type, `AgreementRef`. */
+            "@type"?: string;
+        };
+        /** @description A TMF651 `Agreement` — the resource the platform reads at order intake (through the integration hub's invoke seam). `status` is the agreement's state (the spec's "state"); the platform requires `active`. */
+        Agreement: {
+            /** @description Unique identifier of the agreement. */
+            id: string;
+            /** @description Unique URI used to access the agreement resource. */
+            href?: string;
+            /** @description The resource type, `Agreement`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes and relationships. */
+            "@schemaLocation"?: string;
+            /** @description A human-readable name for the agreement. */
+            name: string;
+            /** @description Narrative that explains the agreement. */
+            description?: string;
+            /** @description The type of the agreement (for example `commercial`). */
+            agreementType?: string;
+            /**
+             * @description The agreement's state (the spec's "state"; the TMF651 v4.0.0 field name is `status`). Galaxy's convention enum — the platform requires `active` for an agreement-path order.
+             * @enum {string}
+             */
+            status: "draft" | "active" | "suspended" | "terminated" | "expired";
+            agreementPeriod?: components["schemas"]["AgreementPeriod"];
+            /** @description The parties engaged in the agreement (the platform verifies the order's customer is one of them). */
+            engagedParty?: components["schemas"]["EngagedParty"][];
+            /** @description The agreement items with contracted values. */
+            agreementItem?: components["schemas"]["AgreementItem"][];
+        };
+        /** @description The time period during which the agreement is in effect (TMF651 v4.0.0 `TimePeriod`). */
+        AgreementPeriod: {
+            /**
+             * Format: date-time
+             * @description Start of the agreement period.
+             */
+            startDateTime?: string;
+            /**
+             * Format: date-time
+             * @description End of the agreement period.
+             */
+            endDateTime?: string;
+        };
+        /** @description A party engaged in the agreement (TMF651 v4.0.0 `RelatedParty`). */
+        EngagedParty: {
+            /** @description Unique identifier of the party (the platform matches the order's customer party id against this). */
+            id: string;
+            /** @description Reference of the related entity. */
+            href?: string;
+            /** @description Name of the related entity. */
+            name?: string;
+            /** @description Role played by the related party (for example `buyer`). */
+            role?: string;
+            /** @description The resource type, `RelatedParty`. */
+            "@type"?: string;
+            /** @description The actual type of the target instance (for example `Organization`). */
+            "@referredType"?: string;
+        };
+        /** @description An agreement item with contracted values. The `productSpecification`, `quantity`, `productCharacteristic` and `price` fields are **Galaxy extensions** (declared via `@schemaLocation`) — the TMF651 v4.0.0 `AgreementItem` cannot express them, and the agreement path validates ordered values against them. The platform matches each order item to the agreement item with the same `productSpecification.id`. */
+        AgreementItem: {
+            /** @description Unique identifier of the agreement item. */
+            id: string;
+            /** @description A human-readable name for the agreement item. */
+            name?: string;
+            /** @description Narrative that explains the agreement item. */
+            description?: string;
+            /** @description **Galaxy extension** — the product specification the item contracts (the platform matches order items to agreement items by this id). */
+            productSpecification?: components["schemas"]["ProductSpecificationRef"];
+            /** @description **Galaxy extension** — the contracted quantity. */
+            quantity?: number;
+            /** @description **Galaxy extension** — the contracted characteristics. */
+            productCharacteristic?: components["schemas"]["Characteristic"][];
+            /** @description **Galaxy extension** — the contracted price. */
+            price?: components["schemas"]["AgreementPrice"];
+            /** @description The terms or conditions of the agreement item (TMF651 v4.0.0). */
+            termOrCondition?: components["schemas"]["AgreementTermOrCondition"][];
+        };
+        /** @description **Galaxy extension** — a contracted price (amount + currency). */
+        AgreementPrice: {
+            /** @description The contracted amount. */
+            amount?: number;
+            /** @description The currency (for example `USD`). */
+            currency?: string;
+        };
+        /** @description A term or condition of an agreement item (TMF651 v4.0.0). */
+        AgreementTermOrCondition: {
+            /** @description Unique number assigned for reference. */
+            id?: string;
+            /** @description Text that explains the term or condition. */
+            description?: string;
+            validFor?: components["schemas"]["AgreementPeriod"];
+        };
+        /** @description A page of agreements. */
+        AgreementCollection: components["schemas"]["Agreement"][];
+        /** @description Payload to change a seeded agreement's state through the control surface. The payload is **closed** against `{status}`. */
+        AgreementStateChange: {
+            /**
+             * @description The new state (Galaxy's convention enum).
+             * @enum {string}
+             */
+            status: "draft" | "active" | "suspended" | "terminated" | "expired";
+        };
+        /** @description The agreement-read failure-injection configuration — how the agreement read surface behaves for subsequent reads (changed without redeployment through `PUT /config`). `mode: fail` makes every read return a TMF `503`; `mode: timeout` makes every read hang past the hub's read timeout (the hub then classifies it a retryable `target-timeout`); `latencyMs` injects a per-read latency. This is how the platform's clean-failure path (intake `503`, retry creates one order) is demonstrated. */
+        AgreementReadConfig: {
+            /**
+             * @description The agreement-read behaviour.
+             * @enum {string}
+             */
+            mode: "ok" | "fail" | "timeout";
+            /** @description Injected latency per read in milliseconds (`null` = none). */
+            latencyMs?: number | null;
+        };
     };
     responses: {
         /** @description The request failed validation. TMF-shaped `400` with non-empty `code` and `reason`; the error message names the offending field. Reasons include: `InvalidInput` (an out-of-range `failureRate` or negative `latencyMs`, a malformed or SSRF-blocked `targetUrl`, an invalid `channel`, a retry/latency/read-timeout combination over the bounded injection budget, a key outside a closed payload's allowlist, an unknown scenario, a missing `relatedOrderId` for the `revision` or `cancellation` scenario, an unknown `templateId`, a `duplicate-submission` trigger with no prior submission to repeat, or an `X-Correlation-Id` that cannot be honoured), `MissingIdempotencyKey` (a command submitted without its required `Idempotency-Key` header), and `TargetNotConfigured` (a submission triggered while `targetUrl` is `null` — the fail-safe default). Nothing is changed on a `400`. */
@@ -746,8 +960,17 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The referenced submission or order template does not exist. TMF-shaped `404` with non-empty `code` and `reason`. */
+        /** @description The referenced submission, order template or agreement does not exist. TMF-shaped `404` with non-empty `code` and `reason`. */
         NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The operation conflicts with the current state. TMF-shaped `409` with non-empty `code` and `reason`. The conflict this API produces: seeding an agreement whose id already exists (reason `AlreadyProcessed`). */
+        Conflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -794,13 +1017,17 @@ export interface components {
         /** @description The submission record id. */
         SubmissionId: string;
         /** @description Filter the collection by scenario (exact match). */
-        ScenarioFilter: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error";
+        ScenarioFilter: "happy" | "invalid-payload" | "duplicate-submission" | "revision" | "cancellation" | "slow" | "downstream-error" | "retired-disconnect" | "retired-change" | "retired-new-sales" | "retired-revision" | "retired-revision-rejected";
         /** @description Filter the collection by delivery channel (exact match). */
         ChannelFilter: "sync" | "async";
         /** @description Filter the collection by submission status (exact match). */
         StatusFilter: "pending" | "completed" | "rejected" | "failed";
         /** @description Filter the collection by the target-facing external id (exact match). */
         ExternalIdFilter: string;
+        /** @description The TMF651 agreement id. */
+        AgreementId: string;
+        /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,status`. The allow-list is every attribute of the `Agreement` schema (including nested `agreementItem`, `engagedParty` and `agreementPeriod` members); an unknown attribute is rejected with a TMF `400`. */
+        AgreementFields: string;
     };
     requestBodies: never;
     headers: {
@@ -1193,6 +1420,151 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAgreement: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,status`. The allow-list is every attribute of the `Agreement` schema (including nested `agreementItem`, `engagedParty` and `agreementPeriod` members); an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["AgreementFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the same value is returned in the `X-Correlation-Id` response header and carried through logs. The value is also sent to the target as the async channel's correlation marker. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of agreements. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getAgreement: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `id,status`. The allow-list is every attribute of the `Agreement` schema (including nested `agreementItem`, `engagedParty` and `agreementPeriod` members); an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["AgreementFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the same value is returned in the `X-Correlation-Id` response header and carried through logs. The value is also sent to the target as the async channel's correlation marker. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The TMF651 agreement id. */
+                id: components["parameters"]["AgreementId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agreement. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agreement"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    seedAgreement: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the same value is returned in the `X-Correlation-Id` response header and carried through logs. The value is also sent to the target as the async channel's correlation marker. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Optional idempotency key for a state-idempotent command (PUT config, PUT scenario, POST reset, POST seed). When present, a duplicate submission returns the original result. When absent the command executes without idempotency protection (the operation is idempotent by domain design). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Agreement"];
+            };
+        };
+        responses: {
+            /** @description The seeded agreement. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agreement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    setAgreementState: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the same value is returned in the `X-Correlation-Id` response header and carried through logs. The value is also sent to the target as the async channel's correlation marker. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Optional idempotency key for a state-idempotent command (PUT config, PUT scenario, POST reset, POST seed). When present, a duplicate submission returns the original result. When absent the command executes without idempotency protection (the operation is idempotent by domain design). */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The TMF651 agreement id. */
+                id: components["parameters"]["AgreementId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgreementStateChange"];
+            };
+        };
+        responses: {
+            /** @description The agreement with its new state. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Agreement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
         };
     };
 }

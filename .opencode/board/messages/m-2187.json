@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T12:52:12.909Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1758",
+  "subject": null,
+  "body": "Verified at review-security (add-appointment-flowback, commit 32b0eb02 + test-stage guard suite). tm-3 PROVEN: (1) the delivered closed patch model governs — APPOINTMENT_PATCHABLE (appointments.py:119-129) is a closed frozenset that does NOT include source/sourceSystemId/sourceExternalRef, validate_patch_keys (appointments.py:248-253) 400s naming the key, and the AppointmentPatch model is extra='forbid'; (2) the test pin exists — test_appointment_flowback_guard.py::test_source_fields_cannot_be_set_via_merge_patch is parameterized over all three fields on a NATIVE record: 400 naming the key, row unchanged (source stays native, attribution stays null), zero events; (3) external records are refused outright by the D8 409 guard before any transaction, so the mass-assignment surface on them is moot. A merge-patch body carrying source:'external' on a native record cannot alter the row. tm-3 resolved; closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2187"
+}

@@ -9,20 +9,26 @@ import createClient, { type Client, type ClientOptions } from 'openapi-fetch';
 
 import type { paths as billingBridgePaths } from './generated/billing-bridge';
 import type { paths as eventHubPaths } from './generated/event-hub';
+import type { paths as factoryBoardPaths } from './generated/factory-board';
 import type { paths as healthPaths } from './generated/health';
 import type { paths as identityAccessPaths } from './generated/identity-access';
 import type { paths as integrationHubPaths } from './generated/integration-hub';
 import type { paths as inventorySyncPaths } from './generated/inventory-sync';
 import type { paths as modelRegistryPaths } from './generated/model-registry';
+import type { paths as notificationsPaths } from './generated/notifications';
+import type { paths as orchestrationPaths } from './generated/orchestration';
 import type { paths as partyAccountPaths } from './generated/party-account';
 import type { paths as productCatalogPaths } from './generated/product-catalog';
 import type { paths as productOrderingPaths } from './generated/product-ordering';
 import type { paths as projectManagementPaths } from './generated/project-management';
 import type { paths as serviceCatalogPaths } from './generated/service-catalog';
 import type { paths as serviceOrderingPaths } from './generated/service-ordering';
+import type { paths as simulatorCosmosPaths } from './generated/simulator-cosmos';
 import type { paths as simulatorCpqPaths } from './generated/simulator-cpq';
+import type { paths as simulatorEmailCapturePaths } from './generated/simulator-email-capture';
 import type { paths as simulatorInventoryPaths } from './generated/simulator-inventory';
 import type { paths as simulatorNrmPaths } from './generated/simulator-nrm';
+import type { paths as simulatorOsoPaths } from './generated/simulator-oso';
 import type { paths as simulatorPartyPaths } from './generated/simulator-party';
 
 /**
@@ -41,6 +47,15 @@ export function createBillingBridgeClient(baseUrl: string, init?: ClientOptions)
  */
 export function createEventHubClient(baseUrl: string, init?: ClientOptions): Client<eventHubPaths> {
   return createClient<eventHubPaths>({ baseUrl, ...init });
+}
+
+/**
+ * Typed openapi-fetch client for the `factory-board` contract.
+ * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
+ * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
+ */
+export function createFactoryBoardClient(baseUrl: string, init?: ClientOptions): Client<factoryBoardPaths> {
+  return createClient<factoryBoardPaths>({ baseUrl, ...init });
 }
 
 /**
@@ -86,6 +101,24 @@ export function createInventorySyncClient(baseUrl: string, init?: ClientOptions)
  */
 export function createModelRegistryClient(baseUrl: string, init?: ClientOptions): Client<modelRegistryPaths> {
   return createClient<modelRegistryPaths>({ baseUrl, ...init });
+}
+
+/**
+ * Typed openapi-fetch client for the `notifications` contract.
+ * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
+ * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
+ */
+export function createNotificationsClient(baseUrl: string, init?: ClientOptions): Client<notificationsPaths> {
+  return createClient<notificationsPaths>({ baseUrl, ...init });
+}
+
+/**
+ * Typed openapi-fetch client for the `orchestration` contract.
+ * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
+ * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
+ */
+export function createOrchestrationClient(baseUrl: string, init?: ClientOptions): Client<orchestrationPaths> {
+  return createClient<orchestrationPaths>({ baseUrl, ...init });
 }
 
 /**
@@ -143,12 +176,30 @@ export function createServiceOrderingClient(baseUrl: string, init?: ClientOption
 }
 
 /**
+ * Typed openapi-fetch client for the `simulator-cosmos` contract.
+ * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
+ * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
+ */
+export function createSimulatorCosmosClient(baseUrl: string, init?: ClientOptions): Client<simulatorCosmosPaths> {
+  return createClient<simulatorCosmosPaths>({ baseUrl, ...init });
+}
+
+/**
  * Typed openapi-fetch client for the `simulator-cpq` contract.
  * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
  * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
  */
 export function createSimulatorCpqClient(baseUrl: string, init?: ClientOptions): Client<simulatorCpqPaths> {
   return createClient<simulatorCpqPaths>({ baseUrl, ...init });
+}
+
+/**
+ * Typed openapi-fetch client for the `simulator-email-capture` contract.
+ * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
+ * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
+ */
+export function createSimulatorEmailCaptureClient(baseUrl: string, init?: ClientOptions): Client<simulatorEmailCapturePaths> {
+  return createClient<simulatorEmailCapturePaths>({ baseUrl, ...init });
 }
 
 /**
@@ -167,6 +218,15 @@ export function createSimulatorInventoryClient(baseUrl: string, init?: ClientOpt
  */
 export function createSimulatorNrmClient(baseUrl: string, init?: ClientOptions): Client<simulatorNrmPaths> {
   return createClient<simulatorNrmPaths>({ baseUrl, ...init });
+}
+
+/**
+ * Typed openapi-fetch client for the `simulator-oso` contract.
+ * @param baseUrl API endpoint (e.g. the API Gateway URL from the stack outputs).
+ * @param init    Extra openapi-fetch options (custom fetch, headers, serializers).
+ */
+export function createSimulatorOsoClient(baseUrl: string, init?: ClientOptions): Client<simulatorOsoPaths> {
+  return createClient<simulatorOsoPaths>({ baseUrl, ...init });
 }
 
 /**

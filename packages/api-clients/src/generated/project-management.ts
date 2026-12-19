@@ -50,7 +50,7 @@ export interface paths {
         head?: never;
         /**
          * Update a customer project (merge-patch)
-         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `description`, `state`). Any attempt to change a **non-patchable** field — the project `id`, its `customerExternalId`, its `externalId` or its `source` — is rejected with a TMF `400` carrying non-empty `code` and `reason`, and the project is left unchanged. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass. A rejected patch publishes no event.
+         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `description`, `state`). Any attempt to change a **non-patchable** field — the project `id`, its `customerExternalId`, its `externalId` or its `source` — is rejected with a TMF `400` carrying non-empty `code` and `reason`, and the project is left unchanged. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass. A rejected patch publishes no event. **Closure gate (PM-workspace change):** setting `state: "closed"` is gated by the project's **closure checklist** — while any mandatory closure item is open the transition is refused with a TMF `409` (reason `OpenMandatoryClosureItems`) whose body names each open item (`openItems[]`; `message` names them too). Once every mandatory item is complete the delivered transition proceeds and commits its delivered `CustomerProjectStateChangeEvent`. A **closed** project rejects every further mutation with a TMF `409` (reason `ProjectClosed`).
          */
         patch: operations["patchCustomerProject"];
         trace?: never;
@@ -290,6 +290,7 @@ export interface paths {
         /**
          * Update an appointment (merge-patch)
          * @description Applies an `application/merge-patch+json` update. **Rescheduling** — changing `validFor`, `relatedPlace` or `relatedParty` — is allowed **only while `initialized`** (ADR-0018); the same patch on a `confirmed` appointment is rejected with a TMF `409` and the appointment is unchanged (cancel-and-rebook is the intended path). `status` changes follow the TMF646 lifecycle (`initialized → confirmed → completed | failed`; cancellation to `cancelled` from any non-final state); a transition not allowed by the lifecycle, or any patch on a terminal state (`completed`, `failed`, `cancelled`), is rejected with a TMF `409`. Every accepted `status` transition is recorded with a timestamp and the acting caller in the appointment's `transitions` log and publishes an `AppointmentStateChangeEvent`; a reschedule (no state change) publishes nothing. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass. A rejected patch publishes no event.
+         *     **Externally sourced appointments are immutable through this API** (add-appointment-flowback, ADR-0031): a `PATCH` of an appointment whose `source` is `external` is refused with a TMF `409 StateConflict` naming the external system and reference — the external system is authoritative for its own appointments, so the native API must not create a second writer on the record. The refusal commits nothing, publishes no event and is logged; the delivered rules for **natively booked** appointments above are unchanged.
          */
         patch: operations["patchAppointment"];
         trace?: never;
@@ -387,6 +388,815 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tmf-api/projectManagement/v5/auditRecord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List audit-history entries (read-only)
+         * @description Returns a page of audit-history entries for project **sites**, **tasks** and **RAID items**, **newest first** — the immutable trail written in the same DSQL transaction as each change (add-entity-audit-trail; Galaxy-internal TMF630-style resource). Supports the filters `entityId`, `entityType`, `action`, `actorId`, `actorType`, `createdFrom` and `createdTo` (RFC 3339 bounds of `recordedAt`), plus TMF630 `offset`/`limit` paging with `X-Total-Count` / `X-Result-Count` headers and `fields=` attribute selection.
+         *     **Scoping (the delivered ICA-09 pattern, unchanged):** the read requires the `readProjectData` authorization (Cedar, fail closed) and resolves the entry's parent entity → project → customer: a customer-project-manager caller receives **only** entries for entities under their assigned customers; an entry for another customer's entity — and a request naming an entity of an unassigned customer — is refused with a TMF `403` (or `404` for an unknown entity) and **no entries are disclosed**. An unauthenticated request is a TMF `401`. An `entityId` that does not exist is a TMF `404`.
+         *     **Read-only by construction:** no write operation exists on this collection — entries are append-only and are written exclusively by the state-change transactions. A `POST`, `PUT`, `PATCH` or `DELETE` against this path is refused with a TMF-shaped `405` (`MethodNotAllowed`) and the entry set is unchanged; the operation is deliberately absent from this contract.
+         */
+        get: operations["listAuditRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List or filter documents
+         * @description Returns a page of document headers — one entry per document identity (**name + type + scope**), each reporting its **current** (highest) version; previous versions are reachable through the version sub-resources. Supports TMF630 paging (`offset` / `limit` with `X-Total-Count` and `X-Result-Count` response headers), `fields=` attribute selection and filtering by `customerProjectId`, `siteId`, `orderId` and `documentType`. Ordered by header creation date ascending, then id. A customer-project-manager caller is row-filtered to their assigned customers (filtering by an unassigned project is refused with a TMF `403`); admins see all.
+         */
+        get: operations["listDocument"];
+        put?: never;
+        /**
+         * Confirm a presigned document upload (attach a document version)
+         * @description The **confirm** leg of the two-step presigned upload (ADR-0023): the caller submits the `uploadId` returned by `POST /document/uploadIntent` plus the document metadata. The server S3-`HEAD`s the staging object (it exists, the actual size is within the configured maximum, the stored MIME type is on the allow-list — declared values are never trusted), then in **one DSQL transaction** finds-or-creates the document header by (name, type, scope) under OCC, inserts the next immutable version row, copies the object to the immutable final key and writes the outbox row; the staging object is best-effort deleted (a 1-day lifecycle expiry is the backstop). A first version publishes `DocumentCreateEvent`; version ≥ 2 publishes `DocumentVersionCreateEvent`; a rejected confirm publishes nothing. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result and creates no second version. Requires the `manageProjectData` authorization (fail closed; no storage happens before the decision). A site or order reference must belong to the named project, else TMF `400` (reason `ScopeTargetNotInProject`) and nothing is stored.
+         */
+        post: operations["createDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/document/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a document by id (current version metadata)
+         * @description Returns the document header with its current (highest) version metadata. Previous versions are reachable through `/document/{id}/versions`. PM customer-scoping applies (per item, via the document's project); an unassigned customer's document is a TMF `403` disclosing no metadata, an unknown id a TMF `404`.
+         */
+        get: operations["getDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/document/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a document's version history
+         * @description Returns the document's immutable version rows, oldest first (version ascending); the current version carries `current: true`. Supports TMF630 paging and `fields=` selection. PM customer-scoping applies (per item, via the document's project).
+         */
+        get: operations["listDocumentVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/document/{id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+                /** @description The document version number (1-based, immutable). */
+                version: components["parameters"]["DocumentVersionNumber"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve one specific version's metadata
+         * @description Returns the immutable metadata of one version — unchanged by later versions. PM customer-scoping applies (per item, via the document's project); an unknown document or version is a TMF `404`.
+         */
+        get: operations["getDocumentVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/document/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Offer a presigned download of a document version's content
+         * @description Returns a **presigned GET URL valid for 15 minutes** for one version's content (single object, generated only after the authorization decision; the URL is never logged), carrying the stored file name via `response-content-disposition` and the stored MIME type via `response-content-type` (ADR-0019/0023 precedent). Without the `version` query parameter the **current** version is offered. No document byte transits the API. PM customer-scoping applies (per item, via the document's project); an unassigned customer's document is a TMF `403` and no download URL is returned.
+         */
+        post: operations["getDocumentContent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/document/uploadIntent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a presigned upload for a document version
+         * @description The **intent** leg of the two-step presigned upload (ADR-0023): the caller submits the document metadata with the **declared** MIME type and size. The server runs the `manageProjectData` authorization first (fail closed — **no upload URL is ever issued before the decision**), validates the scope (site/order must belong to the project) and the `documentType` against the configured vocabulary, then enforces the upload policy (declared size ≤ configured maximum; declared MIME type on the allow-list) — a violation is a TMF `400` naming the violated restriction (reasons `FileTooLarge`, `UnsupportedMimeType`, `UnknownDocumentType`, `ScopeTargetNotInProject`) with nothing stored and no S3 object created. On success the response carries a **presigned PUT URL** for a server-generated staging key (`project-documents-staging/{projectId}/{uploadId}`) with S3 conditions pinning the exact `Content-Type` and bounding `Content-Length` (0..max), so S3 itself rejects any upload deviating from what was approved. The browser PUTs the bytes straight to S3 and then calls `POST /document` (confirm) with the returned `uploadId`. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result (the same offer).
+         */
+        post: operations["createDocumentUploadIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/unassignedQueue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the unassigned project queue
+         * @description Returns a page of customer projects without an owner — the shared claim pool of the Program Manager workspace. Entries carry the full `customerProject` shape (project id, customer reference and creation timestamp among them), ordered by creation date ascending. Readable by callers holding the project-manager, program-manager or admin role (the `UnassignedQueue` Cedar resource type, ADR-0024); any other role is refused with a TMF `403` and no queue entries are disclosed; without a valid token, a TMF `401`. Assigning an owner removes the project from the queue. Supports TMF630 paging and `fields=` selection.
+         */
+        get: operations["listUnassignedQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/customerProject/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim an unassigned project
+         * @description Claims an unassigned project for the calling user. The claim is a conditional update (`owner IS NULL`) serialized by OCC — concurrent claims resolve to **exactly one winner**; the loser is refused with a TMF `409` (reason `AlreadyClaimed`) and no owner change. Requires an `Idempotency-Key`; a replay returns the original result and records no second change. Authorized for any caller holding the `UnassignedQueue` permit (project-manager, program-manager, admin; ADR-0024) — any other role is a TMF `403`. The **caller** must hold a customer assignment covering the project's customer (TM-2 — ownership must not outrun the customer scope), else a TMF `400` (reason `InvalidTarget`). A closed project is a TMF `409` (reason `ProjectClosed`). On success the project leaves the unassigned queue, the change is recorded with actor and timestamp, and exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected claim publishes nothing.
+         */
+        post: operations["claimCustomerProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/customerProject/{id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign a project to a project manager (manual)
+         * @description Manually assigns a project to a target user, who must be an **active project manager** holding a customer assignment **covering the project's customer** (TM-2 — a deactivated user, a non-PM, or a PM who does not cover the customer is a TMF `400`, reason `InvalidTarget`; the owner is unchanged). Authorized for a program manager within its oversight scope or an admin (Cedar `manageProjectAssignment`; ADR-0024) — commands on an unassigned project authorize against the `UnassignedQueue` resource type, on an owned project against the project record (owner-or-supervisor-or- admin). Requires an `Idempotency-Key`; duplicates return the original result. Every change records actor and timestamp; the previous owner loses modify rights on their very next request (decision-time authorization). On success exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected command publishes nothing. A closed project is a TMF `409` (reason `ProjectClosed`).
+         */
+        post: operations["assignCustomerProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/customerProject/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transfer a project to another project manager
+         * @description Transfers an owned project to a target user, who must be an **active project manager** holding a customer assignment **covering the project's customer** (TM-2 — else TMF `400`, reason `InvalidTarget`). Authorized for the **owning** project manager, the supervising program manager within its oversight scope, or an admin (Cedar `manageProjectAssignment`); a project manager who neither owns nor oversees the project is refused with a TMF `403` and the owner is unchanged. Requires an `Idempotency-Key`; duplicates return the original result. The previous owner loses modify rights on their very next request. On success exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected command publishes nothing. A closed project is a TMF `409` (reason `ProjectClosed`).
+         */
+        post: operations["transferCustomerProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/customerProject/{id}/readyForExecution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the project ready for execution (handoff-checklist gate)
+         * @description Marks the project ready for execution (`executionReadiness: ready`). The **handoff gate** counts the project's open **mandatory** handoff checklist items **inside the gate transaction**: while any is open the transition is refused with a TMF `409` (reason `OpenMandatoryChecklistItems`) whose body names each open item (`openItems[]` carries id, label and mandatory flag; `message` names them too) and the readiness state is unchanged. Open **optional** items never block. Re-running after the project is ready is an idempotent `200`. Requires an `Idempotency-Key`; duplicates return the original result. Authorized for the project's owner, the supervising program manager or an admin (Cedar `manageProjectAssignment`). A closed project is a TMF `409` (reason `ProjectClosed`). A rejected gate publishes no event.
+         */
+        post: operations["markProjectReadyForExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectAssignmentRule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List rule-based automatic assignment rules
+         * @description Returns a page of automatic-assignment rules in configured order (`priority` ascending; first match wins). Admin- and program-manager- readable; any other caller is refused with a TMF `403`. Supports TMF630 paging, `fields=` selection and filtering by `active` and `customerExternalId`.
+         */
+        get: operations["listProjectAssignmentRule"];
+        put?: never;
+        /**
+         * Create an automatic-assignment rule
+         * @description Creates a rule mapping a customer's external id to a target project manager. Rules are **DSQL configuration**: they take effect for subsequent project creations with **no redeployment**. Requires an `Idempotency-Key`; duplicates return the original result. **Scoped maintenance (TM-3):** admins are unscoped; a program manager may create only rules whose `customerExternalId` is covered by its supervised PMs' customer assignments **and** whose `targetUserId` is one of its supervised PMs (a dual-roled program manager cannot target itself unless an admin supervises it) — an out-of-scope rule is refused with a TMF `403` before any write; any other role is refused too. Every rule mutation is audited (same transaction). `priority` must be unique (a duplicate is a TMF `409`); the target need not exist at rule-creation time — an invalid target (or one that does not cover the rule's customer) at project creation time leaves the project unassigned (assignment never blocks creation).
+         */
+        post: operations["createProjectAssignmentRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectAssignmentRule/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automatic-assignment rule's platform id. */
+                id: components["parameters"]["ProjectAssignmentRuleId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve an automatic-assignment rule by id
+         * @description Admin- and program-manager-readable; TMF `403` otherwise, `404` for an unknown id.
+         */
+        get: operations["getProjectAssignmentRule"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an automatic-assignment rule
+         * @description Removes a rule (subsequent creations fall through to the remaining rules or to the unassigned queue). Requires an `Idempotency-Key`. **Scoped maintenance (TM-3):** admins unscoped; a program manager may delete only rules within its supervised-coverage customers toward its supervised PMs (out-of-scope → TMF `403`); any other role is refused. Every rule mutation is audited (same transaction).
+         */
+        delete: operations["deleteProjectAssignmentRule"];
+        options?: never;
+        head?: never;
+        /**
+         * Update an automatic-assignment rule (merge-patch)
+         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`priority`, `customerExternalId`, `targetUserId`, `active`). A rule change takes effect for the **next** project creation — no redeployment. Requires an `Idempotency-Key`. **Scoped maintenance (TM-3):** admins unscoped; a program manager may update only rules within its supervised-coverage customers toward its supervised PMs (out-of-scope → TMF `403` before any write); any other role is refused. Every rule mutation is audited (same transaction).
+         */
+        patch: operations["patchProjectAssignmentRule"];
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectTask/{id}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project task's platform id. */
+                id: components["parameters"]["ProjectTaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recall a task to the project's open pool
+         * @description Recalls an **open or in-progress** task: it returns to the project's open, unassigned pool (`owner: null`, `status: open`). A task in a final state (`completed`, `bypassed`) is refused with a TMF `409` (reason `TaskFinalState`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. The action is recorded with actor and timestamp in the task's append-only action log, and **exactly one** `ProjectTaskAssignmentChangeEvent` is published (its payload carries the task as open and unassigned); a rejected recall publishes nothing.
+         */
+        post: operations["recallProjectTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectTask/{id}/bypass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project task's platform id. */
+                id: components["parameters"]["ProjectTaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bypass a task with a mandatory reason
+         * @description Bypasses (skips) an **open or in-progress** task: it enters state `bypassed`, **leaves open and overdue counts**, and is never deleted. The `reason` is **mandatory** — a bypass without one is a TMF `400` (reason `BypassReasonRequired`). A task in a final state (`completed`, `bypassed`) is refused with a TMF `409` (reason `TaskFinalState`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. The action is recorded with actor, timestamp and reason in the task's append-only action log; the state change rides the delivered `ProjectTaskStateChangeEvent`. A rejected bypass publishes nothing.
+         */
+        post: operations["bypassProjectTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectTask/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project task's platform id. */
+                id: components["parameters"]["ProjectTaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transfer (reassign) a task to another user
+         * @description Changes the task's owner to a target user, who must be an **active user** (a deactivated or unknown user is a TMF `400`, reason `InvalidTarget`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. Every owner change is recorded with actor and timestamp in the task's append-only action log and publishes **exactly one** `ProjectTaskAssignmentChangeEvent`; a rejected transfer publishes nothing.
+         */
+        post: operations["transferProjectTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklistTemplate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List checklist templates
+         * @description Returns a page of handoff and closure checklist templates (with their items). Admin- and program-manager-readable; TMF `403` otherwise. Supports TMF630 paging, `fields=` selection and filtering by `kind` and `active`.
+         */
+        get: operations["listProjectChecklistTemplate"];
+        put?: never;
+        /**
+         * Create a checklist template
+         * @description Creates a handoff or closure checklist template with its items (label, mandatory flag, optional default owner). **Items are immutable after creation** (recreate to change; existing project instances are never mutated retroactively — template edits affect subsequent projects only). Requires an `Idempotency-Key`. Admin- and program-manager-only.
+         */
+        post: operations["createProjectChecklistTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklistTemplate/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The checklist template's platform id. */
+                id: components["parameters"]["ProjectChecklistTemplateId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a checklist template by id
+         * @description Admin- and program-manager-readable; TMF `403` otherwise, `404` for an unknown id.
+         */
+        get: operations["getProjectChecklistTemplate"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a checklist template
+         * @description Removes a template that has **never been instantiated**; a template with project checklists is refused with a TMF `409` (reason `TemplateInUse` — existing instances keep their copied items). Requires an `Idempotency-Key`. Admin- and program-manager-only.
+         */
+        delete: operations["deleteProjectChecklistTemplate"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a checklist template (merge-patch)
+         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `active`); items are immutable. Requires an `Idempotency-Key`. Admin- and program-manager-only.
+         */
+        patch: operations["patchProjectChecklistTemplate"];
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List per-project checklists
+         * @description Returns the checklists instantiated for projects (one per project per kind; created with the project from the selected template). PM customer-scoping applies via each checklist's project. Supports TMF630 paging, `fields=` selection and filtering by `customerProjectId` and `kind`.
+         */
+        get: operations["listProjectChecklist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklist/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project checklist's platform id. */
+                id: components["parameters"]["ProjectChecklistId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a checklist by id
+         * @description Returns a project's checklist instance. PM customer-scoping applies via the checklist's project; TMF `403` for another customer's checklist, `404` for an unknown id.
+         */
+        get: operations["getProjectChecklist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklistItem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List checklist items
+         * @description Returns checklist items. PM customer-scoping applies via each item's checklist project. Supports TMF630 paging, `fields=` selection and filtering by `projectChecklistId` and `state`.
+         */
+        get: operations["listProjectChecklistItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklistItem/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project checklist item's platform id. */
+                id: components["parameters"]["ProjectChecklistItemId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a checklist item by id
+         * @description Returns a checklist item (state, completing actor and timestamp for completed items). PM customer-scoping applies via the item's checklist project.
+         */
+        get: operations["getProjectChecklistItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectChecklistItem/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project checklist item's platform id. */
+                id: components["parameters"]["ProjectChecklistItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a checklist item
+         * @description Completes an open checklist item, recording the completing actor and timestamp (never overwritten afterwards). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Completing an already-complete item is an **idempotent `200`** (no second event). Requires an `Idempotency-Key`. For the closure template's reserved **`customerAcceptance`** item the body's `evidenceReference` is captured and one immutable `projectAcceptance` record is written **in the same transaction** (actor, timestamp, evidence ref). On a real completion exactly one `ProjectChecklistStateChangeEvent` is published (subject = the project's checklist); a rejected command publishes nothing.
+         */
+        post: operations["completeProjectChecklistItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectAcceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List customer-acceptance records
+         * @description Returns the archived customer-acceptance records (one per project, captured when the closure template's `customerAcceptance` item is completed). **The read path is not gated by project state** — records stay retrievable after closure, as specified. PM customer-scoping applies; supports TMF630 paging and filtering by `customerProjectId`.
+         */
+        get: operations["listProjectAcceptance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/projectAcceptance/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer-acceptance record's platform id. */
+                id: components["parameters"]["ProjectAcceptanceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a customer-acceptance record
+         * @description Returns an archived acceptance record with its actor, timestamp and evidence reference **unchanged** — retrievable after project closure. PM customer-scoping applies.
+         */
+        get: operations["getProjectAcceptance"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an acceptance record (always refused)
+         * @description **Always refused.** The acceptance record is immutable and never deleted. Every DELETE is answered with a TMF `409` (reason `ImmutableRecord`); the record is unchanged.
+         */
+        delete: operations["deleteProjectAcceptance"];
+        options?: never;
+        head?: never;
+        /**
+         * Modify an acceptance record (always refused)
+         * @description **Always refused.** The acceptance record is immutable — there is no mutation path. Every PATCH is answered with a TMF `409` (reason `ImmutableRecord`) and the record is unchanged; the operation is declared so the immutability guarantee is contract-testable.
+         */
+        patch: operations["patchProjectAcceptance"];
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/overdueTask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List overdue tasks (computed, caller-scoped)
+         * @description Returns the overdue tasks **derived at query time** — a task whose due date has passed and which is neither completed, bypassed nor cancelled — with no manual curation and no materialization. Each entry carries the task, its project, its owner, its due date and `daysPastDue` (computed at read time). The collection is **scoped to the caller**: a project manager sees the overdue tasks of the projects they own, a program manager those of the projects of the PMs they oversee, an admin all, and an internal-read-only user all (read-only). Supports TMF630 paging and `fields=` selection.
+         */
+        get: operations["listOverdueTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/myFollowUps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's follow-up workspace (computed)
+         * @description Returns everything the **signed-in caller** must act on: the projects they own; the tasks assigned to them that are open or in progress (**including ad hoc tasks**); and the checklist items they own that are not complete. Entries are flagged `overdue` when past their due date (the same derivation as `overdueTask`). The view is scoped to the caller and updates live via the portal's per-user channel. Per-user cardinality is small by nature, so the aggregate is returned **unpaged** (documented deviation from collection paging).
+         */
+        get: operations["listMyFollowUps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/documentType": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the controlled document-type vocabulary
+         * @description Returns the known document types (`sow`, `bom`, `msa`, `handoffForm`, `permit`) plus the configured custom types, so callers and the portal can offer them. The vocabulary is platform-wide configuration (not customer data): any authenticated caller may read it; no customer scoping applies. The list is unpaged (bounded by configuration).
+         */
+        get: operations["listDocumentType"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/documentUploadPolicy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the current upload restrictions (for client-side pre-checks)
+         * @description Returns the platform's current upload policy — the maximum file size and the MIME-type allow-list — so the portal can pre-check a file before uploading. **Canonical enforcement stays server-side** (intent and confirm re-check against the stored object); this endpoint is a convenience, and a client that skips it is still fully enforced. Platform-wide configuration (not customer data): any authenticated caller may read it.
+         */
+        get: operations["getDocumentUploadPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/documentRequirement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List required-document configuration
+         * @description Returns a page of required-document configuration rows — which document types each product specification requires. Ordered by `productSpecificationRef`, then `documentType`. Supports TMF630 paging and `fields=` selection; filters `productSpecificationRef` and `documentType`. **Unrestricted-administrator only** (platform-wide configuration, no customer context): a scoped project manager is refused with a TMF `403`.
+         */
+        get: operations["listDocumentRequirement"];
+        put?: never;
+        /**
+         * Configure a required document type for a product specification
+         * @description Declares that projects delivering the given product specification require a document of the given type. The `documentType` is validated against the configured vocabulary (unknown → 400 `UnknownDocumentType`); a duplicate (specification, type) pair is a TMF `409` (`StateConflict`). Configuration takes effect at the next `documentRequirementStatus` query (read at query time — no cache). Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result. **Unrestricted-administrator only** (403 otherwise).
+         */
+        post: operations["createDocumentRequirement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/documentRequirement/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The required-document configuration row's platform id. */
+                id: components["parameters"]["DocumentRequirementId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a required-document configuration row
+         * @description Deletes the configuration row (an unknown id is a TMF `404`). There is no PATCH: disabling a requirement is a delete (re-create with `enabled: false` or omit the type). **Unrestricted-administrator only** (403 otherwise).
+         */
+        delete: operations["deleteDocumentRequirement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/documentRequirementStatus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compute the required-document checklist status for a project (or site)
+         * @description Returns the **computed, read-only** required-document checklist status: each required document type (configured per product specification of the project's **non-cancelled** orders, resolved by read-forward to product-ordering) with its satisfied/missing state — satisfied when a **current-version** document of that type exists at project scope or, for a site query, at that site's scope as well. `satisfied` is the aggregate (all items satisfied; vacuously true when no required types are configured). The status is **never stored and never alters handoff-checklist behavior** — it is the queryable gate the handoff checklist (roadmap #15) and the portal consume. Requires `readProjectData` (per item, via the project's customer; fail closed). A product-ordering outage yields TMF `503` (`UpstreamUnavailable`) — **never** an empty or false-satisfied status (fail-closed gate).
+         */
+        get: operations["getDocumentRequirementStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List notes for a target, newest first
+         * @description Returns a page of notes for a project, one of its sites or one of its orders, **newest first** (`created_at` descending). Supports TMF630 paging and `fields=` selection; filters `customerProjectId`, `siteId` and `orderId`. A customer-project-manager caller is row-filtered to their assigned customers (filtering by an unassigned project is refused with a TMF `403` disclosing no note data); admins see all.
+         */
+        get: operations["listNote"];
+        put?: never;
+        /**
+         * Add a note to a project, site or order
+         * @description Creates an **immutable** note: non-empty text (≤ 4000 characters), author taken from the authenticated caller's token (never caller-supplied), creation timestamp, and exactly one target — a project, a site of it or an order of it (at most one of `siteId` / `orderId`). A nonexistent or out-of-project target is a TMF `400` (reason `ScopeTargetNotInProject`) and nothing is stored. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result and creates no second note. Requires the `manageProjectData` authorization (fail closed). Publishes `NoteCreateEvent` through the outbox in the same transaction; a rejected create publishes nothing.
+         */
+        post: operations["createNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tmf-api/projectManagement/v5/note/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The note's platform id. */
+                id: components["parameters"]["NoteId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a note by id
+         * @description Returns the note. PM customer-scoping applies (per item, via the note's project); an unassigned customer's note is a TMF `403` disclosing no note data, an unknown id a TMF `404`.
+         */
+        get: operations["getNote"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a note (author or unrestricted administrator)
+         * @description Deletes the note. Only the note's **author** (the authenticated caller's token subject equals the note's author) or an **unrestricted administrator** may delete; anyone else is refused with a TMF `403` (enforced in the domain **after** the Cedar decision) and the note still exists. Requires the `manageProjectData` authorization (fail closed). Publishes `NoteDeleteEvent` through the outbox in the same transaction.
+         */
+        delete: operations["deleteNote"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -406,6 +1216,65 @@ export interface components {
             /** @description When sub-classing, the sub-class entity name. */
             "@type"?: string;
         };
+        /**
+         * @description The audited entity type (project-management vocabulary).
+         * @enum {string}
+         */
+        AuditEntityType: "projectSite" | "projectTask" | "raItem";
+        /**
+         * @description The audit action (project-management vocabulary): `create` (task or RAID item accepted; sites are event-fed and their creation is projected), `update` (an attribute change — site address/name, task owner/due date, RAID fields), `stateChange` (a readiness or lifecycle state change, a task status transition including completion and closure, a recall). Milestone date changes are recorded as `projectSite` `update` entries whose `context` names the milestone.
+         * @enum {string}
+         */
+        AuditAction: "create" | "update" | "stateChange";
+        /**
+         * @description The actor type — a human user, a system caller, or an agent.
+         * @enum {string}
+         */
+        AuditActorType: "human" | "system" | "agent";
+        /** @description An immutable audit-history entry (add-entity-audit-trail). Written in the same DSQL transaction as the change it describes; **append-only** — no create, update or delete path exists. PII-classified values (contact and identity fields) are redacted at write time — both old and new values read `[redacted]` and the real values appear nowhere in the entry. Secret-shaped values fail the write closed (the state change fails with them; nothing partial is stored). */
+        AuditRecord: {
+            /**
+             * Format: uuid
+             * @description Unique identifier of the audit entry (server-assigned).
+             */
+            id: string;
+            /** @description Unique URI of the audit entry (within this collection). */
+            href: string;
+            /** @description The resource type, `AuditRecord`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            entityType: components["schemas"]["AuditEntityType"];
+            /** @description The audited entity's id — a project site, project task or RAID item id. */
+            entityId: string;
+            action: components["schemas"]["AuditAction"];
+            /** @description The acting principal — a user's Cognito `sub`, an M2M client id (e.g. an enrichment submission), or the component id for an internal unauthenticated step. Never anonymous. */
+            actorId: string;
+            actorType: components["schemas"]["AuditActorType"];
+            /** @description The request's / event's correlation id (end-to-end trace). */
+            correlationId: string;
+            /** @description The changed fields' previous values (empty for `create`). Values are redacted where classified PII. Opaque payload — never queried. */
+            oldValues?: {
+                [key: string]: unknown;
+            };
+            /** @description The changed fields' new values (empty for a pure state creation). Values are redacted where classified PII. Opaque payload — never queried. */
+            newValues?: {
+                [key: string]: unknown;
+            };
+            /** @description Stable domain detail — for a milestone date change, the `milestoneId`, `orderId`, field name and old/new dates; for a recall, the recall reason code. Never exception text, payloads or secrets (a secret-shaped value fails the write closed). */
+            context?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: date-time
+             * @description The append time — the trail's sort key (newest first).
+             */
+            recordedAt: string;
+        };
+        /** @description A page of audit entries, newest first. */
+        AuditRecordCollection: components["schemas"]["AuditRecord"][];
         /** @description The TMF630 `ExternalIdentifier` — an identification of an entity owned by or originating in a software system different from the current one. */
         ExternalIdentifier: {
             /** @description Always `ExternalIdentifier`. */
@@ -460,10 +1329,17 @@ export interface components {
              * @description The date the project was last updated.
              */
             lastUpdated?: string;
+            /** @description The owning project manager (Cognito `sub`), or **null** while the project sits in the unassigned queue. Changed only through the claim/assign/transfer commands and rule-based assignment — never through PATCH. **Not patchable.** */
+            readonly ownerUserId?: string | null;
+            /**
+             * @description The execution-readiness attribute (new in the PM-workspace change): `pending` until the project is marked ready for execution — which the handoff-checklist gate refuses while any mandatory item is open — then `ready`. The delivered `state` machine (`active | closed`) is untouched. **Not patchable.**
+             * @enum {string}
+             */
+            readonly executionReadiness?: "pending" | "ready";
         };
         /** @description A page of customer projects. */
         CustomerProjectCollection: components["schemas"]["CustomerProject"][];
-        /** @description Payload to create a customer project (manual). The payload is **closed** (`additionalProperties: false`) against `{customerExternalId, name, description}`. */
+        /** @description Payload to create a customer project (manual). The payload is **closed** (`additionalProperties: false`) against `{customerExternalId, name, description, handoffTemplateId, closureTemplateId}`. */
         CustomerProjectCreate: {
             /** @description The customer's external id (the party-account reference). */
             customerExternalId: string;
@@ -471,6 +1347,10 @@ export interface components {
             name: string;
             /** @description Text describing the project. */
             description?: string;
+            /** @description The handoff checklist template to instantiate with the project (optional; when absent the default active handoff template is used — the single active one, or the lowest `priority` when several are active; no active template means no instance). */
+            handoffTemplateId?: string;
+            /** @description The closure checklist template to instantiate with the project (optional; same default rule as `handoffTemplateId`). */
+            closureTemplateId?: string;
         };
         /** @description A merge-patch update. Only the **patchable** fields may be set; the payload is **closed** (`additionalProperties: false`) against `{name, description, state}`. Any other key — notably the non-patchable `id`, `customerExternalId`, `externalId` or `source` — is rejected with a TMF `400`. */
         CustomerProjectPatch: {
@@ -720,13 +1600,13 @@ export interface components {
             title: string;
             /** @description Text describing the task. */
             description?: string;
-            /** @description The owner identifier. */
-            owner: string;
+            /** @description The owner identifier (Cognito `sub`), or **null** when the task has no owner — a task created on an unassigned project, or one returned to the project's open pool by a **recall**. Defaults to the project's current project manager at creation. */
+            owner?: string | null;
             /**
-             * @description The task status (`completed` is terminal).
+             * @description The task status (`completed` and `bypassed` are terminal; `bypassed` — set only through the bypass command with a recorded reason — leaves open and overdue counts and is never deleted).
              * @enum {string}
              */
-            status: "open" | "inProgress" | "completed";
+            status: "open" | "inProgress" | "completed" | "bypassed";
             /**
              * Format: date-time
              * @description The due date, where applicable.
@@ -757,8 +1637,8 @@ export interface components {
             title: string;
             /** @description Text describing the task. */
             description?: string;
-            /** @description The owner identifier. */
-            owner: string;
+            /** @description The owner identifier. **Optional** (PM-workspace change): when absent the task defaults to the project's current project manager; a task created on an unassigned project has no owner. */
+            owner?: string | null;
             /**
              * Format: date-time
              * @description The due date, where applicable.
@@ -776,8 +1656,8 @@ export interface components {
             title?: string;
             /** @description The new description. */
             description?: string;
-            /** @description The new owner. */
-            owner?: string;
+            /** @description The new owner (PM-workspace change): an owner change through PATCH is recorded with actor and timestamp and publishes exactly one `ProjectTaskAssignmentChangeEvent`, like the transfer command. Set `null` to return the task to the project's open pool. */
+            owner?: string | null;
             /**
              * Format: date-time
              * @description The new due date.
@@ -875,6 +1755,15 @@ export interface components {
              * @description The date the appointment was last updated.
              */
             lastUpdated?: string;
+            /**
+             * @description Source attribution (add-appointment-flowback, ADR-0031): `native` — booked through this API (the delivered behavior, unchanged); `external` — ingested from an external system's appointment notification through the integration hub (the external system is authoritative for its own appointments: `PATCH`/cancel of an external record answers `409 StateConflict`). Additive and readOnly — natively booked appointments report `native`.
+             * @enum {string}
+             */
+            readonly source?: "native" | "external";
+            /** @description The registry id of the external system that scheduled the appointment (e.g. `ext-sched`); `null` for native appointments. */
+            readonly sourceSystemId?: string | null;
+            /** @description The external system's appointment reference (e.g. `ext-appt-1`); `null` for native appointments. Together with `sourceSystemId` this is the flowback match key — one record per external appointment. */
+            readonly sourceExternalRef?: string | null;
         };
         /** @description A page of appointments. */
         AppointmentCollection: components["schemas"]["Appointment"][];
@@ -1050,6 +1939,690 @@ export interface components {
              */
             expiresAt: string;
         };
+        /** @description Payload of the manual assign and transfer commands. The payload is **closed** (`additionalProperties: false`) against `{targetOwner}`. */
+        ProjectAssignmentCommand: {
+            /** @description The target user (Cognito `sub`). Must resolve to an **active project manager** — otherwise the command is a TMF `400` (reason `InvalidTarget`) and the owner is unchanged. */
+            targetOwner: string;
+        };
+        /** @description Payload of the task transfer (reassign) command. The payload is **closed** (`additionalProperties: false`) against `{targetOwner}`. */
+        ProjectTaskTransferCommand: {
+            /** @description The target user (Cognito `sub`). Must resolve to an **active user** — otherwise the command is a TMF `400` (reason `InvalidTarget`). */
+            targetOwner: string;
+        };
+        /** @description Payload of the task bypass command. The payload is **closed** (`additionalProperties: false`) against `{reason}`. */
+        ProjectTaskBypassCommand: {
+            /** @description The mandatory bypass reason — recorded with actor and timestamp in the task's append-only action log. A bypass without one is a TMF `400` (reason `BypassReasonRequired`). */
+            reason: string;
+        };
+        /** @description Payload of the checklist-item completion command (optional body). The payload is **closed** (`additionalProperties: false`) against `{evidenceReference}`. */
+        ProjectChecklistItemCompleteCommand: {
+            /** @description Evidence reference captured when completing the closure template's reserved `customerAcceptance` item (a document reference — #16 document ids; never fetched by this component). Ignored (and not stored) for any other item. */
+            evidenceReference?: string | null;
+        };
+        /** @description A checklist template item (immutable after template creation). */
+        ProjectChecklistTemplateItem: {
+            /** @description Unique identifier of the template item (server-assigned). */
+            id: string;
+            /** @description The item's label (what the gate names on refusal). */
+            label: string;
+            /** @description Whether the item blocks its gate (readiness / closure). */
+            mandatory: boolean;
+            /** @description Reserved semantic key — `customerAcceptance` marks the closure item whose completion captures the customer acceptance. */
+            itemKey?: string | null;
+            /** @description Optional default item owner (for follow-ups). */
+            defaultOwnerUserId?: string | null;
+            /** @description **Reserved seam** (design D13) for #16's document-type gating — never set or read by this change; present for a future additive delta without schema churn. */
+            documentTypeBinding?: string | null;
+        };
+        /** @description A configurable handoff or closure checklist template. Templates are DSQL configuration: edits affect **subsequent** projects only — instantiated checklists copy their items and are never mutated retroactively. */
+        ProjectChecklistTemplate: {
+            /** @description Unique identifier of the template (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the template resource. */
+            href: string;
+            /**
+             * @description The resource type, `ProjectChecklistTemplate`.
+             * @constant
+             */
+            "@type": "ProjectChecklistTemplate";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /**
+             * @description The checklist kind — **not patchable**.
+             * @enum {string}
+             */
+            kind: "handoff" | "closure";
+            /** @description The template name. */
+            name: string;
+            /** @description Whether the template is selected at project creation (default template: the single active one of its kind, or the lowest priority when several are active). */
+            active: boolean;
+            /** @description The template's items (immutable after creation). */
+            items: components["schemas"]["ProjectChecklistTemplateItem"][];
+        };
+        /** @description A page of checklist templates. */
+        ProjectChecklistTemplateCollection: components["schemas"]["ProjectChecklistTemplate"][];
+        /** @description Payload to create a checklist template. The payload is **closed** (`additionalProperties: false`) against `{kind, name, priority, active, items}`. */
+        ProjectChecklistTemplateCreate: {
+            /**
+             * @description The checklist kind.
+             * @enum {string}
+             */
+            kind: "handoff" | "closure";
+            /** @description The template name. */
+            name: string;
+            /** @description Default-template tie-break (lower wins; default 0). */
+            priority?: number;
+            /** @description Whether the template participates in creation (default true). */
+            active?: boolean;
+            /** @description The template's items. */
+            items: {
+                /** @description The item's label. */
+                label: string;
+                /** @description Whether the item blocks its gate (default false). */
+                mandatory?: boolean;
+                /** @description Reserved semantic key (e.g. `customerAcceptance`). */
+                itemKey?: string;
+                /** @description Optional default item owner. */
+                defaultOwnerUserId?: string;
+            }[];
+        };
+        /** @description A merge-patch update. Only the **patchable** fields may be set; the payload is **closed** (`additionalProperties: false`) against `{name, active}`. Items are immutable. */
+        ProjectChecklistTemplatePatch: {
+            /** @description The new template name. */
+            name?: string;
+            /** @description The new active flag. */
+            active?: boolean;
+        };
+        /** @description A checklist instantiated for a project (one per project per kind; created with the project in the creation transaction from the selected template). Read-only — instances are never mutated retroactively. */
+        ProjectChecklist: {
+            /** @description Unique identifier of the checklist (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the checklist resource. */
+            href: string;
+            /**
+             * @description The resource type, `ProjectChecklist`.
+             * @constant
+             */
+            "@type": "ProjectChecklist";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The project this checklist belongs to. */
+            customerProjectId: string;
+            /**
+             * @description The checklist kind.
+             * @enum {string}
+             */
+            kind: "handoff" | "closure";
+            /** @description The template the instance was created from (null when created without one). */
+            templateId?: string | null;
+            /**
+             * Format: date-time
+             * @description The instantiation timestamp.
+             */
+            createdDate: string;
+        };
+        /** @description A page of project checklists. */
+        ProjectChecklistCollection: components["schemas"]["ProjectChecklist"][];
+        /** @description A checklist item instance. Completed items record the completing actor and timestamp and are never overwritten. */
+        ProjectChecklistItem: {
+            /** @description Unique identifier of the checklist item (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the checklist item resource. */
+            href: string;
+            /**
+             * @description The resource type, `ProjectChecklistItem`.
+             * @constant
+             */
+            "@type": "ProjectChecklistItem";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The owning checklist's id. */
+            projectChecklistId: string;
+            /** @description The reserved semantic key copied from the template item. */
+            itemKey?: string | null;
+            /** @description The item's label (copied from the template item). */
+            label: string;
+            /** @description Whether the item blocks its gate. */
+            mandatory: boolean;
+            /**
+             * @description The item state.
+             * @enum {string}
+             */
+            state: "open" | "complete";
+            /** @description The optional item owner (for follow-ups). */
+            assignedToUserId?: string | null;
+            /** @description The completing actor (Cognito `sub`), when complete. */
+            completedByUserId?: string | null;
+            /**
+             * Format: date-time
+             * @description The completion timestamp, when complete.
+             */
+            completedAt?: string | null;
+        };
+        /** @description A page of checklist items. */
+        ProjectChecklistItemCollection: components["schemas"]["ProjectChecklistItem"][];
+        /** @description An archived customer-acceptance record — captured when the closure template's `customerAcceptance` item is completed, written in the same transaction. **Immutable** (no mutation path exists; PATCH and DELETE are always refused with a TMF `409`, reason `ImmutableRecord`) and **retrievable after project closure**. */
+        ProjectAcceptance: {
+            /** @description Unique identifier of the acceptance record (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the acceptance record. */
+            href: string;
+            /**
+             * @description The resource type, `ProjectAcceptance`.
+             * @constant
+             */
+            "@type": "ProjectAcceptance";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The accepted project (one record per project). */
+            customerProjectId: string;
+            /** @description The accepting actor (Cognito `sub`). */
+            acceptedByUserId: string;
+            /**
+             * Format: date-time
+             * @description The acceptance timestamp.
+             */
+            acceptedAt: string;
+            /** @description The evidence reference supplied at completion (a document reference; never fetched by this component). */
+            evidenceReference?: string | null;
+        };
+        /** @description A page of acceptance records. */
+        ProjectAcceptanceCollection: components["schemas"]["ProjectAcceptance"][];
+        /** @description A rule-based automatic-assignment rule: the first **active** rule (lowest `priority`) whose `customerExternalId` matches a created project's customer assigns that project to `targetUserId` — evaluated **after** the creation transaction commits; any failure (no match, inactive/non-PM target) leaves the project unassigned and never blocks creation. Rules are DSQL configuration — changes apply to subsequent projects with no redeployment. */
+        ProjectAssignmentRule: {
+            /** @description Unique identifier of the rule (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the rule resource. */
+            href: string;
+            /**
+             * @description The resource type, `ProjectAssignmentRule`.
+             * @constant
+             */
+            "@type": "ProjectAssignmentRule";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description Evaluation order (first match wins; unique across rules). */
+            priority: number;
+            /** @description The customer condition (external id). */
+            customerExternalId: string;
+            /** @description The project manager (Cognito `sub`) matched projects are assigned to. */
+            targetUserId: string;
+            /** @description Whether the rule participates in evaluation. */
+            active: boolean;
+        };
+        /** @description A page of automatic-assignment rules. */
+        ProjectAssignmentRuleCollection: components["schemas"]["ProjectAssignmentRule"][];
+        /** @description Payload to create an automatic-assignment rule. The payload is **closed** (`additionalProperties: false`) against `{priority, customerExternalId, targetUserId, active}`. */
+        ProjectAssignmentRuleCreate: {
+            /** @description Evaluation order (first match wins; must be unique). */
+            priority: number;
+            /** @description The customer condition (external id). */
+            customerExternalId: string;
+            /** @description The target project manager (Cognito `sub`). */
+            targetUserId: string;
+            /** @description Whether the rule participates in evaluation (default true). */
+            active?: boolean;
+        };
+        /** @description A merge-patch update. Only the **patchable** fields may be set; the payload is **closed** (`additionalProperties: false`) against `{priority, customerExternalId, targetUserId, active}`. */
+        ProjectAssignmentRulePatch: {
+            /** @description The new evaluation order. */
+            priority?: number;
+            /** @description The new customer condition. */
+            customerExternalId?: string;
+            /** @description The new target project manager. */
+            targetUserId?: string;
+            /** @description The new active flag. */
+            active?: boolean;
+        };
+        /** @description One overdue task — **derived at query time** (due date passed; not completed, bypassed or cancelled), scoped to the caller's role. `daysPastDue` is computed at read time. */
+        OverdueTask: {
+            /** @description The task's id. */
+            id: string;
+            /** @description The task's URI. */
+            href: string;
+            /**
+             * @description The resource type, `OverdueTask`.
+             * @constant
+             */
+            "@type": "OverdueTask";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The task title. */
+            title: string;
+            /**
+             * @description The task status (overdue tasks are never completed/bypassed).
+             * @enum {string}
+             */
+            status: "open" | "inProgress";
+            /** @description The task owner (Cognito `sub`), when assigned. */
+            owner?: string | null;
+            /** @description The task's project id. */
+            customerProjectId: string;
+            /** @description The project's customer external id. */
+            customerExternalId?: string;
+            /**
+             * Format: date-time
+             * @description The task's due date.
+             */
+            dueDate: string;
+            /** @description Days elapsed past the due date (computed at read time). */
+            daysPastDue: number;
+        };
+        /** @description A page of overdue tasks. */
+        OverdueTaskCollection: components["schemas"]["OverdueTask"][];
+        /** @description The signed-in caller's follow-up aggregate — owned projects, tasks assigned to the caller that are open or in progress (including ad hoc tasks), and checklist items the caller owns that are not complete, each with its overdue flag. Computed at query time; scoped to the caller; unpaged (per-user cardinality is small by nature). */
+        MyFollowUps: {
+            /** @description The projects the caller owns. */
+            projects: components["schemas"]["MyFollowUpProject"][];
+            /** @description The caller's open/in-progress tasks (including ad hoc). */
+            tasks: components["schemas"]["MyFollowUpTask"][];
+            /** @description The caller's not-complete checklist items. */
+            checklistItems: components["schemas"]["MyFollowUpChecklistItem"][];
+        };
+        /** @description An owned project in the follow-up view. */
+        MyFollowUpProject: {
+            /** @description The project's id. */
+            id: string;
+            /** @description The project name. */
+            name: string;
+            /** @description The project's customer external id. */
+            customerExternalId: string;
+            /**
+             * @description The project state.
+             * @enum {string}
+             */
+            state: "active" | "closed";
+            /**
+             * @description The project's execution-readiness attribute.
+             * @enum {string}
+             */
+            executionReadiness?: "pending" | "ready";
+        };
+        /** @description A follow-up task in the follow-up view. */
+        MyFollowUpTask: {
+            /** @description The task's id. */
+            id: string;
+            /** @description The task title. */
+            title: string;
+            /** @description The task's project id. */
+            customerProjectId: string;
+            /**
+             * @description The task status.
+             * @enum {string}
+             */
+            status: "open" | "inProgress";
+            /**
+             * Format: date-time
+             * @description The task's due date, when set.
+             */
+            dueDate?: string | null;
+            /** @description Whether the task is past its due date (computed at read time). */
+            overdue: boolean;
+        };
+        /** @description A follow-up checklist item in the follow-up view. */
+        MyFollowUpChecklistItem: {
+            /** @description The checklist item's id. */
+            id: string;
+            /** @description The item's label. */
+            label: string;
+            /** @description The item's project id. */
+            customerProjectId: string;
+            /** @description Whether the item blocks its gate. */
+            mandatory: boolean;
+            /**
+             * @description The item state (complete items are not follow-ups).
+             * @enum {string}
+             */
+            state: "open";
+            /** @description Whether the item is flagged overdue (reserved flag; items carry no due date in this change). */
+            overdue: boolean;
+        };
+        GateConflictError: components["schemas"]["Error"] & {
+            /** @description The open mandatory checklist items. */
+            openItems?: components["schemas"]["OpenChecklistItem"][];
+        };
+        /** @description One open mandatory checklist item named by a gate refusal. */
+        OpenChecklistItem: {
+            /** @description The checklist item's id. */
+            id: string;
+            /** @description The item's label (the template's name for it). */
+            label: string;
+            /** @description Always `true` for gate refusals. */
+            mandatory: boolean;
+        };
+        /** @description The TMF667-style authoring party of a document version — the user who uploaded it, taken from the verified token subject (never caller-supplied). */
+        DocumentAuthoringParty: {
+            /** @description The authoring user's platform identifier. */
+            id: string;
+            /** @description The authoring user's display name, when the directory provides one. */
+            name?: string;
+            /**
+             * @description Always `author`.
+             * @constant
+             */
+            role: "author";
+        };
+        /** @description A project document — shaped on **TMF667 v4** (name, description, `mimeType`, `version`, authoring `relatedParty`, retrievable content) extended with the Galaxy `documentType` and the scope references `customerProjectId` (required) with optional `siteId` or `orderId` (**at most one of the two** — enforced server-side; a site or order reference must belong to the named project). The resource is the document **header**: it reports the current (highest) version; previous versions are immutable rows reachable through `/document/{id}/versions`. **Versioning identity** is (name, documentType, scope): a new upload with the same name and type at the same scope becomes the next version of this document; a different scope is a separate document. Name matching normalizes the name before comparison — Unicode **NFKC**, **casefold**, strip leading/trailing whitespace, collapse internal whitespace runs to a single space — so `"SOW-2027"` and `"sow-2027"` are the same document while `"SOW-2027"` and `"SOW 2027"` (hyphen vs space) are not. */
+        Document: {
+            /** @description Unique identifier of the document (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the document resource. */
+            href: string;
+            /**
+             * @description The resource type, `Document`.
+             * @constant
+             */
+            "@type": "Document";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The document name (e.g. `SOW-2027`). Version matching compares names after normalization (NFKC, casefold, trim, collapse internal whitespace) — see the resource description. **Not patchable** (documents are immutable; a new version replaces the name as supplied). */
+            name: string;
+            /** @description Text describing the document. */
+            description?: string;
+            /** @description The document type, drawn from the controlled vocabulary (the known set `sow`, `bom`, `msa`, `handoffForm`, `permit` plus configured custom types — `GET /documentType`). A missing or unregistered type is rejected with a TMF `400` (reason `UnknownDocumentType`). **Not patchable.** */
+            documentType: string;
+            /** @description The stored MIME type of the current version (HEAD-verified at confirm; declared values are never trusted). **Not patchable.** */
+            mimeType: string;
+            /** @description The current (highest) version number. **Not patchable.** */
+            version: number;
+            /** @description The authoring party (TMF667 `relatedParty`), from the verified token subject. */
+            relatedParty: components["schemas"]["DocumentAuthoringParty"][];
+            /** @description The customer project the document is attached to. **Not patchable.** */
+            customerProjectId: string;
+            /** @description The site of the project the document is attached to, when site-scoped. Mutually exclusive with `orderId` (at most one). **Not patchable.** */
+            siteId?: string;
+            /** @description The product order of the project the document is attached to, when order-scoped. Mutually exclusive with `siteId` (at most one). **Not patchable.** */
+            orderId?: string;
+            /** @description The stored file name of the current version (applied at download via `response-content-disposition`). **Not patchable.** */
+            fileName?: string;
+            /** @description The stored size of the current version's content in bytes. **Not patchable.** */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When version 1 was attached.
+             */
+            createdDate: string;
+            /**
+             * Format: date-time
+             * @description When the current version was attached.
+             */
+            lastUpdated: string;
+        };
+        /** @description A page of documents (current versions). */
+        DocumentCollection: components["schemas"]["Document"][];
+        /** @description Payload confirming a presigned document upload (the confirm leg of ADR-0023). The payload is **closed** (`additionalProperties: false`). The server re-validates every field (scope belong-to, vocabulary, declared size/MIME against the S3-`HEAD`ed stored object) — nothing declared is trusted. */
+        DocumentCreate: {
+            /**
+             * Format: uuid
+             * @description The `uploadId` returned by `POST /document/uploadIntent`.
+             */
+            uploadId: string;
+            /** @description The document name (normalized for version matching — see `Document.name`). */
+            name: string;
+            /** @description The document type (validated against the configured vocabulary). */
+            documentType: string;
+            /** @description Text describing the document. */
+            description?: string;
+            /** @description The customer project to attach the document to. */
+            customerProjectId: string;
+            /** @description Optional site scope (must belong to the project). */
+            siteId?: string;
+            /** @description Optional order scope (must belong to the project). At most one of `siteId` / `orderId`. */
+            orderId?: string;
+            /** @description The declared MIME type (re-checked against the stored object at confirm). */
+            mimeType: string;
+            /** @description The declared size in bytes (re-checked against the stored object at confirm). */
+            sizeBytes: number;
+            /** @description The original file name (stored on the version row; applied at download). */
+            fileName: string;
+        };
+        /** @description Payload requesting a presigned upload offer (the intent leg of ADR-0023). The payload is **closed** (`additionalProperties: false`). The server enforces the upload policy (declared size and MIME type) and the authorization **before** issuing any URL. */
+        DocumentUploadIntentCreate: {
+            /** @description The document name (normalized for version matching — see `Document.name`). */
+            name: string;
+            /** @description The document type (validated against the configured vocabulary). */
+            documentType: string;
+            /** @description Text describing the document. */
+            description?: string;
+            /** @description The customer project to attach the document to. */
+            customerProjectId: string;
+            /** @description Optional site scope (must belong to the project). */
+            siteId?: string;
+            /** @description Optional order scope (must belong to the project). At most one of `siteId` / `orderId`. */
+            orderId?: string;
+            /** @description The declared MIME type (pinned in the presigned PUT conditions; re-checked at confirm). */
+            mimeType: string;
+            /** @description The declared size in bytes (bounded by the presigned `content-length-range`; re-checked at confirm). */
+            sizeBytes: number;
+            /** @description The original file name (stored on the version row; applied at download). */
+            fileName: string;
+        };
+        /** @description The upload offer: a presigned PUT URL for the server-generated staging key, valid 15 minutes, with S3 conditions pinning the exact `Content-Type` and bounding `Content-Length` (0..max) — S3 itself rejects any upload deviating from what was approved. The URL is a short-lived bearer credential for one unpublished staging object; it is never logged. */
+        DocumentUploadIntentResult: {
+            /**
+             * Format: uuid
+             * @description The server-issued handle for the staged upload; submit it to `POST /document` (confirm).
+             */
+            uploadId: string;
+            /**
+             * Format: uri
+             * @description The presigned PUT URL (browser PUTs the file bytes straight to S3).
+             */
+            uploadUrl: string;
+            /**
+             * @description Always `PUT`.
+             * @constant
+             */
+            uploadMethod: "PUT";
+            /**
+             * Format: date-time
+             * @description When the presigned URL expires (15 minutes).
+             */
+            expiresAt: string;
+        };
+        /** @description One immutable version of a document. Version rows are never updated; previous versions remain retrievable by construction. */
+        DocumentVersion: {
+            /** @description Unique identifier of the version row (server-assigned). */
+            id: string;
+            /** @description Unique URI of this version (`/document/{id}/versions/{version}`). */
+            href: string;
+            /**
+             * @description The resource type, `DocumentVersion`.
+             * @constant
+             */
+            "@type": "DocumentVersion";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The version number (1-based, immutable). */
+            version: number;
+            /** @description The stored file name (applied at download via `response-content-disposition`). */
+            fileName: string;
+            /** @description The stored MIME type (HEAD-verified at confirm). */
+            mimeType: string;
+            /** @description The stored size in bytes. */
+            sizeBytes: number;
+            /** @description The uploading user's platform identifier (verified token subject). */
+            author: string;
+            /**
+             * Format: date-time
+             * @description When this version was attached.
+             */
+            createdDate: string;
+            /** @description True when this is the document's current (highest) version. */
+            current: boolean;
+        };
+        /** @description A page of document versions (oldest first). */
+        DocumentVersionCollection: components["schemas"]["DocumentVersion"][];
+        /** @description The download offer for one document version: a presigned GET URL valid for 15 minutes (single object, generated only after the authorization decision; never logged), carrying the stored file name and MIME type via response overrides. */
+        DocumentContentDownload: {
+            /** @description The document the content belongs to. */
+            documentId: string;
+            /** @description The version offered. */
+            version: number;
+            /** @description The stored file name (applied via `response-content-disposition`). */
+            fileName: string;
+            /** @description The stored MIME type (applied via `response-content-type`). */
+            mimeType: string;
+            /**
+             * Format: uri
+             * @description The presigned GET URL (valid 15 minutes — a bearer credential for one object).
+             */
+            downloadUrl: string;
+            /**
+             * Format: date-time
+             * @description When the presigned URL expires.
+             */
+            expiresAt: string;
+        };
+        /** @description One entry of the controlled document-type vocabulary. */
+        DocumentType: {
+            /** @description The type identifier (e.g. `sow`, `permit`, a configured custom type). */
+            documentType: string;
+            /** @description True when the type comes from configuration (`customDocumentTypes`), false when it is part of the known set. */
+            custom: boolean;
+        };
+        /** @description The document-type vocabulary (known set plus configured custom types). */
+        DocumentTypeCollection: components["schemas"]["DocumentType"][];
+        /** @description The platform's current upload restrictions (deploy-free SSM configuration). Informational for client-side pre-checks — canonical enforcement stays server-side at intent and confirm. */
+        DocumentUploadPolicy: {
+            /** @description The maximum file size in bytes (default 26214400 = 25 MB). */
+            maxFileSizeBytes: number;
+            /** @description The MIME-type allow-list. */
+            allowedMimeTypes: string[];
+        };
+        /** @description One required-document configuration row: the document types a product specification requires. Configuration data, read at query time (a change is reflected in the next `documentRequirementStatus` query). */
+        DocumentRequirement: {
+            /** @description Unique identifier of the configuration row (server-assigned). */
+            id: string;
+            /** @description Unique URI of the configuration row. */
+            href: string;
+            /**
+             * @description The resource type, `DocumentRequirement`.
+             * @constant
+             */
+            "@type": "DocumentRequirement";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The product specification this requirement is keyed to. */
+            productSpecificationRef: string;
+            /** @description The required document type (validated against the configured vocabulary). */
+            documentType: string;
+            /** @description Whether the requirement is active (disabled rows never satisfy or gate). */
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description When the row was configured.
+             */
+            createdDate: string;
+        };
+        /** @description A page of required-document configuration rows. */
+        DocumentRequirementCollection: components["schemas"]["DocumentRequirement"][];
+        /** @description Payload configuring a required document type for a product specification. The payload is **closed** (`additionalProperties: false`). A duplicate (specification, type) pair is a TMF `409`. */
+        DocumentRequirementCreate: {
+            /** @description The product specification this requirement is keyed to. */
+            productSpecificationRef: string;
+            /** @description The required document type (validated against the configured vocabulary). */
+            documentType: string;
+            /**
+             * @description Whether the requirement starts active (default true).
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** @description The **computed, read-only** required-document checklist status for a project (or one of its sites). Never stored, never an event, never a mutation of handoff-checklist behavior — the queryable gate the handoff checklist (roadmap #15) and the portal consume. A product-ordering outage yields TMF `503` (`UpstreamUnavailable`), never an empty or false-satisfied status (fail-closed gate). */
+        DocumentRequirementStatus: {
+            /** @description The project whose status is computed. */
+            customerProjectId: string;
+            /** @description The site whose status is computed, when the query was site-scoped. Omitted for project queries. */
+            siteId?: string;
+            /** @description True when every required type is satisfied — vacuously true when no required types are configured (empty configuration is not a gap). */
+            satisfied: boolean;
+            /**
+             * Format: date-time
+             * @description When the status was computed.
+             */
+            checkedAt: string;
+            /** @description One entry per required document type. */
+            items: components["schemas"]["DocumentRequirementStatusItem"][];
+        };
+        /** @description One required type's satisfied/missing state. */
+        DocumentRequirementStatusItem: {
+            /** @description The required document type. */
+            documentType: string;
+            /** @description True when a current-version document of this type exists at project scope or, for a site query, at that site's scope as well. */
+            satisfied: boolean;
+            /** @description One satisfying document (deterministic pick: highest `lastUpdated`, then id), or null when the type is missing. */
+            satisfiedBy: {
+                /** @description The satisfying document's id. */
+                documentId: string;
+                /** @description The satisfying document's current version. */
+                version: number;
+            } | null;
+            /** @description Every product specification whose configuration requires this type. */
+            requiredByProductSpecifications: string[];
+        };
+        /** @description A generic note on a project, one of its sites or one of its product orders — a Galaxy-custom, **immutable** TMF630-style entity (no update path exists). The author is taken from the authenticated caller's token (never caller-supplied); only the author or an unrestricted administrator can delete. */
+        Note: {
+            /** @description Unique identifier of the note (server-assigned). */
+            id: string;
+            /** @description Unique URI used to access the note resource. */
+            href: string;
+            /**
+             * @description The resource type, `Note`.
+             * @constant
+             */
+            "@type": "Note";
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The note text — non-empty, length-capped. Stored verbatim; always rendered escaped (never interpreted). */
+            text: string;
+            /** @description The authoring user's platform identifier (verified token subject). **Not patchable.** */
+            author: string;
+            /**
+             * Format: date-time
+             * @description The creation timestamp. **Not patchable.**
+             */
+            createdAt: string;
+            /** @description The project the note is attached to. **Not patchable.** */
+            customerProjectId: string;
+            /** @description The site of the project the note is attached to, when site-targeted. Mutually exclusive with `orderId` (at most one). **Not patchable.** */
+            siteId?: string;
+            /** @description The product order of the project the note is attached to, when order-targeted. Mutually exclusive with `siteId` (at most one). **Not patchable.** */
+            orderId?: string;
+        };
+        /** @description A page of notes (newest first). */
+        NoteCollection: components["schemas"]["Note"][];
+        /** @description Payload creating a note. The payload is **closed** (`additionalProperties: false`); there is no author field — the author is the authenticated caller. */
+        NoteCreate: {
+            /** @description The note text (non-empty; a missing or empty text is a TMF `400`). */
+            text: string;
+            /** @description The project to attach the note to. */
+            customerProjectId: string;
+            /** @description Optional site target (must belong to the project). */
+            siteId?: string;
+            /** @description Optional order target (must belong to the project). At most one of `siteId` / `orderId`. */
+            orderId?: string;
+        };
     };
     responses: {
         /** @description The request failed validation (for example a missing required field, an unknown `fields=` attribute, a non-patchable field in a `PATCH`, a malformed payload, or a command submitted without its required `Idempotency-Key` header — reason `MissingIdempotencyKey`, per AGENTS.md §8.2). TMF-shaped `400` with non-empty `code` and `reason`; the error message names the offending field. Nothing is stored. */
@@ -1136,7 +2709,7 @@ export interface components {
         /** @description Maximum number of items to return (TMF630 paging). */
         Limit: number;
         /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
-        CustomerProjectFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "externalId" | "name" | "description" | "customerExternalId" | "state" | "source" | "createdDate" | "lastUpdated";
+        CustomerProjectFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "externalId" | "name" | "description" | "customerExternalId" | "state" | "source" | "ownerUserId" | "executionReadiness" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         ProjectSiteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteCode" | "siteName" | "rolledUpStatus" | "services" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
@@ -1160,7 +2733,7 @@ export interface components {
         /** @description Filter by RAID item status. */
         RaStatusFilter: "open" | "inProgress" | "closed";
         /** @description Filter by task status. */
-        TaskStatusFilter: "open" | "inProgress" | "completed";
+        TaskStatusFilter: "open" | "inProgress" | "completed" | "bypassed";
         /** @description Filter by the site's platform id. */
         SiteIdFilter: string;
         /** @description Filter by the owner identifier. */
@@ -1175,6 +2748,76 @@ export interface components {
         StatusReportFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "generatedAt" | "snapshot";
         /** @description Filter by appointment status (TMF646 enum). */
         AppointmentStatusFilter: "initialized" | "confirmed" | "cancelled" | "completed" | "failed";
+        /** @description Filter by the audited entity's id — a project site, project task or RAID item id. An `entityId` that does not exist (or belongs to a customer not assigned to the caller) discloses nothing: an unknown entity is a TMF `404`, an unassigned customer's entity a TMF `403`. */
+        AuditEntityId: string;
+        /** @description Filter by the audited entity type (exact match). */
+        AuditEntityType: components["schemas"]["AuditEntityType"];
+        /** @description Filter by the audit action (exact match). */
+        AuditAction: components["schemas"]["AuditAction"];
+        /** @description Filter by the acting principal's id — the Cognito `sub` of a user or the M2M client id of a system caller (e.g. an enrichment submission). */
+        AuditActorId: string;
+        /** @description Filter by the actor type (exact match). */
+        AuditActorType: components["schemas"]["AuditActorType"];
+        /** @description Lower bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+        AuditCreatedFrom: string;
+        /** @description Upper bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+        AuditCreatedTo: string;
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). The allow-list is every attribute of the `AuditRecord` schema; an unknown attribute is rejected with a TMF `400`. */
+        AuditFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "entityType" | "entityId" | "action" | "actorId" | "actorType" | "correlationId" | "oldValues" | "newValues" | "context" | "recordedAt";
+        /** @description The automatic-assignment rule's platform id. */
+        ProjectAssignmentRuleId: string;
+        /** @description The checklist template's platform id. */
+        ProjectChecklistTemplateId: string;
+        /** @description The project checklist's platform id. */
+        ProjectChecklistId: string;
+        /** @description The project checklist item's platform id. */
+        ProjectChecklistItemId: string;
+        /** @description The customer-acceptance record's platform id. */
+        ProjectAcceptanceId: string;
+        /** @description Filter by checklist kind. */
+        ChecklistKindFilter: "handoff" | "closure";
+        /** @description Filter by checklist item state. */
+        ChecklistItemStateFilter: "open" | "complete";
+        /** @description Filter by the owning project checklist's id. */
+        ProjectChecklistIdFilter: string;
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        ProjectAssignmentRuleFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "priority" | "customerExternalId" | "targetUserId" | "active";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        ProjectChecklistTemplateFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "kind" | "name" | "active" | "items";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        ProjectChecklistFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "kind" | "templateId" | "createdDate";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        ProjectChecklistItemFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "projectChecklistId" | "label" | "mandatory" | "state" | "assignedToUserId" | "completedByUserId" | "completedAt";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        ProjectAcceptanceFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "acceptedByUserId" | "acceptedAt" | "evidenceReference";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        OverdueTaskFields: "id" | "href" | "@type" | "title" | "status" | "owner" | "customerProjectId" | "customerExternalId" | "dueDate" | "daysPastDue";
+        /** @description The document's platform id. */
+        DocumentId: string;
+        /** @description The document version number (1-based, immutable). */
+        DocumentVersionNumber: number;
+        /** @description The version to offer for download. When absent, the **current** (highest) version is offered. */
+        DocumentContentVersion: number;
+        /** @description The note's platform id. */
+        NoteId: string;
+        /** @description The required-document configuration row's platform id. */
+        DocumentRequirementId: string;
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
+        DocumentFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "name" | "description" | "documentType" | "mimeType" | "version" | "relatedParty" | "customerProjectId" | "siteId" | "orderId" | "fileName" | "sizeBytes" | "createdDate" | "lastUpdated";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        DocumentVersionFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "version" | "fileName" | "mimeType" | "sizeBytes" | "author" | "createdDate" | "current";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        NoteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "text" | "author" | "createdAt" | "customerProjectId" | "siteId" | "orderId";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+        DocumentRequirementFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "productSpecificationRef" | "documentType" | "enabled" | "createdDate";
+        /** @description Filter by the document type. */
+        DocumentTypeFilter: string;
+        /** @description Filter by the product order's id. */
+        OrderIdFilter: string;
+        /** @description Filter by the product specification reference. */
+        ProductSpecificationRefFilter: string;
+        /** @description The customer project whose required-document checklist status is computed. An unknown project is a TMF `404`; an unassigned customer's project a TMF `403` (fail closed). */
+        DocumentRequirementStatusProjectId: string;
     };
     requestBodies: never;
     headers: {
@@ -1342,7 +2985,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description A state conflict — for example a status-like transition not allowed, or (PM-workspace change) the **closure gate**: setting `state: "closed"` while mandatory closure checklist items are open is refused with reason `OpenMandatoryClosureItems`, naming each open item (`openItems[]`); mutations of a **closed** project are refused with reason `ProjectClosed`. TMF-shaped `409`; the project is left unchanged and no event is published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateConflictError"];
+                };
+            };
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -2152,6 +3803,1783 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listAuditRecord: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). The allow-list is every attribute of the `AuditRecord` schema; an unknown attribute is rejected with a TMF `400`. */
+                fields?: components["parameters"]["AuditFields"];
+                /** @description Filter by the audited entity's id — a project site, project task or RAID item id. An `entityId` that does not exist (or belongs to a customer not assigned to the caller) discloses nothing: an unknown entity is a TMF `404`, an unassigned customer's entity a TMF `403`. */
+                entityId?: components["parameters"]["AuditEntityId"];
+                /** @description Filter by the audited entity type (exact match). */
+                entityType?: components["parameters"]["AuditEntityType"];
+                /** @description Filter by the audit action (exact match). */
+                action?: components["parameters"]["AuditAction"];
+                /** @description Filter by the acting principal's id — the Cognito `sub` of a user or the M2M client id of a system caller (e.g. an enrichment submission). */
+                actorId?: components["parameters"]["AuditActorId"];
+                /** @description Filter by the actor type (exact match). */
+                actorType?: components["parameters"]["AuditActorType"];
+                /** @description Lower bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+                createdFrom?: components["parameters"]["AuditCreatedFrom"];
+                /** @description Upper bound (inclusive) of the entry's `recordedAt` — an RFC 3339 date-time. A malformed value is a TMF `400`. */
+                createdTo?: components["parameters"]["AuditCreatedTo"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of audit entries, newest first — only entries for entities under the caller's assigned customers. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditRecordCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listDocument: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
+                fields?: components["parameters"]["DocumentFields"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+                /** @description Filter by the site's platform id. */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter by the product order's id. */
+                orderId?: components["parameters"]["OrderIdFilter"];
+                /** @description Filter by the document type. */
+                documentType?: components["parameters"]["DocumentTypeFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of documents (current versions). `X-Total-Count` is the total number of documents matching the query (before paging); `X-Result-Count` is the number of items in this page. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentCreate"];
+            };
+        };
+        responses: {
+            /** @description The attached document (header with its new current version). A duplicate submission with the same `Idempotency-Key` returns this same result. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocument: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
+                fields?: components["parameters"]["DocumentFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listDocumentVersion: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["DocumentVersionFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of versions. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentVersionCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocumentVersion: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["DocumentVersionFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+                /** @description The document version number (1-based, immutable). */
+                version: components["parameters"]["DocumentVersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version's metadata. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentVersion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocumentContent: {
+        parameters: {
+            query?: {
+                /** @description The version to offer for download. When absent, the **current** (highest) version is offered. */
+                version?: components["parameters"]["DocumentContentVersion"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The document's platform id. */
+                id: components["parameters"]["DocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The download offer. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentContentDownload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createDocumentUploadIntent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentUploadIntentCreate"];
+            };
+        };
+        responses: {
+            /** @description The upload offer (nothing is stored yet; the bytes go browser → S3 against the presigned URL). */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentUploadIntentResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listUnassignedQueue: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
+                fields?: components["parameters"]["CustomerProjectFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of unassigned customer projects. `X-Total-Count` is the total number of unassigned projects; `X-Result-Count` the number of items in this page. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerProjectCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    claimCustomerProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The claimed project, now owned by the caller. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerProject"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The claim lost the race — another caller owns the project now (reason `AlreadyClaimed`) — or the project is closed (reason `ProjectClosed`). TMF-shaped `409`; the project is unchanged and no event is published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    assignCustomerProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAssignmentCommand"];
+            };
+        };
+        responses: {
+            /** @description The project with its new owner. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerProject"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    transferCustomerProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAssignmentCommand"];
+            };
+        };
+        responses: {
+            /** @description The project with its new owner. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerProject"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    markProjectReadyForExecution: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The customer project's platform id. */
+                id: components["parameters"]["CustomerProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project, ready for execution. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerProject"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The handoff checklist has open mandatory items — the gate refuses and **names** them (`openItems[]`; reason `OpenMandatoryChecklistItems`) — or the project is closed (reason `ProjectClosed`). TMF-shaped `409`; the readiness state is unchanged and no event is published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateConflictError"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProjectAssignmentRule: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectAssignmentRuleFields"];
+                /** @description Filter by the rule's active flag. */
+                active?: boolean;
+                /** @description Filter by the customer's external id (the PM-scoping key). A PM filtering by an unassigned customer is refused with a TMF `403`. */
+                customerExternalId?: components["parameters"]["CustomerExternalIdFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rules. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAssignmentRuleCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createProjectAssignmentRule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAssignmentRuleCreate"];
+            };
+        };
+        responses: {
+            /** @description The created rule. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAssignmentRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProjectAssignmentRule: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectAssignmentRuleFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The automatic-assignment rule's platform id. */
+                id: components["parameters"]["ProjectAssignmentRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAssignmentRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteProjectAssignmentRule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The automatic-assignment rule's platform id. */
+                id: components["parameters"]["ProjectAssignmentRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule was removed. */
+            204: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patchProjectAssignmentRule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The automatic-assignment rule's platform id. */
+                id: components["parameters"]["ProjectAssignmentRuleId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["ProjectAssignmentRulePatch"];
+            };
+        };
+        responses: {
+            /** @description The updated rule. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAssignmentRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    recallProjectTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The project task's platform id. */
+                id: components["parameters"]["ProjectTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recalled task — open, no owner. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The task is in a final state (reason `TaskFinalState`) or the project is closed (reason `ProjectClosed`). TMF-shaped `409`; the task is unchanged and no event is published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    bypassProjectTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The project task's platform id. */
+                id: components["parameters"]["ProjectTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectTaskBypassCommand"];
+            };
+        };
+        responses: {
+            /** @description The bypassed task. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    transferProjectTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The project task's platform id. */
+                id: components["parameters"]["ProjectTaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectTaskTransferCommand"];
+            };
+        };
+        responses: {
+            /** @description The task with its new owner. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTask"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProjectChecklistTemplate: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectChecklistTemplateFields"];
+                /** @description Filter by checklist kind. */
+                kind?: components["parameters"]["ChecklistKindFilter"];
+                /** @description Filter by the template's active flag. */
+                active?: boolean;
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of templates. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistTemplateCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createProjectChecklistTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectChecklistTemplateCreate"];
+            };
+        };
+        responses: {
+            /** @description The created template. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProjectChecklistTemplate: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectChecklistTemplateFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The checklist template's platform id. */
+                id: components["parameters"]["ProjectChecklistTemplateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template with its items. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteProjectChecklistTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The checklist template's platform id. */
+                id: components["parameters"]["ProjectChecklistTemplateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template was removed. */
+            204: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patchProjectChecklistTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The checklist template's platform id. */
+                id: components["parameters"]["ProjectChecklistTemplateId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["ProjectChecklistTemplatePatch"];
+            };
+        };
+        responses: {
+            /** @description The updated template. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistTemplate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProjectChecklist: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectChecklistFields"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+                /** @description Filter by checklist kind. */
+                kind?: components["parameters"]["ChecklistKindFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of checklists. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProjectChecklist: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectChecklistFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The project checklist's platform id. */
+                id: components["parameters"]["ProjectChecklistId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checklist. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklist"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProjectChecklistItem: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectChecklistItemFields"];
+                /** @description Filter by the owning project checklist's id. */
+                projectChecklistId?: components["parameters"]["ProjectChecklistIdFilter"];
+                /** @description Filter by checklist item state. */
+                state?: components["parameters"]["ChecklistItemStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of checklist items. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistItemCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProjectChecklistItem: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectChecklistItemFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The project checklist item's platform id. */
+                id: components["parameters"]["ProjectChecklistItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checklist item. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    completeProjectChecklistItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The project checklist item's platform id. */
+                id: components["parameters"]["ProjectChecklistItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ProjectChecklistItemCompleteCommand"];
+            };
+        };
+        responses: {
+            /** @description The completed checklist item. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChecklistItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProjectAcceptance: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectAcceptanceFields"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of acceptance records. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAcceptanceCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProjectAcceptance: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["ProjectAcceptanceFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The customer-acceptance record's platform id. */
+                id: components["parameters"]["ProjectAcceptanceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The acceptance record. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAcceptance"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteProjectAcceptance: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The customer-acceptance record's platform id. */
+                id: components["parameters"]["ProjectAcceptanceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record is immutable. TMF-shaped `409` with non-empty `code` and `reason` (`ImmutableRecord`); the record is unchanged. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    patchProjectAcceptance: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The customer-acceptance record's platform id. */
+                id: components["parameters"]["ProjectAcceptanceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description The record is immutable. TMF-shaped `409` with non-empty `code` and `reason` (`ImmutableRecord`); the record is unchanged. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listOverdueTask: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["OverdueTaskFields"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of overdue tasks. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverdueTaskCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listMyFollowUps: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's follow-up aggregate. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFollowUps"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listDocumentType: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document-type vocabulary. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypeCollection"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocumentUploadPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current upload policy. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentUploadPolicy"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listDocumentRequirement: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["DocumentRequirementFields"];
+                /** @description Filter by the product specification reference. */
+                productSpecificationRef?: components["parameters"]["ProductSpecificationRefFilter"];
+                /** @description Filter by the document type. */
+                documentType?: components["parameters"]["DocumentTypeFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of configuration rows. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentRequirementCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createDocumentRequirement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentRequirementCreate"];
+            };
+        };
+        responses: {
+            /** @description The created configuration row. A duplicate submission with the same `Idempotency-Key` returns this same result. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentRequirement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteDocumentRequirement: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The required-document configuration row's platform id. */
+                id: components["parameters"]["DocumentRequirementId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The configuration row was deleted. */
+            204: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDocumentRequirementStatus: {
+        parameters: {
+            query: {
+                /** @description The customer project whose required-document checklist status is computed. An unknown project is a TMF `404`; an unassigned customer's project a TMF `403` (fail closed). */
+                customerProjectId: components["parameters"]["DocumentRequirementStatusProjectId"];
+                /** @description Filter by the site's platform id. */
+                siteId?: components["parameters"]["SiteIdFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The computed status. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentRequirementStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listNote: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["NoteFields"];
+                /** @description Filter by the owning customer project's id. */
+                customerProjectId?: components["parameters"]["CustomerProjectIdFilter"];
+                /** @description Filter by the site's platform id. */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter by the product order's id. */
+                orderId?: components["parameters"]["OrderIdFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of notes. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createNote: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. A failed command does not consume its key. The gateway hashes the key, so no length bound is enforced; none is declared. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteCreate"];
+            };
+        };
+        responses: {
+            /** @description The created note. A duplicate submission with the same `Idempotency-Key` returns this same result. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getNote: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated attribute selection (TMF630 `fields=`). */
+                fields?: components["parameters"]["NoteFields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The note's platform id. */
+                id: components["parameters"]["NoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The note. */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteNote: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The note's platform id. */
+                id: components["parameters"]["NoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The note was deleted. */
+            204: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

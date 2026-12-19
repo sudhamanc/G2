@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the held product-inventory items (filtered collection)
+         * @description Returns the held product-inventory items — **side-effect-free and idempotent** (repeated reads are identical and leave the inventory state unchanged). Filters are optional and combinable: `customerId` (the held item's customer reference — the `galaxyCustomerId` characteristic stamped at apply, or a seeded item's `customerId`), `siteId`, `specificationId` (matches `productSpecification.id`) and `state` (matches the item's `status`). `offset`/`limit` page the result and the totals headers are consistent with the query. The scenario governs read behavior: `happy-path` serves the held items, `reject` answers a TMF-shaped `409` (nothing returned), `timeout` does not respond within the read timeout. Requires the `X-Api-Key` header.
+         */
+        get: operations["listProductInventory"];
         put?: never;
         /**
          * Apply a product-inventory update (create-or-update, idempotent)
@@ -55,7 +59,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the held service-inventory items (filtered collection)
+         * @description Returns the held service-inventory items — **side-effect-free and idempotent** (repeated reads are identical and leave the inventory state unchanged). Filters are optional and combinable: `customerId` (the held item's customer reference — the `galaxyCustomerId` characteristic stamped at apply, or a seeded item's `customerId`), `siteId`, `specificationId` (matches `serviceSpecification.id`) and `state` (matches the item's `state`). `offset`/`limit` page the result and the totals headers are consistent with the query. The scenario governs read behavior: `happy-path` serves the held items, `reject` answers a TMF-shaped `409` (nothing returned), `timeout` does not respond within the read timeout. Requires the `X-Api-Key` header.
+         */
+        get: operations["listServiceInventory"];
         put?: never;
         /**
          * Apply a service-inventory update (create-or-update, idempotent)
@@ -99,7 +107,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the held resource-inventory items (filtered collection)
+         * @description Returns the held resource-inventory items — **side-effect-free and idempotent** (repeated reads are identical and leave the inventory state unchanged). Filters are optional and combinable: `customerId` (the held item's customer reference — the `galaxyCustomerId` characteristic stamped at apply, or a seeded item's `customerId`), `siteId`, `specificationId` (matches `resourceSpecification.id`) and `state` (matches the item's `usageState`). `offset`/`limit` page the result and the totals headers are consistent with the query. The scenario governs read behavior: `happy-path` serves the held items, `reject` answers a TMF-shaped `409` (nothing returned), `timeout` does not respond within the read timeout. Requires the `X-Api-Key` header.
+         */
+        get: operations["listResourceInventory"];
         put?: never;
         /**
          * Apply a resource-inventory update (create-or-update, idempotent)
@@ -280,6 +292,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/_sim/inventory/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seed pre-existing inventory entries (the migration demo)
+         * @description Adds **pre-existing** inventory entries to the held state, so the installed-base read surface serves a populated estate without a live system: the migration/adopt demo and the contract tests seed entries (customer, site, specification, state) through this admin-protected control. Each entry names its `inventoryType`, `customerId` and the TMF637/638/639 `item` body it holds; `id` is optional (absent → the simulator derives a deterministic id from `(seed, inventoryType, customerId, siteId, position)`), `siteId` is optional. Seeding is merge-by-id: an entry with an existing id replaces it; otherwise it joins the held state. Seeded entries are side-effect-free for reads (they join the filterable collections and by-id reads immediately) and are **cleared by a reset** (reset restores the delivered default seed only). Authentication requires the `admin` role.
+         */
+        post: operations["seedSimulator"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -350,6 +382,25 @@ export interface components {
             externalRef: string;
             /** @enum {string} */
             status: "accepted";
+        };
+        /** @description The seeding request: pre-existing inventory entries that join the held state (the migration demo / contract-test mechanism). Merge-by-id: an entry with an existing `id` replaces it; absent `id`, the simulator derives a deterministic id from `(seed, inventoryType, customerId, siteId, position)`. */
+        SimulatorSeedRequest: {
+            /** @description The entries to seed (1–500 per request). */
+            entries: {
+                /**
+                 * @description The inventory family of the seeded entry.
+                 * @enum {string}
+                 */
+                inventoryType: "product" | "service" | "resource";
+                /** @description The customer the entry belongs to (read filter). */
+                customerId: string;
+                /** @description The site the entry serves, when site-scoped. A non-empty string or `null`; an empty string is rejected with a TMF `400` (the handler's validation). */
+                siteId?: string | null;
+                /** @description The held item id; absent, the simulator derives a deterministic one. */
+                id?: string;
+                /** @description The TMF637/638/639 body the entry holds — the same shape the read surface returns. */
+                item: components["schemas"]["ProductInventoryItem"] | components["schemas"]["ServiceInventoryItem"] | components["schemas"]["ResourceInventoryItem"];
+            }[];
         };
         /** @description A TMF637 v4 `Product` — the published shape (subset the simulator uses). `status` is the TMF637 v4 `ProductStatusType`; activation maps to `active`, termination to `terminated`. */
         ProductInventoryItem: {
@@ -615,6 +666,18 @@ export interface components {
         UpdateStateFilter: components["schemas"]["UpdateRecordState"];
         /** @description Filter by inventory type (exact match). */
         InventoryTypeFilter: "product" | "service" | "resource";
+        /** @description Filter the held items by customer reference (exact match): the held item's `galaxyCustomerId` characteristic (stamped at apply) or, for seeded entries, the seed's `customerId`. */
+        CustomerIdFilter: string;
+        /** @description Filter the held items by site (exact match — the item's `place` id). */
+        SiteIdFilter: string;
+        /** @description Filter the held items by specification reference id (exact match) — `productSpecification.id`, `serviceSpecification.id` or `resourceSpecification.id` by collection. */
+        SpecificationIdFilter: string;
+        /** @description Filter the held product items by `status` (exact match). */
+        ProductStateFilter: string;
+        /** @description Filter the held service items by `state` (exact match). */
+        ServiceStateFilter: string;
+        /** @description Filter the held resource items by `usageState` (exact match). */
+        ResourceStateFilter: string;
     };
     requestBodies: never;
     headers: {
@@ -629,6 +692,49 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listProductInventory: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Filter the held items by customer reference (exact match): the held item's `galaxyCustomerId` characteristic (stamped at apply) or, for seeded entries, the seed's `customerId`. */
+                customerId?: components["parameters"]["CustomerIdFilter"];
+                /** @description Filter the held items by site (exact match — the item's `place` id). */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter the held items by specification reference id (exact match) — `productSpecification.id`, `serviceSpecification.id` or `resourceSpecification.id` by collection. */
+                specificationId?: components["parameters"]["SpecificationIdFilter"];
+                /** @description Filter the held product items by `status` (exact match). */
+                state?: components["parameters"]["ProductStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of held product-inventory items. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductInventoryItem"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     applyProductUpdate: {
         parameters: {
             query?: never;
@@ -737,6 +843,49 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    listServiceInventory: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Filter the held items by customer reference (exact match): the held item's `galaxyCustomerId` characteristic (stamped at apply) or, for seeded entries, the seed's `customerId`. */
+                customerId?: components["parameters"]["CustomerIdFilter"];
+                /** @description Filter the held items by site (exact match — the item's `place` id). */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter the held items by specification reference id (exact match) — `productSpecification.id`, `serviceSpecification.id` or `resourceSpecification.id` by collection. */
+                specificationId?: components["parameters"]["SpecificationIdFilter"];
+                /** @description Filter the held service items by `state` (exact match). */
+                state?: components["parameters"]["ServiceStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of held service-inventory items. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceInventoryItem"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     applyServiceUpdate: {
         parameters: {
             query?: never;
@@ -842,6 +991,49 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    listResourceInventory: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Filter the held items by customer reference (exact match): the held item's `galaxyCustomerId` characteristic (stamped at apply) or, for seeded entries, the seed's `customerId`. */
+                customerId?: components["parameters"]["CustomerIdFilter"];
+                /** @description Filter the held items by site (exact match — the item's `place` id). */
+                siteId?: components["parameters"]["SiteIdFilter"];
+                /** @description Filter the held items by specification reference id (exact match) — `productSpecification.id`, `serviceSpecification.id` or `resourceSpecification.id` by collection. */
+                specificationId?: components["parameters"]["SpecificationIdFilter"];
+                /** @description Filter the held resource items by `usageState` (exact match). */
+                state?: components["parameters"]["ResourceStateFilter"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of held resource-inventory items. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceInventoryItem"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -1212,6 +1404,43 @@ export interface operations {
                     "application/json": components["schemas"]["SimulatorConfig"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    seedSimulator: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulatorSeedRequest"];
+            };
+        };
+        responses: {
+            /** @description The seeded state summary — the ids now held (the seeded entries and the pre-existing ones). */
+            200: {
+                headers: {
+                    "X-CorrelationId": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description How many entries this request seeded or replaced. */
+                        seeded: number;
+                        /** @description All held inventory item ids after seeding. */
+                        heldIds: string[];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];

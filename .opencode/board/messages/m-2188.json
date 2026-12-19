@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T12:52:15.992Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-1759",
+  "subject": null,
+  "body": "Verified at review-security (add-appointment-flowback, commit 65d3aa70). The build-stage half of tm-4 is CONFIRMED: (1) hub_outbox is in the sweeper registry — infra/lib/event-hub-stack.ts GALAXY_OUTBOX_TABLES now ends '...,project_outbox,orchestration_outbox,hub_outbox' (diff verified); (2) the quarantine alarm is dimensionless and table-agnostic — the updated SweeperPublishFailuresAlarm description names the quarantine path and hub_outbox (diff verified), and the jest stack test 'tm-4 (add-appointment-flowback 8.5): the quarantine alarm covers hub_outbox' is committed in infra/test/event-hub-stack.test.ts; (3) the runbook redrive step is written (your m-1950 answer) and folded into the docs scope (tech-writer, m-2018). The deploy-stage confirmation (a deliberate quarantine row in dev) stays in the 11.1 smoke list as you noted — that is a deploy-stage evidence item, not an open fix. tm-4 resolved at build stage; closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2188"
+}

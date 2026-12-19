@@ -223,6 +223,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/programAssignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List program-manager supervision assignments
+         * @description Returns a paginated list of program-manager-to-project-manager supervision assignments — the decision-time source of truth the shared policy helper reads (ADR-0024): a program manager's oversight scope is exactly the set of PMs assigned to it, and its per-customer scoping is the union of its supervised PMs' customer assignments. Changes take effect for the **very next** policy decision, with no redeployment and no sync step. Admin-readable. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `programManager` or `projectManager`.
+         */
+        get: operations["listProgramAssignment"];
+        put?: never;
+        /**
+         * Assign a project manager to a program manager
+         * @description Assigns a project-manager user to a program manager, giving the program manager read/assign/transfer rights over that PM's projects (decision-time effect; ADR-0024). Both users must exist; the project-manager side must hold the **project-manager** role (an invalid target is rejected with a TMF-shaped `400`). Requires an `Idempotency-Key`; a duplicate submission returns the original result and creates exactly one assignment record. **Admin-only** — a non-admin caller is refused with a TMF-shaped `403` and no assignment changes.
+         */
+        post: operations["createProgramAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/programAssignment/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The supervision assignment id. */
+                id: components["parameters"]["ProgramAssignmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a supervision assignment
+         * @description Returns the assignment with the given id. Admin-readable.
+         */
+        get: operations["getProgramAssignment"];
+        put?: never;
+        post?: never;
+        /**
+         * Unassign a project manager from a program manager
+         * @description Removes a supervision assignment, revoking the program manager's oversight of that PM for **subsequent** policy decisions (the next decision already denies). Requires an `Idempotency-Key`. **Admin-only.**
+         */
+        delete: operations["deleteProgramAssignment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auditEntry": {
         parameters: {
             query?: never;
@@ -520,6 +571,37 @@ export interface components {
         };
         /** @description A page of assignments. */
         CustomerAssignmentCollection: components["schemas"]["CustomerAssignment"][];
+        /** @description A program-manager-to-project-manager supervision assignment (Galaxy extension). The decision-time source of truth the shared policy helper reads (ADR-0024): a program manager's oversight scope is exactly the set of PMs assigned to it, and its per-customer scoping is the union of its supervised PMs' customer assignments. Changes take effect for the very next policy decision. */
+        ProgramAssignment: {
+            /** @description Unique identifier of the supervision assignment. */
+            id: string;
+            /** @description Unique URI used to access the assignment resource. */
+            href: string;
+            /** @description The resource type, `ProgramAssignment`. */
+            "@type": string;
+            /** @description When sub-classing, the super-class. */
+            "@baseType"?: string;
+            /** @description A URI to a JSON-Schema file defining additional attributes. */
+            "@schemaLocation"?: string;
+            /** @description The program manager (by Cognito `sub`). */
+            programManager: components["schemas"]["Reference"];
+            /** @description The supervised project manager (by Cognito `sub`; must hold the project-manager role). */
+            projectManager: components["schemas"]["Reference"];
+            /**
+             * Format: date-time
+             * @description Timestamp the supervision assignment was made.
+             */
+            assignedAt?: string;
+        };
+        /** @description Payload to assign a project manager to a program manager. */
+        ProgramAssignmentCreate: {
+            /** @description The program manager (by Cognito `sub`; must exist). */
+            programManager: components["schemas"]["Reference"];
+            /** @description The project manager to supervise (by Cognito `sub`; must exist and hold the project-manager role). */
+            projectManager: components["schemas"]["Reference"];
+        };
+        /** @description A page of supervision assignments. */
+        ProgramAssignmentCollection: components["schemas"]["ProgramAssignment"][];
         /** @description An append-only audit record of a security-relevant operation. Written in the same transaction as the change it records; policy denials and fail-closed `503`s are written by the decision helper. Admin-readable only. */
         AuditEntry: {
             /** @description Unique identifier of the audit entry. */
@@ -690,6 +772,8 @@ export interface components {
         UserId: string;
         /** @description The assignment id. */
         CustomerAssignmentId: string;
+        /** @description The supervision assignment id. */
+        ProgramAssignmentId: string;
         /** @description The audit-entry id. */
         AuditEntryId: string;
         /** @description The demo-customer key (for example `customer-a`). */
@@ -1240,6 +1324,153 @@ export interface operations {
             path: {
                 /** @description The assignment id. */
                 id: components["parameters"]["CustomerAssignmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assignment was removed. */
+            204: {
+                headers: {
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listProgramAssignment: {
+        parameters: {
+            query?: {
+                /** @description Zero-based index of the first item of the page (TMF630 paging). */
+                offset?: components["parameters"]["Offset"];
+                /** @description Maximum number of items to return (TMF630 paging). */
+                limit?: components["parameters"]["Limit"];
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,description`. */
+                fields?: components["parameters"]["Fields"];
+                /** @description Filter by the program manager's identifier (Cognito `sub`). */
+                programManager?: string;
+                /** @description Filter by the supervised project manager's identifier (Cognito `sub`). */
+                projectManager?: string;
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of supervision assignments. */
+            200: {
+                headers: {
+                    "X-Total-Count": components["headers"]["XTotalCount"];
+                    "X-Result-Count": components["headers"]["XResultCount"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramAssignmentCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createProgramAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgramAssignmentCreate"];
+            };
+        };
+        responses: {
+            /** @description The created supervision assignment. */
+            201: {
+                headers: {
+                    /** @description URI of the created assignment. */
+                    Location?: string;
+                    "X-Correlation-Id": components["headers"]["XCorrelationId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramAssignment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getProgramAssignment: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated list of attributes to include in each item (TMF630 attribute selection), for example `name,description`. */
+                fields?: components["parameters"]["Fields"];
+            };
+            header?: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+            };
+            path: {
+                /** @description The supervision assignment id. */
+                id: components["parameters"]["ProgramAssignmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramAssignment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteProgramAssignment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Correlation id for the request. When absent the handler generates one; the same value is returned in the `X-Correlation-Id` response header and carried through logs, audit entries and policy decisions. */
+                "X-Correlation-Id"?: components["parameters"]["CorrelationId"];
+                /** @description Caller-supplied idempotency key for the command. A duplicate submission with the same key returns the original result (same status and body) and repeats no side effect. The key is scoped to the authenticated principal, so two callers presenting the same key value get independent records. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The supervision assignment id. */
+                id: components["parameters"]["ProgramAssignmentId"];
             };
             cookie?: never;
         };
