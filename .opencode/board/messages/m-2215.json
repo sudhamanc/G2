@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:57:02.010Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: security review PASS (security-reviewer)",
+  "body": "No blocker/major. SR-C-1 (minor, URL-encoding) is the same as RC-IB-2 — covered by the dispatched fix. Review gate waits on the code fixes.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2215"
+}

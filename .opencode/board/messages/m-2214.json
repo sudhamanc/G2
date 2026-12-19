@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:56:10.320Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: docs (tech-writer)",
+  "body": "Review gate PASS. Tasks 10.1/10.2/10.3: integration-hub + project-management READMEs, flowback DLQ redrive runbook, demo script. Serialized ahead of the fulfillment docs (both touch CHANGELOG/deploy-dev).",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2214"
+}
