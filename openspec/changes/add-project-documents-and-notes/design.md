@@ -849,7 +849,12 @@ transaction** as the change (D8): `aggregate_id` = document/note id,
 `event_type` = `DocumentCreateEvent` | `DocumentVersionCreateEvent` |
 `NoteCreateEvent` | `NoteDeleteEvent`, `payload` = the full TMF event body
 (the `data.event` resource — no file bytes, no S3 URLs, no secrets ever enter
-the payload). Rejected operations write no row (the transaction never
+the payload). Because the payload carries user-controlled content, it passes
+the platform guard `galaxy_common.secrets.assert_no_secrets` (fail-closed)
+before the row is written; a secret-pattern match rolls the transaction back
+and the document/note create handlers map the guard's `SecretLeakError` to a
+clean 400 `SecretPatternContent` (Error model; board m-2245) — the guard
+itself is unchanged. Rejected operations write no row (the transaction never
 commits). `orderid` travels as an outbox-row-level extension field where the
 resource is order-tied, per the delivered event shape.
 
@@ -965,16 +970,23 @@ body — a duplicate confirm returns it and creates no second version).
    file_name, author = JWT sub); write the `project_outbox` row
    (`DocumentCreateEvent` when n = 1, else `DocumentVersionCreateEvent`;
    payload = the event body, `orderid` extension when order-tied).
-5. After commit: S3 **copy** staging → final key is performed *inside* step 4's
-   boundary ordering — precisely: the copy runs **before** the transaction
-   commits is wrong for atomicity, so the delivered order is: copy first
-   (idempotent, final keys are immutable so a re-copy is a no-op overwrite of
-   the same bytes), then the transaction writes the rows that *reference* the
-   key; a transaction failure leaves an unreferenced final object that the
-   next confirm of the same version overwrites (same content — same uploadId
-   is single-use, so in practice a fresh intent+PUT). Best-effort `DELETE` of
-   the staging object after commit (failures are inert — the 1-day lifecycle
-   expiry on the staging prefix is the backstop).
+5. The staging → final **copy** runs *inside* step 4's transaction `work()`,
+   after `(document_id, version)` are resolved and **before** the
+   header/version/outbox row writes (board m-2241 — this is the delivered
+   order; the literal "copy first, then the transaction" reading is not
+   followable): the version bump is the OCC-conditional
+   `UPDATE ... WHERE current_version = %s`, and a concurrent same-identity
+   confirm makes the loser raise `40001`, so `galaxy_common.db.transaction`
+   re-runs the whole `work()` — the copy must be re-executed with the
+   recomputed version N+1, or a committed version row could reference an
+   object that was never copied. The design's invariants hold unchanged: the
+   object exists before any row references it, and a re-copy is an idempotent
+   overwrite of the same bytes (final keys are immutable per version). A
+   transaction failure still leaves an unreferenced final object (the
+   accepted orphan — the next confirm of the same version overwrites it; in
+   practice a fresh intent+PUT, since an `uploadId` is single-use).
+   Best-effort `DELETE` of the staging object after commit (failures are
+   inert — the 1-day lifecycle expiry on the staging prefix is the backstop).
 6. Return 201 `Document` + `Location`. **Events: exactly one** outbox row per
    committed confirm (D8); rejected confirms publish nothing (no row exists).
 
@@ -1141,9 +1153,20 @@ components; data access only through generated clients from
 |---|---|---|
 | `/projects/:projectId/documents` | Documents area: list (name, type, scope, current version, author, upload date) with type + scope filters (`documentType`, `siteId`/`orderId` via the list filters), an **Upload** action, and a required-document **gap indicator** banner fed by `getDocumentRequirementStatus` | attach project document; rejected upload shows the reason; filter by type; missing required type flagged |
 | `/projects/:projectId/documents/:documentId` | Document detail: metadata, **version-history drawer** (listDocumentVersion, oldest first, current marked), per-version **Download** (getDocumentContent → open the presigned URL) | version history + previous-version download |
-| `/projects/:projectId/sites/:siteId` (existing page) + site list rows | Site notes panel + per-site gap indicator badge (satisfied / missing count, icon + label) | per-site gap indicator; note added on a site |
-| Order detail (existing page) | Order notes panel | notes on an order |
+| `/projects/:projectId/sites/:siteId` (site detail page — **not yet delivered** in the portal shell; mount point reserved) + site list rows | Site notes panel + per-site gap indicator badge (satisfied / missing count, icon + label) | per-site gap indicator; note added on a site |
+| Order detail (order detail page — **not yet delivered**; mount point reserved) | Order notes panel | notes on an order |
 | Project Overview (existing page) | Project-level notes panel + project gap indicator | notes on a project |
+
+> **Shell reconciliation (board m-2249):** the delivered portal shell (the
+> pm-assignment scaffold) has no site or order detail pages — its routes are
+> queue, follow-ups, oversight, overdue and project detail. The design's
+> "(existing page)" references for site/order were inaccurate. Resolution:
+> `NotesPanel` and `GapIndicator` are built **target-generic** (project |
+> site | order) and component-tested for all three targets; the project-level
+> panels mount on the project Overview and the documents area as delivered.
+> Mounting the site/order panels is a one-line addition per page when those
+> pages land in a later change — no component or contract work is re-opened
+> here.
 
 **Upload dialog state machine** (one "Upload" action, three legs — HLD risk
 "The two-step upload protocol"): selecting type + scope (project | site |
@@ -1228,7 +1251,21 @@ boundaries and mitigations per HLD Security, made concrete):
   the project's own projections (400 otherwise); note text non-empty and
   ≤ 4000 chars; S3 keys server-generated from validated UUIDs — no
   caller-supplied path component ever reaches S3; `uploadId` is an opaque
-  server-issued UUIDv4 resolved only to the caller's own staging key.
+  server-issued UUIDv4. **No server-side `uploadId`→principal binding
+  exists** (threat model TM-1, board m-1762): the confirm leg derives the
+  staging key from the request's `(customerProjectId, uploadId)` and HEADs
+  it. Containment is exactly these three mechanisms — (1) the `uploadId` is
+  an unguessable UUIDv4 issued only through an authorized intent; (2) the
+  confirmer must hold `manageProjectData` on the same project (a different
+  customer's PM is refused before any S3 call); (3) the presigned PUT's
+  pinned `Content-Type`/size conditions cannot be altered by whoever holds
+  the URL — so exploitation requires already leaking a live PUT URL to a
+  co-authorized colleague of the same project (threat T-E3/T-S4 class; the
+  object is unpublished staging garbage either way, 1-day lifecycle GC).
+  Option (a) from the threat model (record `{uploadId → principal,
+  projectId, issuedAt}` at intent and verify at confirm) was considered and
+  rejected as disproportionate for a showcase — this wording is the pinned
+  resolution (board m-1762).
 - **Presigned credentials:** PUT — 15-minute expiry, one exact staging key,
   `Content-Type` pinned + `content-length-range: 0..max` S3 conditions (S3
   itself rejects deviation); GET — 15-minute expiry, one version object,
@@ -1319,14 +1356,21 @@ safe, per HLD Migration Plan step 2 and board m-1541):**
   **last-known-good** policy if the cache holds one (any age — a stale
   restriction is still a restriction; this never widens what operations
   configured within the last change, and the staleness window is bounded by
-  traffic); on a **cold environment with no cache and a failed read**, reject
-  upload operations with TMF `503` (`PolicyUnavailable`) — **fail closed,
-  never fail open**: an unvalidated upload is never accepted, and the spec's
-  rejection scenarios (size/type violations → 400, nothing stored) are
-  untouched because validation always runs against *some* policy. The policy
-  read endpoint returns 503 in the same condition. Cedar availability is a
-  separate, always-fail-closed path (Security and IAM) — a policy failure
-  never substitutes for it.
+  traffic). **Tightening caveat (threat model TM-3, board m-1764):** the
+  last-known-good rule holds for *loosening* but not for *tightening* — if
+  operations remove a MIME type after an incident while SSM is unavailable,
+  warm environments keep serving the stale allow-list beyond the advertised
+  ≤30 s TTL, so an SSM outage can delay a restriction rollout; operators must
+  know this boundary (the same caveat is to be recorded in ADR-0023 ›
+  Consequences — routed to solution-architect, whose enforced write scope
+  owns `docs/adr/*`). On a **cold environment with no cache and a failed
+  read**, reject upload operations with TMF `503` (`PolicyUnavailable`) —
+  **fail closed, never fail open**: an unvalidated upload is never accepted,
+  and the spec's rejection scenarios (size/type violations → 400, nothing
+  stored) are untouched because validation always runs against *some* policy.
+  The policy read endpoint returns 503 in the same condition. Cedar
+  availability is a separate, always-fail-closed path (Security and IAM) — a
+  policy failure never substitutes for it.
 - **Validation of the parameter itself:** the reader parses with a closed
   Pydantic model; a malformed parameter is treated as a read failure (same
   path as above) and logged — a typo in JSON cannot widen restrictions.
@@ -1356,6 +1400,7 @@ delivered `components/responses` vocabulary extended with the reasons below
 | 400 | `UnknownDocumentType` | `documentType` missing from the effective vocabulary (message names the invalid type) | unknown/missing type rejected |
 | 400 | `ScopeTargetNotInProject` | `siteId`/`orderId` does not belong to the named project (documents and notes; intent, confirm and status query) | site of another project; order of another customer |
 | 400 | `UploadNotFound` | confirm references an unknown/expired `uploadId` (staging object gone — message: re-request an intent) | (protocol hygiene) |
+| 400 | `SecretPatternContent` | user-controlled content (note `text`; document `name`/`description`/`fileName`) matches the platform outbox secret-guard pattern (`galaxy_common.secrets.assert_no_secrets`, fail-closed) — the transaction rolls back, nothing is stored and no event is published; the document/note create handlers map the guard's `SecretLeakError` to this clean 400 instead of letting it surface as a 500 (board m-2245 — the guard is unchanged; only the status mapping is local to the handlers) | (protocol hygiene; guard behaviour pinned) |
 | 401 | `Unauthorized` | missing/expired/malformed token (delivered) | unauthenticated refused |
 | 403 | `Forbidden` | Cedar denial (unassigned customer), policy service unavailable (delivered deny mapping), non-author note delete (message: only the author or an unrestricted administrator may delete), non-admin requirement config | unassigned-customer document/note refused; non-author delete; fails closed |
 | 404 | `NotFound` | unknown document/version/note/requirement id, unknown project, unknown site in a status query's path… (site-in-status is 400 `ScopeTargetNotInProject` — belong-to, not existence) | missing document 404 |
@@ -1380,7 +1425,10 @@ the retry-into-version-N+1 path.
 
 **No error leaks:** messages never contain S3 keys beyond the caller's own
 uploadId context, presigned URLs, Cedar internals or stack traces; the
-correlation id is always in the response header and logs for support.
+correlation id is always in the response header and logs for support. The
+`SecretPatternContent` message names the offending **field only** — it never
+echoes the offending value (the guard's pattern match is not disclosed
+either, so the error cannot be used to probe the secret-pattern list).
 
 
 Every scenario of both spec deltas (project-management and project-portal)

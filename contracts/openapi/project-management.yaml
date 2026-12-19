@@ -7736,6 +7736,7 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 500
           description: >
             The document name (e.g. `SOW-2027`). Version matching compares
             names after normalization (NFKC, casefold, trim, collapse
@@ -7744,6 +7745,7 @@ components:
             name as supplied).
         description:
           type: string
+          maxLength: 2000
           description: Text describing the document.
         documentType:
           type: string
@@ -7791,9 +7793,11 @@ components:
             one). **Not patchable.**
         fileName:
           type: string
+          maxLength: 255
           description: >
             The stored file name of the current version (applied at download
-            via `response-content-disposition`). **Not patchable.**
+            via `response-content-disposition`). Mirrors the write-side cap
+            (`DocumentCreate.fileName` maxLength 255). **Not patchable.**
         sizeBytes:
           type: integer
           minimum: 0
@@ -7836,6 +7840,7 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 500
           description: The document name (normalized for version matching — see `Document.name`).
         documentType:
           type: string
@@ -7843,6 +7848,7 @@ components:
           description: The document type (validated against the configured vocabulary).
         description:
           type: string
+          maxLength: 2000
           description: Text describing the document.
         customerProjectId:
           type: string
@@ -7867,7 +7873,12 @@ components:
         fileName:
           type: string
           minLength: 1
-          description: The original file name (stored on the version row; applied at download).
+          maxLength: 255
+          description: >
+            The original file name (stored on the version row; applied at
+            download). C0/C1 control characters are rejected at the Pydantic
+            boundary (400 `InvalidInput`) — threat model TM-2; the server-side
+            RFC 5987 encoding at download is defense in depth, not the guard.
     DocumentUploadIntentCreate:
       type: object
       description: >
@@ -7887,6 +7898,7 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 500
           description: The document name (normalized for version matching — see `Document.name`).
         documentType:
           type: string
@@ -7894,6 +7906,7 @@ components:
           description: The document type (validated against the configured vocabulary).
         description:
           type: string
+          maxLength: 2000
           description: Text describing the document.
         customerProjectId:
           type: string
@@ -7918,7 +7931,12 @@ components:
         fileName:
           type: string
           minLength: 1
-          description: The original file name (stored on the version row; applied at download).
+          maxLength: 255
+          description: >
+            The original file name (stored on the version row; applied at
+            download). C0/C1 control characters are rejected at the Pydantic
+            boundary (400 `InvalidInput`) — threat model TM-2; the server-side
+            RFC 5987 encoding at download is defense in depth, not the guard.
     DocumentUploadIntentResult:
       type: object
       description: >
@@ -7991,7 +8009,8 @@ components:
           description: The version number (1-based, immutable).
         fileName:
           type: string
-          description: The stored file name (applied at download via `response-content-disposition`).
+          maxLength: 255
+          description: The stored file name (applied at download via `response-content-disposition`); mirrors the write-side cap (`DocumentCreate.fileName` maxLength 255).
         mimeType:
           type: string
           description: The stored MIME type (HEAD-verified at confirm).
