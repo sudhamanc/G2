@@ -52,6 +52,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from project_management import audit, deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
+from project_management.domain import assignment as assignment_domain
+from project_management.domain import checklists as checklists_domain
 
 __all__ = [
     "CustomerProjectCreate",
@@ -84,13 +86,20 @@ _PROJECT_RECORD = "ProjectRecord"
 
 
 class CustomerProjectCreate(BaseModel):
-    """The create payload (closed — contract › CustomerProjectCreate)."""
+    """The create payload (closed — contract › CustomerProjectCreate).
+
+    add-pm-assignment-and-checklists: the optional ``handoffTemplateId`` /
+    ``closureTemplateId`` select the checklist templates instantiated with the
+    project (the manual path); omission selects the default active template of
+    each kind (design › Data model › Templates)."""
 
     model_config = ConfigDict(extra="forbid")
 
     customerExternalId: str
     name: str
     description: str | None = None
+    handoffTemplateId: str | None = None
+    closureTemplateId: str | None = None
 
 
 class CustomerProjectPatch(BaseModel):
@@ -293,6 +302,15 @@ def create_customer_project(request: TmfRequest) -> TmfResponse:
             name=body.name,
             description=body.description,
         )
+        # add-pm-assignment-and-checklists (task 8.1): instantiate the handoff +
+        # closure checklists **in the creation transaction** (explicit template
+        # selection on the manual path; omission selects the default).
+        checklists_domain.instantiate_checklists(
+            conn,
+            project_id=project_id,
+            handoff_template_id=body.handoffTemplateId,
+            closure_template_id=body.closureTemplateId,
+        )
         # Creation publishes exactly one CustomerProjectCreateEvent (the
         # manual path — contract › CustomerProjectCreateEvent), in the same
         # transaction (no order tie → no orderid extension).
@@ -303,6 +321,15 @@ def create_customer_project(request: TmfRequest) -> TmfResponse:
 
     row, outbox_rows = db.transaction(work, provider=deps.get_provider())
     events.publish_rows(outbox_rows, provider=deps.get_provider())
+    # add-pm-assignment-and-checklists (task 8.1, D3): AFTER the creation
+    # transaction commits, the fail-safe rule evaluation runs — any failure
+    # leaves the project unassigned and never blocks creation.
+    assignment_domain.apply_assignment_rules(
+        deps.get_provider(),
+        project_id=project_id,
+        customer_external_id=body.customerExternalId,
+        order_id=None,
+    )
     resource = events.project_to_resource(row, BASE_PATH)
     return TmfResponse(
         201, resource, headers={"Location": f"{BASE_PATH}/customerProject/{project_id}"}

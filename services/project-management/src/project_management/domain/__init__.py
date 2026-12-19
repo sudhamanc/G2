@@ -122,6 +122,10 @@ CUSTOMER_PROJECT_FIELDS = frozenset(
         "customerExternalId",
         "state",
         "source",
+        # add-pm-assignment-and-checklists (M01; contract ›
+        # CustomerProjectFields): the ownership + readiness attributes.
+        "ownerUserId",
+        "executionReadiness",
         "createdDate",
         "lastUpdated",
     }

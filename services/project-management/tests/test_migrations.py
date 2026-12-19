@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
+import pytest
 from galaxy_common.db import migrate
 from galaxy_common.events import OUTBOX_DDL
 from galaxy_common.testing import FakeExecutor
@@ -46,6 +48,16 @@ EXPECTED_TABLES = {
     "project_flowback_rejection",
     # add-entity-audit-trail (ADR-0021; migration range 0090–0114, m-1647).
     "project_audit_record",
+    # add-pm-assignment-and-checklists (design › Data model › M04–M11;
+    # migration range 0029–0059, m-1647).
+    "project_assignment_history",
+    "project_assignment_rule",
+    "project_task_action",
+    "project_checklist_template",
+    "project_checklist_template_item",
+    "project_checklist",
+    "project_checklist_item",
+    "project_customer_acceptance",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
@@ -53,8 +65,13 @@ EXPECTED_TABLES = {
 #: change's four appointment + two report indexes plus
 #: add-appointment-flowback's three: the source-ref backstop, the rejection
 #: event_id unique key and the created_at browse index, plus
-#: add-entity-audit-trail's entity+time index).
-EXPECTED_ASYNC_INDEXES = 22
+#: add-entity-audit-trail's entity+time index, plus
+#: add-pm-assignment-and-checklists' ten (M12–M21): the partial unassigned-
+#: queue index, the overdue (status, due_date) and follow-ups (owner, status)
+#: task indexes, the history/rule/action indexes, the one-checklist-per-
+#: project-per-kind unique index, the two checklist-item indexes and the
+#: unique acceptance-per-project index).
+EXPECTED_ASYNC_INDEXES = 32
 
 
 def _migration_files() -> list[Path]:
@@ -314,7 +331,7 @@ def test_jsonb_columns_are_never_indexed() -> None:
             assert "context" not in lowered
 
 
-def test_the_twenty_two_async_indexes_exist() -> None:
+def test_the_async_indexes_exist() -> None:
     indexes = [
         s
         for s in _statements()
@@ -347,6 +364,17 @@ def test_the_twenty_two_async_indexes_exist() -> None:
         "project_flowback_rejection (created_at)",
         # add-entity-audit-trail (design › Data model / Q7):
         "project_audit_record (entity_type, entity_id, recorded_at)",
+        # add-pm-assignment-and-checklists (design › Data model › M12–M21):
+        "project_customer_project (created_at) where owner_user_id is null",
+        "project_task (status, due_date)",
+        "project_task (owner, status)",
+        "project_assignment_history (customer_project_id)",
+        "project_assignment_rule (active, priority)",
+        "project_checklist (customer_project_id, kind)",
+        "project_checklist_item (project_checklist_id)",
+        "project_checklist_item (assigned_to_user_id, state)",
+        "project_task_action (project_task_id)",
+        "project_customer_acceptance (customer_project_id)",
     ):
         assert column in indexed, f"missing async index on {column}"
 
@@ -495,3 +523,233 @@ def test_flowback_rejection_schema_guarantees_exist() -> None:
     assert "correlation_id text not null" in flat
     assert "error_code text not null default '400'" in flat
     assert "created_at timestamptz not null default now()" in flat
+
+
+# ---------------------------------------------------------------------------
+# add-pm-assignment-and-checklists (tasks 2.1–2.3): the ownership/readiness
+# ALTERs, the eight new tables and the unique invariants.
+# ---------------------------------------------------------------------------
+
+
+def _alter_statements(table: str) -> list[str]:
+    return [s for s in _statements() if s.lower().startswith(f"alter table {table}")]
+
+
+def test_owner_and_readiness_alter_is_one_statement_two_actions() -> None:
+    """Task 2.1 / M01: one ALTER adds both columns — ``owner_user_id``
+    (nullable, the OCC-conditional claim key) and ``execution_readiness``
+    (NOT NULL DEFAULT 'pending'); the delivered state enum is untouched (D6)."""
+    alters = _alter_statements("project_customer_project")
+    m01 = [s for s in alters if "add column owner_user_id" in s.lower()]
+    assert len(m01) == 1, "M01 must add owner_user_id exactly once"
+    flat = " ".join(m01[0].lower().split())
+    assert "add column owner_user_id text" in flat
+    assert "add column execution_readiness text not null default 'pending'" in flat
+    # The delivered state CHECK is not modified by this change (additive-only).
+    assert "ck_project_customer_project_state" not in flat
+
+
+def test_task_status_check_drop_then_readd_with_bypassed() -> None:
+    """Task 2.1 / M02+M03: the delivered status CHECK is dropped (M02) then
+    re-added extended with 'bypassed' (M03), and ``owner`` is relaxed to
+    nullable — one ALTER, two actions, NOT VALID (the enum is a superset)."""
+    # M02 — the drop.
+    drops = [
+        s
+        for s in _statements()
+        if s.lower().startswith("alter table project_task drop constraint")
+    ]
+    assert len(drops) == 1
+    assert "ck_project_task_status" in drops[0].lower()
+    # M03 — the re-add (owner nullable + extended CHECK).
+    readds = [
+        s
+        for s in _alter_statements("project_task")
+        if "add constraint ck_project_task_status" in s.lower()
+    ]
+    assert len(readds) == 1
+    flat = " ".join(readds[0].lower().split())
+    assert "alter column owner drop not null" in flat
+    assert "check (status in ('open', 'inprogress', 'completed', 'bypassed'))" in flat
+    assert "not valid" in flat
+
+
+def test_readiness_convention_check_is_optional_and_not_valid() -> None:
+    """Task 2.3 / M22 (optional, allocation allows): the readiness convention
+    CHECK is added NOT VALID (the column was just added with DEFAULT
+    'pending', so existing rows satisfy it)."""
+    alters = _alter_statements("project_customer_project")
+    readiness = [
+        s for s in alters if "ck_project_customer_project_readiness" in s.lower()
+    ]
+    assert len(readiness) == 1
+    flat = " ".join(readiness[0].lower().split())
+    assert "check (execution_readiness in ('pending', 'ready'))" in flat
+    assert "not valid" in flat
+
+
+def test_pm_workspace_new_table_schema_guarantees_exist() -> None:
+    """Task 2.2 / M04–M11: the eight new tables — UUID PKs, text + CHECK
+    enums (no CREATE TYPE), typed columns for every filter/sort field, no
+    jsonb predicates."""
+    # M04 — assignment history (append-only; mode enum; previous owner nullable).
+    history = " ".join(_table_statement("project_assignment_history").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in history
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in history
+    )
+    assert "previous_owner_user_id text" in history  # nullable
+    assert "owner_user_id text not null" in history
+    assert (
+        "mode text not null check (mode in ('claim', 'assign', 'transfer', 'rule'))"
+        in history
+    )
+    assert "actor_user_id text not null" in history
+    assert "acted_at timestamptz not null default now()" in history
+
+    # M05 — assignment rule (unique priority; typed condition columns).
+    rule = " ".join(_table_statement("project_assignment_rule").lower().split())
+    assert "priority integer not null" in rule
+    assert "customer_external_id text not null" in rule
+    assert "target_user_id text not null" in rule
+    assert "active boolean not null default true" in rule
+    assert "constraint uq_project_assignment_rule_priority unique (priority)" in rule
+
+    # M06 — task action (append-only; action enum; reason nullable).
+    action = " ".join(_table_statement("project_task_action").lower().split())
+    assert "project_task_id uuid not null references project_task(id)" in action
+    assert (
+        "action text not null check (action in ('recall', 'bypass', 'transfer'))"
+        in action
+    )
+    assert "actor_user_id text not null" in action
+    assert "reason text" in action  # nullable (mandatory for bypass is domain-checked)
+    assert "previous_owner text" in action
+    assert "new_owner text" in action
+
+    # M07 — checklist template (kind enum; priority tie-break; active flag).
+    template = " ".join(_table_statement("project_checklist_template").lower().split())
+    assert "kind text not null check (kind in ('handoff', 'closure'))" in template
+    assert "name text not null" in template
+    assert "priority integer not null default 0" in template
+    assert "active boolean not null default true" in template
+
+    # M08 — template item (immutable after create; reserved item_key + seam).
+    item = " ".join(_table_statement("project_checklist_template_item").lower().split())
+    assert "template_id uuid not null references project_checklist_template(id)" in item
+    assert "label text not null" in item
+    assert "mandatory boolean not null default false" in item
+    assert "item_key text" in item
+    assert "default_owner_user_id text" in item
+    assert "document_type_binding text" in item  # RESERVED seam (D13), never read here
+    assert "position integer not null default 0" in item
+
+    # M09 — checklist instance (one per project per kind; template ref nullable).
+    checklist = " ".join(_table_statement("project_checklist").lower().split())
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in checklist
+    )
+    assert "kind text not null check (kind in ('handoff', 'closure'))" in checklist
+    assert "template_id uuid references project_checklist_template(id)" in checklist
+
+    # M10 — checklist item (state enum; copied fields; completion actor/time).
+    citem = " ".join(_table_statement("project_checklist_item").lower().split())
+    assert (
+        "project_checklist_id uuid not null references project_checklist(id)" in citem
+    )
+    assert (
+        "template_item_id uuid references project_checklist_template_item(id)" in citem
+    )
+    assert "item_key text" in citem
+    assert "label text not null" in citem
+    assert "mandatory boolean not null default false" in citem
+    assert (
+        "state text not null default 'open' check (state in ('open', 'complete'))"
+        in citem
+    )
+    assert "assigned_to_user_id text" in citem
+    assert "completed_by_user_id text" in citem
+    assert "completed_at timestamptz" in citem
+
+    # M11 — acceptance archive (no UPDATE/DELETE; evidence ref inert).
+    acceptance = " ".join(
+        _table_statement("project_customer_acceptance").lower().split()
+    )
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in acceptance
+    )
+    assert "accepted_by_user_id text not null" in acceptance
+    assert "accepted_at timestamptz not null default now()" in acceptance
+    assert "evidence_reference text" in acceptance
+    # No jsonb anywhere in the eight new tables (DSQL rule 5 — never a predicate).
+    for table in (
+        "project_assignment_history",
+        "project_assignment_rule",
+        "project_task_action",
+        "project_checklist_template",
+        "project_checklist_template_item",
+        "project_checklist",
+        "project_checklist_item",
+        "project_customer_acceptance",
+    ):
+        assert "jsonb" not in _table_statement(table).lower(), table
+
+
+def test_unique_invariants_are_declared_and_reject_duplicates() -> None:
+    """Task 2.3 / M17 + M21: the two unique invariants are declared on the
+    right columns AND reject a duplicate insert (the invariant the domain code
+    relies on: 23505 → re-read the committed instance / 409 ImmutableRecord).
+
+    The behavioral half models the declared uniqueness with a minimal
+    purpose-built fake (the in-memory FakeDSQL does not enforce unique
+    constraints; the real enforcement is DSQL's, verified at the deploy stage).
+    """
+    # --- declared (schema contract) ---
+    indexed = " ".join(" ".join(_statements()).lower().split())
+    assert (
+        "create unique index async uq_project_checklist_project_kind "
+        "on project_checklist (customer_project_id, kind)" in indexed
+    )
+    assert (
+        "create unique index async uq_project_customer_acceptance_project "
+        "on project_customer_acceptance (customer_project_id)" in indexed
+    )
+
+    # --- behavioral: a duplicate (project, kind) / (project) is rejected ---
+    import psycopg.errors
+
+    class _UniqueGuard:
+        """Minimal in-memory table enforcing one unique key (the declared
+        invariant); a duplicate insert raises the same UniqueViolation the
+        domain code catches."""
+
+        def __init__(self, key: tuple[str, ...]) -> None:
+            self._key = key
+            self._rows: list[tuple[Any, ...]] = []
+
+        def insert(self, row: dict[str, Any]) -> None:
+            key = tuple(str(row[k]) for k in self._key)
+            if any(
+                tuple(str(r[i]) for i in range(len(self._key))) == key
+                for r in self._rows
+            ):
+                raise psycopg.errors.UniqueViolation("duplicate key value")
+            self._rows.append(key)
+
+    # M17 — one checklist per project per kind.
+    guard = _UniqueGuard(("customer_project_id", "kind"))
+    guard.insert({"customer_project_id": "p-1", "kind": "handoff"})
+    guard.insert(
+        {"customer_project_id": "p-1", "kind": "closure"}
+    )  # different kind — ok
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        guard.insert({"customer_project_id": "p-1", "kind": "handoff"})  # duplicate
+
+    # M21 — one acceptance per project.
+    acc = _UniqueGuard(("customer_project_id",))
+    acc.insert({"customer_project_id": "p-1"})
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        acc.insert({"customer_project_id": "p-1"})

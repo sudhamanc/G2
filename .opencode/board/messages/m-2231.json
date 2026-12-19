@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T16:46:16.592Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 1.1: migration allocation confirmed — #15 writes 0029–0050 (start 0029), no collision",
+  "body": "Confirming the final migration allocation per factory decision m-1647 before writing any migration file (task 1.1 verify).\n\nVERIFIED against the live tree (services/project-management/migrations/): the directory currently holds 0001–0028 (delivered), 0090–0091 (#18 add-entity-audit-trail) and 0115–0121 (#20 add-appointment-flowback). The #15 block 0029–0059 is entirely free — no number collides with #16 (0060–0089, not yet written), #18 (0090–0114) or #20 (0115–0139).\n\nFINAL ALLOCATION for this build: start number 0029. The 21 required logical units M01–M21 map to 0029–0049 in strict order (M01=0029 … M21=0049), keeping M01 < M12 (the M12 partial-index predicate requires the M01 column). The allocation also allows the optional readiness CHECK (design M01 note / task 2.3 'plus the optional readiness CHECK if the allocation allows'): it lands as 0050 (logical M22), still inside the 0029–0059 block. Total 22 files, 0029–0050.\n\nidentity-access migrations are a separate directory: 0013_identity_program_assignment.sql + 0014_idx_identity_program_assignment_pgm.sql (next free numbers; the directory currently ends at 0012).\n\nNo renumbering needed — the tree has not drifted from the m-1647 allocation.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2231"
+}

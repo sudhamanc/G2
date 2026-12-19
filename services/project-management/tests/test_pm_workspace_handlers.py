@@ -1,0 +1,339 @@
+"""Handler tests for the checklist + PM-workspace APIs (tasks 6.4/6.5).
+
+Business-function level (the delivered ``tmf_handler`` auth/idempotency wiring
+is proven in py-common): ``TemplateInUse`` on delete-after-instantiate,
+completion records actor + timestamp, the acceptance PATCH/DELETE always-409 +
+retrievable-after-closure, recall's single event (owner null + status open +
+``recalled``), the mandatory bypass reason, the unauthorized 403 with state
+unchanged, and the caller-scoped follow-ups.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from galaxy_common.auth import Caller, use_caller
+from galaxy_common.handler import TmfRequest, parse_request
+from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError
+
+from project_management.checklists import (
+    complete_project_checklist_item,
+    delete_project_acceptance,
+    delete_project_checklist_template,
+    get_project_acceptance,
+    patch_project_acceptance,
+)
+from project_management.config import BASE_PATH
+from project_management.workspace import (
+    bypass_project_task,
+    list_my_follow_ups,
+    recall_project_task,
+)
+
+NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+PM = Caller(kind="user", subject="user-pm", roles=("customerProjectManager",))
+ADMIN = Caller(kind="user", subject="user-admin", roles=("admin",))
+OPS = Caller(kind="user", subject="user-ops", roles=("orderOperations",))
+PROJECT_ID = "b1c2d3e4-0000-4000-8000-000000000001"
+TASK_ID = "f5a6b7c8-0000-4000-8000-000000000001"
+CHECKLIST_ID = "a6b7c8d9-0000-4000-8000-000000000001"
+ITEM_ID = "c3d4e5f6-0000-4000-8000-000000000001"
+TEMPLATE_ID = "e5f6a7b8-0000-4000-8000-000000000001"
+ACCEPTANCE_ID = "b7c8d9e0-0000-4000-8000-000000000009"
+
+
+def _request(method: str, path: str, *, body: Any = None) -> TmfRequest:
+    return parse_request(make_api_event(method=method, path=path, body=body))
+
+
+def _project(owner: str | None = "user-pm", state: str = "active") -> dict[str, Any]:
+    return {
+        "id": PROJECT_ID,
+        "customer_external_id": "c-1",
+        "name": "Acme",
+        "description": None,
+        "state": state,
+        "source": "orderFeed",
+        "created_at": NOW,
+        "updated_at": NOW,
+        "owner_user_id": owner,
+        "execution_readiness": "pending",
+    }
+
+
+def _task(owner: str | None = "user-pm", status: str = "open") -> dict[str, Any]:
+    return {
+        "id": TASK_ID,
+        "customer_project_id": PROJECT_ID,
+        "site_id": None,
+        "title": "Confirm access",
+        "description": None,
+        "owner": owner,
+        "status": status,
+        "due_date": None,
+        "transitions": [],
+        "created_by": "user-pm",
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+
+
+def _checklist_item(
+    *, item_key: str | None = None, state: str = "open", mandatory: bool = True
+) -> dict[str, Any]:
+    return {
+        "id": ITEM_ID,
+        "project_checklist_id": CHECKLIST_ID,
+        "template_item_id": None,
+        "item_key": item_key,
+        "label": "Customer acceptance" if item_key else "Confirm access",
+        "mandatory": mandatory,
+        "state": state,
+        "assigned_to_user_id": None,
+        "completed_by_user_id": None,
+        "completed_at": None,
+        "created_at": NOW,
+    }
+
+
+@pytest.fixture
+def pm_directory(dsql: Any) -> Any:
+    dsql.seed("identity_user", [{"user_id": "user-pm", "status": "active"}])
+    dsql.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    dsql.seed("identity_user_role", [{"user_id": "user-pm", "role_id": "role-pm"}])
+    return dsql
+
+
+# --------------------------------------------------------------------------
+# 6.4 — checklists
+# --------------------------------------------------------------------------
+
+
+def test_template_delete_after_instantiate_is_409(dsql: Any, vp: Any) -> None:
+    dsql.seed(
+        "project_checklist_template",
+        [
+            {
+                "id": TEMPLATE_ID,
+                "kind": "handoff",
+                "name": "Standard handoff",
+                "priority": 0,
+                "active": True,
+                "created_at": NOW,
+                "updated_at": NOW,
+            }
+        ],
+    )
+    # An instance references the template → deletion is refused.
+    dsql.seed(
+        "project_checklist",
+        [
+            {
+                "id": CHECKLIST_ID,
+                "customer_project_id": PROJECT_ID,
+                "kind": "handoff",
+                "template_id": TEMPLATE_ID,
+                "created_at": NOW,
+            }
+        ],
+    )
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        delete_project_checklist_template(
+            _request("DELETE", f"{BASE_PATH}/projectChecklistTemplate/{TEMPLATE_ID}")
+        )
+    assert exc_info.value.reason == "TemplateInUse"
+
+
+def test_completion_records_actor_and_timestamp(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    dsql.seed("project_customer_project", [_project()])
+    dsql.seed(
+        "project_checklist",
+        [
+            {
+                "id": CHECKLIST_ID,
+                "customer_project_id": PROJECT_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": NOW,
+            }
+        ],
+    )
+    dsql.seed("project_checklist_item", [_checklist_item()])
+    with use_caller(PM):
+        resp = complete_project_checklist_item(
+            _request("POST", f"{BASE_PATH}/projectChecklistItem/{ITEM_ID}/complete")
+        )
+    assert resp.status == 200
+    assert resp.body["state"] == "complete"
+    assert resp.body["completedByUserId"] == "user-pm"
+    assert "completedAt" in resp.body
+
+
+def test_acceptance_patch_delete_always_409(dsql: Any, vp: Any) -> None:
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        patch_project_acceptance(
+            _request(
+                "PATCH", f"{BASE_PATH}/projectAcceptance/{ACCEPTANCE_ID}", body={"x": 1}
+            )
+        )
+    assert exc_info.value.reason == "ImmutableRecord"
+    with use_caller(ADMIN), pytest.raises(TmfApiError) as exc_info:
+        delete_project_acceptance(
+            _request("DELETE", f"{BASE_PATH}/projectAcceptance/{ACCEPTANCE_ID}")
+        )
+    assert exc_info.value.reason == "ImmutableRecord"
+
+
+def test_acceptance_captured_and_retrievable_after_closure(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    dsql.seed("project_customer_project", [_project()])
+    dsql.seed(
+        "project_checklist",
+        [
+            {
+                "id": CHECKLIST_ID,
+                "customer_project_id": PROJECT_ID,
+                "kind": "closure",
+                "template_id": None,
+                "created_at": NOW,
+            }
+        ],
+    )
+    dsql.seed(
+        "project_checklist_item",
+        [_checklist_item(item_key="customerAcceptance")],
+    )
+    with use_caller(PM):
+        complete_project_checklist_item(
+            _request(
+                "POST",
+                f"{BASE_PATH}/projectChecklistItem/{ITEM_ID}/complete",
+                body={"evidenceReference": "ev-1"},
+            )
+        )
+    # The acceptance row exists.
+    acceptance_rows = dsql.tables["project_customer_acceptance"]
+    assert len(acceptance_rows) == 1
+    acceptance_id = str(acceptance_rows[0]["id"])
+    # The project closes; the acceptance stays retrievable unchanged.
+    dsql.tables["project_customer_project"][0]["state"] = "closed"
+    with use_caller(PM):
+        resp = get_project_acceptance(
+            _request("GET", f"{BASE_PATH}/projectAcceptance/{acceptance_id}")
+        )
+    assert resp.status == 200
+    assert resp.body["evidenceReference"] == "ev-1"
+    assert resp.body["acceptedByUserId"] == "user-pm"
+
+
+# --------------------------------------------------------------------------
+# 6.5 — workspace
+# --------------------------------------------------------------------------
+
+
+def test_recall_publishes_one_event_owner_null_status_open(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed("project_task", [_task(owner="user-pm", status="inProgress")])
+    with use_caller(PM):
+        resp = recall_project_task(
+            _request("POST", f"{BASE_PATH}/projectTask/{TASK_ID}/recall")
+        )
+    assert resp.status == 200
+    assert resp.body["owner"] is None
+    assert resp.body["status"] == "open"
+    # Exactly one action row (recall) + one assignment event.
+    actions = dsql.tables["project_task_action"]
+    assert len(actions) == 1
+    assert actions[0]["action"] == "recall"
+
+
+def test_bypass_without_reason_is_400(dsql: Any, vp: Any, pm_directory: Any) -> None:
+    dsql.seed("project_customer_project", [_project()])
+    dsql.seed("project_task", [_task()])
+    with use_caller(PM), pytest.raises(TmfApiError) as exc_info:
+        bypass_project_task(
+            _request(
+                "POST",
+                f"{BASE_PATH}/projectTask/{TASK_ID}/bypass",
+                body={"reason": "  "},
+            )
+        )
+    assert exc_info.value.reason == "BypassReasonRequired"
+    # The task is unchanged.
+    assert dsql.tables["project_task"][0]["status"] == "open"
+
+
+def test_unauthorized_caller_403_state_unchanged(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed("project_task", [_task(owner="user-pm")])
+    vp.decision = "EXPLICIT_DENY"  # user-ops has no manageProjectAssignment permit
+    with use_caller(OPS), pytest.raises(TmfApiError) as exc_info:
+        recall_project_task(
+            _request("POST", f"{BASE_PATH}/projectTask/{TASK_ID}/recall")
+        )
+    assert exc_info.value.kind.value == 403
+    # The task is unchanged.
+    assert dsql.tables["project_task"][0]["status"] == "open"
+    assert dsql.tables["project_task"][0]["owner"] == "user-pm"
+
+
+def test_follow_ups_contain_only_the_caller_entries(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    dsql.seed(
+        "project_customer_project",
+        [
+            _project(owner="user-pm"),
+            {**_project(), "id": "other-project", "owner_user_id": "user-other"},
+        ],
+    )
+    dsql.seed(
+        "project_task",
+        [
+            _task(owner="user-pm", status="open"),
+            {**_task(), "id": "other-task", "owner": "user-other", "status": "open"},
+        ],
+    )
+    dsql.seed(
+        "project_checklist",
+        [
+            {
+                "id": CHECKLIST_ID,
+                "customer_project_id": PROJECT_ID,
+                "kind": "handoff",
+                "template_id": None,
+                "created_at": NOW,
+            }
+        ],
+    )
+    dsql.seed(
+        "project_checklist_item",
+        [
+            {
+                **_checklist_item(mandatory=False),
+                "assigned_to_user_id": "user-pm",
+            },
+            {
+                **_checklist_item(mandatory=False),
+                "id": "other-item",
+                "assigned_to_user_id": "user-other",
+            },
+        ],
+    )
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    # Only the caller's entries.
+    assert [p["id"] for p in resp.body["projects"]] == [PROJECT_ID]
+    assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
+    assert [ci["id"] for ci in resp.body["checklistItems"]] == [ITEM_ID]

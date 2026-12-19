@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T16:44:47.059Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend build (backend-developer) — released from hold",
+  "body": "Held for serialization; the contested services (project-management, api-clients, ui-kit) are free now (catalog frontend + appointment work landed). Releasing the backend build. project-documents + outbox-sweeper also contend on project-management — queued to release as this slot frees.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2229"
+}

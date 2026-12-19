@@ -1,0 +1,153 @@
+"""Decision-time identity directory helpers (add-pm-assignment-and-checklists,
+design › Handlers › Directory helper; ADR-0024).
+
+The PM workspace validates assignment targets, rule targets and supervision
+sides against the **identity-access directory mirror** — ``identity_user`` +
+``identity_user_role`` + ``identity_role`` + ``identity_customer_assignment`` +
+``identity_program_assignment`` — read at decision time through the shared
+DSQL connection. This is the same sanctioned shared-DSQL pattern the policy
+helper already uses (it reads ``identity_customer_assignment`` and writes
+``identity_audit_entry`` from every component); a read-forward API call would
+add a network hop, an audience wiring and a 503 dependency to every validation
+check, and would fail the rule path closed on an identity outage the mirror
+already absorbs at decision time (HLD question 6 — mirror chosen over
+read-forward).
+
+Every helper is a small, read-only, parameterized query (``%s``-bound only —
+AGENTS.md §8.4) run through :func:`galaxy_common.db.transaction`. They are
+**fail-closed by construction**: a lookup that finds nothing returns False / an
+empty list, never a guess. The caller decides the failure direction — a manual
+command fails closed (503, never assigns unvalidated) and the rule path fails
+safe to unassigned (D3) — so these helpers never raise on a missing row.
+
+No secrets, no PII beyond user ids (Cognito subs) and customer keys.
+"""
+
+from __future__ import annotations
+
+from galaxy_common.db import ConnectionProvider, Executor, _rows_of, transaction
+
+__all__ = [
+    "PROGRAM_MANAGER_ROLE",
+    "covers_customer",
+    "customers_for_users",
+    "is_active_project_manager",
+    "is_active_user",
+    "supervised_pm_ids",
+]
+
+#: The project-manager role name (the Cognito group, 1:1 with the TMF672
+#: ``identity_role`` row — infra/lib/identity-stack.ts ``PmGroup``). The
+#: directory helper checks this name when validating a project-manager target.
+PROGRAM_MANAGER_ROLE = "customerProjectManager"
+
+_SELECT_USER_STATUS = "SELECT status FROM identity_user WHERE user_id = %s"
+_SELECT_ROLE_ID_BY_NAME = "SELECT id FROM identity_role WHERE name = %s"
+_SELECT_USER_ROLE = (
+    "SELECT role_id FROM identity_user_role WHERE user_id = %s AND role_id = %s"
+)
+_SELECT_CUSTOMER_COVERAGE = (
+    "SELECT customer_key FROM identity_customer_assignment "
+    "WHERE user_id = %s AND customer_key = %s"
+)
+_SELECT_CUSTOMERS_FOR_USERS = (
+    "SELECT customer_key FROM identity_customer_assignment WHERE user_id = ANY(%s)"
+)
+_SELECT_SUPERVISED_PMS = (
+    "SELECT project_manager_user_id FROM identity_program_assignment "
+    "WHERE program_manager_user_id = %s"
+)
+
+
+def is_active_user(user_id: str, provider: ConnectionProvider | None = None) -> bool:
+    """True when ``identity_user`` carries the user with ``status='active'``.
+
+    A missing row or any non-active status is False (fail closed — the target
+    cannot be validated as active)."""
+
+    def work(conn: Executor) -> bool:
+        rows = _rows_of(conn.execute(_SELECT_USER_STATUS, (user_id,)))
+        return bool(rows) and str(rows[0][0]) == "active"
+
+    return transaction(work, provider=provider)
+
+
+def is_active_project_manager(
+    user_id: str, provider: ConnectionProvider | None = None
+) -> bool:
+    """True when the user is an **active** holder of the project-manager role.
+
+    Two directory reads in one small transaction: the user's active status and
+    the role hold (``identity_user_role`` → ``identity_role`` by the
+    :data:`PROGRAM_MANAGER_ROLE` name). A deactivated user or a user without
+    the role is False (the assignment target validation rejects with 400
+    ``InvalidTarget``)."""
+
+    def work(conn: Executor) -> bool:
+        status_rows = _rows_of(conn.execute(_SELECT_USER_STATUS, (user_id,)))
+        if not status_rows or str(status_rows[0][0]) != "active":
+            return False
+        role_rows = _rows_of(
+            conn.execute(_SELECT_ROLE_ID_BY_NAME, (PROGRAM_MANAGER_ROLE,))
+        )
+        if not role_rows:
+            return False
+        role_id = role_rows[0][0]
+        hold_rows = _rows_of(conn.execute(_SELECT_USER_ROLE, (user_id, role_id)))
+        return bool(hold_rows)
+
+    return transaction(work, provider=provider)
+
+
+def covers_customer(
+    user_id: str, customer_external_id: str, provider: ConnectionProvider | None = None
+) -> bool:
+    """True when the user holds a customer assignment covering
+    ``customer_external_id`` (TM-2 — ownership must never outrun the customer
+    scope). A missing assignment is False (the target is rejected with 400
+    ``InvalidTarget``; the rule path fails safe to unassigned)."""
+
+    def work(conn: Executor) -> bool:
+        rows = _rows_of(
+            conn.execute(_SELECT_CUSTOMER_COVERAGE, (user_id, customer_external_id))
+        )
+        return bool(rows)
+
+    return transaction(work, provider=provider)
+
+
+def customers_for_users(
+    user_ids: list[str], provider: ConnectionProvider | None = None
+) -> list[str]:
+    """The union of the ``identity_customer_assignment`` customer keys of a set
+    of users (the PGM ``assignedCustomers`` union — ADR-0024 decision 3). One
+    parameterized read (``user_id = ANY(%s)``); an empty input is an empty
+    result with **no query** (the backward-compat guard's zero-extra-query
+    property for the no-supervision case)."""
+    if not user_ids:
+        return []
+
+    def work(conn: Executor) -> list[str]:
+        rows = _rows_of(conn.execute(_SELECT_CUSTOMERS_FOR_USERS, (list(user_ids),)))
+        return [str(row[0]) for row in rows]
+
+    return transaction(work, provider=provider)
+
+
+def supervised_pm_ids(
+    user_id: str, provider: ConnectionProvider | None = None
+) -> list[str]:
+    """The project managers a program manager oversees (the
+    ``identity_program_assignment`` rows where the caller is the program
+    manager). The shared decision-time resolution: the policy helper builds the
+    ``supervisedPMs`` context key and the ``assignedCustomers`` union from it,
+    and the project-management scoping queries (overdue / oversight / queue)
+    reuse the same read — one resolution, no second implementation (design ›
+    Handlers › Py-common). An empty list means no supervision (the PGM has no
+    oversight scope)."""
+
+    def work(conn: Executor) -> list[str]:
+        rows = _rows_of(conn.execute(_SELECT_SUPERVISED_PMS, (user_id,)))
+        return [str(row[0]) for row in rows]
+
+    return transaction(work, provider=provider)

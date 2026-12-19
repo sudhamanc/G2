@@ -395,3 +395,159 @@ def test_policy_store_id_argument_wins(monkeypatch: pytest.MonkeyPatch) -> None:
             provider=FakeProvider(AssignmentsExecutor()),
         )
     assert vp.calls[0]["policy_store_id"] == "arg-store"
+
+
+# --------------------------------------------------------------------------
+# ADR-0024 decision 3 (add-pm-assignment-and-checklists, task 3.1):
+# decision-time supervision resolution for programManager callers.
+# --------------------------------------------------------------------------
+
+
+class SupervisionExecutor(FakeExecutor):
+    """FakeExecutor answering the caller's own assignments, the supervision
+    read and the supervised-PM customer union."""
+
+    def __init__(
+        self,
+        *,
+        own_assignments: list[str],
+        supervised: list[str],
+        pm_customers: dict[str, list[str]],
+    ) -> None:
+        super().__init__()
+        self._own = own_assignments
+        self._supervised = supervised
+        self._pm_customers = pm_customers
+
+    def execute(self, sql: str, params: Any = None) -> FakeResult:
+        params = tuple(params) if params is not None else ()
+        flat = " ".join(sql.split())
+        self.executed.append((sql, params))
+        if flat.startswith(
+            "SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s"
+        ):
+            return FakeResult([(row,) for row in self._own])
+        if flat.startswith(
+            "SELECT customer_key FROM identity_customer_assignment "
+            "WHERE user_id = ANY(%s)"
+        ):
+            out: list[str] = []
+            for user_id in params[0]:
+                out.extend(self._pm_customers.get(str(user_id), []))
+            return FakeResult([(key,) for key in out])
+        if flat.startswith(
+            "SELECT project_manager_user_id FROM identity_program_assignment "
+            "WHERE program_manager_user_id = %s"
+        ):
+            return FakeResult([(pm,) for pm in self._supervised])
+        return FakeResult([])
+
+
+def _pgm(subject: str = "pgm-1") -> Caller:
+    return Caller(kind="user", subject=subject, roles=("programManager",))
+
+
+def test_pgm_caller_gets_union_and_both_keys() -> None:
+    """A programManager caller gets the supervisedPMs key and the assignedCustomers
+    union (its own + its supervised PMs' customers)."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = SupervisionExecutor(
+        own_assignments=["c-own"],
+        supervised=["pm-1", "pm-2"],
+        pm_customers={"pm-1": ["c-1", "c-2"], "pm-2": ["c-3"]},
+    )
+    with use_caller(_pgm()):
+        authorize(
+            action="manageProjectAssignment",
+            resource="ProjectRecord",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    # Both keys present.
+    assert context["supervisedPMs"] == {"set": [{"string": "pm-1"}, {"string": "pm-2"}]}
+    # The union: own + supervised PMs' customers (deduplicated).
+    assert context["assignedCustomers"] == {
+        "set": [
+            {"string": "c-own"},
+            {"string": "c-1"},
+            {"string": "c-2"},
+            {"string": "c-3"},
+        ]
+    }
+
+
+def test_pgm_caller_with_no_supervision_gets_empty_key_and_own_only() -> None:
+    """A PGM supervising no one still gets the supervisedPMs key (empty set) and
+    its own assignments only."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = SupervisionExecutor(
+        own_assignments=["c-own"], supervised=[], pm_customers={}
+    )
+    with use_caller(_pgm()):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert context["supervisedPMs"] == {"set": []}
+    assert context["assignedCustomers"] == {"set": [{"string": "c-own"}]}
+
+
+def test_non_pgm_caller_gets_byte_identical_context_and_zero_extra_queries() -> None:
+    """The backward-compatibility guard: a caller WITHOUT the programManager role
+    gets a byte-identical context (no supervisedPMs key) and ZERO extra queries
+    (no supervision read, no customer-union read) — every delivered component is
+    unaffected."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = SupervisionExecutor(
+        own_assignments=["c-1", "c-2"],
+        supervised=["should-not-be-read"],
+        pm_customers={"should-not-be-read": ["should-not-appear"]},
+    )
+    with use_caller(_user(roles=("customerProjectManager",))):
+        authorize(
+            action="readDemoRecord",
+            resource="DemoRecord",
+            resource_id="record-1",
+            target_customer="c-1",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    # No supervisedPMs key (byte-identical to the pre-change context).
+    assert "supervisedPMs" not in context
+    assert context["assignedCustomers"] == {
+        "set": [{"string": "c-1"}, {"string": "c-2"}]
+    }
+    # ZERO extra queries: only the caller's own assignments SELECT ran — no
+    # identity_program_assignment read, no ANY(%s) union read.
+    assert not any("identity_program_assignment" in sql for sql, _ in conn.executed)
+    assert not any("ANY" in sql.upper() for sql, _ in conn.executed)
+    assignment_reads = [
+        sql
+        for sql, _ in conn.executed
+        if sql.startswith("SELECT customer_key FROM identity_customer_assignment")
+    ]
+    assert len(assignment_reads) == 1
+
+
+def test_m2m_client_gets_no_supervision_even_if_role_listed() -> None:
+    """M2M clients skip the assignment fetch entirely (delivered behavior) — the
+    supervision resolution never runs for them."""
+    vp = FakePolicyClient(decision="ALLOW")
+    conn = SupervisionExecutor(
+        own_assignments=[], supervised=["should-not-be-read"], pm_customers={}
+    )
+    with use_caller(_client()):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    context = vp.calls[0]["context"]
+    assert "supervisedPMs" not in context
+    assert not any("identity_program_assignment" in sql for sql, _ in conn.executed)

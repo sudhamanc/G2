@@ -41,6 +41,7 @@ _REQUIRED_BY_TYPE: dict[str, tuple[str, ...]] = {
     "UserRole": ("user", "role"),
     "User": ("status",),
     "CustomerAssignment": ("user", "customer"),
+    "ProgramAssignment": ("programManager", "projectManager"),
     "AuditEntry": (
         "actor",
         "actorKind",
@@ -74,6 +75,7 @@ _ROUTE_SEGMENT_BY_TYPE: dict[str, str] = {
     "UserRole": "userRole",
     "User": "user",
     "CustomerAssignment": "customerAssignment",
+    "ProgramAssignment": "programAssignment",
     "AuditEntry": "auditEntry",
     "DemoCustomer": "demoCustomer",
     "DemoCustomerRecord": "demoCustomerRecord",

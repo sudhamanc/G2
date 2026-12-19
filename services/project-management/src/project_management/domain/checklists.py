@@ -1,0 +1,861 @@
+"""``domain.checklists`` — templates, instantiation, gates, completion and the
+immutable acceptance archive (add-pm-assignment-and-checklists, task 4.4;
+design D5/D6/D7).
+
+- **Templates** are DSQL configuration (``project_checklist_template`` +
+  ``project_checklist_template_item``). Items are **immutable after create**
+  (recreate to change); a template with project instances is refused deletion
+  with 409 ``TemplateInUse``.
+- **Instantiation** runs in the **creation transaction**: for each kind the
+  selected template (explicit ``handoffTemplateId``/``closureTemplateId`` on
+  the manual path, else the default — the single active template of the kind,
+  lowest ``priority`` tie-break; none → no instance). Items are **copied**
+  (label, mandatory, item_key, default owner) so template edits never touch
+  instances. The unique index (M17) makes a redelivered creation event a no-op
+  (23505 → re-read the committed instance).
+- **Gates** count open mandatory items **inside the gate transaction** (D6 —
+  no check-then-act window).
+- **Completion** is a conditional ``open → complete`` (0 rows → idempotent 200
+  no-op, no second event). The reserved ``customerAcceptance`` item captures
+  one immutable ``project_customer_acceptance`` row **in the same transaction**
+  (D7); the table has **no UPDATE/DELETE statement anywhere** and no mutation
+  route — alter/delete attempts answer 409 ``ImmutableRecord``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+import psycopg.errors
+from galaxy_common import db
+from galaxy_common.db import ConnectionProvider, Executor, _rows_of
+from galaxy_common.events import OutboxRow
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+
+from project_management import domain, events, repository
+from project_management.domain import assignment as assignment_domain
+
+__all__ = [
+    "GATE_OPEN_MANDATORY_CHECKLIST_ITEMS",
+    "GATE_OPEN_MANDATORY_CLOSURE_ITEMS",
+    "complete_checklist_item",
+    "count_open_mandatory_items",
+    "create_template",
+    "delete_template",
+    "gate_closure_open_items",
+    "get_acceptance",
+    "get_checklist",
+    "get_checklist_item",
+    "get_template",
+    "instantiate_checklists",
+    "list_acceptances",
+    "list_checklist_items",
+    "list_checklists",
+    "list_open_mandatory_items",
+    "list_templates",
+    "mark_ready_for_execution",
+    "update_template",
+]
+
+KIND_HANDOFF = "handoff"
+KIND_CLOSURE = "closure"
+KINDS = (KIND_HANDOFF, KIND_CLOSURE)
+
+#: The reserved closure item key that captures the customer acceptance (D7).
+CUSTOMER_ACCEPTANCE_ITEM_KEY = "customerAcceptance"
+
+_TEMPLATE_COLUMNS = (
+    "id",
+    "kind",
+    "name",
+    "priority",
+    "active",
+    "created_at",
+    "updated_at",
+)
+_SELECT_TEMPLATE = (
+    "SELECT id, kind, name, priority, active, created_at, updated_at "
+    "FROM project_checklist_template"
+)
+_SELECT_TEMPLATE_BY_ID = _SELECT_TEMPLATE + " WHERE id = %s"
+_SELECT_TEMPLATES_BY_KIND = (
+    _SELECT_TEMPLATE + " WHERE kind = %s AND active = %s ORDER BY priority ASC"
+)
+_INSERT_TEMPLATE = (
+    "INSERT INTO project_checklist_template (id, kind, name, priority, active) "
+    "VALUES (%s, %s, %s, %s, %s)"
+)
+_UPDATE_TEMPLATE = (
+    "UPDATE project_checklist_template SET name = %s, active = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_DELETE_TEMPLATE = "DELETE FROM project_checklist_template WHERE id = %s"
+
+_TEMPLATE_ITEM_COLUMNS = (
+    "id",
+    "template_id",
+    "label",
+    "mandatory",
+    "item_key",
+    "default_owner_user_id",
+    "document_type_binding",
+    "position",
+)
+_SELECT_TEMPLATE_ITEMS = (
+    "SELECT id, template_id, label, mandatory, item_key, default_owner_user_id, "
+    "document_type_binding, position FROM project_checklist_template_item "
+    "WHERE template_id = %s ORDER BY position ASC"
+)
+_DELETE_TEMPLATE_ITEMS = (
+    "DELETE FROM project_checklist_template_item WHERE template_id = %s"
+)
+_INSERT_TEMPLATE_ITEM = (
+    "INSERT INTO project_checklist_template_item "
+    "(id, template_id, label, mandatory, item_key, default_owner_user_id, position) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+
+_CHECKLIST_COLUMNS = ("id", "customer_project_id", "kind", "template_id", "created_at")
+_SELECT_CHECKLIST = "SELECT id, customer_project_id, kind, template_id, created_at FROM project_checklist"
+_SELECT_CHECKLIST_BY_ID = _SELECT_CHECKLIST + " WHERE id = %s"
+_SELECT_CHECKLIST_BY_PROJECT_KIND = (
+    _SELECT_CHECKLIST + " WHERE customer_project_id = %s AND kind = %s"
+)
+_INSERT_CHECKLIST = (
+    "INSERT INTO project_checklist (id, customer_project_id, kind, template_id) "
+    "VALUES (%s, %s, %s, %s)"
+)
+_COUNT_CHECKLISTS_BY_TEMPLATE = (
+    "SELECT COUNT(*) FROM project_checklist WHERE template_id = %s"
+)
+
+_ITEM_COLUMNS = (
+    "id",
+    "project_checklist_id",
+    "template_item_id",
+    "item_key",
+    "label",
+    "mandatory",
+    "state",
+    "assigned_to_user_id",
+    "completed_by_user_id",
+    "completed_at",
+    "created_at",
+)
+_SELECT_ITEM = (
+    "SELECT id, project_checklist_id, template_item_id, item_key, label, mandatory, "
+    "state, assigned_to_user_id, completed_by_user_id, completed_at, created_at "
+    "FROM project_checklist_item"
+)
+_SELECT_ITEM_BY_ID = _SELECT_ITEM + " WHERE id = %s"
+_SELECT_ITEMS_BY_CHECKLIST = _SELECT_ITEM + " WHERE project_checklist_id = %s"
+_INSERT_ITEM = (
+    "INSERT INTO project_checklist_item "
+    "(id, project_checklist_id, template_item_id, item_key, label, mandatory, "
+    "state, assigned_to_user_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+_COMPLETE_ITEM = (
+    "UPDATE project_checklist_item SET state = 'complete', completed_by_user_id = %s, "
+    "completed_at = %s WHERE id = %s AND state = 'open'"
+)
+_COUNT_OPEN_MANDATORY = (
+    "SELECT COUNT(*) FROM project_checklist_item "
+    "WHERE project_checklist_id = %s AND mandatory = %s AND state = %s"
+)
+_LIST_OPEN_MANDATORY = (
+    "SELECT id, project_checklist_id, template_item_id, item_key, label, mandatory, "
+    "state, assigned_to_user_id, completed_by_user_id, completed_at, created_at "
+    "FROM project_checklist_item "
+    "WHERE project_checklist_id = %s AND mandatory = %s AND state = %s ORDER BY created_at ASC"
+)
+_SET_READY = (
+    "UPDATE project_customer_project SET execution_readiness = 'ready', "
+    "updated_at = now() WHERE id = %s"
+)
+
+_ACCEPTANCE_COLUMNS = (
+    "id",
+    "customer_project_id",
+    "accepted_by_user_id",
+    "accepted_at",
+    "evidence_reference",
+)
+_SELECT_ACCEPTANCE = (
+    "SELECT id, customer_project_id, accepted_by_user_id, accepted_at, "
+    "evidence_reference FROM project_customer_acceptance"
+)
+_SELECT_ACCEPTANCE_BY_ID = _SELECT_ACCEPTANCE + " WHERE id = %s"
+_SELECT_ACCEPTANCE_BY_PROJECT = _SELECT_ACCEPTANCE + " WHERE customer_project_id = %s"
+_INSERT_ACCEPTANCE = (
+    "INSERT INTO project_customer_acceptance "
+    "(id, customer_project_id, accepted_by_user_id, accepted_at, evidence_reference) "
+    "VALUES (%s, %s, %s, %s, %s)"
+)
+
+
+# --------------------------------------------------------------------------
+# Error helpers
+# --------------------------------------------------------------------------
+
+
+def _template_in_use(template_id: str) -> TmfApiError:
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason="TemplateInUse",
+        message=f"Checklist template {template_id} has project instances and cannot be deleted",
+    )
+
+
+def _immutable_record() -> TmfApiError:
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason="ImmutableRecord",
+        message="The customer-acceptance record is immutable",
+    )
+
+
+def _gate_conflict(reason: str, open_items: list[dict[str, Any]]) -> TmfApiError:
+    """The 409 gate refusal (``GateConflictError``): the TMF ``Error`` body
+    extended with ``openItems[]`` (id + label + mandatory) naming each open
+    mandatory item (the spec's "refused with 409 naming the open items"). The
+    ``message`` names them too. No event is published for a rejected command."""
+    names = ", ".join(
+        f"{item['id']} ({item['label']})" for item in open_items
+    )
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason=reason,
+        message=f"{reason}: open mandatory items: {names}",
+        extra={
+            "openItems": [
+                {"id": str(item["id"]), "label": item["label"], "mandatory": True}
+                for item in open_items
+            ]
+        },
+    )
+
+
+def _rowcount_of(result: Any) -> int:
+    rowcount = getattr(result, "rowcount", None)
+    return rowcount if isinstance(rowcount, int) else 0
+
+
+def _row_to_dict(columns: Sequence[str], row: Sequence[Any]) -> dict[str, Any]:
+    return dict(zip(columns, row, strict=True))
+
+
+# --------------------------------------------------------------------------
+# Template reads
+# --------------------------------------------------------------------------
+
+
+def _template_items(conn: Executor, template_id: str) -> list[dict[str, Any]]:
+    rows = _rows_of(conn.execute(_SELECT_TEMPLATE_ITEMS, (template_id,)))
+    return [_row_to_dict(_TEMPLATE_ITEM_COLUMNS, row) for row in rows]
+
+
+def get_template(
+    provider: ConnectionProvider | None, template_id: str
+) -> dict[str, Any] | None:
+    """The template with its items (``items`` key)."""
+
+    def work(conn: Executor) -> dict[str, Any] | None:
+        rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (template_id,)))
+        if not rows:
+            return None
+        template = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+        template["items"] = _template_items(conn, template_id)
+        return template
+
+    return db.transaction(work, provider=provider)
+
+
+def list_templates(
+    provider: ConnectionProvider | None,
+    *,
+    offset: int,
+    limit: int,
+    kind: str | None = None,
+    active: bool | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if kind is not None:
+        where.append("kind = %s")
+        params.append(kind)
+    if active is not None:
+        where.append("active = %s")
+        params.append(active)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+
+    def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
+        count_rows = _rows_of(
+            conn.execute(
+                "SELECT COUNT(*) FROM project_checklist_template" + where_sql,
+                tuple(params),
+            )
+        )
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(
+            conn.execute(
+                _SELECT_TEMPLATE
+                + where_sql
+                + " ORDER BY priority ASC LIMIT %s OFFSET %s",
+                (*params, limit, offset),
+            )
+        )
+        templates = [_row_to_dict(_TEMPLATE_COLUMNS, row) for row in rows]
+        for template in templates:
+            template["items"] = _template_items(conn, str(template["id"]))
+        return total, templates
+
+    return db.transaction(work, provider=provider)
+
+
+# --------------------------------------------------------------------------
+# Template CRUD (items immutable after create; TM-5 audit same-txn)
+# --------------------------------------------------------------------------
+
+
+def create_template(
+    provider: ConnectionProvider | None,
+    *,
+    kind: str,
+    name: str,
+    priority: int,
+    active: bool,
+    items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Create a template with its items **in one transaction** + the
+    ``template.create`` audit entry (TM-5). The items are immutable after
+    create (recreate to change)."""
+    template_id = str(uuid.uuid4())
+
+    def work(conn: Executor) -> dict[str, Any]:
+        conn.execute(_INSERT_TEMPLATE, (template_id, kind, name, priority, active))
+        for position, item in enumerate(items):
+            item_id = str(uuid.uuid4())
+            conn.execute(
+                _INSERT_TEMPLATE_ITEM,
+                (
+                    item_id,
+                    template_id,
+                    str(item["label"]),
+                    bool(item.get("mandatory", False)),
+                    item.get("item_key"),
+                    item.get("default_owner_user_id"),
+                    position,
+                ),
+            )
+        from galaxy_common.audit import write_audit_entry
+
+        write_audit_entry(conn, action="template.create", target=template_id)
+        rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (template_id,)))
+        template = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+        template["items"] = _template_items(conn, template_id)
+        return template
+
+    return db.transaction(work, provider=provider)
+
+
+def update_template(
+    provider: ConnectionProvider | None,
+    *,
+    template_id: str,
+    name: str,
+    active: bool,
+) -> dict[str, Any]:
+    """Patch the template's ``name``/``active`` (the items are immutable) +
+    the ``template.update`` audit entry (TM-5)."""
+
+    def work(conn: Executor) -> dict[str, Any]:
+        conn.execute(_UPDATE_TEMPLATE, (name, active, template_id))
+        from galaxy_common.audit import write_audit_entry
+
+        write_audit_entry(conn, action="template.update", target=template_id)
+        rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (template_id,)))
+        template = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+        template["items"] = _template_items(conn, template_id)
+        return template
+
+    return db.transaction(work, provider=provider)
+
+
+def delete_template(provider: ConnectionProvider | None, *, template_id: str) -> None:
+    """Delete a template that has **never been instantiated**; a template with
+    project checklists is refused 409 ``TemplateInUse`` (existing instances keep
+    their copied items). The ``template.delete`` audit entry is written in the
+    same transaction (TM-5)."""
+
+    def work(conn: Executor) -> None:
+        count_rows = _rows_of(
+            conn.execute(_COUNT_CHECKLISTS_BY_TEMPLATE, (template_id,))
+        )
+        if count_rows and int(count_rows[0][0]) > 0:
+            raise _template_in_use(template_id)
+        conn.execute(_DELETE_TEMPLATE_ITEMS, (template_id,))
+        conn.execute(_DELETE_TEMPLATE, (template_id,))
+        from galaxy_common.audit import write_audit_entry
+
+        write_audit_entry(conn, action="template.delete", target=template_id)
+
+    db.transaction(work, provider=provider)
+
+
+# --------------------------------------------------------------------------
+# Instantiation (the creation transaction; D5)
+# --------------------------------------------------------------------------
+
+
+def _select_default_template(conn: Executor, kind: str) -> dict[str, Any] | None:
+    """The default template of a kind: the single active template, or the
+    lowest ``priority`` when several are active (``ORDER BY priority ASC`` take
+    the first). None when no active template exists."""
+    rows = _rows_of(conn.execute(_SELECT_TEMPLATES_BY_KIND, (kind, True)))
+    if not rows:
+        return None
+    return _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+
+
+def _instantiate_kind(
+    conn: Executor,
+    *,
+    project_id: str,
+    kind: str,
+    explicit_template_id: str | None,
+) -> None:
+    """Find-or-create the project's checklist of one kind + copy the template
+    items. A redelivered creation event observes the committed instance (the
+    unique index M17 makes a concurrent duplicate a 23505 → the transaction
+    boundary retries and the SELECT-first finds the winner)."""
+    existing = _rows_of(
+        conn.execute(_SELECT_CHECKLIST_BY_PROJECT_KIND, (project_id, kind))
+    )
+    if existing:
+        return  # already instantiated — a no-op (idempotent)
+
+    template: dict[str, Any] | None
+    if explicit_template_id is not None:
+        rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (explicit_template_id,)))
+        if not rows:
+            raise domain.not_found("checklist template", explicit_template_id)
+        template = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+    else:
+        template = _select_default_template(conn, kind)
+    if template is None:
+        return  # no active template of the kind → no instance (the gate passes trivially)
+
+    template_id = str(template["id"])
+    checklist_id = str(uuid.uuid4())
+    conn.execute(_INSERT_CHECKLIST, (checklist_id, project_id, kind, template_id))
+    # Copy the items (label, mandatory, item_key, default owner) so template
+    # edits never touch instances (D5). Items start ``open`` (the M10 default,
+    # set explicitly so the row is faithful without relying on the DDL default).
+    for template_item in _template_items(conn, template_id):
+        conn.execute(
+            _INSERT_ITEM,
+            (
+                str(uuid.uuid4()),
+                checklist_id,
+                str(template_item["id"]),
+                template_item.get("item_key"),
+                str(template_item["label"]),
+                bool(template_item.get("mandatory", False)),
+                "open",
+                template_item.get("default_owner_user_id"),
+            ),
+        )
+
+
+def instantiate_checklists(
+    conn: Executor,
+    *,
+    project_id: str,
+    handoff_template_id: str | None = None,
+    closure_template_id: str | None = None,
+) -> None:
+    """Instantiate the project's handoff + closure checklists **inside the
+    creation transaction** (called by the shared creation service, task 8.1).
+    ``conn`` is the caller's open transaction connection."""
+    _instantiate_kind(
+        conn,
+        project_id=project_id,
+        kind=KIND_HANDOFF,
+        explicit_template_id=handoff_template_id,
+    )
+    _instantiate_kind(
+        conn,
+        project_id=project_id,
+        kind=KIND_CLOSURE,
+        explicit_template_id=closure_template_id,
+    )
+
+
+# --------------------------------------------------------------------------
+# Checklist / item reads
+# --------------------------------------------------------------------------
+
+
+def get_checklist(
+    provider: ConnectionProvider | None, checklist_id: str
+) -> dict[str, Any] | None:
+    def work(conn: Executor) -> dict[str, Any] | None:
+        rows = _rows_of(conn.execute(_SELECT_CHECKLIST_BY_ID, (checklist_id,)))
+        if not rows:
+            return None
+        return _row_to_dict(_CHECKLIST_COLUMNS, rows[0])
+
+    return db.transaction(work, provider=provider)
+
+
+def list_checklists(
+    provider: ConnectionProvider | None,
+    *,
+    offset: int,
+    limit: int,
+    customer_project_id: str | None = None,
+    kind: str | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if kind is not None:
+        where.append("kind = %s")
+        params.append(kind)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+
+    def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
+        count_rows = _rows_of(
+            conn.execute(
+                "SELECT COUNT(*) FROM project_checklist" + where_sql, tuple(params)
+            )
+        )
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(
+            conn.execute(
+                _SELECT_CHECKLIST
+                + where_sql
+                + " ORDER BY created_at ASC LIMIT %s OFFSET %s",
+                (*params, limit, offset),
+            )
+        )
+        return total, [_row_to_dict(_CHECKLIST_COLUMNS, row) for row in rows]
+
+    return db.transaction(work, provider=provider)
+
+
+def get_checklist_item(
+    provider: ConnectionProvider | None, item_id: str
+) -> dict[str, Any] | None:
+    def work(conn: Executor) -> dict[str, Any] | None:
+        rows = _rows_of(conn.execute(_SELECT_ITEM_BY_ID, (item_id,)))
+        if not rows:
+            return None
+        return _row_to_dict(_ITEM_COLUMNS, rows[0])
+
+    return db.transaction(work, provider=provider)
+
+
+def list_checklist_items(
+    provider: ConnectionProvider | None,
+    *,
+    offset: int,
+    limit: int,
+    project_checklist_id: str | None = None,
+    state: str | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if project_checklist_id is not None:
+        where.append("project_checklist_id = %s")
+        params.append(project_checklist_id)
+    if state is not None:
+        where.append("state = %s")
+        params.append(state)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+
+    def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
+        count_rows = _rows_of(
+            conn.execute(
+                "SELECT COUNT(*) FROM project_checklist_item" + where_sql, tuple(params)
+            )
+        )
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(
+            conn.execute(
+                _SELECT_ITEM
+                + where_sql
+                + " ORDER BY created_at ASC LIMIT %s OFFSET %s",
+                (*params, limit, offset),
+            )
+        )
+        return total, [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
+
+    return db.transaction(work, provider=provider)
+
+
+# --------------------------------------------------------------------------
+# Gate counts (D6 — counted inside the gate transaction)
+# --------------------------------------------------------------------------
+
+
+def _checklist_id_for_project_kind(
+    conn: Executor, project_id: str, kind: str
+) -> str | None:
+    rows = _rows_of(conn.execute(_SELECT_CHECKLIST_BY_PROJECT_KIND, (project_id, kind)))
+    if not rows:
+        return None
+    return str(_row_to_dict(_CHECKLIST_COLUMNS, rows[0])["id"])
+
+
+def count_open_mandatory_items(
+    provider: ConnectionProvider | None, *, project_id: str, kind: str
+) -> int:
+    """The open **mandatory** item count for a project's checklist of one kind
+    (the gate input). Counted **inside the gate transaction** by the callers
+    (D6) — this helper is the count query."""
+
+    def work(conn: Executor) -> int:
+        checklist_id = _checklist_id_for_project_kind(conn, project_id, kind)
+        if checklist_id is None:
+            return 0  # no checklist of the kind → no open mandatory items
+        rows = _rows_of(
+            conn.execute(_COUNT_OPEN_MANDATORY, (checklist_id, True, "open"))
+        )
+        return int(rows[0][0]) if rows else 0
+
+    return db.transaction(work, provider=provider)
+
+
+def list_open_mandatory_items(
+    provider: ConnectionProvider | None, *, project_id: str, kind: str
+) -> list[dict[str, Any]]:
+    """The open mandatory items (ids + labels) the 409 ``openItems[]`` names."""
+
+    def work(conn: Executor) -> list[dict[str, Any]]:
+        checklist_id = _checklist_id_for_project_kind(conn, project_id, kind)
+        if checklist_id is None:
+            return []
+        rows = _rows_of(
+            conn.execute(_LIST_OPEN_MANDATORY, (checklist_id, True, "open"))
+        )
+        return [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
+
+    return db.transaction(work, provider=provider)
+
+
+#: The readiness-gate refusal reasons (design › Error model).
+GATE_OPEN_MANDATORY_CHECKLIST_ITEMS = "OpenMandatoryChecklistItems"
+GATE_OPEN_MANDATORY_CLOSURE_ITEMS = "OpenMandatoryClosureItems"
+
+
+def mark_ready_for_execution(
+    provider: ConnectionProvider | None, *, project_id: str
+) -> dict[str, Any]:
+    """The **readiness gate** (D6): one transaction — load the project (404),
+    the uniform closed-project guard, then count the open **mandatory handoff**
+    items **inside the gate transaction** (no check-then-act window).
+
+    - Open mandatory items → 409 ``OpenMandatoryChecklistItems`` naming each
+      (``openItems[]``); the readiness state is unchanged and **no event** is
+      published (a rejected command publishes nothing).
+    - None open → ``execution_readiness = 'ready'``, commit. Open **optional**
+      items never block.
+    - Re-running after ready is an **idempotent 200** (the gate only refuses).
+    """
+
+    def work(conn: Executor) -> dict[str, Any]:
+        project = repository.get_project_by_id(conn, project_id)
+        if project is None:
+            raise domain.not_found("customer project", project_id)
+        assignment_domain.ensure_project_open(project)
+        if str(project.get("execution_readiness")) == "ready":
+            return project  # idempotent — the gate only refuses
+        checklist_id = _checklist_id_for_project_kind(
+            conn, project_id, KIND_HANDOFF
+        )
+        open_items: list[dict[str, Any]] = []
+        if checklist_id is not None:
+            rows = _rows_of(
+                conn.execute(_LIST_OPEN_MANDATORY, (checklist_id, True, "open"))
+            )
+            open_items = [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
+        if open_items:
+            raise _gate_conflict(GATE_OPEN_MANDATORY_CHECKLIST_ITEMS, open_items)
+        conn.execute(_SET_READY, (project_id,))
+        updated = repository.get_project_by_id(conn, project_id)
+        assert updated is not None  # pragma: no cover
+        return updated
+
+    return db.transaction(work, provider=provider)
+
+
+def gate_closure_open_items(
+    conn: Executor, *, project_id: str
+) -> list[dict[str, Any]]:
+    """The open mandatory **closure** items the delivered close transition
+    (``PATCH state → closed``) refuses with 409 ``OpenMandatoryClosureItems``.
+    Called **inside the close transaction** (D6 — count inside the gate
+    transaction); the caller raises the 409 when non-empty."""
+    checklist_id = _checklist_id_for_project_kind(conn, project_id, KIND_CLOSURE)
+    if checklist_id is None:
+        return []
+    rows = _rows_of(conn.execute(_LIST_OPEN_MANDATORY, (checklist_id, True, "open")))
+    return [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# Completion + acceptance capture (D7)
+# --------------------------------------------------------------------------
+
+
+def complete_checklist_item(
+    provider: ConnectionProvider | None,
+    *,
+    item_id: str,
+    actor: str,
+    evidence_reference: str | None = None,
+) -> tuple[dict[str, Any], list[OutboxRow]]:
+    """Complete an open checklist item (conditional ``open → complete``).
+
+    - A real completion (1 row) records the actor + timestamp and publishes
+      exactly one ``ProjectChecklistStateChangeEvent`` (subject = the
+      checklist). For the reserved ``customerAcceptance`` item it also INSERTs
+      the immutable acceptance row **in the same transaction** (D7).
+    - An already-complete **non-acceptance** item (0 rows) is an **idempotent
+      200 no-op** (no second event).
+    - The ``customerAcceptance`` item is special: its acceptance is an immutable
+      archive, so completing it again once the record exists (a different
+      ``Idempotency-Key``) is 409 ``ImmutableRecord`` — the pre-check below
+      catches the common case; the transaction-boundary backstop maps the
+      concurrent-race 23505 (the acceptance's unique index M21 is the only
+      unique constraint in this transaction).
+    """
+
+    def work(conn: Executor) -> tuple[dict[str, Any], list[OutboxRow]]:
+        item_rows = _rows_of(conn.execute(_SELECT_ITEM_BY_ID, (item_id,)))
+        if not item_rows:
+            raise domain.not_found("checklist item", item_id)
+        item = _row_to_dict(_ITEM_COLUMNS, item_rows[0])
+        checklist_id = str(item["project_checklist_id"])
+        checklist_rows = _rows_of(
+            conn.execute(_SELECT_CHECKLIST_BY_ID, (checklist_id,))
+        )
+        if not checklist_rows:  # pragma: no cover — the item references it
+            raise domain.not_found("checklist", checklist_id)
+        checklist = _row_to_dict(_CHECKLIST_COLUMNS, checklist_rows[0])
+        project_id = str(checklist["customer_project_id"])
+        kind = str(checklist["kind"])
+        is_acceptance_item = item.get("item_key") == CUSTOMER_ACCEPTANCE_ITEM_KEY
+
+        # The acceptance pre-check (the common "completed twice with a different
+        # key" case): the immutable record already exists → 409, before any
+        # write. (D7 — the acceptance is captured once and never overwritten.)
+        if is_acceptance_item:
+            existing = _rows_of(
+                conn.execute(_SELECT_ACCEPTANCE_BY_PROJECT, (project_id,))
+            )
+            if existing:
+                raise _immutable_record()
+
+        now = datetime.now(UTC)
+        rowcount = _rowcount_of(conn.execute(_COMPLETE_ITEM, (actor, now, item_id)))
+
+        if rowcount == 0:
+            # Already complete. A non-acceptance item is the idempotent 200
+            # no-op (no second event); an acceptance item reaches here only in
+            # the impossible "complete but never captured" state — also a no-op.
+            updated = _row_to_dict(
+                _ITEM_COLUMNS,
+                _rows_of(conn.execute(_SELECT_ITEM_BY_ID, (item_id,)))[0],
+            )
+            return updated, []
+
+        outbox: list[OutboxRow] = []
+        if is_acceptance_item:
+            # The acceptance capture — same transaction as the completion (D7).
+            # The pre-check passed, so this INSERT succeeds barring a concurrent
+            # completion; the race's 23505 is mapped at the transaction boundary.
+            conn.execute(
+                _INSERT_ACCEPTANCE,
+                (str(uuid.uuid4()), project_id, actor, now, evidence_reference),
+            )
+        outbox.append(
+            events.write_checklist_state_change_event(
+                conn,
+                checklist_id=checklist_id,
+                project_id=project_id,
+                kind=kind,
+                item_id=item_id,
+                completed_by_user_id=actor,
+                completed_at=now,
+            )
+        )
+        updated = _row_to_dict(
+            _ITEM_COLUMNS, _rows_of(conn.execute(_SELECT_ITEM_BY_ID, (item_id,)))[0]
+        )
+        return updated, outbox
+
+    try:
+        return db.transaction(work, provider=provider)
+    except psycopg.errors.UniqueViolation as exc:
+        # The only unique constraint in this transaction is the acceptance's
+        # (M21) — a concurrent completion captured the immutable record first.
+        raise _immutable_record() from exc
+
+
+# --------------------------------------------------------------------------
+# Acceptance reads (immutable; retrievable after closure)
+# --------------------------------------------------------------------------
+
+
+def get_acceptance(
+    provider: ConnectionProvider | None, acceptance_id: str
+) -> dict[str, Any] | None:
+    def work(conn: Executor) -> dict[str, Any] | None:
+        rows = _rows_of(conn.execute(_SELECT_ACCEPTANCE_BY_ID, (acceptance_id,)))
+        if not rows:
+            return None
+        return _row_to_dict(_ACCEPTANCE_COLUMNS, rows[0])
+
+    return db.transaction(work, provider=provider)
+
+
+def list_acceptances(
+    provider: ConnectionProvider | None,
+    *,
+    offset: int,
+    limit: int,
+    customer_project_id: str | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+
+    def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
+        count_rows = _rows_of(
+            conn.execute(
+                "SELECT COUNT(*) FROM project_customer_acceptance" + where_sql,
+                tuple(params),
+            )
+        )
+        total = int(count_rows[0][0]) if count_rows else 0
+        rows = _rows_of(
+            conn.execute(
+                _SELECT_ACCEPTANCE
+                + where_sql
+                + " ORDER BY accepted_at ASC LIMIT %s OFFSET %s",
+                (*params, limit, offset),
+            )
+        )
+        return total, [_row_to_dict(_ACCEPTANCE_COLUMNS, row) for row in rows]
+
+    return db.transaction(work, provider=provider)

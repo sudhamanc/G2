@@ -69,7 +69,15 @@ from typing import Any
 from galaxy_common.observability import new_correlation_id, resolve_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind, tmf_error_response
 
-from project_management import appointments, reads, reports, writes
+from project_management import (
+    appointments,
+    assignment,
+    checklists,
+    reads,
+    reports,
+    workspace,
+    writes,
+)
 
 __all__ = ["handler"]
 
@@ -135,6 +143,36 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return writes.patch_customer_project_handler
         if len(tail) == 2 and tail[1] == "jeopardySummary" and method == "GET":
             return reads.get_jeopardy_summary_handler
+        # add-pm-assignment-and-checklists (task 6.2): the ownership commands.
+        if len(tail) == 2 and tail[1] == "claim" and method == "POST":
+            return assignment.claim_customer_project_handler
+        if len(tail) == 2 and tail[1] == "assign" and method == "POST":
+            return assignment.assign_customer_project_handler
+        if len(tail) == 2 and tail[1] == "transfer" and method == "POST":
+            return assignment.transfer_customer_project_handler
+        if len(tail) == 2 and tail[1] == "readyForExecution" and method == "POST":
+            return assignment.mark_project_ready_for_execution_handler
+        return None
+    if resource == "unassignedQueue":
+        # add-pm-assignment-and-checklists (task 6.2): the shared claim pool.
+        if not tail and method == "GET":
+            return assignment.list_unassigned_queue_handler
+        return None
+    if resource == "projectAssignmentRule":
+        # add-pm-assignment-and-checklists (task 6.3): the rule CRUD.
+        if not tail:
+            if method == "GET":
+                return assignment.list_project_assignment_rule_handler
+            if method == "POST":
+                return assignment.create_project_assignment_rule_handler
+            return None
+        if len(tail) == 1:
+            if method == "GET":
+                return assignment.get_project_assignment_rule_handler
+            if method == "PATCH":
+                return assignment.patch_project_assignment_rule_handler
+            if method == "DELETE":
+                return assignment.delete_project_assignment_rule_handler
         return None
     if resource == "projectSite":
         if not tail and method == "GET":
@@ -167,6 +205,64 @@ def _match_handler(path: str, method: str) -> _Handler | None:
             return reads.get_project_task_handler
         if len(tail) == 1 and method == "PATCH":
             return writes.patch_project_task_handler
+        # add-pm-assignment-and-checklists (task 6.5): the task actions.
+        if len(tail) == 2 and tail[1] == "recall" and method == "POST":
+            return workspace.recall_project_task_handler
+        if len(tail) == 2 and tail[1] == "bypass" and method == "POST":
+            return workspace.bypass_project_task_handler
+        if len(tail) == 2 and tail[1] == "transfer" and method == "POST":
+            return workspace.transfer_project_task_handler
+        return None
+    if resource == "projectChecklistTemplate":
+        # add-pm-assignment-and-checklists (task 6.4): the template CRUD.
+        if not tail:
+            if method == "GET":
+                return checklists.list_project_checklist_template_handler
+            if method == "POST":
+                return checklists.create_project_checklist_template_handler
+            return None
+        if len(tail) == 1:
+            if method == "GET":
+                return checklists.get_project_checklist_template_handler
+            if method == "PATCH":
+                return checklists.patch_project_checklist_template_handler
+            if method == "DELETE":
+                return checklists.delete_project_checklist_template_handler
+        return None
+    if resource == "projectChecklist":
+        if not tail and method == "GET":
+            return checklists.list_project_checklist_handler
+        if len(tail) == 1 and method == "GET":
+            return checklists.get_project_checklist_handler
+        return None
+    if resource == "projectChecklistItem":
+        if not tail and method == "GET":
+            return checklists.list_project_checklist_item_handler
+        if len(tail) == 1 and method == "GET":
+            return checklists.get_project_checklist_item_handler
+        if len(tail) == 2 and tail[1] == "complete" and method == "POST":
+            return checklists.complete_project_checklist_item_handler
+        return None
+    if resource == "projectAcceptance":
+        # add-pm-assignment-and-checklists (task 6.4): the immutable acceptance
+        # archive — reads + the always-409 patch/delete.
+        if not tail and method == "GET":
+            return checklists.list_project_acceptance_handler
+        if len(tail) == 1:
+            if method == "GET":
+                return checklists.get_project_acceptance_handler
+            if method == "PATCH":
+                return checklists.patch_project_acceptance_handler
+            if method == "DELETE":
+                return checklists.delete_project_acceptance_handler
+        return None
+    if resource == "overdueTask":
+        if not tail and method == "GET":
+            return workspace.list_overdue_task_handler
+        return None
+    if resource == "myFollowUps":
+        if not tail and method == "GET":
+            return workspace.list_my_follow_ups_handler
         return None
     if resource == "appointment":
         if not tail and method == "GET":

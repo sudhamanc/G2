@@ -1,0 +1,433 @@
+"""Unit tests for ``project_management.domain.checklists`` (task 4.4).
+
+Selection rule (explicit vs default vs none), gate counts, double completion as
+an idempotent no-op with no event, the immutable + retrievable acceptance and
+the ``TemplateInUse`` deletion guard — against the in-memory DSQL fake.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from fakedb import FakeDSQL, FakeDSQLProvider
+from galaxy_common.tmf import TmfApiError
+
+from project_management import deps
+from project_management.domain import checklists
+
+NOW = datetime(2026, 12, 14, 9, 0, 0, tzinfo=UTC)
+
+
+def _project(project_id: str = "proj-1", *, customer: str = "c-1") -> dict[str, Any]:
+    return {
+        "id": project_id,
+        "customer_external_id": customer,
+        "name": "Acme",
+        "description": None,
+        "state": "active",
+        "source": "orderFeed",
+        "created_at": NOW,
+        "updated_at": NOW,
+        "owner_user_id": "pm-1",
+        "execution_readiness": "pending",
+    }
+
+
+def _template(
+    template_id: str, kind: str, *, priority: int = 0, active: bool = True
+) -> dict[str, Any]:
+    return {
+        "id": template_id,
+        "kind": kind,
+        "name": f"{kind} template",
+        "priority": priority,
+        "active": active,
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+
+
+def _template_item(
+    item_id: str,
+    template_id: str,
+    label: str,
+    *,
+    mandatory: bool = False,
+    item_key: str | None = None,
+    position: int = 0,
+) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "template_id": template_id,
+        "label": label,
+        "mandatory": mandatory,
+        "item_key": item_key,
+        "default_owner_user_id": None,
+        "document_type_binding": None,
+        "position": position,
+    }
+
+
+def _checklist(
+    checklist_id: str, project_id: str, kind: str, template_id: str | None
+) -> dict[str, Any]:
+    return {
+        "id": checklist_id,
+        "customer_project_id": project_id,
+        "kind": kind,
+        "template_id": template_id,
+        "created_at": NOW,
+    }
+
+
+def _item(
+    item_id: str,
+    checklist_id: str,
+    label: str,
+    *,
+    mandatory: bool = False,
+    state: str = "open",
+    item_key: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "project_checklist_id": checklist_id,
+        "template_item_id": None,
+        "item_key": item_key,
+        "label": label,
+        "mandatory": mandatory,
+        "state": state,
+        "assigned_to_user_id": None,
+        "completed_by_user_id": None,
+        "completed_at": None,
+        "created_at": NOW,
+    }
+
+
+@pytest.fixture
+def conn() -> FakeDSQL:
+    connection = FakeDSQL()
+    deps.set_provider(FakeDSQLProvider(connection))
+    return connection
+
+
+@pytest.fixture
+def provider(conn: FakeDSQL) -> Any:
+    return deps.get_provider()
+
+
+# --------------------------------------------------------------------------
+# Template CRUD + TemplateInUse
+# --------------------------------------------------------------------------
+
+
+def test_create_template_copies_items_and_audits(conn: FakeDSQL, provider: Any) -> None:
+    template = checklists.create_template(
+        provider,
+        kind="handoff",
+        name="Standard handoff",
+        priority=0,
+        active=True,
+        items=[
+            {"label": "Confirm access", "mandatory": True},
+            {"label": "Collect drawings", "mandatory": True, "item_key": "drawings"},
+        ],
+    )
+    assert template["kind"] == "handoff"
+    assert len(template["items"]) == 2
+    audits = [
+        row
+        for row in conn.tables.get("identity_audit_entry", [])
+        if row.get("action") == "template.create"
+    ]
+    assert len(audits) == 1
+
+
+def test_delete_template_in_use_is_409(conn: FakeDSQL, provider: Any) -> None:
+    template = checklists.create_template(
+        provider, kind="handoff", name="T", priority=0, active=True, items=[]
+    )
+    # An instance references the template → deletion is refused.
+    conn.seed(
+        "project_checklist",
+        [_checklist("cl-1", "proj-1", "handoff", template["id"])],
+    )
+    with pytest.raises(TmfApiError) as exc_info:
+        checklists.delete_template(provider, template_id=template["id"])
+    assert exc_info.value.reason == "TemplateInUse"
+    # The template is kept.
+    assert checklists.get_template(provider, template["id"]) is not None
+
+
+def test_delete_unused_template_succeeds(conn: FakeDSQL, provider: Any) -> None:
+    template = checklists.create_template(
+        provider,
+        kind="closure",
+        name="T",
+        priority=0,
+        active=True,
+        items=[
+            {
+                "label": "Customer acceptance",
+                "mandatory": True,
+                "item_key": "customerAcceptance",
+            }
+        ],
+    )
+    checklists.delete_template(provider, template_id=template["id"])
+    assert checklists.get_template(provider, template["id"]) is None
+    assert any(
+        row.get("action") == "template.delete"
+        for row in conn.tables.get("identity_audit_entry", [])
+    )
+
+
+# --------------------------------------------------------------------------
+# Instantiation — selection rule (explicit vs default vs none)
+# --------------------------------------------------------------------------
+
+
+def test_instantiate_default_template_lowest_priority(conn: FakeDSQL) -> None:
+    conn.seed(
+        "project_checklist_template",
+        [
+            _template("tpl-high", "handoff", priority=20),
+            _template("tpl-low", "handoff", priority=5),  # lowest priority → default
+        ],
+    )
+    conn.seed(
+        "project_checklist_template_item",
+        [
+            _template_item("ti-1", "tpl-low", "Item A", mandatory=True),
+            _template_item("ti-2", "tpl-high", "Item B"),
+        ],
+    )
+    conn.seed("project_customer_project", [_project("proj-1")])
+
+    def work(connection: Any) -> None:
+        checklists.instantiate_checklists(connection, project_id="proj-1")
+
+    from galaxy_common import db
+
+    db.transaction(work, provider=deps.get_provider())
+
+    checklists_rows = conn.tables["project_checklist"]
+    assert len(checklists_rows) == 1  # only the handoff kind has a template
+    assert checklists_rows[0]["template_id"] == "tpl-low"  # lowest priority
+    items = conn.tables["project_checklist_item"]
+    assert len(items) == 1
+    assert items[0]["label"] == "Item A"  # copied from the default template
+    assert items[0]["mandatory"] is True
+    assert items[0]["state"] == "open"
+
+
+def test_instantiate_explicit_template(conn: FakeDSQL) -> None:
+    conn.seed(
+        "project_checklist_template",
+        [
+            _template("tpl-a", "handoff", priority=1),
+            _template("tpl-b", "handoff", priority=2),
+        ],
+    )
+    conn.seed(
+        "project_checklist_template_item",
+        [_template_item("ti-b", "tpl-b", "Explicit item")],
+    )
+    conn.seed("project_customer_project", [_project("proj-1")])
+
+    def work(connection: Any) -> None:
+        checklists.instantiate_checklists(
+            connection, project_id="proj-1", handoff_template_id="tpl-b"
+        )
+
+    from galaxy_common import db
+
+    db.transaction(work, provider=deps.get_provider())
+    assert conn.tables["project_checklist"][0]["template_id"] == "tpl-b"
+    assert conn.tables["project_checklist_item"][0]["label"] == "Explicit item"
+
+
+def test_instantiate_no_template_no_instance(conn: FakeDSQL) -> None:
+    # No active template of either kind → no instance (the gate passes trivially).
+    conn.seed("project_customer_project", [_project("proj-1")])
+
+    def work(connection: Any) -> None:
+        checklists.instantiate_checklists(connection, project_id="proj-1")
+
+    from galaxy_common import db
+
+    db.transaction(work, provider=deps.get_provider())
+    assert conn.tables.get("project_checklist", []) == []
+    assert (
+        checklists.count_open_mandatory_items(
+            deps.get_provider(), project_id="proj-1", kind="handoff"
+        )
+        == 0
+    )
+
+
+def test_instantiate_is_idempotent(conn: FakeDSQL) -> None:
+    conn.seed("project_checklist_template", [_template("tpl-1", "handoff")])
+    conn.seed("project_checklist_template_item", [_template_item("ti-1", "tpl-1", "A")])
+    conn.seed("project_customer_project", [_project("proj-1")])
+
+    from galaxy_common import db
+
+    def work(connection: Any) -> None:
+        checklists.instantiate_checklists(connection, project_id="proj-1")
+
+    db.transaction(work, provider=deps.get_provider())
+    # A redelivered creation event observes the committed instance (no second copy).
+    db.transaction(work, provider=deps.get_provider())
+    assert len(conn.tables["project_checklist"]) == 1
+    assert len(conn.tables["project_checklist_item"]) == 1
+
+
+# --------------------------------------------------------------------------
+# Gate counts (D6)
+# --------------------------------------------------------------------------
+
+
+def test_gate_counts_open_mandatory_items(conn: FakeDSQL, provider: Any) -> None:
+    conn.seed("project_customer_project", [_project("proj-1")])
+    conn.seed("project_checklist", [_checklist("cl-1", "proj-1", "handoff", None)])
+    conn.seed(
+        "project_checklist_item",
+        [
+            _item("ci-1", "cl-1", "Mandatory A", mandatory=True, state="open"),
+            _item("ci-2", "cl-1", "Mandatory B", mandatory=True, state="complete"),
+            _item("ci-3", "cl-1", "Optional", mandatory=False, state="open"),
+        ],
+    )
+    assert (
+        checklists.count_open_mandatory_items(
+            provider, project_id="proj-1", kind="handoff"
+        )
+        == 1
+    )
+    open_items = checklists.list_open_mandatory_items(
+        provider, project_id="proj-1", kind="handoff"
+    )
+    assert [item["id"] for item in open_items] == ["ci-1"]
+    assert open_items[0]["label"] == "Mandatory A"
+
+
+# --------------------------------------------------------------------------
+# Completion — idempotent no-op + acceptance capture
+# --------------------------------------------------------------------------
+
+
+def test_complete_open_item_publishes_one_event(conn: FakeDSQL, provider: Any) -> None:
+    conn.seed("project_checklist", [_checklist("cl-1", "proj-1", "handoff", None)])
+    conn.seed("project_checklist_item", [_item("ci-1", "cl-1", "A", mandatory=True)])
+    item, outbox = checklists.complete_checklist_item(
+        provider, item_id="ci-1", actor="pm-1"
+    )
+    assert item["state"] == "complete"
+    assert item["completed_by_user_id"] == "pm-1"
+    assert len(outbox) == 1
+    assert outbox[0].envelope["subject"] == "cl-1"  # the checklist id
+    assert (
+        outbox[0].envelope["type"]
+        == "galaxy.project-management.ProjectChecklistStateChangeEvent"
+    )
+
+
+def test_double_completion_is_idempotent_noop_no_event(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    conn.seed("project_checklist", [_checklist("cl-1", "proj-1", "handoff", None)])
+    conn.seed("project_checklist_item", [_item("ci-1", "cl-1", "A")])
+    _, first_outbox = checklists.complete_checklist_item(
+        provider, item_id="ci-1", actor="pm-1"
+    )
+    assert len(first_outbox) == 1
+    # Completing the complete item again: idempotent 200, NO second event.
+    item, second_outbox = checklists.complete_checklist_item(
+        provider, item_id="ci-1", actor="pm-1"
+    )
+    assert item["state"] == "complete"
+    assert second_outbox == []
+
+
+def test_acceptance_captured_with_actor_time_evidence(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    conn.seed("project_customer_project", [_project("proj-1")])
+    conn.seed("project_checklist", [_checklist("cl-1", "proj-1", "closure", None)])
+    conn.seed(
+        "project_checklist_item",
+        [
+            _item(
+                "ci-acc",
+                "cl-1",
+                "Customer acceptance",
+                mandatory=True,
+                item_key="customerAcceptance",
+            )
+        ],
+    )
+    item, outbox = checklists.complete_checklist_item(
+        provider, item_id="ci-acc", actor="pm-1", evidence_reference="ev-1"
+    )
+    assert item["state"] == "complete"
+    # The acceptance row exists with actor + evidence.
+    acceptances = conn.tables["project_customer_acceptance"]
+    assert len(acceptances) == 1
+    assert acceptances[0]["accepted_by_user_id"] == "pm-1"
+    assert acceptances[0]["evidence_reference"] == "ev-1"
+    assert len(outbox) == 1  # the checklist event (the acceptance rides the same txn)
+
+
+def test_acceptance_completed_twice_with_different_key_is_409(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    conn.seed("project_customer_project", [_project("proj-1")])
+    conn.seed("project_checklist", [_checklist("cl-1", "proj-1", "closure", None)])
+    conn.seed(
+        "project_checklist_item",
+        [_item("ci-acc", "cl-1", "Customer acceptance", item_key="customerAcceptance")],
+    )
+    checklists.complete_checklist_item(
+        provider, item_id="ci-acc", actor="pm-1", evidence_reference="ev-1"
+    )
+    # Completing it again (the acceptance already exists) → 409 ImmutableRecord.
+    with pytest.raises(TmfApiError) as exc_info:
+        checklists.complete_checklist_item(
+            provider, item_id="ci-acc", actor="pm-2", evidence_reference="ev-2"
+        )
+    assert exc_info.value.reason == "ImmutableRecord"
+    # The record is unchanged (still ev-1, pm-1).
+    acceptance = conn.tables["project_customer_acceptance"][0]
+    assert acceptance["evidence_reference"] == "ev-1"
+    assert acceptance["accepted_by_user_id"] == "pm-1"
+
+
+def test_acceptance_retrievable_after_closure(conn: FakeDSQL, provider: Any) -> None:
+    conn.seed(
+        "project_customer_project",
+        [
+            _project(
+                "proj-1",
+            )
+        ],
+    )
+    conn.seed("project_checklist", [_checklist("cl-1", "proj-1", "closure", None)])
+    conn.seed(
+        "project_checklist_item",
+        [_item("ci-acc", "cl-1", "Customer acceptance", item_key="customerAcceptance")],
+    )
+    checklists.complete_checklist_item(
+        provider, item_id="ci-acc", actor="pm-1", evidence_reference="ev-1"
+    )
+    # The project closes (state → closed); the acceptance stays retrievable.
+    conn.tables["project_customer_project"][0]["state"] = "closed"
+    total, acceptances = checklists.list_acceptances(
+        provider, offset=0, limit=10, customer_project_id="proj-1"
+    )
+    assert total == 1
+    assert acceptances[0]["evidence_reference"] == "ev-1"
+    fetched = checklists.get_acceptance(provider, acceptances[0]["id"])
+    assert fetched is not None and fetched["accepted_by_user_id"] == "pm-1"

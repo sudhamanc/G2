@@ -60,6 +60,8 @@ from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 from project_management import audit, deps, domain, events, repository
 from project_management.config import BASE_PATH
+from project_management.domain import assignment as assignment_domain
+from project_management.domain import checklists as checklists_domain
 
 __all__ = [
     "apply_jeopardy",
@@ -270,12 +272,24 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
     # Workflows 7; threat-model T-5 — never anonymous).
     actor = audit.system_actor()
     correlation_id = _correlation_id()
+    # add-pm-assignment-and-checklists (task 8.1): populated by ``work`` when
+    # this call **created** the project — the checklist instantiation runs in
+    # the creation transaction and the fail-safe rule evaluation runs after it
+    # commits (creation is safe; assignment never blocks it).
+    created: dict[str, Any] = {}
 
     def work(conn: Executor) -> list[OutboxRow]:
         project, project_created = repository.find_or_create_orderfeed_project(
             conn, customer_external_id=customer_external_id, name=project_name
         )
         project_id = str(project["id"])
+        if project_created:
+            # Instantiate the handoff + closure checklists **in the creation
+            # transaction** (default templates; the order-feed path has no
+            # explicit selection). A redelivered event observes the committed
+            # instance (idempotent — the unique index M17).
+            created["project_id"] = project_id
+            checklists_domain.instantiate_checklists(conn, project_id=project_id)
 
         # Register the order's sites (D6) — find-or-create by
         # (project, site_code), then link the order once it exists. A newly
@@ -400,6 +414,19 @@ def ensure_project(order_id: str) -> list[OutboxRow]:
 
     rows = run_transaction(work, provider=deps.get_provider())
     events.publish_rows(rows, provider=deps.get_provider())
+    # add-pm-assignment-and-checklists (task 8.1, D3): AFTER the creation
+    # transaction commits, the fail-safe rule evaluation runs — any failure
+    # leaves the project unassigned (the queue is the recovery path) and never
+    # blocks or rolls back creation. Gated on this call having created the
+    # project (a redelivered event that observed the committed state does not
+    # re-evaluate).
+    if created:
+        assignment_domain.apply_assignment_rules(
+            deps.get_provider(),
+            project_id=created["project_id"],
+            customer_external_id=customer_external_id,
+            order_id=order_id,
+        )
     return rows
 
 

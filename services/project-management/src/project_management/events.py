@@ -47,6 +47,7 @@ no drift); participant names are display strings, never secrets (R10).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from galaxy_common import db
@@ -65,10 +66,13 @@ __all__ = [
     "APPOINTMENT_CREATE",
     "APPOINTMENT_STATE_CHANGE",
     "COMPONENT",
+    "CUSTOMER_PROJECT_ASSIGNMENT_CHANGE",
     "CUSTOMER_PROJECT_CREATE",
     "CUSTOMER_PROJECT_STATE_CHANGE",
     "MILESTONE_STATE_CHANGE",
     "OUTBOX_TABLE",
+    "PROJECT_CHECKLIST_STATE_CHANGE",
+    "PROJECT_TASK_ASSIGNMENT_CHANGE",
     "PROJECT_TASK_STATE_CHANGE",
     "RA_ITEM_STATE_CHANGE",
     "appointment_create_spec",
@@ -76,8 +80,11 @@ __all__ = [
     "appointment_to_resource",
     "milestone_state_change_spec",
     "milestone_to_resource",
+    "project_assignment_change_spec",
+    "project_checklist_state_change_spec",
     "project_create_spec",
     "project_state_change_spec",
+    "project_task_assignment_change_spec",
     "project_task_state_change_spec",
     "project_to_resource",
     "publish_rows",
@@ -88,10 +95,13 @@ __all__ = [
     "task_to_resource",
     "write_appointment_create_event",
     "write_appointment_state_change_event",
+    "write_checklist_state_change_event",
     "write_milestone_state_change_event",
+    "write_project_assignment_change_event",
     "write_project_create_event",
     "write_project_state_change_event",
     "write_ra_item_state_change_event",
+    "write_task_assignment_change_event",
     "write_task_state_change_event",
 ]
 
@@ -117,6 +127,13 @@ PROJECT_TASK_STATE_CHANGE = "ProjectTaskStateChangeEvent"
 #: carries the ``orderid`` extension.
 APPOINTMENT_CREATE = "AppointmentCreateEvent"
 APPOINTMENT_STATE_CHANGE = "AppointmentStateChangeEvent"
+#: add-pm-assignment-and-checklists (design D10; contracts/asyncapi
+#: project-management.yaml 1.2.0): the three PM-workspace event types. Each
+#: ``data.event`` body is **flat** (the contract's ``<EventType>Body`` is not
+#: resource-wrapped, unlike the delivered state-change bodies).
+CUSTOMER_PROJECT_ASSIGNMENT_CHANGE = "CustomerProjectAssignmentChangeEvent"
+PROJECT_TASK_ASSIGNMENT_CHANGE = "ProjectTaskAssignmentChangeEvent"
+PROJECT_CHECKLIST_STATE_CHANGE = "ProjectChecklistStateChangeEvent"
 
 #: The writer for this component's outbox table (validated table name).
 _writer = OutboxWriter(OUTBOX_TABLE)
@@ -128,9 +145,17 @@ _writer = OutboxWriter(OUTBOX_TABLE)
 
 
 def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
-    """The ``CustomerProject`` resource (contract › CustomerProject)."""
+    """The ``CustomerProject`` resource (contract › CustomerProject).
+
+    add-pm-assignment-and-checklists (M01): the resource carries ``ownerUserId``
+    (nullable — **null while the project sits in the unassigned queue**; changed
+    only through the claim/assign/transfer commands and rule-based assignment,
+    never through PATCH) and ``executionReadiness`` (``pending | ready``).
+    ``ownerUserId`` is explicitly nullable and meaningful, so it is always
+    present (the platform's omit-None convention does not apply to it);
+    ``executionReadiness`` defaults to ``pending``."""
     resource_id = str(row["id"])
-    return domain.without_none(
+    resource = domain.without_none(
         {
             "id": resource_id,
             "href": f"{base_path}/customerProject/{resource_id}",
@@ -144,6 +169,9 @@ def project_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "lastUpdated": domain.iso(row.get("updated_at")),
         }
     )
+    resource["ownerUserId"] = row.get("owner_user_id")
+    resource["executionReadiness"] = row.get("execution_readiness") or "pending"
+    return resource
 
 
 def site_to_resource(
@@ -218,9 +246,14 @@ def ra_item_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
 
 
 def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
-    """The ``ProjectTask`` resource (contract › ProjectTask)."""
+    """The ``ProjectTask`` resource (contract › ProjectTask).
+
+    add-pm-assignment-and-checklists (M03): ``owner`` is relaxed to nullable
+    (a task on an unassigned project has no owner) and dropped from ``required``
+    — so it is **always present** (``null`` for an owner-less task), unlike the
+    omit-None convention for the other optional attributes."""
     resource_id = str(row["id"])
-    return domain.without_none(
+    resource = domain.without_none(
         {
             "id": resource_id,
             "href": f"{base_path}/projectTask/{resource_id}",
@@ -229,7 +262,7 @@ def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "siteId": str(row["site_id"]) if row.get("site_id") else None,
             "title": row["title"],
             "description": row.get("description"),
-            "owner": row["owner"],
+            "owner": row.get("owner"),
             "status": row["status"],
             "dueDate": domain.iso(row.get("due_date")),
             "transitions": row.get("transitions") or [],
@@ -237,6 +270,8 @@ def task_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
             "lastUpdated": domain.iso(row.get("updated_at")),
         }
     )
+    resource["owner"] = row.get("owner")
+    return resource
 
 
 def appointment_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
@@ -326,6 +361,114 @@ def project_state_change_spec(*, row: dict[str, Any]) -> EventSpec:
         subject=str(row["id"]),
         event={"customerProject": {"id": str(row["id"]), "state": row["state"]}},
         order_id=None,
+    )
+
+
+def project_assignment_change_spec(
+    *,
+    project_id: str,
+    customer_external_id: str | None,
+    previous_owner_user_id: str | None,
+    owner_user_id: str,
+    mode: str,
+    actor_user_id: str,
+    assigned_at: datetime,
+    order_id: str | None = None,
+) -> EventSpec:
+    """``CustomerProjectAssignmentChangeEvent`` (contract ›
+    CustomerProjectAssignmentChangeEventBody — a **flat** body, not
+    resource-wrapped). ``subject`` = the project id; ``orderid`` where the
+    project's originating order is known (optional; the creation path passes
+    it, a manual command has no order tie at command time)."""
+    assignment: dict[str, Any] = {
+        "previousOwnerUserId": previous_owner_user_id,
+        "ownerUserId": owner_user_id,
+        "mode": mode,
+        "actorUserId": actor_user_id,
+        "assignedAt": assigned_at.isoformat(),
+    }
+    event: dict[str, Any] = {"customerProjectId": project_id, "assignment": assignment}
+    if customer_external_id is not None:
+        event["customerExternalId"] = customer_external_id
+    return EventSpec(
+        component=COMPONENT,
+        event_type=CUSTOMER_PROJECT_ASSIGNMENT_CHANGE,
+        subject=project_id,
+        event=event,
+        order_id=order_id,
+    )
+
+
+def project_task_assignment_change_spec(
+    *,
+    task_id: str,
+    project_id: str,
+    action: str,
+    previous_owner_user_id: str | None,
+    owner_user_id: str | None,
+    status: str | None,
+    actor_user_id: str,
+    changed_at: datetime,
+    order_id: str | None = None,
+) -> EventSpec:
+    """``ProjectTaskAssignmentChangeEvent`` (contract ›
+    ProjectTaskAssignmentChangeEventBody — a **flat** body). ``subject`` = the
+    task id. A recall carries ``ownerUserId: null`` + ``status: "open"`` +
+    ``action: "recalled"`` (exactly one event, pinned default m-1529); the
+    delivered ``ProjectTaskStateChangeEvent`` is **not** additionally published
+    for a recall."""
+    event: dict[str, Any] = {
+        "projectTaskId": task_id,
+        "customerProjectId": project_id,
+        "action": action,
+        "actorUserId": actor_user_id,
+        "changedAt": changed_at.isoformat(),
+    }
+    if previous_owner_user_id is not None:
+        event["previousOwnerUserId"] = previous_owner_user_id
+    # ownerUserId is always present (null on a recall — the pinned payload).
+    event["ownerUserId"] = owner_user_id
+    # status is carried on a recall ("open"); null otherwise (the contract).
+    if status is not None:
+        event["status"] = status
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PROJECT_TASK_ASSIGNMENT_CHANGE,
+        subject=task_id,
+        event=event,
+        order_id=order_id,
+    )
+
+
+def project_checklist_state_change_spec(
+    *,
+    checklist_id: str,
+    project_id: str,
+    kind: str,
+    item_id: str,
+    completed_by_user_id: str,
+    completed_at: datetime,
+    order_id: str | None = None,
+) -> EventSpec:
+    """``ProjectChecklistStateChangeEvent`` (contract ›
+    ProjectChecklistStateChangeEventBody — a **flat** body). ``subject`` = the
+    project's **checklist** id (per the spec scenario); the completed item is
+    named in the body."""
+    event: dict[str, Any] = {
+        "projectChecklistId": checklist_id,
+        "customerProjectId": project_id,
+        "kind": kind,
+        "projectChecklistItemId": item_id,
+        "state": "complete",
+        "completedByUserId": completed_by_user_id,
+        "completedAt": completed_at.isoformat(),
+    }
+    return EventSpec(
+        component=COMPONENT,
+        event_type=PROJECT_CHECKLIST_STATE_CHANGE,
+        subject=checklist_id,
+        event=event,
+        order_id=order_id,
     )
 
 
@@ -433,6 +576,102 @@ def write_project_state_change_event(
     return _writer.write(
         conn,
         project_state_change_spec(row=row),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_project_assignment_change_event(
+    conn: Executor,
+    *,
+    project_id: str,
+    customer_external_id: str | None,
+    previous_owner_user_id: str | None,
+    owner_user_id: str,
+    mode: str,
+    actor_user_id: str,
+    assigned_at: datetime,
+    order_id: str | None = None,
+) -> OutboxRow:
+    """Write the ``CustomerProjectAssignmentChangeEvent`` outbox row **inside
+    the caller's transaction** — the same transaction as the conditional
+    ownership update and its history row (D10). Rejected commands publish
+    nothing (the row is written only inside the successful transaction)."""
+    return _writer.write(
+        conn,
+        project_assignment_change_spec(
+            project_id=project_id,
+            customer_external_id=customer_external_id,
+            previous_owner_user_id=previous_owner_user_id,
+            owner_user_id=owner_user_id,
+            mode=mode,
+            actor_user_id=actor_user_id,
+            assigned_at=assigned_at,
+            order_id=order_id,
+        ),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_task_assignment_change_event(
+    conn: Executor,
+    *,
+    task_id: str,
+    project_id: str,
+    action: str,
+    previous_owner_user_id: str | None,
+    owner_user_id: str | None,
+    status: str | None,
+    actor_user_id: str,
+    changed_at: datetime,
+    order_id: str | None = None,
+) -> OutboxRow:
+    """Write the ``ProjectTaskAssignmentChangeEvent`` outbox row **inside the
+    caller's transaction** — every task owner change and recall (D4/D10). A
+    recall publishes exactly one event of this type (owner null + status open +
+    action recalled); the delivered ``ProjectTaskStateChangeEvent`` is not
+    additionally published for a recall."""
+    return _writer.write(
+        conn,
+        project_task_assignment_change_spec(
+            task_id=task_id,
+            project_id=project_id,
+            action=action,
+            previous_owner_user_id=previous_owner_user_id,
+            owner_user_id=owner_user_id,
+            status=status,
+            actor_user_id=actor_user_id,
+            changed_at=changed_at,
+            order_id=order_id,
+        ),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_checklist_state_change_event(
+    conn: Executor,
+    *,
+    checklist_id: str,
+    project_id: str,
+    kind: str,
+    item_id: str,
+    completed_by_user_id: str,
+    completed_at: datetime,
+    order_id: str | None = None,
+) -> OutboxRow:
+    """Write the ``ProjectChecklistStateChangeEvent`` outbox row **inside the
+    caller's transaction** — the same transaction as the item completion (D10).
+    ``subject`` = the project's checklist id."""
+    return _writer.write(
+        conn,
+        project_checklist_state_change_spec(
+            checklist_id=checklist_id,
+            project_id=project_id,
+            kind=kind,
+            item_id=item_id,
+            completed_by_user_id=completed_by_user_id,
+            completed_at=completed_at,
+            order_id=order_id,
+        ),
         correlation_id=_correlation_id(),
     )
 

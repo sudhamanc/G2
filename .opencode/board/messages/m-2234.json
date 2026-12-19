@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T17:23:38.819Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "9.1/9.2 done: MCP manifest (12 tools) + validation script + 5 eval cases under services/project-management/mcp/; runtime wiring lands with ai-agents",
+  "body": "Tasks 9.1/9.2 complete (22/23 backend tasks; only 7.2 remains, infra-blocked on devops 11.4).\n\nDELIVERED (services/project-management/mcp/):\n- tool-manifest.json: the 12 MCP tool definitions for the project-management AgentCore Gateway target, matching design › MCP and agents 1:1 (names, backing operationIds — all verified present in contracts/openapi/project-management.yaml, inputs, LLM-facing summary/description). authMode=callerToken (every call carries the calling user's Cognito token, no service-account bypass); the 9 side-effecting tools carry requiresUserConfirmation=true; every tool declares outputHandling=untrusted-render-only (S14/B7).\n- validate_manifest.py: the validation script — checks the manifest against the design table 1:1 + contract operationIds; passes (exit 0). Run: uv run python mcp/validate_manifest.py.\n- evals/project-status.eval.json: the five eval cases from design › MCP and agents › Eval cases (follow-up aggregation as caller; out-of-scope refusal; bypass-without-reason; gate refusal naming openItems[]; internalReadOnly refused every side-effecting tool).\n\nRUNTIME WIRING DEFERRAL (board note per 9.1/9.2 verify): the agent runtime (agents/project-status) is delivered by the ai-agents work and is NOT yet in the tree. When it lands, move evals/project-status.eval.json to agents/project-status/evals/ and register the 12 tools on the Gateway target from the manifest; adk eval runs the five cases against the eval profile. Execution of the evals is deferred until then (m-1732 records the same).\n\nTests: tests/test_mcp_manifest.py (6 tests) — manifest validation, 12-tool count, confirmation flags, caller-token auth, eval discoverability + design-scenario coverage. Full project-management suite: 603 passed. ruff + mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2234"
+}

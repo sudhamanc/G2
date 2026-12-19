@@ -1,0 +1,189 @@
+"""Validate the project-management MCP tool manifest (task 9.1).
+
+Checks the manifest against the design table (design › MCP and agents) 1:1:
+
+1. exactly the 12 tools, in the design's order, with the design's names;
+2. each tool's backing operation matches the design table;
+3. each tool's inputs match the design table (names + required flags);
+4. every tool carries the CALLING user's token (authMode ``callerToken``,
+   no service-account bypass — HLD Security / threat-model S14);
+5. the side-effecting set is exactly the 9 mutating tools and each requires
+   an explicit user confirmation turn;
+6. every backing operationId exists in
+   ``contracts/openapi/project-management.yaml``;
+7. every tool declares its output as untrusted render-only content
+   (threat-model S14/B7 prompt-injection rule).
+
+Runnable standalone (``uv run python mcp/validate_manifest.py``) and from the
+test suite (``tests/test_mcp_manifest.py``). Exits non-zero with a message on
+any violation.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+MCP_DIR = Path(__file__).resolve().parent
+MANIFEST_PATH = MCP_DIR / "tool-manifest.json"
+CONTRACT_PATH = MCP_DIR.parents[2] / "contracts" / "openapi" / "project-management.yaml"
+
+# The design table (design › MCP and agents), transcribed 1:1:
+# (tool, backing operation, inputs, side-effecting)
+DESIGN_TABLE: list[tuple[str, str, tuple[str, ...], bool]] = [
+    ("getUnassignedQueue", "listUnassignedQueue", ("offset", "limit"), False),
+    ("claimProject", "claimCustomerProject", ("projectId",), True),
+    (
+        "assignProject",
+        "assignCustomerProject",
+        ("projectId", "targetOwnerUserId"),
+        True,
+    ),
+    (
+        "transferProject",
+        "transferCustomerProject",
+        ("projectId", "targetOwnerUserId"),
+        True,
+    ),
+    ("recallTask", "recallProjectTask", ("taskId",), True),
+    ("bypassTask", "bypassProjectTask", ("taskId", "reason"), True),
+    ("transferTask", "transferProjectTask", ("taskId", "targetOwnerUserId"), True),
+    (
+        "completeChecklistItem",
+        "completeProjectChecklistItem",
+        ("checklistItemId", "evidenceReference"),
+        True,
+    ),
+    (
+        "markProjectReadyForExecution",
+        "markProjectReadyForExecution",
+        ("projectId",),
+        True,
+    ),
+    ("closeProject", "patchCustomerProject", ("projectId",), True),
+    ("getOverdueTasks", "listOverdueTask", ("offset", "limit"), False),
+    ("getMyFollowUps", "listMyFollowUps", (), False),
+]
+
+# Inputs the design marks optional (everything else is required).
+OPTIONAL_INPUTS = {"offset", "limit", "evidenceReference"}
+
+
+def _load_manifest() -> dict[str, Any]:
+    with MANIFEST_PATH.open(encoding="utf-8") as fh:
+        manifest: dict[str, Any] = json.load(fh)
+    return manifest
+
+
+def _contract_operation_ids() -> set[str]:
+    text = CONTRACT_PATH.read_text(encoding="utf-8")
+    return set(re.findall(r"operationId:\s*(\S+)", text))
+
+
+def validate() -> list[str]:
+    """Return the list of violations (empty when the manifest is valid)."""
+    problems: list[str] = []
+    manifest = _load_manifest()
+
+    if manifest.get("authMode") != "callerToken":
+        problems.append(
+            "manifest authMode must be 'callerToken' (every call carries the "
+            "calling user's Cognito token; no service-account bypass)"
+        )
+
+    tools = manifest.get("tools")
+    if not isinstance(tools, list):
+        return problems + ["manifest 'tools' must be a list"]
+
+    if len(tools) != len(DESIGN_TABLE):
+        problems.append(
+            f"manifest lists {len(tools)} tools; the design table has {len(DESIGN_TABLE)}"
+        )
+
+    operation_ids = _contract_operation_ids()
+
+    for index, (name, operation, inputs, side_effecting) in enumerate(DESIGN_TABLE):
+        if index >= len(tools):
+            problems.append(f"missing tool '{name}' (design table row {index + 1})")
+            continue
+        tool = tools[index]
+        if not isinstance(tool, dict):
+            problems.append(f"tool row {index + 1} is not an object")
+            continue
+        if tool.get("name") != name:
+            problems.append(
+                f"tool {index + 1}: name '{tool.get('name')}' != design '{name}'"
+            )
+        if tool.get("backingOperation") != operation:
+            problems.append(
+                f"tool '{name}': backingOperation '{tool.get('backingOperation')}' "
+                f"!= design '{operation}'"
+            )
+        elif operation not in operation_ids:
+            problems.append(
+                f"tool '{name}': backing operationId '{operation}' not found in "
+                "contracts/openapi/project-management.yaml"
+            )
+        if tool.get("sideEffecting") is not side_effecting:
+            problems.append(
+                f"tool '{name}': sideEffecting '{tool.get('sideEffecting')}' "
+                f"!= design {side_effecting}"
+            )
+        if side_effecting and tool.get("requiresUserConfirmation") is not True:
+            problems.append(
+                f"side-effecting tool '{name}' must require an explicit user "
+                "confirmation turn"
+            )
+        if not side_effecting and tool.get("requiresUserConfirmation") is not False:
+            problems.append(f"read-only tool '{name}' must not require confirmation")
+
+        schema = tool.get("inputSchema")
+        if not isinstance(schema, dict):
+            problems.append(f"tool '{name}': inputSchema missing")
+            continue
+        properties = schema.get("properties")
+        if not isinstance(properties, dict):
+            problems.append(f"tool '{name}': inputSchema.properties missing")
+            continue
+        declared = tuple(properties.keys())
+        if declared != inputs:
+            problems.append(f"tool '{name}': inputs {declared} != design {inputs}")
+        required = tuple(schema.get("required", ()))
+        expected_required = tuple(i for i in inputs if i not in OPTIONAL_INPUTS)
+        if required != expected_required:
+            problems.append(
+                f"tool '{name}': required {required} != design {expected_required}"
+            )
+        if not tool.get("summary") or not tool.get("description"):
+            problems.append(
+                f"tool '{name}': LLM-facing summary/description text missing"
+            )
+
+    # Every tool must declare its output untrusted (render, never execute).
+    for tool in tools:
+        if not isinstance(tool, dict):
+            continue
+        if tool.get("outputHandling") != "untrusted-render-only":
+            problems.append(
+                f"tool '{tool.get('name')}': outputHandling must be "
+                "'untrusted-render-only' (threat-model S14/B7)"
+            )
+
+    return problems
+
+
+def main() -> int:
+    problems = validate()
+    if problems:
+        for problem in problems:
+            print(f"FAIL: {problem}", file=sys.stderr)
+        return 1
+    print(f"OK: {len(DESIGN_TABLE)} tools match the design table 1:1")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

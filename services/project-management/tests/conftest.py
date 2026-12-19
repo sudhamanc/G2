@@ -126,17 +126,20 @@ class FakePolicyClient:
                 return "ALLOW"
             if "admin" in roles:
                 return "ALLOW"
+            # add-pm-assignment-and-checklists: the unassigned queue is the
+            # shared claim pool — PM / PGM / admin may read it (the
+            # ``UnassignedQueue`` resource type, ADR-0024 decision 5).
+            if resource_type == "UnassignedQueue":
+                if roles & {"customerProjectManager", "programManager"}:
+                    return "ALLOW"
+                return "IMPLICIT_DENY"
             if "customerProjectManager" not in roles:
                 return "IMPLICIT_DENY"
             if resource_type == "ProjectCollection":
                 # PM may read the collections — the handler row-filters.
                 return "ALLOW"
             if resource_type == "ProjectRecord":
-                assigned = {
-                    str(entry.get("string"))
-                    for entry in (context.get("assignedCustomers") or {}).get("set", [])
-                    if isinstance(entry, dict)
-                }
+                assigned = self._context_set(context, "assignedCustomers")
                 target = (context.get("targetCustomer") or {}).get("string")
                 return "ALLOW" if target in assigned else "IMPLICIT_DENY"
             return "IMPLICIT_DENY"
@@ -152,15 +155,66 @@ class FakePolicyClient:
                 return "IMPLICIT_DENY"
             if resource_type != "ProjectRecord":
                 return "IMPLICIT_DENY"
-            assigned = {
-                str(entry.get("string"))
-                for entry in (context.get("assignedCustomers") or {}).get("set", [])
-                if isinstance(entry, dict)
-            }
+            assigned = self._context_set(context, "assignedCustomers")
             target = (context.get("targetCustomer") or {}).get("string")
             return "ALLOW" if target in assigned else "IMPLICIT_DENY"
 
+        if action_id == "manageProjectAssignment":
+            # add-pm-assignment-and-checklists (ADR-0024): the assignment
+            # action. A **unit-level stand-in** — the real Cedar permits
+            # (owning-PM / supervising-PGM / admin on ProjectRecord, the
+            # UnassignedQueue claim pool, the TM-3 ProjectAssignmentRule
+            # scoping) are verified against real Cedar in the test stage
+            # (task 12.4). M2M clients never assign.
+            if kind == "Client":
+                return "IMPLICIT_DENY"
+            if "admin" in roles:
+                return "ALLOW"
+            assigned = self._context_set(context, "assignedCustomers")
+            supervised = self._context_set(context, "supervisedPMs")
+            target_customer = (context.get("targetCustomer") or {}).get("string")
+            target_owner = (context.get("targetOwner") or {}).get("string")
+            target_user = (context.get("targetUserId") or {}).get("string")
+            if resource_type == "UnassignedQueue":
+                # The shared claim pool: PM / PGM / admin.
+                return (
+                    "ALLOW"
+                    if roles & {"customerProjectManager", "programManager"}
+                    else "IMPLICIT_DENY"
+                )
+            if resource_type == "ProjectAssignmentRule":
+                # TM-3: a PGM only for supervised-coverage customers toward
+                # supervised-PM targets; PMs do not maintain rules.
+                if "programManager" in roles and target_customer in assigned and target_user in supervised:
+                    return "ALLOW"
+                return "IMPLICIT_DENY"
+            if resource_type == "ProjectChecklistTemplate":
+                # Template CRUD: admin + program manager.
+                return "ALLOW" if "programManager" in roles else "IMPLICIT_DENY"
+            if resource_type == "ProjectRecord":
+                # The owning PM (targetOwner == self, customer covered) or the
+                # supervising PGM (targetOwner among its supervised PMs).
+                if (
+                    "customerProjectManager" in roles
+                    and target_owner == principal.get("entityId")
+                    and target_customer in assigned
+                ):
+                    return "ALLOW"
+                if "programManager" in roles and target_owner in supervised:
+                    return "ALLOW"
+                return "IMPLICIT_DENY"
+            return "IMPLICIT_DENY"
+
         return "IMPLICIT_DENY"
+
+    @staticmethod
+    def _context_set(context: dict[str, Any], key: str) -> set[str]:
+        """A Cedar ``set`` context value as a Python set of strings."""
+        return {
+            str(entry.get("string"))
+            for entry in (context.get(key) or {}).get("set", [])
+            if isinstance(entry, dict)
+        }
 
 
 class FakePublisher:

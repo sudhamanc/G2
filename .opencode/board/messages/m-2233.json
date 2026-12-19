@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-19T17:12:53.935Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists backend build (20/23 tasks) — review the PM-assignment surface",
+  "body": "Backend build for add-pm-assignment-and-checklists (20/23 tasks; 7.2/9.1/9.2 remain — see m-2232). Please harden per the group-12 test tasks.\n\nFILES CHANGED (by area):\n- packages/py-common: galaxy_common/policy.py (PGM supervision resolution), galaxy_common/directory.py (NEW — decision-time identity mirror reads), galaxy_common/audit.py (write_audit_entry lifted). Tests: test_directory.py (NEW), test_policy.py (supervision cases).\n- services/project-management: migrations 0029-0050 (NEW); domain/ package (domain/__init__.py moved from domain.py + domain/assignment.py, domain/checklists.py, domain/workspace.py — NEW); assignment.py, checklists.py, workspace.py (NEW handlers); projection.py + writes.py (creation-path wiring); events.py (3 new event types); repository.py (project owner/readiness columns); router.py (new routes); tests/fakedb.py (DELETE + numeric sort); conftest.py (FakePolicyClient extended for manageProjectAssignment + UnassignedQueue).\n- services/identity-access: migrations 0013/0014 (NEW); program_assignments.py (NEW); router.py + tmf_helpers.py (ProgramAssignment registered); audit.py (re-exports the lifted helper).\n\nRISKY SPOTS to check:\n1. OCC claim invariant — the conditional UPDATE ... WHERE owner_user_id IS NULL is the exactly-one-winner mechanism; my unit tests prove the sequential invariant (claim wins, re-claim 409 AlreadyClaimed, one history row). The TRUE concurrent 40001/OCC race (jittered retry) is NOT unit-testable with the in-memory fake — task 12.3 must run it against the local DSQL-subset/real setup.\n2. The three ALTER forms (0029/0030/0031: ADD COLUMN x2, DROP CONSTRAINT, ALTER COLUMN DROP NOT NULL + re-add CHECK NOT VALID) and the partial-index WHERE form (0040) are asserted at the DDL level but NOT executed against a real DSQL — task 12.x / deploy must verify them on the local DSQL-subset setup (HLD risk).\n3. Cedar: my handler tests use the unit-level FakePolicyClient stand-in (conftest). The REAL Cedar permits (manageProjectAssignment on ProjectRecord/UnassignedQueue/ProjectAssignmentRule, the TM-3 rule scoping matrix, internalReadOnly deny-by-absence, revocation-on-next-decision) must be tested against real Cedar (task 12.4, the m-0015 lesson). See m-2232 for the Cedar alignment gaps (rule reads, template CRUD, follow-ups permit).\n4. Idempotency replay (same Idempotency-Key -> original result, no second history row/event) is the delivered IdempotencyGateway behavior — my handler tests are business-function level; task 12.3 should drive the full handler with the moto idempotency table.\n5. The fail-safe rule path emits assignment_rule_skipped with 5 reason dimensions (noRuleMatch/targetNotActivePm/targetNotCovering/targetLookupFailed/assignmentConflict) — task 12.6 asserts the metric dimensions.\n6. Acceptance immutability: no UPDATE/DELETE statement exists for project_customer_acceptance anywhere (grep-verified at review); PATCH/DELETE routes always 409 ImmutableRecord.\n\nCommands (all green at write time): uv run pytest packages/py-common/tests (426), services/identity-access/tests (134), services/project-management/tests (597); ruff check + format --check + mypy --strict clean on every touched package.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2233"
+}

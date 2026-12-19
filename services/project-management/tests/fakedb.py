@@ -72,6 +72,13 @@ _UPDATE_RE = re.compile(
     r"UPDATE\s+(?P<table>\w+)\s+SET\s+(?P<sets>.+?)\s+WHERE\s+(?P<where>.+?)\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+#: DELETE (add-pm-assignment-and-checklists: the assignment-rule delete). One
+#: ``col = %s`` condition (the rule delete by id); the WHERE is applied with the
+#: same condition parser as UPDATE/SELECT.
+_DELETE_RE = re.compile(
+    r"DELETE\s+FROM\s+(?P<table>\w+)\s+WHERE\s+(?P<where>.+?)\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
 #: One WHERE condition: ``col op %s`` (op in ``= >= <= > <``, ``= ANY(%s)``),
 #: ``col op 'literal'`` or ``col IS [NOT] NULL``. Conditions are joined with
 #: AND by the callers; the fake applies them in order.
@@ -114,6 +121,14 @@ def _sort_key(value: Any) -> tuple[int, object]:
     parsed = _as_datetime(value)
     if isinstance(parsed, datetime):
         return (1, parsed.timestamp())
+    # Numeric columns sort numerically (the real-DB behaviour — e.g. the
+    # assignment-rule ``priority`` ORDER BY); a lexicographic ``str()`` would
+    # put "20" before "5". Booleans are ints; a homogeneous column never mixes
+    # types, so the key stays comparable within one ORDER BY.
+    if isinstance(value, bool):
+        return (0, int(value))
+    if isinstance(value, (int, float)):
+        return (0, value)
     return (0, str(value))
 
 
@@ -289,6 +304,10 @@ class FakeDSQL:
         if update:
             return self._update(update, params)
 
+        delete = _DELETE_RE.match(body)
+        if delete:
+            return self._delete(delete, params)
+
         select = _SELECT_RE.match(body)
         if select:
             return self._select(select, params)
@@ -389,6 +408,22 @@ class FakeDSQL:
                     row[col] = value
                 updated += 1
         return _Result([], rowcount=updated)
+
+    def _delete(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
+        """Remove the rows the WHERE matches (the rule delete by id)."""
+        table = match.group("table")
+        where_clause = match.group("where")
+        rows = self.tables.get(table, [])
+        live, _ = _apply_where([dict(r) for r in rows], where_clause, params)
+        live_keys = {tuple(sorted((k, str(v)) for k, v in row.items())) for row in live}
+        remaining = [
+            row
+            for row in rows
+            if tuple(sorted((k, str(v)) for k, v in row.items())) not in live_keys
+        ]
+        deleted = len(rows) - len(remaining)
+        self.tables[table] = remaining
+        return _Result([], rowcount=deleted)
 
     # -- test helpers -----------------------------------------------------
     def seed(self, table: str, rows: list[dict[str, Any]]) -> None:

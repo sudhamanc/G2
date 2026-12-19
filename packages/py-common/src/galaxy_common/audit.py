@@ -44,8 +44,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from galaxy_common.auth import Caller
+from galaxy_common.auth import Caller, current_caller
 from galaxy_common.db import Executor
+from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.secrets import assert_no_secrets
 
 __all__ = [
@@ -69,6 +70,7 @@ __all__ = [
     "RedactionClassifier",
     "redact_values",
     "resolve_actor",
+    "write_audit_entry",
 ]
 
 #: Replacement written in place of a redacted PII value (design › Shared
@@ -488,3 +490,50 @@ class AuditWriter:
             else values[column]
             for column in self._columns
         )
+
+
+# --------------------------------------------------------------------------
+# Platform audit (identity_audit_entry) — lifted from identity-access
+# (add-pm-assignment-and-checklists, design › Handlers › Audit helper, TM-5).
+# --------------------------------------------------------------------------
+
+#: The platform audit INSERT (the delivered identity-access ``assignments.py``
+#: pattern — byte-identical). The platform audit table ``identity_audit_entry``
+#: and every component's INSERT grant are delivered (the shared policy helper
+#: already writes denied/failed entries here from every component), so this
+#: helper needs no new grant.
+_PLATFORM_AUDIT_INSERT_SQL = (
+    "INSERT INTO identity_audit_entry "
+    "(actor, actor_kind, action, target, outcome, correlation_id) "
+    "VALUES (%s, %s, %s, %s, %s, %s)"
+)
+
+
+def write_audit_entry(
+    conn: Executor,
+    *,
+    action: str,
+    target: str,
+    outcome: str = "success",
+    caller: Caller | None = None,
+) -> None:
+    """Append one platform audit entry inside the caller's open transaction.
+
+    ``conn`` is the executor of the surrounding :func:`galaxy_common.db.
+    transaction` — the entry commits atomically with the change it records
+    (rule/template CRUD, supervision assignments). The actor defaults to the
+    verified caller of the current request (never a caller-writable header);
+    the correlation id is the active request's. This is the **platform** audit
+    (``identity_audit_entry`` — who changed which config/supervision and when),
+    distinct from the entity :class:`AuditWriter` above (the per-entity trail,
+    change #18). Append-only by convention — no update/delete surface exists.
+    """
+    resolved = caller if caller is not None else current_caller()
+    correlation = get_correlation()
+    correlation_id = correlation.correlation_id if correlation else new_correlation_id()
+    actor = resolved.subject if resolved is not None else "anonymous"
+    actor_kind = resolved.kind if resolved is not None else "user"
+    conn.execute(
+        _PLATFORM_AUDIT_INSERT_SQL,
+        (actor, actor_kind, action, target, outcome, correlation_id),
+    )

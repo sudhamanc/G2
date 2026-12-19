@@ -40,6 +40,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from galaxy_common.auth import Caller, current_caller
 from galaxy_common.db import ConnectionProvider, _rows_of, transaction
+from galaxy_common.directory import customers_for_users, supervised_pm_ids
 from galaxy_common.observability import get_correlation, new_correlation_id
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -50,6 +51,14 @@ __all__ = [
 ]
 
 _logger = logging.getLogger(__name__)
+
+#: The program-manager role name (the Cognito group, 1:1 with the TMF672
+#: ``identity_role`` row; ADR-0024). The decision-time supervision resolution
+#: runs **only** for callers whose verified roles contain this name — every
+#: other role (and every M2M client) gets a byte-identical context and zero
+#: extra queries (the backward-compatibility guard, design › Handlers ›
+#: Py-common).
+_PROGRAM_MANAGER_ROLE = "programManager"
 
 #: Cedar action entity type (namespace-qualified). **Build-stage verification
 #: item (task 5.4):** the exact action-reference form is verified against the
@@ -266,8 +275,27 @@ def authorize(
 
     # 3. Assignments (user principals only) → assignedCustomers context.
     assigned_customers: list[str] = []
+    supervised_pms: list[str] = []
     if caller.kind == "user":
         assigned_customers = _fetch_assigned_customers(caller.subject, provider)
+        # ADR-0024 decision 3 (add-pm-assignment-and-checklists): decision-time
+        # supervision resolution — ONLY for callers whose verified roles contain
+        # programManager. A program manager's per-customer scoping is exactly
+        # its supervised PMs' coverage: the supervised PMs are resolved from
+        # identity_program_assignment, their customers unioned into
+        # assignedCustomers, and the new supervisedPMs context key carries them
+        # (the PGM permits read both). Backward compatible: every other role
+        # (and every M2M client) gets a byte-identical context and ZERO extra
+        # queries — the py-common guard (design › Handlers › Py-common).
+        if _PROGRAM_MANAGER_ROLE in caller.roles:
+            supervised_pms = supervised_pm_ids(caller.subject, provider)
+            if supervised_pms:
+                supervised_customers = customers_for_users(supervised_pms, provider)
+                # Union, deduplicated, order-preserving (the caller's own
+                # assignments first).
+                assigned_customers = list(
+                    dict.fromkeys([*assigned_customers, *supervised_customers])
+                )
 
     # 4. Context (CedarValue-typed for contextMap). targetCustomer is omitted
     #    when absent: collection decisions do not reference it; item decisions
@@ -275,6 +303,11 @@ def authorize(
     context: dict[str, Any] = {
         "assignedCustomers": _to_cedar_value(assigned_customers),
     }
+    if caller.kind == "user" and _PROGRAM_MANAGER_ROLE in caller.roles:
+        # The supervisedPMs key is present for EVERY programManager caller (an
+        # empty set when it supervises no one) — the PGM permits read it; a
+        # non-PGM caller never sees the key (byte-identical context).
+        context["supervisedPMs"] = _to_cedar_value(supervised_pms)
     if target_customer is not None:
         context["targetCustomer"] = _to_cedar_value(target_customer)
     for key, value in (extra_context or {}).items():

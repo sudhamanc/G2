@@ -1,0 +1,299 @@
+{
+  "$comment": "MCP tool surface for the project-status agent (design \u203a MCP and agents). Registered on the project-management AgentCore Gateway target; runtime wiring lands with the ai-agents work (no agents/ runtime in the tree yet \u2014 board m-1732). Every call carries the CALLING user's Cognito token (no service-account bypass); the same Cedar decisions scope every tool. Side-effecting tools require an explicit user confirmation turn + a per-user Verified Permissions check. Tool output is untrusted content \u2014 the agent renders, never executes (threat-model S14/B7).",
+  "gatewayTarget": "project-management",
+  "authMode": "callerToken",
+  "tools": [
+    {
+      "name": "getUnassignedQueue",
+      "backingOperation": "listUnassignedQueue",
+      "sideEffecting": false,
+      "requiresUserConfirmation": false,
+      "summary": "List projects nobody owns yet \u2014 the shared claim pool.",
+      "description": "Returns a page of customer projects without an owner, ordered by creation date ascending. Readable by project managers, program managers and admins; any other role is refused with 403 and no queue entries are disclosed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "description": "TMF630 paging offset (default 0)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "TMF630 page size (default 50, max 100)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "claimProject",
+      "backingOperation": "claimCustomerProject",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Claim an unassigned project for yourself. Fails if someone else claimed it first.",
+      "description": "Atomically takes ownership of an unassigned project for the calling user. The conditional claim is exactly-one-winner: if another caller claimed it first the call fails with 409 AlreadyClaimed. The caller must hold a customer assignment covering the project's customer (400 InvalidTarget otherwise). Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The unassigned project to claim."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "assignProject",
+      "backingOperation": "assignCustomerProject",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Assign an unassigned or supervised project to an active project manager.",
+      "description": "Sets the owner of an unassigned project \u2014 or of a project the caller supervises \u2014 to an active project manager. The target must hold a customer assignment covering the project's customer (400 InvalidTarget otherwise). Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The project to assign."
+          },
+          "targetOwnerUserId": {
+            "type": "string",
+            "description": "The user id of the project manager who will own it."
+          }
+        },
+        "required": [
+          "projectId",
+          "targetOwnerUserId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "transferProject",
+      "backingOperation": "transferCustomerProject",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Hand a project you own (or oversee) to another project manager.",
+      "description": "Moves ownership of an active project from the calling user (or a project they supervise) to another active project manager covering the project's customer. The previous owner loses rights on the next authorization decision. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The project to transfer."
+          },
+          "targetOwnerUserId": {
+            "type": "string",
+            "description": "The user id of the project manager who will own it."
+          }
+        },
+        "required": [
+          "projectId",
+          "targetOwnerUserId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "recallTask",
+      "backingOperation": "recallProjectTask",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Return an open/in-progress task to the project's unassigned pool.",
+      "description": "Clears a task's owner and returns it to the project's unassigned task pool (status stays open/in-progress). Recorded append-only in the task-action history. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The task to recall."
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "bypassTask",
+      "backingOperation": "bypassProjectTask",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Skip a task with a mandatory reason; it leaves open and overdue counts.",
+      "description": "Marks a task bypassed (terminal). The reason is mandatory \u2014 a bypass without one is refused with 400 BypassReasonRequired. A bypassed task leaves open and overdue counts. Recorded append-only. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The task to bypass."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Mandatory bypass reason."
+          }
+        },
+        "required": [
+          "taskId",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "transferTask",
+      "backingOperation": "transferProjectTask",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Reassign a task to another active user.",
+      "description": "Changes a task's owner to another active user. Recorded append-only in the task-action history. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The task to transfer."
+          },
+          "targetOwnerUserId": {
+            "type": "string",
+            "description": "The user id of the new task owner."
+          }
+        },
+        "required": [
+          "taskId",
+          "targetOwnerUserId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "completeChecklistItem",
+      "backingOperation": "completeProjectChecklistItem",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Mark a handoff/closure checklist item complete; the customerAcceptance item also archives the acceptance.",
+      "description": "Completes an open checklist item, recording the completing actor and timestamp. Completing an already-complete item is an idempotent 200. For the closure template's reserved customerAcceptance item, the evidenceReference is captured and one immutable projectAcceptance record is written in the same transaction. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "checklistItemId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The checklist item to complete."
+          },
+          "evidenceReference": {
+            "type": "string",
+            "description": "Optional evidence reference; required in practice for the customerAcceptance item."
+          }
+        },
+        "required": [
+          "checklistItemId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "markProjectReadyForExecution",
+      "backingOperation": "markProjectReadyForExecution",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Mark a project ready for execution; refused while mandatory handoff items are open (the refusal names them).",
+      "description": "Sets the project's executionReadiness attribute to ready. Refused with 409 OpenMandatoryChecklistItems while mandatory handoff checklist items are open \u2014 the refusal body names them in openItems[]. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The project to mark ready."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "closeProject",
+      "backingOperation": "patchCustomerProject",
+      "sideEffecting": true,
+      "requiresUserConfirmation": true,
+      "summary": "Close a project; refused while mandatory closure items are open.",
+      "description": "Closes the project (PATCH state -> closed). Refused with 409 OpenMandatoryClosureItems while mandatory closure checklist items are open \u2014 the refusal body names them in openItems[]. Requires an Idempotency-Key.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The project to close."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "getOverdueTasks",
+      "backingOperation": "listOverdueTask",
+      "sideEffecting": false,
+      "requiresUserConfirmation": false,
+      "summary": "List overdue tasks visible to you \u2014 your projects', your supervised PMs' or all, by your role.",
+      "description": "Computed at query time. A project manager sees tasks on their owned projects; a program manager sees their own plus their supervised PMs'; an admin (or read-only) caller sees all. Supports TMF630 paging.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "description": "TMF630 paging offset (default 0)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "TMF630 page size (default 50, max 100)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    },
+    {
+      "name": "getMyFollowUps",
+      "backingOperation": "listMyFollowUps",
+      "sideEffecting": false,
+      "requiresUserConfirmation": false,
+      "summary": "Everything the calling user must act on: owned projects, open tasks (incl. ad hoc), open checklist items, with overdue flags.",
+      "description": "Caller-scoped aggregation computed at query time \u2014 never another user's data. Returns the calling user's owned projects, open tasks (including ad hoc tasks), and open checklist items, each with an overdue flag.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputHandling": "untrusted-render-only"
+    }
+  ]
+}

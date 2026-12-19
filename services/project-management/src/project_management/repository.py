@@ -129,10 +129,16 @@ _PROJECT_COLUMNS = (
     "source",
     "created_at",
     "updated_at",
+    # add-pm-assignment-and-checklists (design › Data model › M01): the
+    # ownership key (nullable — the OCC-conditional claim key) and the
+    # execution-readiness attribute.
+    "owner_user_id",
+    "execution_readiness",
 )
 _SELECT_PROJECT = (
     "SELECT id, customer_external_id, name, description, state, source, "
-    "created_at, updated_at FROM project_customer_project"
+    "created_at, updated_at, owner_user_id, execution_readiness "
+    "FROM project_customer_project"
 )
 
 _SITE_COLUMNS = (
@@ -268,8 +274,9 @@ def _paged_query(
 
 _INSERT_ORDERFEED_PROJECT = (
     "INSERT INTO project_customer_project "
-    "(id, customer_external_id, name, description, state, source) "
-    "VALUES (%s, %s, %s, %s, %s, %s)"
+    "(id, customer_external_id, name, description, state, source, "
+    "owner_user_id, execution_readiness) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SELECT_ACTIVE_ORDERFEED = (
     _SELECT_PROJECT + " WHERE customer_external_id = %s AND source = 'orderFeed' "
@@ -286,14 +293,27 @@ def find_or_create_orderfeed_project(
     that wins the race raises ``UniqueViolation`` on the partial unique index
     (0009) — it propagates to the transaction boundary (rollback + bounded
     retry re-reads the committed winner; design §2 OCC table).
-    """
+
+    The new project starts **unassigned** (``owner_user_id`` NULL — it lands in
+    the unassigned queue unless rule-based assignment claims it post-commit)
+    and ``execution_readiness='pending'`` (add-pm-assignment-and-checklists,
+    M01)."""
     existing = _rows_of(conn.execute(_SELECT_ACTIVE_ORDERFEED, (customer_external_id,)))
     if existing:
         return _row_to_dict(_PROJECT_COLUMNS, existing[0]), False
     new_id = str(uuid.uuid4())
     conn.execute(
         _INSERT_ORDERFEED_PROJECT,
-        (new_id, customer_external_id, name, None, "active", "orderFeed"),
+        (
+            new_id,
+            customer_external_id,
+            name,
+            None,
+            "active",
+            "orderFeed",
+            None,
+            "pending",
+        ),
     )
     rows = _rows_of(conn.execute(_SELECT_ACTIVE_ORDERFEED, (customer_external_id,)))
     return _row_to_dict(_PROJECT_COLUMNS, rows[0]), True
@@ -301,8 +321,9 @@ def find_or_create_orderfeed_project(
 
 _INSERT_MANUAL_PROJECT = (
     "INSERT INTO project_customer_project "
-    "(id, customer_external_id, name, description, state, source) "
-    "VALUES (%s, %s, %s, %s, %s, %s)"
+    "(id, customer_external_id, name, description, state, source, "
+    "owner_user_id, execution_readiness) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 
@@ -314,10 +335,20 @@ def insert_manual_project(
     name: str,
     description: str | None,
 ) -> dict[str, Any]:
-    """The PM-created manual project (orders never auto-join it — D2)."""
+    """The PM-created manual project (orders never auto-join it — D2). It
+    starts unassigned + ``execution_readiness='pending'`` (M01)."""
     conn.execute(
         _INSERT_MANUAL_PROJECT,
-        (project_id, customer_external_id, name, description, "active", "manual"),
+        (
+            project_id,
+            customer_external_id,
+            name,
+            description,
+            "active",
+            "manual",
+            None,
+            "pending",
+        ),
     )
     rows = _rows_of(
         conn.execute(

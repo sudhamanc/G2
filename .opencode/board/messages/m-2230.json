@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T16:44:47.141Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Held: contends with pm-assignment on project-management",
+  "body": "Queued to release as the pm-assignment build slot frees — project-documents and pm-assignment both write services/project-management (router/repository), so running them together would collide. Will dispatch when pm-assignment's build completes.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2230"
+}

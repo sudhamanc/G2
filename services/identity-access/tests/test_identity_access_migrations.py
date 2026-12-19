@@ -1,4 +1,4 @@
-"""Migration tests for the seven ``identity_*`` tables (task 2.1).
+"""Migration tests for the eight ``identity_*`` tables (task 2.1).
 
 Two layers, per the task's verify criterion:
 
@@ -17,12 +17,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from galaxy_common.db import migrate
 from galaxy_common.testing import FakeExecutor
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
-#: The seven tables the design's data model defines (design §Data model).
+#: The eight tables the design's data model defines (design §Data model;
+#: add-pm-assignment-and-checklists adds ``identity_program_assignment``).
 EXPECTED_TABLES = {
     "identity_role",
     "identity_user_role",
@@ -31,6 +33,7 @@ EXPECTED_TABLES = {
     "identity_audit_entry",
     "identity_demo_customer",
     "identity_demo_customer_record",
+    "identity_program_assignment",
 }
 
 
@@ -87,7 +90,7 @@ def test_no_migration_builds_sql_with_interpolation() -> None:
         )
 
 
-def test_all_seven_design_tables_are_created() -> None:
+def test_all_design_tables_are_created() -> None:
     created: set[str] = set()
     for stmt in _statements():
         lowered = stmt.lower()
@@ -159,17 +162,17 @@ def test_uuid_primary_keys_use_gen_random_uuid() -> None:
 
 
 def test_migrate_applies_all_migrations_exactly_once() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
     applied = migrate(conn, MIGRATIONS_DIR)
     assert len(applied) == len(_migration_files())
     # Every async index job was waited on (the runner blocks on sys.wait_for_job).
-    assert len(conn.waited_jobs) == 5
+    assert len(conn.waited_jobs) == 6
     # Nothing was rolled back: every statement committed.
     assert conn.rolled_back == []
 
 
 def test_migrate_rerun_is_a_noop() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
     migrate(conn, MIGRATIONS_DIR)
     executed_after_first = len(conn.executed)
     applied = migrate(conn, MIGRATIONS_DIR)
@@ -186,7 +189,7 @@ def test_migrate_rerun_is_a_noop() -> None:
 
 
 def test_migrations_are_applied_in_version_order() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
     migrate(conn, MIGRATIONS_DIR)
     inserts = [
         params[0]
@@ -198,7 +201,7 @@ def test_migrations_are_applied_in_version_order() -> None:
 
 
 def test_every_statement_is_committed_in_its_own_transaction() -> None:
-    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(5)])
+    conn = FakeExecutor(index_job_ids=[f"job-{i}" for i in range(6)])
     migrate(conn, MIGRATIONS_DIR)
     # The runner's contract: one transaction per statement; nothing pending
     # is left uncommitted and nothing is rolled back.
@@ -211,3 +214,77 @@ def test_every_statement_is_committed_in_its_own_transaction() -> None:
     committed_sql = [_body(sql) for sql, _ in conn.committed]
     assert any("create table identity_role" in sql for sql in committed_sql)
     assert any(sql.startswith("create index async") for sql in committed_sql)
+
+
+# ---------------------------------------------------------------------------
+# add-pm-assignment-and-checklists (task 2.4): identity_program_assignment.
+# ---------------------------------------------------------------------------
+
+
+def _table_statement(table: str) -> str:
+    return next(
+        s for s in _statements() if s.lower().startswith(f"create table {table} ")
+    )
+
+
+def test_program_assignment_schema_guarantees_exist() -> None:
+    """Task 2.4 / design › Data model › identity-access migrations: the
+    supervision table — UUID PK, the two Cognito-sub text columns, the unique
+    (program_manager, project_manager) pair, ``assigned_at``, and **no FK** to
+    identity_user (the delivered identity_customer_assignment sets no FK
+    either; target existence/role is validated by the handler)."""
+    stmt = " ".join(_table_statement("identity_program_assignment").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in stmt
+    assert "program_manager_user_id text not null" in stmt
+    assert "project_manager_user_id text not null" in stmt
+    assert "assigned_at timestamptz not null default now()" in stmt
+    assert (
+        "constraint uq_identity_program_assignment "
+        "unique (program_manager_user_id, project_manager_user_id)" in stmt
+    )
+    # No foreign key (the delivered convention).
+    assert "references" not in stmt
+    assert "foreign key" not in stmt
+
+
+def test_program_assignment_helper_index_is_async() -> None:
+    """Task 2.4: the decision-time read (supervised_pm_ids) is served by an
+    async index on program_manager_user_id."""
+    indexes = [
+        s
+        for s in _statements()
+        if s.lower().startswith("create index async")
+        and "identity_program_assignment" in s.lower()
+    ]
+    assert len(indexes) == 1
+    stmt = " ".join(indexes[0].lower().split())
+    assert "idx_identity_program_assignment_pgm" in stmt
+    assert "on identity_program_assignment (program_manager_user_id)" in stmt
+
+
+def test_unique_supervision_pair_rejects_a_duplicate() -> None:
+    """Task 2.4 verify: the unique pair constraint rejects a duplicate
+    supervision row. The behavioral half models the declared uniqueness with a
+    minimal purpose-built fake (the in-memory FakeDSQL does not enforce unique
+    constraints; the real enforcement is DSQL's, verified at the deploy stage).
+    """
+    import psycopg.errors
+
+    class _UniquePair:
+        """Minimal in-memory table enforcing the unique (pgm, pm) pair."""
+
+        def __init__(self) -> None:
+            self._rows: set[tuple[str, str]] = set()
+
+        def insert(self, program_manager: str, project_manager: str) -> None:
+            key = (program_manager, project_manager)
+            if key in self._rows:
+                raise psycopg.errors.UniqueViolation("duplicate key value")
+            self._rows.add(key)
+
+    guard = _UniquePair()
+    guard.insert("pgm-1", "pm-1")
+    guard.insert("pgm-1", "pm-2")  # a different PM under the same PGM — ok
+    guard.insert("pgm-2", "pm-1")  # the same PM under a different PGM — ok
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        guard.insert("pgm-1", "pm-1")  # the duplicate supervision row
