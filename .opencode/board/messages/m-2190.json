@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T12:53:32.227Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: security review PASS (security-reviewer)",
+  "body": "No blocker/major; all mitigations verified in delivered code. Awaiting the code review.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2190"
+}
