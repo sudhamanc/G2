@@ -58,6 +58,13 @@ EXPECTED_TABLES = {
     "project_checklist",
     "project_checklist_item",
     "project_customer_acceptance",
+    # add-project-documents-and-notes (design › Data model; migration range
+    # 0060–0089, m-1647): the document header + immutable versions, the
+    # required-document configuration and the generic notes.
+    "project_document",
+    "project_document_version",
+    "project_document_requirement",
+    "project_note",
 }
 
 #: The async index statements in ``migrations/`` (design §2: the partial
@@ -70,8 +77,11 @@ EXPECTED_TABLES = {
 #: queue index, the overdue (status, due_date) and follow-ups (owner, status)
 #: task indexes, the history/rule/action indexes, the one-checklist-per-
 #: project-per-kind unique index, the two checklist-item indexes and the
-#: unique acceptance-per-project index).
-EXPECTED_ASYNC_INDEXES = 32
+#: unique acceptance-per-project index, plus add-project-documents-and-notes'
+#: ten (0061–0073): the document identity unique index + the project/site/
+#: order/type indexes, the version browse index, the requirement spec-ref index
+#: and the note project-created/site/order indexes.
+EXPECTED_ASYNC_INDEXES = 42
 
 
 def _migration_files() -> list[Path]:
@@ -375,6 +385,17 @@ def test_the_async_indexes_exist() -> None:
         "project_checklist_item (assigned_to_user_id, state)",
         "project_task_action (project_task_id)",
         "project_customer_acceptance (customer_project_id)",
+        # add-project-documents-and-notes (design › Data model, 0061–0073):
+        "project_document (name_key, document_type, customer_project_id, scope_key)",
+        "project_document (customer_project_id)",
+        "project_document (site_id)",
+        "project_document (order_id)",
+        "project_document (document_type)",
+        "project_document_version (document_id, version)",
+        "project_document_requirement (product_specification_ref)",
+        "project_note (customer_project_id, created_at)",
+        "project_note (site_id)",
+        "project_note (order_id)",
     ):
         assert column in indexed, f"missing async index on {column}"
 
@@ -753,3 +774,133 @@ def test_unique_invariants_are_declared_and_reject_duplicates() -> None:
     acc.insert({"customer_project_id": "p-1"})
     with pytest.raises(psycopg.errors.UniqueViolation):
         acc.insert({"customer_project_id": "p-1"})
+
+
+# ---------------------------------------------------------------------------
+# add-project-documents-and-notes (tasks 2.1/2.2): the document header +
+# immutable versions, the required-document configuration and the notes.
+# ---------------------------------------------------------------------------
+
+
+def test_documents_migrations_apply_in_order_within_the_allocated_range() -> None:
+    """Task 2.1/2.2 verify: the fourteen files apply through the delivered
+    runner in version order, numbered inside the factory's allocated range
+    0060–0089, parent before child (header → version → requirement → note)."""
+    files = sorted(p.name for p in MIGRATIONS_DIR.glob("00[6-8]*.sql"))
+    assert files == [
+        "0060_project_document.sql",
+        "0061_idx_project_document_identity_uq.sql",
+        "0062_idx_project_document_project.sql",
+        "0063_idx_project_document_site.sql",
+        "0064_idx_project_document_order.sql",
+        "0065_idx_project_document_type.sql",
+        "0066_project_document_version.sql",
+        "0067_idx_project_document_version_document.sql",
+        "0068_project_document_requirement.sql",
+        "0069_idx_project_document_requirement_spec.sql",
+        "0070_project_note.sql",
+        "0071_idx_project_note_project_created.sql",
+        "0072_idx_project_note_site.sql",
+        "0073_idx_project_note_order.sql",
+    ]
+    # Every file is inside the allocated range.
+    for name in files:
+        number = int(name[:4])
+        assert 60 <= number <= 89, f"{name} outside the 0060–0089 allocation"
+
+
+def test_document_header_schema_guarantees_exist() -> None:
+    """Task 2.1 / design › Data model: the versioning header — the normalized
+    matching key, the scope triple with the at-most-one CHECK and the
+    scope_key CHECK (the NULL-distinctness refinement), the current_version
+    counter and the verified-JWT author."""
+    header = " ".join(_table_statement("project_document").lower().split())
+    assert "id uuid primary key default gen_random_uuid()" in header
+    assert "name text not null" in header
+    assert "name_key text not null" in header
+    assert "document_type text not null" in header
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in header
+    )
+    assert "site_id uuid references project_site(id)" in header
+    assert "order_id uuid" in header
+    assert "scope_key text not null" in header
+    assert (
+        "current_version integer not null default 0 check (current_version >= 0)"
+        in header
+    )
+    assert "created_by text not null" in header
+    # The at-most-one-of site/order CHECK and the scope_key derivation CHECK.
+    assert "check (site_id is null or order_id is null)" in header
+    assert "check (scope_key = 'project'" in header
+    assert "scope_key = 'site:' || site_id::text" in header
+    assert "scope_key = 'order:' || order_id::text" in header
+    # No jsonb anywhere (DSQL rule 5).
+    assert "jsonb" not in header
+
+
+def test_document_version_schema_guarantees_exist() -> None:
+    """Task 2.1 / design › Data model: the immutable version rows — the
+    ``UNIQUE (document_id, version)`` second invariant layer, the stored
+    (HEAD-verified) MIME/size/file name and the verified-JWT author."""
+    version = " ".join(_table_statement("project_document_version").lower().split())
+    assert "document_id uuid not null references project_document(id)" in version
+    assert "version integer not null check (version >= 1)" in version
+    assert "file_name text not null" in version
+    assert "s3_key text not null" in version
+    assert "mime_type text not null" in version
+    assert "size_bytes bigint not null check (size_bytes >= 0)" in version
+    assert "author text not null" in version
+    assert (
+        "constraint uq_project_document_version unique (document_id, version)"
+        in version
+    )
+    assert "jsonb" not in version
+
+
+def test_document_requirement_schema_guarantees_exist() -> None:
+    """Task 2.2 / design › Data model / D5: the configuration row — the unique
+    (spec-ref, type) pair, the enabled flag and **no FK** on the product-spec
+    ref (another component owns it)."""
+    requirement = " ".join(
+        _table_statement("project_document_requirement").lower().split()
+    )
+    assert "product_specification_ref text not null" in requirement
+    assert "document_type text not null" in requirement
+    assert "enabled boolean not null default true" in requirement
+    assert (
+        "constraint uq_project_document_requirement unique "
+        "(product_specification_ref, document_type)" in requirement
+    )
+    assert "references" not in requirement, "the spec ref has no foreign key"
+    assert "jsonb" not in requirement
+
+
+def test_note_schema_guarantees_exist() -> None:
+    """Task 2.2 / design › Data model / D6: the immutable note — the 1..4000
+    text CHECK (mirroring the contract), the scope triple with the at-most-one
+    CHECK and the verified-JWT author."""
+    note = " ".join(_table_statement("project_note").lower().split())
+    assert "check (char_length(text) between 1 and 4000)" in note
+    assert (
+        "customer_project_id uuid not null references project_customer_project(id)"
+        in note
+    )
+    assert "site_id uuid references project_site(id)" in note
+    assert "order_id uuid" in note
+    assert "author text not null" in note
+    assert "check (site_id is null or order_id is null)" in note
+    assert "jsonb" not in note
+
+
+def test_documents_identity_indexes_are_unique_and_scope_key_is_checked() -> None:
+    """Task 2.1 verify: the versioning invariant is declared as a **unique**
+    index over the full identity (name_key, document_type, project, scope_key)
+    — the scope_key refinement that makes the project-scope case collide at all
+    (unique indexes treat NULLs as distinct)."""
+    indexed = " ".join(" ".join(_statements()).lower().split())
+    assert (
+        "create unique index async project_document_identity_idx on project_document "
+        "(name_key, document_type, customer_project_id, scope_key)" in indexed
+    )

@@ -27,6 +27,7 @@ __all__ = [
     "get_publisher",
     "get_s3",
     "get_secrets",
+    "get_ssm",
     "get_vp_client",
     "reset",
     "set_dedupe_client",
@@ -36,6 +37,7 @@ __all__ = [
     "set_publisher",
     "set_s3",
     "set_secrets",
+    "set_ssm",
     "set_vp_client",
 ]
 
@@ -47,6 +49,7 @@ _order_client: Any | None = None
 _party_client: Any | None = None
 _dedupe_client: Any | None = None
 _s3_client: Any | None = None
+_ssm_client: Any | None = None
 
 
 def get_provider() -> ConnectionProvider | None:
@@ -187,10 +190,28 @@ def set_s3(client: Any | None) -> None:
     _s3_client = client
 
 
+def get_ssm() -> Any:
+    """The SSM Parameter Store client for the upload policy (lazy boto3 in
+    production; tests inject a fake — add-project-documents-and-notes, design
+    › Configuration). The router role's grant is scoped to the single
+    ``document-policy`` parameter ARN."""
+    global _ssm_client
+    if _ssm_client is None:
+        import boto3
+
+        _ssm_client = boto3.client("ssm", region_name="us-east-2")
+    return _ssm_client
+
+
+def set_ssm(client: Any | None) -> None:
+    global _ssm_client
+    _ssm_client = client
+
+
 def reset() -> None:
     """Restore the production seams (test teardown)."""
     global _provider, _vp_client, _secrets_client, _publisher, _order_client
-    global _party_client, _dedupe_client, _s3_client
+    global _party_client, _dedupe_client, _s3_client, _ssm_client
     _provider = None
     _vp_client = None
     _secrets_client = None
@@ -199,3 +220,4 @@ def reset() -> None:
     _party_client = None
     _dedupe_client = None
     _s3_client = None
+    _ssm_client = None

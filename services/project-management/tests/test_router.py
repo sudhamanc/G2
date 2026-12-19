@@ -12,7 +12,15 @@ import pytest
 from conftest import ADMIN, PM, UNASSIGNED_CUSTOMER
 from galaxy_common.testing import make_api_event
 
-from project_management import appointments, reads, reports, router, writes
+from project_management import (
+    appointments,
+    documents,
+    notes,
+    reads,
+    reports,
+    router,
+    writes,
+)
 from project_management.config import BASE_PATH
 
 #: The 25 contracted operations: (method, path, handler attribute).
@@ -230,3 +238,118 @@ def test_policy_unavailable_is_503_fail_closed(
     assert response["statusCode"] == 503
     body = json.loads(response["body"])
     assert body["reason"] == "PolicyServiceUnavailable"
+
+
+# --------------------------------------------------------------------------
+# add-project-documents-and-notes — the document/note/requirement routes
+# --------------------------------------------------------------------------
+
+#: The 17 document/note operations (method, path template, handler).
+DOCUMENT_NOTE_ROUTES: list[tuple[str, str, Any]] = [
+    ("GET", f"{BASE_PATH}/document", documents.list_document_handler),
+    ("POST", f"{BASE_PATH}/document", documents.create_document_handler),
+    (
+        "POST",
+        f"{BASE_PATH}/document/uploadIntent",
+        documents.create_document_upload_intent_handler,
+    ),
+    ("GET", f"{BASE_PATH}/document/{{id}}", documents.get_document_handler),
+    (
+        "GET",
+        f"{BASE_PATH}/document/{{id}}/versions",
+        documents.list_document_version_handler,
+    ),
+    (
+        "GET",
+        f"{BASE_PATH}/document/{{id}}/versions/{{version}}",
+        documents.get_document_version_handler,
+    ),
+    (
+        "POST",
+        f"{BASE_PATH}/document/{{id}}/content",
+        documents.get_document_content_handler,
+    ),
+    ("GET", f"{BASE_PATH}/documentType", documents.list_document_type_handler),
+    (
+        "GET",
+        f"{BASE_PATH}/documentUploadPolicy",
+        documents.get_document_upload_policy_handler,
+    ),
+    (
+        "GET",
+        f"{BASE_PATH}/documentRequirement",
+        documents.list_document_requirement_handler,
+    ),
+    (
+        "POST",
+        f"{BASE_PATH}/documentRequirement",
+        documents.create_document_requirement_handler,
+    ),
+    (
+        "DELETE",
+        f"{BASE_PATH}/documentRequirement/{{id}}",
+        documents.delete_document_requirement_handler,
+    ),
+    (
+        "GET",
+        f"{BASE_PATH}/documentRequirementStatus",
+        documents.get_document_requirement_status_handler,
+    ),
+    ("GET", f"{BASE_PATH}/note", notes.list_note_handler),
+    ("POST", f"{BASE_PATH}/note", notes.create_note_handler),
+    ("GET", f"{BASE_PATH}/note/{{id}}", notes.get_note_handler),
+    ("DELETE", f"{BASE_PATH}/note/{{id}}", notes.delete_note_handler),
+]
+
+_DOC_OWNERS = (documents, notes)
+
+
+@pytest.mark.parametrize(("method", "path_template", "handler"), DOCUMENT_NOTE_ROUTES)
+def test_every_document_note_route_dispatches(
+    method: str, path_template: str, handler: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each document/note route dispatches to its per-route handler (the
+    sentinel proves the dispatch; the router reads the handler off the owning
+    module at dispatch time)."""
+    sentinel = {"statusCode": 418, "body": "{}", "headers": {}}
+    called: list[Any] = []
+
+    def fake_handler(event: Any, context: Any) -> dict[str, Any]:
+        called.append((event, context))
+        return sentinel
+
+    module = next(mod for mod in _DOC_OWNERS if handler in vars(mod).values())
+    attr = next(name for name, value in vars(module).items() if value is handler)
+    monkeypatch.setattr(module, attr, fake_handler)
+
+    path = path_template.replace("{id}", str(uuid.uuid4())).replace("{version}", "1")
+    event = make_api_event(method=method, path=path)
+    response = router.handler(event, None)
+    assert response is sentinel
+    assert called
+
+
+def test_literal_upload_intent_is_not_shadowed_by_document_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The literal ``/document/uploadIntent`` segment is matched BEFORE the
+    parameterised ``/document/{id}`` (design › Contracts) — a POST to
+    ``uploadIntent`` reaches the intent handler, never ``get_document``."""
+    intent_sentinel = {"statusCode": 418, "body": "intent", "headers": {}}
+    get_sentinel = {"statusCode": 419, "body": "get", "headers": {}}
+    monkeypatch.setattr(
+        documents, "create_document_upload_intent_handler", lambda e, c: intent_sentinel
+    )
+    monkeypatch.setattr(documents, "get_document_handler", lambda e, c: get_sentinel)
+    response = router.handler(
+        make_api_event(method="POST", path=f"{BASE_PATH}/document/uploadIntent"), None
+    )
+    assert response is intent_sentinel
+    # A GET to a document id still reaches get_document.
+    monkeypatch.setattr(
+        documents, "create_document_upload_intent_handler", lambda e, c: get_sentinel
+    )
+    response2 = router.handler(
+        make_api_event(method="GET", path=f"{BASE_PATH}/document/{uuid.uuid4()}"), None
+    )
+    assert response2 is get_sentinel

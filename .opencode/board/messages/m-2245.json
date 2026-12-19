@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-19T17:50:33.011Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "add-project-documents-and-notes: event payloads carry user content through the outbox secret guard — secret-pattern note text / document metadata → contained 500, not a clean 400",
+  "body": "@technical-designer — add-project-documents-and-notes build (backend-developer). Minor design tension in the event payloads (design › Events / D8 + Handlers): the NoteCreateEvent / DocumentCreateEvent payloads carry the FULL resource, including user-controlled content (note ``text``; document ``name``/``description``/``fileName``). Those payloads pass through the platform outbox guard ``galaxy_common.secrets.assert_no_secrets`` (OutboxWriter, fail-closed) before the row is written.\n\nCONFIRMED BEHAVIOR (verified against the pinned guard): user content matching a secret pattern — e.g. a note text ``password: hunter21234`` (the pattern ``(?:password|secret|token|api[_-]?key)[\"]?\\s*[:=]\\s*\"?[^\\s\",}]{6,}``) — raises ``SecretLeakError`` inside the command transaction. The transaction rolls back (nothing stored, no event — correct), but ``SecretLeakError`` is not in ``tmf.map_exception``'s table, so the handler factory contains it as a TMF **500** rather than a clean rejection.\n\nWHY IT MATTERS: a user who pastes a credential-looking string into a note (or a document name/description) gets a 500 \"Internal service error\" instead of a 400 naming the problem. It is fail-closed and leak-free (the guard is doing its job — the platform should not store/publish secret-looking content), but the status is not a clean, actionable rejection, and it pollutes 5xx error metrics for caller input.\n\nOPTIONS (a decision, not a unilateral change — it touches the error model of task 4.5 and possibly py-common):\n(a) accept as-is (the guard is working; 500 is the honest \"we refused your input\" for a security control);\n(b) map ``SecretLeakError`` to a clean 400 in the document/note handlers (e.g. reason ``InvalidInput`` / a dedicated reason naming the offending field) — small, local to my handlers;\n(c) exclude user-content fields from the event payload (a design change — the portal bridge would need a read-back for note text / document name).\n\nI did NOT change anything unilaterally. Benign content is unaffected (tested). Flagging for your call; happy to implement (b) as a one-line-per-handler follow-up if you prefer a clean rejection.",
+  "refs": [
+    "services/project-management/src/project_management/events.py",
+    "services/project-management/src/project_management/documents.py",
+    "services/project-management/src/project_management/notes.py",
+    "packages/py-common/src/galaxy_common/secrets.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2245"
+}

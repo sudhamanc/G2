@@ -28,7 +28,7 @@ import json
 import logging
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from galaxy_common.db import Executor, _rows_of
@@ -45,6 +45,9 @@ __all__ = [
     "audit_entity_exists",
     "audit_entity_ids_under_projects",
     "audit_entity_project_customer",
+    "bump_document_header",
+    "delete_document_requirement",
+    "delete_note",
     "find_appointment_by_source",
     "find_or_create_milestone",
     "find_or_create_order",
@@ -52,8 +55,14 @@ __all__ = [
     "find_or_create_orderfeed_project",
     "find_or_create_site",
     "get_appointment_by_id",
+    "get_document_header_by_id",
+    "get_document_header_by_identity",
+    "get_document_requirement_by_id",
+    "get_document_requirement_by_pair",
+    "get_document_version",
     "get_milestone_by_id",
     "get_milestone_by_order",
+    "get_note_by_id",
     "get_order_by_order_id",
     "get_order_id_by_row",
     "get_order_item",
@@ -67,9 +76,13 @@ __all__ = [
     "get_task_by_id",
     "guarded_status_update",
     "insert_appointment",
+    "insert_document_header",
+    "insert_document_requirement",
+    "insert_document_version",
     "insert_flowback_appointment",
     "insert_flowback_rejection",
     "insert_manual_project",
+    "insert_note",
     "insert_ra_item",
     "insert_status_report",
     "insert_task",
@@ -79,9 +92,18 @@ __all__ = [
     "link_order_site",
     "list_appointments",
     "list_audit_records",
+    "list_document_requirements",
+    "list_document_versions",
+    "list_document_versions_by_ids",
+    "list_documents",
+    "list_enabled_requirements_for_specs",
     "list_milestones",
+    "list_notes",
+    "list_orders_for_project",
+    "list_project_scope_documents",
     "list_projects",
     "list_ra_items",
+    "list_site_scope_documents",
     "list_sites",
     "list_status_reports",
     "list_tasks",
@@ -2022,3 +2044,594 @@ def audit_entity_ids_under_projects(
             )
         entity_ids.extend(str(row["id"]) for row in rows)
     return entity_ids
+
+
+# --------------------------------------------------------------------------
+# add-project-documents-and-notes — project_document / project_document_version
+# / project_document_requirement / project_note (design › Data model; tasks
+# 3.3/3.5/3.6). Parameterized SQL only; the versioning invariant (one header
+# per identity, monotonic current_version, immutable version rows) is enforced
+# by the unique identity index (0061), the conditional UPDATE and the
+# UNIQUE (document_id, version) constraint — the lost races propagate to the
+# transaction boundary (projection.run_transaction's bounded retry re-reads the
+# committed winner).
+# --------------------------------------------------------------------------
+
+
+_DOCUMENT_COLUMNS = (
+    "id",
+    "name",
+    "name_key",
+    "description",
+    "document_type",
+    "customer_project_id",
+    "site_id",
+    "order_id",
+    "scope_key",
+    "current_version",
+    "created_by",
+    "created_at",
+    "last_updated",
+)
+_SELECT_DOCUMENT = (
+    "SELECT id, name, name_key, description, document_type, customer_project_id, "
+    "site_id, order_id, scope_key, current_version, created_by, created_at, "
+    "last_updated FROM project_document"
+)
+_SELECT_DOCUMENT_BY_IDENTITY = _SELECT_DOCUMENT + (
+    " WHERE name_key = %s AND document_type = %s "
+    "AND customer_project_id = %s AND scope_key = %s"
+)
+_INSERT_DOCUMENT = (
+    "INSERT INTO project_document (id, name, name_key, description, document_type, "
+    "customer_project_id, site_id, order_id, scope_key, current_version, "
+    "created_by, created_at, last_updated) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+# The OCC-conditional version bump: the new current_version is computed in
+# Python (the in-memory fake does not evaluate SET arithmetic) and guarded by
+# ``WHERE current_version = %s`` — a concurrent bump matches no row (rowcount 0)
+# and the caller raises a serialization conflict for the whole-transaction retry.
+_UPDATE_DOCUMENT_BUMP = (
+    "UPDATE project_document SET name = %s, description = %s, "
+    "current_version = %s, last_updated = now() "
+    "WHERE id = %s AND current_version = %s"
+)
+
+
+def get_document_header_by_identity(
+    conn: Executor,
+    *,
+    name_key: str,
+    document_type: str,
+    customer_project_id: str,
+    scope_key: str,
+) -> dict[str, Any] | None:
+    """The document header of the versioning identity (name_key, type, project,
+    scope) — the find-or-create's SELECT-first read."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT_BY_IDENTITY,
+            (name_key, document_type, customer_project_id, scope_key),
+        )
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_DOCUMENT_COLUMNS, rows[0])
+
+
+def get_document_header_by_id(
+    conn: Executor, document_id: str
+) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_DOCUMENT + " WHERE id = %s", (document_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_DOCUMENT_COLUMNS, rows[0])
+
+
+def insert_document_header(
+    conn: Executor,
+    *,
+    document_id: str,
+    name: str,
+    name_key: str,
+    description: str | None,
+    document_type: str,
+    customer_project_id: str,
+    site_id: str | None,
+    order_id: str | None,
+    scope_key: str,
+    created_by: str,
+) -> dict[str, Any]:
+    """Insert the version-1 header (``current_version = 1``). A concurrent
+    same-identity insert raises ``UniqueViolation`` on the identity index — it
+    propagates to the transaction boundary (bounded retry re-reads the winner).
+
+    ``created_at``/``last_updated`` are passed explicitly (the DDL DEFAULT
+    ``now()`` would otherwise leave the in-memory fake without the timestamps
+    the Document resource requires)."""
+    now = datetime.now(UTC)
+    conn.execute(
+        _INSERT_DOCUMENT,
+        (
+            document_id,
+            name,
+            name_key,
+            description,
+            document_type,
+            customer_project_id,
+            site_id,
+            order_id,
+            scope_key,
+            1,
+            created_by,
+            now,
+            now,
+        ),
+    )
+    row = get_document_header_by_id(conn, document_id)
+    assert row is not None  # pragma: no cover — the insert just ran
+    return row
+
+
+def bump_document_header(
+    conn: Executor,
+    *,
+    document_id: str,
+    expected_version: int,
+    name: str,
+    description: str | None,
+) -> bool:
+    """The OCC-conditional version bump (``WHERE current_version =
+    %s``). True when the row matched (the bump applied); False when a
+    concurrent bump moved ``current_version`` first — the caller raises a
+    serialization conflict so the whole transaction retries (the loser becomes
+    version N+1)."""
+    result = conn.execute(
+        _UPDATE_DOCUMENT_BUMP,
+        (name, description, expected_version + 1, document_id, expected_version),
+    )
+    return _rowcount_of(result) == 1
+
+
+def list_documents(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    site_id: str | None = None,
+    order_id: str | None = None,
+    document_type: str | None = None,
+    project_ids: list[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The document collection (headers at their current version). ``project_ids``
+    = the PM's assigned project ids (the sub-resource row-filter); ``None`` = no
+    row-filter (admin/M2M). Ordered by header creation date ascending, then id
+    (the contract's listDocument order)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if site_id is not None:
+        where.append("site_id = %s")
+        params.append(site_id)
+    if order_id is not None:
+        where.append("order_id = %s")
+        params.append(order_id)
+    if document_type is not None:
+        where.append("document_type = %s")
+        params.append(document_type)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(project_ids)
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_DOCUMENT,
+        columns=_DOCUMENT_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_document",
+        where=where,
+        params=params,
+        order_by="created_at, id",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+def list_project_scope_documents(
+    conn: Executor, customer_project_id: str
+) -> list[dict[str, Any]]:
+    """The project-scope document headers (``site_id IS NULL AND order_id
+    IS NULL``) — the status query's project-scope read (one indexed select)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT + " WHERE customer_project_id = %s AND site_id IS NULL "
+            "AND order_id IS NULL",
+            (customer_project_id,),
+        )
+    )
+    return [_row_to_dict(_DOCUMENT_COLUMNS, row) for row in rows]
+
+
+def list_site_scope_documents(
+    conn: Executor, *, customer_project_id: str, site_id: str
+) -> list[dict[str, Any]]:
+    """The site-scope document headers (``site_id = %s``) — the status query's
+    site-scope read (one indexed select; the site-status union)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT + " WHERE customer_project_id = %s AND site_id = %s",
+            (customer_project_id, site_id),
+        )
+    )
+    return [_row_to_dict(_DOCUMENT_COLUMNS, row) for row in rows]
+
+
+_DOCUMENT_VERSION_COLUMNS = (
+    "id",
+    "document_id",
+    "version",
+    "file_name",
+    "s3_key",
+    "mime_type",
+    "size_bytes",
+    "author",
+    "created_at",
+)
+_SELECT_DOCUMENT_VERSION = (
+    "SELECT id, document_id, version, file_name, s3_key, mime_type, size_bytes, "
+    "author, created_at FROM project_document_version"
+)
+_INSERT_DOCUMENT_VERSION = (
+    "INSERT INTO project_document_version (id, document_id, version, file_name, "
+    "s3_key, mime_type, size_bytes, author, created_at) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def insert_document_version(
+    conn: Executor,
+    *,
+    version_id: str,
+    document_id: str,
+    version: int,
+    file_name: str,
+    s3_key: str,
+    mime_type: str,
+    size_bytes: int,
+    author: str,
+) -> dict[str, Any]:
+    """Insert the immutable version row. ``UNIQUE (document_id, version)`` is
+    the second invariant layer: a duplicate version insert (a buggy retry that
+    recomputed the same ``current_version``) raises ``UniqueViolation`` — it
+    fails instead of silently overwriting, and the bounded retry re-reads the
+    committed header."""
+    conn.execute(
+        _INSERT_DOCUMENT_VERSION,
+        (
+            version_id,
+            document_id,
+            version,
+            file_name,
+            s3_key,
+            mime_type,
+            size_bytes,
+            author,
+            datetime.now(UTC),
+        ),
+    )
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT_VERSION + " WHERE document_id = %s AND version = %s",
+            (document_id, version),
+        )
+    )
+    return _row_to_dict(_DOCUMENT_VERSION_COLUMNS, rows[0])
+
+
+def get_document_version(
+    conn: Executor, *, document_id: str, version: int
+) -> dict[str, Any] | None:
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT_VERSION + " WHERE document_id = %s AND version = %s",
+            (document_id, version),
+        )
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_DOCUMENT_VERSION_COLUMNS, rows[0])
+
+
+def list_document_versions(conn: Executor, *, document_id: str) -> list[dict[str, Any]]:
+    """The version history, oldest first (version ascending)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT_VERSION + " WHERE document_id = %s ORDER BY version",
+            (document_id,),
+        )
+    )
+    return [_row_to_dict(_DOCUMENT_VERSION_COLUMNS, row) for row in rows]
+
+
+def list_document_versions_by_ids(
+    conn: Executor, document_ids: list[str]
+) -> list[dict[str, Any]]:
+    """The version rows of several documents in one read (the document list's
+    current-version metadata — avoids a per-row query). Ordered by document_id
+    then version; the caller groups by document and picks the current version."""
+    if not document_ids:
+        return []
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_DOCUMENT_VERSION
+            + " WHERE document_id = ANY(%s) ORDER BY document_id, version",
+            (document_ids,),
+        )
+    )
+    return [_row_to_dict(_DOCUMENT_VERSION_COLUMNS, row) for row in rows]
+
+
+# --------------------------------------------------------------------------
+# project_document_requirement (design › Data model / D5)
+# --------------------------------------------------------------------------
+
+
+_REQUIREMENT_COLUMNS = (
+    "id",
+    "product_specification_ref",
+    "document_type",
+    "enabled",
+    "created_at",
+)
+_SELECT_REQUIREMENT = (
+    "SELECT id, product_specification_ref, document_type, enabled, created_at "
+    "FROM project_document_requirement"
+)
+_INSERT_REQUIREMENT = (
+    "INSERT INTO project_document_requirement (id, product_specification_ref, "
+    "document_type, enabled, created_at) VALUES (%s, %s, %s, %s, %s)"
+)
+
+
+def insert_document_requirement(
+    conn: Executor,
+    *,
+    requirement_id: str,
+    product_specification_ref: str,
+    document_type: str,
+    enabled: bool,
+) -> dict[str, Any]:
+    """Insert a configuration row. A duplicate (spec-ref, type) pair raises
+    ``UniqueViolation`` on ``uq_project_document_requirement`` — the handler
+    maps it to a 409 ``StateConflict``."""
+    conn.execute(
+        _INSERT_REQUIREMENT,
+        (
+            requirement_id,
+            product_specification_ref,
+            document_type,
+            enabled,
+            datetime.now(UTC),
+        ),
+    )
+    rows = _rows_of(
+        conn.execute(_SELECT_REQUIREMENT + " WHERE id = %s", (requirement_id,))
+    )
+    return _row_to_dict(_REQUIREMENT_COLUMNS, rows[0])
+
+
+def get_document_requirement_by_id(
+    conn: Executor, requirement_id: str
+) -> dict[str, Any] | None:
+    rows = _rows_of(
+        conn.execute(_SELECT_REQUIREMENT + " WHERE id = %s", (requirement_id,))
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_REQUIREMENT_COLUMNS, rows[0])
+
+
+def get_document_requirement_by_pair(
+    conn: Executor, *, product_specification_ref: str, document_type: str
+) -> dict[str, Any] | None:
+    """The configuration row of a (spec-ref, type) pair — the create handler's
+    deterministic duplicate pre-check (the unique constraint is the race-safe
+    second layer)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_REQUIREMENT
+            + " WHERE product_specification_ref = %s AND document_type = %s",
+            (product_specification_ref, document_type),
+        )
+    )
+    if not rows:
+        return None
+    return _row_to_dict(_REQUIREMENT_COLUMNS, rows[0])
+
+
+def list_document_requirements(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    product_specification_ref: str | None = None,
+    document_type: str | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The configuration collection, ordered by spec-ref then type (the
+    contract's listDocumentRequirement order)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if product_specification_ref is not None:
+        where.append("product_specification_ref = %s")
+        params.append(product_specification_ref)
+    if document_type is not None:
+        where.append("document_type = %s")
+        params.append(document_type)
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_REQUIREMENT,
+        columns=_REQUIREMENT_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_document_requirement",
+        where=where,
+        params=params,
+        order_by="product_specification_ref, document_type",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+def list_enabled_requirements_for_specs(
+    conn: Executor, spec_refs: list[str]
+) -> list[dict[str, Any]]:
+    """The **enabled** configuration rows for the given product-spec refs —
+    read at query time (never cached; the config-immediacy scenario)."""
+    if not spec_refs:
+        return []
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_REQUIREMENT
+            + " WHERE enabled = %s AND product_specification_ref = ANY(%s)",
+            (True, spec_refs),
+        )
+    )
+    return [_row_to_dict(_REQUIREMENT_COLUMNS, row) for row in rows]
+
+
+def delete_document_requirement(conn: Executor, requirement_id: str) -> bool:
+    """Delete a configuration row (disable = delete; re-create with
+    ``enabled``). True when a row was deleted."""
+    result = conn.execute(
+        "DELETE FROM project_document_requirement WHERE id = %s", (requirement_id,)
+    )
+    return _rowcount_of(result) == 1
+
+
+# --------------------------------------------------------------------------
+# project_note (design › Data model / D6)
+# --------------------------------------------------------------------------
+
+
+_NOTE_COLUMNS = (
+    "id",
+    "text",
+    "customer_project_id",
+    "site_id",
+    "order_id",
+    "author",
+    "created_at",
+)
+_SELECT_NOTE = (
+    "SELECT id, text, customer_project_id, site_id, order_id, author, created_at "
+    "FROM project_note"
+)
+_INSERT_NOTE = (
+    "INSERT INTO project_note (id, text, customer_project_id, site_id, order_id, "
+    "author, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+)
+
+
+def insert_note(
+    conn: Executor,
+    *,
+    note_id: str,
+    text: str,
+    customer_project_id: str,
+    site_id: str | None,
+    order_id: str | None,
+    author: str,
+) -> dict[str, Any]:
+    """Insert an immutable note (``author`` = the verified JWT sub, never
+    client input). No update path exists (immutability by construction)."""
+    conn.execute(
+        _INSERT_NOTE,
+        (
+            note_id,
+            text,
+            customer_project_id,
+            site_id,
+            order_id,
+            author,
+            datetime.now(UTC),
+        ),
+    )
+    rows = _rows_of(conn.execute(_SELECT_NOTE + " WHERE id = %s", (note_id,)))
+    return _row_to_dict(_NOTE_COLUMNS, rows[0])
+
+
+def get_note_by_id(conn: Executor, note_id: str) -> dict[str, Any] | None:
+    rows = _rows_of(conn.execute(_SELECT_NOTE + " WHERE id = %s", (note_id,)))
+    if not rows:
+        return None
+    return _row_to_dict(_NOTE_COLUMNS, rows[0])
+
+
+def list_notes(
+    conn: Executor,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+    customer_project_id: str | None = None,
+    site_id: str | None = None,
+    order_id: str | None = None,
+    project_ids: list[str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """The note collection for a target, **newest first** (``created_at DESC,
+    id DESC`` — the composite index serves it via a backward scan). ``project_ids``
+    = the PM's assigned project ids (the sub-resource row-filter)."""
+    where: list[str] = []
+    params: list[Any] = []
+    if customer_project_id is not None:
+        where.append("customer_project_id = %s")
+        params.append(customer_project_id)
+    if site_id is not None:
+        where.append("site_id = %s")
+        params.append(site_id)
+    if order_id is not None:
+        where.append("order_id = %s")
+        params.append(order_id)
+    if project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(project_ids)
+    total, rows = _paged_query(
+        conn,
+        select_sql=_SELECT_NOTE,
+        columns=_NOTE_COLUMNS,
+        count_sql="SELECT COUNT(*) FROM project_note",
+        where=where,
+        params=params,
+        order_by="created_at DESC, id DESC",
+        offset=offset,
+        limit=limit,
+    )
+    return total, rows
+
+
+def delete_note(conn: Executor, note_id: str) -> bool:
+    """Delete a note (author-or-admin gated in the domain). True when a row was
+    deleted; a repeated delete of a gone note returns False (the handler's 404)."""
+    result = conn.execute("DELETE FROM project_note WHERE id = %s", (note_id,))
+    return _rowcount_of(result) == 1
+
+
+# --------------------------------------------------------------------------
+# project_order (the status query's read-forward input)
+# --------------------------------------------------------------------------
+
+
+def list_orders_for_project(
+    conn: Executor, customer_project_id: str
+) -> list[dict[str, Any]]:
+    """The project's linked order rows (``order_id`` + ``order_state``) — the
+    read-forward input for ``getDocumentRequirementStatus`` (non-cancelled
+    orders contribute required types; the cancelled filter is the caller's)."""
+    rows = _rows_of(
+        conn.execute(
+            _SELECT_ORDER + " WHERE customer_project_id = %s",
+            (customer_project_id,),
+        )
+    )
+    return [_row_to_dict(_ORDER_COLUMNS, row) for row in rows]

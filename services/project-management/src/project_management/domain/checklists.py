@@ -222,9 +222,7 @@ def _gate_conflict(reason: str, open_items: list[dict[str, Any]]) -> TmfApiError
     extended with ``openItems[]`` (id + label + mandatory) naming each open
     mandatory item (the spec's "refused with 409 naming the open items"). The
     ``message`` names them too. No event is published for a rejected command."""
-    names = ", ".join(
-        f"{item['id']} ({item['label']})" for item in open_items
-    )
+    names = ", ".join(f"{item['id']} ({item['label']})" for item in open_items)
     return TmfApiError(
         TmfErrorKind.STATE_CONFLICT,
         reason=reason,
@@ -676,9 +674,7 @@ def mark_ready_for_execution(
         assignment_domain.ensure_project_open(project)
         if str(project.get("execution_readiness")) == "ready":
             return project  # idempotent — the gate only refuses
-        checklist_id = _checklist_id_for_project_kind(
-            conn, project_id, KIND_HANDOFF
-        )
+        checklist_id = _checklist_id_for_project_kind(conn, project_id, KIND_HANDOFF)
         open_items: list[dict[str, Any]] = []
         if checklist_id is not None:
             rows = _rows_of(
@@ -695,9 +691,7 @@ def mark_ready_for_execution(
     return db.transaction(work, provider=provider)
 
 
-def gate_closure_open_items(
-    conn: Executor, *, project_id: str
-) -> list[dict[str, Any]]:
+def gate_closure_open_items(conn: Executor, *, project_id: str) -> list[dict[str, Any]]:
     """The open mandatory **closure** items the delivered close transition
     (``PATCH state → closed``) refuses with 409 ``OpenMandatoryClosureItems``.
     Called **inside the close transaction** (D6 — count inside the gate

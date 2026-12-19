@@ -13,6 +13,7 @@ table. No AWS anywhere.
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 import pytest
@@ -35,7 +36,7 @@ from galaxy_common import auth as auth_module
 from galaxy_common.auth import Caller
 from galaxy_common.policy import IsAuthorizedResult
 
-from project_management import deps, m2m
+from project_management import deps, m2m, upload_policy
 
 #: The standard principals the handler tests inject.
 ADMIN = Caller(kind="user", subject="user-admin", roles=("admin",))
@@ -185,7 +186,11 @@ class FakePolicyClient:
             if resource_type == "ProjectAssignmentRule":
                 # TM-3: a PGM only for supervised-coverage customers toward
                 # supervised-PM targets; PMs do not maintain rules.
-                if "programManager" in roles and target_customer in assigned and target_user in supervised:
+                if (
+                    "programManager" in roles
+                    and target_customer in assigned
+                    and target_user in supervised
+                ):
                     return "ALLOW"
                 return "IMPLICIT_DENY"
             if resource_type == "ProjectChecklistTemplate":
@@ -301,6 +306,90 @@ class FakeDynamoResource:
         return self.tables.setdefault(name, FakeDedupeTable())
 
 
+class FakeS3:
+    """The S3 seam fake (add-project-documents-and-notes): records presigns /
+    HEADs / copies / deletes and stores objects in a dict (no AWS). The
+    handler tests assert the call log (e.g. **no presign** when Cedar denies)."""
+
+    def __init__(self) -> None:
+        #: key -> (body bytes, content type)
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        #: (method, key, params, expires) per presign call
+        self.presigns: list[tuple[str, str | None, dict[str, Any], int | None]] = []
+        self.head_calls: list[str] = []
+        self.copies: list[tuple[str, str]] = []
+        self.deletes: list[str] = []
+
+    def generate_presigned_url(
+        self,
+        method: str,
+        Params: dict[str, Any] | None = None,
+        ExpiresIn: int | None = None,
+    ) -> str:
+        params = Params or {}
+        key = params.get("Key")
+        self.presigns.append((method, key, params, ExpiresIn))
+        return (
+            f"https://s3.us-east-2.amazonaws.com/{key}?X-Amz-Expires={ExpiresIn}&sig=x"
+        )
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        self.head_calls.append(Key)
+        if Key not in self.objects:
+            from botocore.exceptions import ClientError
+
+            raise ClientError(
+                {"Error": {"Code": "404", "Message": "not found"}}, "HeadObject"
+            )
+        body, content_type = self.objects[Key]
+        return {"ContentLength": len(body), "ContentType": content_type}
+
+    def copy_object(self, *, Bucket: str, Key: str, CopySource: dict[str, str]) -> None:
+        src = CopySource["Key"]
+        self.copies.append((src, Key))
+        if src in self.objects:
+            self.objects[Key] = self.objects[src]
+
+    def delete_object(self, *, Bucket: str, Key: str) -> None:
+        self.deletes.append(Key)
+        self.objects.pop(Key, None)
+
+    def put_object(
+        self, *, Bucket: str, Key: str, Body: bytes, ContentType: str
+    ) -> None:
+        self.objects[Key] = (Body, ContentType)
+
+    def presign_keys(self, method: str) -> list[str | None]:
+        return [key for (m, key, _params, _exp) in self.presigns if m == method]
+
+
+class FakeSSM:
+    """The SSM Parameter Store fake (add-project-documents-and-notes): a
+    scriptable ``document-policy`` parameter value and failure."""
+
+    def __init__(self, policy: dict[str, Any] | None = None) -> None:
+        self.policy = policy or {
+            "maxFileSizeBytes": 26214400,
+            "allowedMimeTypes": [
+                "application/pdf",
+                "image/png",
+                "image/jpeg",
+                "text/plain",
+            ],
+            "customDocumentTypes": [],
+        }
+        self.fail_with: Exception | None = None
+        self.calls: list[str] = []
+
+    def get_parameter(self, *, Name: str) -> dict[str, Any]:
+        import json
+
+        self.calls.append(Name)
+        if self.fail_with is not None:
+            raise self.fail_with
+        return {"Parameter": {"Value": json.dumps(self.policy)}}
+
+
 def make_order(
     order_id: str,
     *,
@@ -340,9 +429,14 @@ def make_order(
 def _reset_deps() -> Any:
     deps.reset()
     m2m.reset_token_cache()
+    # add-project-documents-and-notes: the upload-policy reader caches per
+    # execution environment — drop it so a test's fake SSM never leaks into the
+    # next test (the design's cache-bypass hook for tests).
+    upload_policy.reset_policy_reader()
     yield
     deps.reset()
     m2m.reset_token_cache()
+    upload_policy.reset_policy_reader()
 
 
 @pytest.fixture
@@ -412,6 +506,115 @@ def dedupe() -> FakeDynamoResource:
     client = FakeDynamoResource()
     deps.set_dedupe_client(client)
     return client
+
+
+@pytest.fixture
+def s3() -> FakeS3:
+    """The S3 seam fake for the document handlers (add-project-documents-and-notes)."""
+    client = FakeS3()
+    deps.set_s3(client)
+    return client
+
+
+@pytest.fixture
+def ssm() -> FakeSSM:
+    """The SSM seam fake for the upload policy (default 25 MB + office/image/PDF
+    allow-list). Tests script ``policy`` / ``fail_with``."""
+    client = FakeSSM()
+    deps.set_ssm(client)
+    return client
+
+
+@pytest.fixture
+def seeded(dsql: Any) -> dict[str, Any]:
+    """The seed data the document/note tests need (design › Test design hooks):
+    project ``proj-1`` (customer ``c-1``) with sites ``site-a``/``site-b`` and
+    two linked orders (one cancelled), plus project ``proj-2`` (customer
+    ``c-2``) with ``site-x`` and an order — the belong-to rejection scenarios."""
+    from datetime import UTC, datetime
+
+    from galaxy_common import db
+
+    from project_management import repository
+
+    proj1 = str(uuid.uuid4())
+    proj2 = str(uuid.uuid4())
+    order1 = str(uuid.uuid4())  # inProgress (contributes required types)
+    order2 = str(uuid.uuid4())  # cancelled (excluded from the status union)
+    order3 = str(uuid.uuid4())  # proj-2's order
+
+    def work(conn: Any) -> dict[str, str]:
+        repository.insert_manual_project(
+            conn,
+            project_id=proj1,
+            customer_external_id=ASSIGNED_CUSTOMER,
+            name="Acme enterprise rollout",
+            description=None,
+        )
+        repository.insert_manual_project(
+            conn,
+            project_id=proj2,
+            customer_external_id=UNASSIGNED_CUSTOMER,
+            name="Globex rollout",
+            description=None,
+        )
+        site_a, _ = repository.find_or_create_site(
+            conn,
+            project_id=proj1,
+            site_code="site-a",
+            site_name="Site A",
+            place_ref={"code": "site-a"},
+        )
+        site_b, _ = repository.find_or_create_site(
+            conn,
+            project_id=proj1,
+            site_code="site-b",
+            site_name="Site B",
+            place_ref={"code": "site-b"},
+        )
+        site_x, _ = repository.find_or_create_site(
+            conn,
+            project_id=proj2,
+            site_code="site-x",
+            site_name="Site X",
+            place_ref={"code": "site-x"},
+        )
+        repository.find_or_create_order(
+            conn,
+            project_id=proj1,
+            order_id=order1,
+            order_state="inProgress",
+            requested_completion_date=datetime(2027, 3, 31, tzinfo=UTC),
+        )
+        repository.find_or_create_order(
+            conn,
+            project_id=proj1,
+            order_id=order2,
+            order_state="cancelled",
+            requested_completion_date=None,
+        )
+        repository.find_or_create_order(
+            conn,
+            project_id=proj2,
+            order_id=order3,
+            order_state="inProgress",
+            requested_completion_date=None,
+        )
+        return {
+            "site_a": str(site_a["id"]),
+            "site_b": str(site_b["id"]),
+            "site_x": str(site_x["id"]),
+        }
+
+    ids = db.transaction(work, provider=deps.get_provider())
+    return {
+        "proj1": proj1,
+        "proj2": proj2,
+        "order1": order1,
+        "order2": order2,
+        "order3": order3,
+        **ids,
+    }
 
 
 @pytest.fixture(autouse=True)

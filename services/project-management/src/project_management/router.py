@@ -73,6 +73,8 @@ from project_management import (
     appointments,
     assignment,
     checklists,
+    documents,
+    notes,
     reads,
     reports,
     workspace,
@@ -294,6 +296,62 @@ def _match_handler(path: str, method: str) -> _Handler | None:
                 return reads.list_audit_record_handler
             if method in ("POST", "PUT", "PATCH", "DELETE"):
                 return _audit_record_write_refusal
+        return None
+    # add-project-documents-and-notes: the document resource. The literal
+    # ``uploadIntent`` segment is matched BEFORE the parameterised ``{id}``
+    # (design › Contracts — a literal can never shadow a parameter).
+    if resource == "document":
+        if tail == ["uploadIntent"] and method == "POST":
+            return documents.create_document_upload_intent_handler
+        if not tail:
+            if method == "GET":
+                return documents.list_document_handler
+            if method == "POST":
+                return documents.create_document_handler
+            return None
+        if len(tail) == 1 and method == "GET":
+            return documents.get_document_handler
+        if len(tail) == 2 and tail[1] == "versions" and method == "GET":
+            return documents.list_document_version_handler
+        if len(tail) == 3 and tail[1] == "versions" and method == "GET":
+            return documents.get_document_version_handler
+        if len(tail) == 2 and tail[1] == "content" and method == "POST":
+            return documents.get_document_content_handler
+        return None
+    if resource == "documentType":
+        if not tail and method == "GET":
+            return documents.list_document_type_handler
+        return None
+    if resource == "documentUploadPolicy":
+        if not tail and method == "GET":
+            return documents.get_document_upload_policy_handler
+        return None
+    if resource == "documentRequirement":
+        if not tail:
+            if method == "GET":
+                return documents.list_document_requirement_handler
+            if method == "POST":
+                return documents.create_document_requirement_handler
+            return None
+        if len(tail) == 1 and method == "DELETE":
+            return documents.delete_document_requirement_handler
+        return None
+    if resource == "documentRequirementStatus":
+        if not tail and method == "GET":
+            return documents.get_document_requirement_status_handler
+        return None
+    if resource == "note":
+        if not tail:
+            if method == "GET":
+                return notes.list_note_handler
+            if method == "POST":
+                return notes.create_note_handler
+            return None
+        if len(tail) == 1:
+            if method == "GET":
+                return notes.get_note_handler
+            if method == "DELETE":
+                return notes.delete_note_handler
         return None
     return None
 

@@ -44,11 +44,15 @@ from datetime import datetime
 from typing import Any, Literal
 
 from galaxy_common.tmf import TmfResource
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 __all__ = [
     "CATEGORY_MAX_LEN",
     "DESCRIPTION_MAX_LEN",
+    "DOCUMENT_DESCRIPTION_MAX_LEN",
+    "DOCUMENT_NAME_MAX_LEN",
+    "FILE_NAME_MAX_LEN",
+    "NOTE_TEXT_MAX_LEN",
     "PARTICIPANT_NAME_MAX_LEN",
     "PARTICIPANT_ROLE_MAX_LEN",
     "PLACE_NAME_MAX_LEN",
@@ -63,9 +67,18 @@ __all__ = [
     "CommandEnvelope",
     "CommandName",
     "CommandPrincipal",
+    "DocumentContentDownload",
+    "DocumentCreate",
+    "DocumentRequirementCreate",
+    "DocumentRequirementStatus",
+    "DocumentRequirementStatusItem",
+    "DocumentRequirementStatusSatisfiedBy",
+    "DocumentUploadIntentCreate",
+    "DocumentUploadIntentResult",
     "JeopardyMilestone",
     "JeopardySiteGroup",
     "JeopardySummary",
+    "NoteCreate",
     "SnapshotMilestone",
     "SnapshotProject",
     "SnapshotRaItem",
@@ -76,6 +89,7 @@ __all__ = [
     "StatusReportExportResult",
     "StatusReportSnapshot",
     "TimePeriod",
+    "reject_control_characters",
 ]
 
 #: The string-length caps (R7/R11 — the contract declares none; see the module
@@ -359,3 +373,163 @@ class CommandEnvelope(_ClosedModel):
     idempotencyKey: str = Field(min_length=1)
     correlationId: str | None = Field(default=None, min_length=1)
     principal: CommandPrincipal
+
+
+# --------------------------------------------------------------------------
+# add-project-documents-and-notes — documents, notes and requirement config
+# (design › Contracts / Data model; threat-model TM-2).
+# --------------------------------------------------------------------------
+
+#: The TM-2 boundary caps (threat-model TM-2 / task 3.2): the contract pins
+#: ``maxLength`` on ``fileName`` (255), ``name`` (500) and ``description``
+#: (2000); the note text cap (4000) mirrors the contract's ``NoteCreate.text``
+#: and the DDL CHECK. C0/C1 control characters are rejected in ``fileName`` at
+#: this boundary (the RFC 5987 encoding makes disposition injection safe, but
+#: unbounded/control strings must not flow into DSQL, events or logs).
+FILE_NAME_MAX_LEN = 255
+DOCUMENT_NAME_MAX_LEN = 500
+DOCUMENT_DESCRIPTION_MAX_LEN = 2000
+NOTE_TEXT_MAX_LEN = 4000
+
+
+def reject_control_characters(value: str) -> str:
+    """Reject C0 (0x00–0x1F, 0x7F) and C1 (0x80–0x9F) control characters —
+    the TM-2 boundary rule for ``fileName`` (task 3.2)."""
+    if any(
+        ord(char) < 32 or ord(char) == 127 or 128 <= ord(char) <= 159 for char in value
+    ):
+        raise ValueError("must not contain control characters")
+    return value
+
+
+class DocumentUploadIntentCreate(_ClosedModel):
+    """The upload-intent payload (closed — contract ›
+    ``DocumentUploadIntentCreate``). The **declared** MIME type and size are
+    re-checked against the stored object at confirm (never trusted); the TM-2
+    caps bound ``name``/``description``/``fileName`` and ``fileName`` rejects
+    control characters at this boundary."""
+
+    name: str = Field(min_length=1, max_length=DOCUMENT_NAME_MAX_LEN)
+    documentType: str = Field(min_length=1)
+    description: str | None = Field(
+        default=None, max_length=DOCUMENT_DESCRIPTION_MAX_LEN
+    )
+    customerProjectId: str = Field(min_length=1)
+    siteId: str | None = None
+    orderId: str | None = None
+    mimeType: str = Field(min_length=1)
+    sizeBytes: int = Field(ge=0)
+    fileName: str = Field(min_length=1, max_length=FILE_NAME_MAX_LEN)
+
+    @field_validator("fileName")
+    @classmethod
+    def _file_name_no_controls(cls, value: str) -> str:
+        return reject_control_characters(value)
+
+
+class DocumentCreate(_ClosedModel):
+    """The confirm payload (closed — contract › ``DocumentCreate``). Carries
+    the intent's ``uploadId`` plus the document metadata; every field is
+    re-validated server-side at confirm (scope belong-to, vocabulary, declared
+    size/MIME against the S3-HEADed stored object)."""
+
+    uploadId: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=DOCUMENT_NAME_MAX_LEN)
+    documentType: str = Field(min_length=1)
+    description: str | None = Field(
+        default=None, max_length=DOCUMENT_DESCRIPTION_MAX_LEN
+    )
+    customerProjectId: str = Field(min_length=1)
+    siteId: str | None = None
+    orderId: str | None = None
+    mimeType: str = Field(min_length=1)
+    sizeBytes: int = Field(ge=0)
+    fileName: str = Field(min_length=1, max_length=FILE_NAME_MAX_LEN)
+
+    @field_validator("fileName")
+    @classmethod
+    def _file_name_no_controls(cls, value: str) -> str:
+        return reject_control_characters(value)
+
+
+class DocumentUploadIntentResult(_ClosedModel):
+    """The upload offer (contract › ``DocumentUploadIntentResult``): a
+    presigned PUT URL for the server-generated staging key, valid 15 minutes.
+    The URL is a short-lived bearer credential for one unpublished staging
+    object — it appears only in the response body, never in logs."""
+
+    uploadId: str = Field(min_length=1)
+    uploadUrl: str = Field(min_length=1)
+    uploadMethod: Literal["PUT"] = "PUT"
+    expiresAt: datetime
+
+
+class DocumentContentDownload(_ClosedModel):
+    """The download offer (contract › ``DocumentContentDownload``): a
+    presigned GET URL valid 15 minutes for one version's content, carrying the
+    stored file name and MIME type via response overrides. Generated only
+    after the authorization decision; never logged."""
+
+    documentId: str = Field(min_length=1)
+    version: int = Field(ge=1)
+    fileName: str = Field(min_length=1)
+    mimeType: str = Field(min_length=1)
+    downloadUrl: str = Field(min_length=1)
+    expiresAt: datetime
+
+
+class NoteCreate(_ClosedModel):
+    """The note-create payload (closed — contract › ``NoteCreate``). There is
+    **no author field** — the author is the authenticated caller (never
+    caller-supplied). ``text`` is non-empty and capped at 4000 (the spec's
+    "note text is required" scenario)."""
+
+    text: str = Field(min_length=1, max_length=NOTE_TEXT_MAX_LEN)
+    customerProjectId: str = Field(min_length=1)
+    siteId: str | None = None
+    orderId: str | None = None
+
+
+class DocumentRequirementCreate(_ClosedModel):
+    """The requirement-config payload (closed — contract ›
+    ``DocumentRequirementCreate``). ``documentType`` is validated against the
+    configured vocabulary at the handler; a duplicate (spec, type) pair is a
+    409."""
+
+    productSpecificationRef: str = Field(min_length=1)
+    documentType: str = Field(min_length=1)
+    enabled: bool = True
+
+
+class DocumentRequirementStatusSatisfiedBy(_ClosedModel):
+    """The one satisfying document of a required type (contract ›
+    ``DocumentRequirementStatusItem.satisfiedBy``) — a deterministic pick
+    (highest ``lastUpdated``, then id), or null when the type is missing."""
+
+    documentId: str = Field(min_length=1)
+    version: int = Field(ge=1)
+
+
+class DocumentRequirementStatusItem(_ClosedModel):
+    """One required type's satisfied/missing state (contract ›
+    ``DocumentRequirementStatusItem``)."""
+
+    documentType: str = Field(min_length=1)
+    satisfied: bool
+    satisfiedBy: DocumentRequirementStatusSatisfiedBy | None = None
+    requiredByProductSpecifications: list[str] = Field(default_factory=list)
+
+
+class DocumentRequirementStatus(_ClosedModel):
+    """The **computed, read-only** required-document checklist status
+    (contract › ``DocumentRequirementStatus``) — never stored, never an event,
+    never a mutation of handoff-checklist behavior. Carries **no ``id``/
+    ``href``** (a query result, not a stored resource — the jeopardySummary
+    precedent). ``satisfied`` is vacuously true when no required types are
+    configured."""
+
+    customerProjectId: str = Field(min_length=1)
+    siteId: str | None = None
+    satisfied: bool
+    checkedAt: datetime
+    items: list[DocumentRequirementStatusItem] = Field(default_factory=list)

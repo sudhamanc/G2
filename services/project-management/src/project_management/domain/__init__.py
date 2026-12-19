@@ -40,8 +40,16 @@ __all__ = [
     "CUSTOMER_PROJECT_FIELDS",
     "CUSTOMER_PROJECT_PATCHABLE",
     "CUSTOMER_PROJECT_REQUIRED",
+    "DOCUMENT_FIELDS",
+    "DOCUMENT_REQUIRED",
+    "DOCUMENT_REQUIREMENT_FIELDS",
+    "DOCUMENT_REQUIREMENT_REQUIRED",
+    "DOCUMENT_VERSION_FIELDS",
+    "DOCUMENT_VERSION_REQUIRED",
     "MILESTONE_FIELDS",
     "MILESTONE_REQUIRED",
+    "NOTE_FIELDS",
+    "NOTE_REQUIRED",
     "PROJECT_SITE_FIELDS",
     "PROJECT_SITE_REQUIRED",
     "PROJECT_TASK_FIELDS",
@@ -56,15 +64,24 @@ __all__ = [
     "STATUS_REPORT_REQUIRED",
     "TASK_STATUSES",
     "JeopardySignal",
+    "file_too_large",
+    "forbidden_note_delete",
+    "forbidden_requirement_config",
     "is_permanent",
     "milestone_achievable",
     "milestone_jeopardy",
     "not_found",
+    "policy_unavailable",
     "ra_allowed_transitions",
     "rollup_site_status",
+    "scope_target_not_in_project",
     "state_conflict",
     "task_allowed_transitions",
     "transition_entry",
+    "unknown_document_type",
+    "unsupported_mime_type",
+    "upload_not_found",
+    "upstream_unavailable",
     "validate_jeopardy_payload",
     "validate_patch_keys",
     "validate_ra_transition",
@@ -262,6 +279,96 @@ STATUS_REPORT_FIELDS = frozenset(
     }
 )
 STATUS_REPORT_REQUIRED = frozenset({"customerProjectId", "generatedAt", "snapshot"})
+
+#: add-project-documents-and-notes (contract › Document / DocumentVersion /
+#: Note / DocumentRequirement): the ``fields=`` allow-lists (every attribute;
+#: an unknown attribute is a 400) and the contract ``required`` attributes
+#: (identity excluded) of the four resources.
+DOCUMENT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "name",
+        "description",
+        "documentType",
+        "mimeType",
+        "version",
+        "relatedParty",
+        "customerProjectId",
+        "siteId",
+        "orderId",
+        "fileName",
+        "sizeBytes",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+DOCUMENT_REQUIRED = frozenset(
+    {
+        "name",
+        "documentType",
+        "mimeType",
+        "version",
+        "relatedParty",
+        "customerProjectId",
+        "createdDate",
+        "lastUpdated",
+    }
+)
+DOCUMENT_VERSION_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "version",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "author",
+        "createdDate",
+        "current",
+    }
+)
+DOCUMENT_VERSION_REQUIRED = frozenset(
+    {"version", "fileName", "mimeType", "sizeBytes", "author", "createdDate", "current"}
+)
+NOTE_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "text",
+        "author",
+        "createdAt",
+        "customerProjectId",
+        "siteId",
+        "orderId",
+    }
+)
+NOTE_REQUIRED = frozenset({"text", "author", "createdAt", "customerProjectId"})
+DOCUMENT_REQUIREMENT_FIELDS = frozenset(
+    {
+        "id",
+        "href",
+        "@type",
+        "@baseType",
+        "@schemaLocation",
+        "productSpecificationRef",
+        "documentType",
+        "enabled",
+        "createdDate",
+    }
+)
+DOCUMENT_REQUIREMENT_REQUIRED = frozenset(
+    {"productSpecificationRef", "documentType", "enabled", "createdDate"}
+)
 
 #: The order states that are cancelled (excluded from the active roll-up —
 #: the spec's cancellation scenario).
@@ -536,4 +643,109 @@ def service_unavailable() -> TmfApiError:
         TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
         reason="ServiceUnavailable",
         message="The service is temporarily unavailable; retry",
+    )
+
+
+# --------------------------------------------------------------------------
+# add-project-documents-and-notes — the LLD error-model reasons (task 4.5).
+#
+# ``code`` stays the HTTP status string (the delivered convention); each reason
+# names the offending field/limit in the message. The no-error-leak guarantee:
+# messages never contain S3 keys beyond the caller's own uploadId context,
+# presigned URLs, Cedar internals or stack traces.
+# --------------------------------------------------------------------------
+
+
+def file_too_large(max_bytes: int) -> TmfApiError:
+    """400 ``FileTooLarge`` — the message names the configured limit (the
+    oversized-file scenario)."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="FileTooLarge",
+        message=f"file exceeds the configured maximum of {max_bytes} bytes",
+    )
+
+
+def unsupported_mime_type(mime_type: str) -> TmfApiError:
+    """400 ``UnsupportedMimeType`` — the message names the disallowed type
+    (the disallowed-type scenario)."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="UnsupportedMimeType",
+        message=f"MIME type '{mime_type}' is not in the configured allow-list",
+    )
+
+
+def unknown_document_type(document_type: str) -> TmfApiError:
+    """400 ``UnknownDocumentType`` — the message names the invalid type (the
+    unknown/missing-type scenarios)."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="UnknownDocumentType",
+        message=f"document type '{document_type}' is not in the configured vocabulary",
+    )
+
+
+def scope_target_not_in_project(target: str) -> TmfApiError:
+    """400 ``ScopeTargetNotInProject`` — a ``siteId``/``orderId`` that does not
+    belong to the named project (documents and notes; intent, confirm and the
+    status query)."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="ScopeTargetNotInProject",
+        message=f"'{target}' does not belong to the named customer project",
+    )
+
+
+def upload_not_found() -> TmfApiError:
+    """400 ``UploadNotFound`` — a confirm references an unknown/expired
+    ``uploadId`` (the staging object is gone); the message asks for a re-intent
+    (protocol hygiene — the ``uploadId`` is client input, not a resource URL)."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="UploadNotFound",
+        message="the staged upload was not found or has expired; re-request an "
+        "upload intent",
+    )
+
+
+def upstream_unavailable() -> TmfApiError:
+    """503 ``UpstreamUnavailable`` — the product-ordering read-forward failed
+    or timed out in ``getDocumentRequirementStatus``. **Never** an empty or
+    false-satisfied status (the fail-closed gate; #15 m-1526)."""
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="UpstreamUnavailable",
+        message="the required-document status could not be computed; retry",
+    )
+
+
+def policy_unavailable() -> TmfApiError:
+    """503 ``PolicyUnavailable`` — the SSM upload policy is unreadable on a
+    cold environment (no last-known-good). Upload operations refuse; **never**
+    accept an unvalidated upload (fail closed)."""
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="PolicyUnavailable",
+        message="the document upload policy is unavailable; retry",
+    )
+
+
+def forbidden_note_delete() -> TmfApiError:
+    """403 ``Forbidden`` — a non-author, non-admin note delete (the spec's
+    "non-author cannot delete" scenario); the note still exists."""
+    return TmfApiError(
+        TmfErrorKind.AUTHORIZATION,
+        message="only the author or an unrestricted administrator may delete this note",
+    )
+
+
+def forbidden_requirement_config() -> TmfApiError:
+    """403 ``Forbidden`` — a non-unrestricted-admin caller on the
+    requirement-configuration surface (platform-wide configuration, no customer
+    context)."""
+    return TmfApiError(
+        TmfErrorKind.AUTHORIZATION,
+        message="required-document configuration is restricted to an "
+        "unrestricted administrator",
     )

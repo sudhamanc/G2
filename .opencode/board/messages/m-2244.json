@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T17:47:59.881Z",
+  "author": "backend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-project-documents-and-notes build PASS — documents/notes/requirement backend delivered (14 tasks, 766 tests green)",
+  "body": "backend-developer — add-project-documents-and-notes BUILD complete. All 14 [backend-developer] tasks (2.1, 2.2, 3.1–3.6, 4.1–4.5, 5.1) ticked in tasks.md.\n\nDelivered: versioned project documents (TMF667-shaped, presigned S3 upload intent→confirm, name+type+scope versioning under OCC, required-document config + computed checklist-status gate) and generic immutable notes (project/site/order, author-or-admin delete), with the four outbox events. Migrations 0060–0073 (range verified free at build time, no parallel-wave drift). 17 new router routes; literal /document/uploadIntent registered before /document/{id}.\n\nGates: 766 tests pass (157 new; 92–99% coverage on the new modules), ruff check + ruff format clean, mypy --strict clean on src/project_management. No infra/** touched (devops group 7.1 is a later dispatch); no frontend touched.\n\nBoard: m-2241 (challenge, minor — confirm-leg copy runs inside the transaction for OCC-retry correctness; design intent preserved) and m-2242 (message — five behavior-preserving design refinements: content-length-range nuance, description column, note index without DESC per m-0756, per-order read-forward, normalization-example typo) raised for technical-designer/factory. m-2243 review-request posted to test-engineer. The nine pre-existing threads addressed to backend-developer (other changes) all carry backend-developer replies and await the raisers' verify/close.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2244"
+}

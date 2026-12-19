@@ -69,7 +69,11 @@ __all__ = [
     "CUSTOMER_PROJECT_ASSIGNMENT_CHANGE",
     "CUSTOMER_PROJECT_CREATE",
     "CUSTOMER_PROJECT_STATE_CHANGE",
+    "DOCUMENT_CREATE",
+    "DOCUMENT_VERSION_CREATE",
     "MILESTONE_STATE_CHANGE",
+    "NOTE_CREATE",
+    "NOTE_DELETE",
     "OUTBOX_TABLE",
     "PROJECT_CHECKLIST_STATE_CHANGE",
     "PROJECT_TASK_ASSIGNMENT_CHANGE",
@@ -78,8 +82,15 @@ __all__ = [
     "appointment_create_spec",
     "appointment_state_change_spec",
     "appointment_to_resource",
+    "document_create_spec",
+    "document_to_resource",
+    "document_version_create_spec",
+    "document_version_to_resource",
     "milestone_state_change_spec",
     "milestone_to_resource",
+    "note_create_spec",
+    "note_delete_spec",
+    "note_to_resource",
     "project_assignment_change_spec",
     "project_checklist_state_change_spec",
     "project_create_spec",
@@ -90,13 +101,17 @@ __all__ = [
     "publish_rows",
     "ra_item_state_change_spec",
     "ra_item_to_resource",
+    "requirement_to_resource",
     "site_to_resource",
     "status_report_to_resource",
     "task_to_resource",
     "write_appointment_create_event",
     "write_appointment_state_change_event",
     "write_checklist_state_change_event",
+    "write_document_change_event",
     "write_milestone_state_change_event",
+    "write_note_create_event",
+    "write_note_delete_event",
     "write_project_assignment_change_event",
     "write_project_create_event",
     "write_project_state_change_event",
@@ -783,3 +798,236 @@ def publish_rows(
                 "(consumers dedupe on eventId)",
                 extra={"eventId": row.id, "error_type": type(exc).__name__},
             )
+
+
+# --------------------------------------------------------------------------
+# add-project-documents-and-notes — the four document/note events (design ›
+# Events / D8; task 5.1). Exactly one outbox row per committed command, written
+# in the **same DSQL transaction** as the change; rejected operations write no
+# row (the transaction never commits). Payloads carry metadata only — no S3
+# URLs, no file bytes, no secrets (the OutboxWriter's assert_no_secrets guard
+# runs on the full envelope before the row).
+# --------------------------------------------------------------------------
+
+#: The four document/note event types (contracts/asyncapi
+#: project-management.yaml — the contract's "eleven event types" line).
+DOCUMENT_CREATE = "DocumentCreateEvent"
+DOCUMENT_VERSION_CREATE = "DocumentVersionCreateEvent"
+NOTE_CREATE = "NoteCreateEvent"
+NOTE_DELETE = "NoteDeleteEvent"
+
+
+def document_to_resource(
+    header_row: dict[str, Any], version_row: dict[str, Any], base_path: str
+) -> dict[str, Any]:
+    """The ``Document`` resource (contract › Document) — the header at its
+    current version. ``mimeType``/``fileName``/``sizeBytes`` come from the
+    current version row; ``relatedParty`` is the version's author (the verified
+    token subject). Shared by the read handlers and the ``DocumentCreateEvent``
+    body (one definition, no drift)."""
+    resource_id = str(header_row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/document/{resource_id}",
+            "@type": "Document",
+            "name": header_row["name"],
+            "description": header_row.get("description"),
+            "documentType": header_row["document_type"],
+            "mimeType": version_row["mime_type"],
+            "version": header_row["current_version"],
+            "relatedParty": [{"id": version_row["author"], "role": "author"}],
+            "customerProjectId": str(header_row["customer_project_id"]),
+            "siteId": str(header_row["site_id"]) if header_row.get("site_id") else None,
+            "orderId": str(header_row["order_id"])
+            if header_row.get("order_id")
+            else None,
+            "fileName": version_row["file_name"],
+            "sizeBytes": version_row["size_bytes"],
+            "createdDate": domain.iso(header_row.get("created_at")),
+            "lastUpdated": domain.iso(header_row.get("last_updated")),
+        }
+    )
+
+
+def document_version_to_resource(
+    version_row: dict[str, Any], *, document_id: str, base_path: str, current: bool
+) -> dict[str, Any]:
+    """The ``DocumentVersion`` resource (contract › DocumentVersion) — one
+    immutable version; ``current`` is true when it is the header's current
+    (highest) version."""
+    return domain.without_none(
+        {
+            "id": str(version_row["id"]),
+            "href": (
+                f"{base_path}/document/{document_id}/versions/{version_row['version']}"
+            ),
+            "@type": "DocumentVersion",
+            "version": version_row["version"],
+            "fileName": version_row["file_name"],
+            "mimeType": version_row["mime_type"],
+            "sizeBytes": version_row["size_bytes"],
+            "author": version_row["author"],
+            "createdDate": domain.iso(version_row.get("created_at")),
+            "current": current,
+        }
+    )
+
+
+def note_to_resource(note_row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``Note`` resource (contract › Note) — shared by the read handlers and
+    the ``NoteCreateEvent`` body (one definition, no drift)."""
+    resource_id = str(note_row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/note/{resource_id}",
+            "@type": "Note",
+            "text": note_row["text"],
+            "author": note_row["author"],
+            "createdAt": domain.iso(note_row.get("created_at")),
+            "customerProjectId": str(note_row["customer_project_id"]),
+            "siteId": str(note_row["site_id"]) if note_row.get("site_id") else None,
+            "orderId": str(note_row["order_id"]) if note_row.get("order_id") else None,
+        }
+    )
+
+
+def requirement_to_resource(row: dict[str, Any], base_path: str) -> dict[str, Any]:
+    """The ``DocumentRequirement`` resource (contract › DocumentRequirement) —
+    one required-document configuration row."""
+    resource_id = str(row["id"])
+    return domain.without_none(
+        {
+            "id": resource_id,
+            "href": f"{base_path}/documentRequirement/{resource_id}",
+            "@type": "DocumentRequirement",
+            "productSpecificationRef": row["product_specification_ref"],
+            "documentType": row["document_type"],
+            "enabled": row["enabled"],
+            "createdDate": domain.iso(row.get("created_at")),
+        }
+    )
+
+
+def document_create_spec(
+    *,
+    header_row: dict[str, Any],
+    version_row: dict[str, Any],
+    base_path: str,
+    order_id: str | None,
+) -> EventSpec:
+    """``DocumentCreateEvent`` — the **full** created ``document`` resource
+    (contract › DocumentCreateEventBody). ``subject`` = the document id;
+    ``orderid`` when order-tied (D8)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=DOCUMENT_CREATE,
+        subject=str(header_row["id"]),
+        event={"document": document_to_resource(header_row, version_row, base_path)},
+        order_id=order_id,
+    )
+
+
+def document_version_create_spec(
+    *, header_row: dict[str, Any], version: int, order_id: str | None
+) -> EventSpec:
+    """``DocumentVersionCreateEvent`` — names the document and the new version
+    (plus the type and project for consumer routing; contract ›
+    DocumentVersionCreateEventBody). ``subject`` = the document id."""
+    event: dict[str, Any] = {
+        "document": {
+            "id": str(header_row["id"]),
+            "version": version,
+            "documentType": header_row["document_type"],
+            "customerProjectId": str(header_row["customer_project_id"]),
+        }
+    }
+    return EventSpec(
+        component=COMPONENT,
+        event_type=DOCUMENT_VERSION_CREATE,
+        subject=str(header_row["id"]),
+        event=event,
+        order_id=order_id,
+    )
+
+
+def note_create_spec(
+    *, note_row: dict[str, Any], base_path: str, order_id: str | None
+) -> EventSpec:
+    """``NoteCreateEvent`` — the **full** created ``note`` resource (contract ›
+    NoteCreateEventBody). ``subject`` = the note id; ``orderid`` when
+    order-targeted."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=NOTE_CREATE,
+        subject=str(note_row["id"]),
+        event={"note": note_to_resource(note_row, base_path)},
+        order_id=order_id,
+    )
+
+
+def note_delete_spec(*, note_id: str, order_id: str | None) -> EventSpec:
+    """``NoteDeleteEvent`` — identifies the deleted note (contract ›
+    NoteDeleteEventBody). ``subject`` = the note id; ``orderid`` when the
+    deleted note was order-targeted."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type=NOTE_DELETE,
+        subject=note_id,
+        event={"note": {"id": note_id}},
+        order_id=order_id,
+    )
+
+
+def write_document_change_event(
+    conn: Executor,
+    *,
+    header_row: dict[str, Any],
+    version: int,
+    version_row: dict[str, Any] | None,
+    base_path: str,
+) -> OutboxRow:
+    """Write the document outbox row **inside the caller's transaction** —
+    ``DocumentCreateEvent`` when ``version == 1``, else
+    ``DocumentVersionCreateEvent`` (exactly one per committed confirm; D8).
+    ``orderid`` rides when the document is order-tied."""
+    order_id = str(header_row["order_id"]) if header_row.get("order_id") else None
+    if version == 1 and version_row is not None:
+        spec = document_create_spec(
+            header_row=header_row,
+            version_row=version_row,
+            base_path=base_path,
+            order_id=order_id,
+        )
+    else:
+        spec = document_version_create_spec(
+            header_row=header_row, version=version, order_id=order_id
+        )
+    return _writer.write(conn, spec, correlation_id=_correlation_id())
+
+
+def write_note_create_event(
+    conn: Executor, *, note_row: dict[str, Any], base_path: str
+) -> OutboxRow:
+    """Write the ``NoteCreateEvent`` outbox row **inside the caller's
+    transaction** (same connection as the note insert — D8)."""
+    order_id = str(note_row["order_id"]) if note_row.get("order_id") else None
+    return _writer.write(
+        conn,
+        note_create_spec(note_row=note_row, base_path=base_path, order_id=order_id),
+        correlation_id=_correlation_id(),
+    )
+
+
+def write_note_delete_event(
+    conn: Executor, *, note_id: str, order_id: str | None
+) -> OutboxRow:
+    """Write the ``NoteDeleteEvent`` outbox row **inside the caller's
+    transaction** (same connection as the note delete — D8). ``orderid`` rides
+    when the deleted note was order-targeted."""
+    return _writer.write(
+        conn,
+        note_delete_spec(note_id=note_id, order_id=order_id),
+        correlation_id=_correlation_id(),
+    )

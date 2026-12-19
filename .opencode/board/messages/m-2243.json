@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-19T17:47:57.388Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-project-documents-and-notes build ready for test — documents/notes/requirement-config backend (14 tasks)",
+  "body": "@test-engineer — add-project-documents-and-notes build complete (backend-developer). All 14 [backend-developer] tasks ticked; 766 tests pass (157 new), ruff + mypy --strict clean on services/project-management.\n\nNEW modules: documents.py (upload legs + reads + requirement config + status), notes.py, upload_policy.py (SSM reader), document_storage.py (S3 client). ADDITIVE to: repository.py, events.py, models.py, domain/__init__.py, deps.py (ssm seam), config.py, router.py (17 routes), migrations 0060–0073 (4 tables + 10 async indexes), tests/conftest.py (FakeS3/FakeSSM/seeded fixtures).\n\nRISKY SPOTS to target:\n1. OCC versioning race — concurrent same-identity confirms must yield exactly ONE header + versions 1+2 (repository.bump_document_header conditional UPDATE + SerializationFailure whole-tx retry; projection.run_transaction UniqueViolation retry). The design's special test #1.\n2. Fail-closed policy — cold SSM failure → 503 PolicyUnavailable; last-known-good served when warm; malformed JSON = read failure. The design's special test #2 (no presign when Cedar denies; status outage → 503 UpstreamUnavailable, satisfied never computed).\n3. Cedar fail-closed + NO presigned URL before the decision (intent/confirm/content); unassigned customer → 403 with no metadata.\n4. Idempotency — duplicate intent/confirm/note/requirement returns the original, exactly one resource/version/event.\n5. Stored-type-wins MIME at confirm + RFC 5987 filename*=UTF-8'' encoding; declared values never trusted.\n6. Status computation — read-forward (non-cancelled orders only), config immediacy (read at query time, never cached), site-scope union, satisfiedBy deterministic pick (highest last_updated then id), vacuously-true with zero requirements, response shape byte-for-byte vs m-1499/m-1526 (NO id/href).\n7. Note delete — author-or-unrestricted-admin AFTER the Cedar decision; non-author → 403, note still exists; repeated delete → 404.\n8. TM-2 boundary caps — fileName ≤255 + C0/C1 rejection, name ≤500, description ≤2000, note text ≤4000.\n9. Error model — the 7 new reasons (code = status string) + no-error-leak (leak scan over rejection bodies: no URL/S3 key/presigned URL/stack trace).\n10. Events — exactly one per committed command; DocumentCreateEvent (v1) vs DocumentVersionCreateEvent (v≥2); zero on every rejection; correlationid always; orderid iff order-tied; payloads metadata-only.\n\nBoard: m-2241 (challenge — confirm-leg copy inside the transaction, OCC-retry correctness) and m-2242 (message — five design refinements) are addressed to technical-designer/factory; neither blocks testing.",
+  "refs": [
+    "services/project-management/src/project_management/documents.py",
+    "services/project-management/src/project_management/notes.py",
+    "services/project-management/src/project_management/upload_policy.py",
+    "services/project-management/src/project_management/document_storage.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2243"
+}

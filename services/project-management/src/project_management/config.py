@@ -23,6 +23,7 @@ __all__ = [
     "BASE_PATH",
     "auth_config",
     "aws_region",
+    "document_policy_parameter_name",
     "documents_bucket_name",
     "party_account_base_url",
     "product_ordering_base_url",
@@ -85,6 +86,19 @@ def documents_bucket_name() -> str:
     stack's documents-bucket output; the router role's grant is scoped to
     its ``project-reports/*`` prefix)."""
     return os.environ.get("DOCUMENTS_BUCKET_NAME", "")
+
+
+def document_policy_parameter_name() -> str:
+    """The SSM Parameter Store name of the deploy-free upload policy (design
+    › Configuration / D4 — ``/galaxy/<env>/project-management/document-policy``).
+
+    The stack seeds the parameter and may override the name through
+    ``DOCUMENT_POLICY_PARAMETER``; the default follows the delivered
+    ``galaxy/dev/...`` environment convention (the M2M secret's prefix)."""
+    return os.environ.get(
+        "DOCUMENT_POLICY_PARAMETER",
+        "/galaxy/dev/project-management/document-policy",
+    )
 
 
 def report_download_ttl_seconds() -> int:

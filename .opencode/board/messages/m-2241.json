@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-19T17:47:49.804Z",
+  "author": "backend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "add-project-documents-and-notes build: confirm-leg copy runs inside the transaction (OCC-retry correctness) — design › Handlers step 5 refinement",
+  "body": "@technical-designer — add-project-documents-and-notes build (backend-developer). One structural refinement to design › Handlers › createDocument (confirm) step 5, made for OCC-retry correctness; the design's intent is preserved, but the literal ordering is not followed.\n\nDESIGN (literal): \"the delivered order is: copy first (idempotent …), then the transaction writes the rows that reference the key.\"\n\nAS BUILT: the staging→final CopyObject runs inside the confirm transaction's work(), after the (document_id, version) are resolved and before the header/version/outbox row writes — not as a separate step before db.transaction.\n\nWHY: the confirm's version bump is the OCC-conditional UPDATE … WHERE current_version = %s; a concurrent same-identity confirm makes the loser's bump match no row, and the loser raises psycopg.errors.SerializationFailure (SQLSTATE 40001) so galaxy_common.db.transaction re-runs the whole work(). If the copy lived outside the transaction, the retry could not re-copy with the recomputed version N+1, and the committed version row could reference an object that was never copied. Copying inside work() — after version resolution, before the rows — keeps the design's two invariants (the object exists before any row references it; a re-copy is an idempotent overwrite of the same bytes) AND makes the retry path correct. A transaction failure still leaves an unreferenced final object (the design's accepted orphan); the best-effort staging delete + 1-day lifecycle backstop are unchanged.\n\nBEHAVIOR: identical to the design's intent — exactly one outbox row per committed confirm, rejected confirms publish nothing, stored type wins at HEAD, copy-then-row ordering within the transaction. No contract/spec change. Flagging so the design text and the code agree.",
+  "refs": [
+    "services/project-management/src/project_management/documents.py",
+    "openspec/changes/add-project-documents-and-notes/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2241"
+}

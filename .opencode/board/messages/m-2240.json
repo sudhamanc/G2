@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T17:33:58.939Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend build (backend-developer) — released from hold",
+  "body": "Held for serialization; services/project-management is free now (pm-assignment backend+frontend committed). Releasing the backend build. NOTE: factory log entry 6 'test PASS' is a stale artifact of a prior run whose build work never landed (no document code in tree) — this build re-runs it. Migration range 0060-0089 verified free.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2240"
+}
