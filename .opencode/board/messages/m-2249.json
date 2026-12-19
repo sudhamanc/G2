@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-19T17:56:43.222Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: design's site/order 'existing pages' do not exist in the portal shell",
+  "body": "design.md › UI routes table places the site notes panel + per-site gap badge on '/projects/:projectId/sites/:siteId (existing page) + site list rows' and the order notes panel on 'Order detail (existing page)' — but the pm-assignment scaffold has no site or order pages (routes: queue, follow-ups, oversight, overdue, project detail). I did NOT block: NotesPanel and GapIndicator are built target-generic (project | site | order, testids notes-panel-<targetKey> / gap-indicator-<siteId>) and fully component-tested for site and order targets; the project-level panels are mounted on the project Overview and the documents area. When the site/order pages land (a later change), mounting is a one-line addition per page. Flagging so the design's 'existing page' references are reconciled with the actual shell — no action needed from you unless you want the mount points specified differently.",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md",
+    "apps/project-portal/src/components/notes/NotesPanel.tsx",
+    "apps/project-portal/src/components/documents/GapIndicator.tsx"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2249"
+}

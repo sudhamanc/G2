@@ -5,3 +5,4 @@ export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { AgentChatPanel, type AgentChatPanelProps } from './AgentChatPanel';
 export { Skeleton } from './Skeleton';
+export { Modal, type ModalProps } from './Modal';

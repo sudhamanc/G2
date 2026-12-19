@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-19T17:56:45.909Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Frontend build done — documents/notes surfaces ready for test hardening (tasks 8.1–8.4)",
+  "body": "Changed files: packages/api-clients (regenerated, byte-identical — task 1.4); packages/ui-kit/src/Modal.tsx + index export + __tests__/modal.test.tsx (new primitive); apps/project-portal: src/hooks/documents.ts (all doc/note/requirement/policy/type hooks), src/components/documents/{DocumentsView,UploadDialog,DocumentDetailView,GapIndicator}.tsx, src/components/notes/NotesPanel.tsx, src/lib/events/invalidation.ts (4 new events + cache patches), src/lib/readOnlyHidden.ts (+3 controls), src/components/LiveStatus.tsx (stale-banner → live-stale-banner per design hooks), src/router.tsx (+2 routes), src/routes/ProjectDetailView.tsx (notes panel + documents link), src/test/{documents,documentDetail,gapIndicator,notes,liveDocuments}.test.tsx + helpers (fixtures, DELETE fake) + readOnly.test.tsx (control list 12→15). Risky spots to probe: (1) upload dialog leg retries — intent/PUT/confirm each retryable, failed leg must list nothing; (2) PUT leg uses bare fetch (no Cognito token) with pinned Content-Type; (3) gap indicator fail-closed: 503 UpstreamUnavailable must never render satisfied; malformed status payload throws (never false-satisfied); (4) note text escaping — no dangerouslySetInnerHTML anywhere (grep confirms comments only); (5) live bridge patches: DocumentCreateEvent respects the list's type filter; NoteCreate/Delete match the target triple exactly; (6) access-refused on direct navigation to another customer's document id (403 → no metadata). All design testids implemented: documents-table, document-row-<id>, documents-filter-type/-scope, documents-upload-button, upload-dialog, upload-intent-error, upload-put-error, upload-confirm-error (+ reason-code testids), document-versions-drawer, document-download-v<n>, gap-indicator-project/-<siteId>, gap-item-<documentType> with data-state, notes-panel-<target>, note-composer, note-add-button, note-delete-<id>, note-row-<id>, live-stale-banner. Gates: portal 66 tests + ui-kit 21 + api-clients 3 green; lint/typecheck/build clean on all three workspaces.",
+  "refs": [
+    "apps/project-portal/src/components/documents",
+    "apps/project-portal/src/components/notes",
+    "apps/project-portal/src/hooks/documents.ts",
+    "apps/project-portal/src/lib/events/invalidation.ts",
+    "packages/ui-kit/src/Modal.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2250"
+}

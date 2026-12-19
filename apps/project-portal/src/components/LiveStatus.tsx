@@ -29,7 +29,7 @@ export function StaleBanner() {
   if (connectionState === 'connected') return null;
   return (
     <div
-      data-testid="stale-banner"
+      data-testid="live-stale-banner"
       role="status"
       className="rounded-md border border-jeopardy/40 bg-jeopardy-bg px-4 py-2 text-sm text-foreground"
     >

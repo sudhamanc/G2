@@ -25,6 +25,11 @@ export const readOnlyHidden = {
   readyForExecution: 'ready-for-execution',
   closeProject: 'close-project',
   ruleMaintenance: 'rule-maintenance',
+  // Documents & notes (change add-project-documents-and-notes): the upload
+  // dialog, the note composer and the note delete are mutating controls.
+  documentUpload: 'document-upload',
+  noteCreate: 'note-create',
+  noteDelete: 'note-delete',
 } as const;
 
 export type ReadOnlyHiddenControl = (typeof readOnlyHidden)[keyof typeof readOnlyHidden];

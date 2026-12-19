@@ -29,6 +29,11 @@ const MUTATING_TESTIDS = [
   'task-recall-',
   'task-bypass-',
   'task-transfer-',
+  // documents/notes (change add-project-documents-and-notes)
+  'documents-upload-button',
+  'note-composer',
+  'note-add-button',
+  'note-delete-',
 ];
 
 function allDataClient() {
@@ -91,7 +96,8 @@ describe('read-only rendering mode (task 10.5)', () => {
     expect(screen.getByTestId('readonly-mode')).toBeInTheDocument();
     cleanup();
 
-    // Project detail: panels visible, every mutating control hidden.
+    // Project detail: panels visible (incl. the project notes panel), every
+    // mutating control hidden.
     await renderRoute('/projects/proj-1', { user: READ_ONLY, pm: allDataClient() });
     expect(screen.getByTestId('checklist-item-ci-1')).toBeInTheDocument();
     for (const testId of MUTATING_TESTIDS) {
@@ -99,6 +105,12 @@ describe('read-only rendering mode (task 10.5)', () => {
       // queryAllByTestId with a regex matches prefixes; assert none rendered.
       expect(found.length, `mutating control ${testId} must not render for read-only`).toBe(0);
     }
+    cleanup();
+
+    // Documents area: the upload button is hidden for read-only callers.
+    await renderRoute('/projects/proj-1/documents', { user: READ_ONLY, pm: allDataClient() });
+    expect(screen.queryByTestId('documents-upload-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('documents-table')).toBeInTheDocument();
   });
 
   it('the access-refused path renders for a guard miss (mirrors the API 403)', async () => {
@@ -110,7 +122,10 @@ describe('read-only rendering mode (task 10.5)', () => {
   it('the readOnlyHidden list covers the design control list item by item', () => {
     // design › UI › Read-only rendering mode: claim, assign, transfer
     // (project and task), recall, bypass, task create/edit, checklist
-    // complete, ready-for-execution, close, rule maintenance.
+    // complete, ready-for-execution, close, rule maintenance — plus the
+    // documents/notes mutating controls (change
+    // add-project-documents-and-notes): document upload, note create,
+    // note delete.
     expect(ALL_HIDDEN_CONTROLS).toEqual(
       expect.arrayContaining([
         readOnlyHidden.claim,
@@ -125,8 +140,11 @@ describe('read-only rendering mode (task 10.5)', () => {
         readOnlyHidden.readyForExecution,
         readOnlyHidden.closeProject,
         readOnlyHidden.ruleMaintenance,
+        readOnlyHidden.documentUpload,
+        readOnlyHidden.noteCreate,
+        readOnlyHidden.noteDelete,
       ]),
     );
-    expect(ALL_HIDDEN_CONTROLS).toHaveLength(12);
+    expect(ALL_HIDDEN_CONTROLS).toHaveLength(15);
   });
 });

@@ -10,6 +10,8 @@ import { FollowUpsView } from './routes/FollowUpsView';
 import { OversightView } from './routes/OversightView';
 import { OverdueView } from './routes/OverdueView';
 import { ProjectDetailView } from './routes/ProjectDetailView';
+import { DocumentsView } from '@/components/documents/DocumentsView';
+import { DocumentDetailView } from '@/components/documents/DocumentDetailView';
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -56,6 +58,29 @@ function ProjectDetailRouteComponent() {
   return <ProjectDetailView projectId={projectId} />;
 }
 
+// Documents area (change add-project-documents-and-notes): list + detail.
+const documentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/documents',
+  component: DocumentsRouteComponent,
+});
+
+function DocumentsRouteComponent() {
+  const { projectId } = documentsRoute.useParams();
+  return <DocumentsView projectId={projectId} />;
+}
+
+const documentDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/documents/$documentId',
+  component: DocumentDetailRouteComponent,
+});
+
+function DocumentDetailRouteComponent() {
+  const { projectId, documentId } = documentDetailRoute.useParams();
+  return <DocumentDetailView projectId={projectId} documentId={documentId} />;
+}
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   queueRoute,
@@ -63,6 +88,8 @@ const routeTree = rootRoute.addChildren([
   oversightRoute,
   overdueRoute,
   projectDetailRoute,
+  documentsRoute,
+  documentDetailRoute,
 ]);
 
 export { routeTree };

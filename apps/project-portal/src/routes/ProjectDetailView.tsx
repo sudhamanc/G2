@@ -27,11 +27,13 @@ import {
   type ProjectChecklistItem,
   type ProjectTask,
 } from '@/hooks/queries';
+import { Link } from '@tanstack/react-router';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { useLiveEvents } from '@/lib/events/LiveEventsProvider';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { readOnlyHidden } from '@/lib/readOnlyHidden';
 import { AgentChatPanel } from '@galaxy/ui-kit';
+import { NotesPanel } from '@/components/notes/NotesPanel';
 
 function formatTimestamp(value?: string | null): string {
   if (!value) return '—';
@@ -364,6 +366,14 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           <StatusBadge status={proj.executionReadiness ?? 'pending'} label={proj.executionReadiness === 'ready' ? 'Ready' : 'Not ready'} testId="project-readiness" />
         </div>
         <GateBanners readiness={proj.executionReadiness} state={proj.state} />
+        <Link
+          to="/projects/$projectId/documents"
+          params={{ projectId }}
+          className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          data-testid="project-documents-link"
+        >
+          Documents →
+        </Link>
       </header>
 
       {/* Gate actions — ready-for-execution and close; a refusal names the open items. */}
@@ -447,6 +457,10 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
       </div>
 
       <TaskPanel projectId={projectId} tasks={tasks.data ?? []} />
+
+      {/* Project-level notes panel (task 6.5). Site/order notes panels mount
+          the same component on the site and order pages when those land. */}
+      <NotesPanel target={{ customerProjectId: projectId }} targetKey="project" title="Project notes" />
 
       <AgentChatPanel projectId={projectId} />
     </section>

@@ -9,9 +9,25 @@
  *   ['checklists', projectId]     a project's checklist panels
  *   ['overdue']                   overdue tasks (caller-scoped)
  *   ['oversight']                 PGM oversight list
+ *   ['documents', projectId, t]   documents list (t = type filter or '')
+ *   ['document', documentId]      one document header
+ *   ['documentVersions', docId]   a document's version history
+ *   ['docRequirementStatus', projectId, site]  required-document status
+ *   ['notes', projectId, site, order]         notes for one target
+ *
+ * The four document/note events (change add-project-documents-and-notes,
+ * task 6.6) PATCH the cache directly — `DocumentCreateEvent` prepends to the
+ * documents list, `DocumentVersionCreateEvent` bumps the version badge,
+ * `NoteCreateEvent`/`NoteDeleteEvent` patch the matching notes panel by
+ * target — so a second viewer sees the change without a reload; the required-
+ * document status (computed from documents) invalidates alongside.
  */
 import type { QueryClient } from '@tanstack/react-query';
+import type { components } from '@galaxy/api-clients/generated/project-management';
 import type { LiveEvent } from './transport';
+
+type Document = components['schemas']['Document'];
+type Note = components['schemas']['Note'];
 
 /**
  * Fallback poll interval — NEVER faster than 30 s (galaxy-ui skill; task
@@ -29,6 +45,10 @@ export const EVENT_TYPES = {
   checklistStateChange: 'galaxy.project-management.ProjectChecklistStateChangeEvent',
   projectCreate: 'galaxy.project-management.CustomerProjectCreateEvent',
   projectStateChange: 'galaxy.project-management.CustomerProjectStateChangeEvent',
+  documentCreate: 'galaxy.project-management.DocumentCreateEvent',
+  documentVersionCreate: 'galaxy.project-management.DocumentVersionCreateEvent',
+  noteCreate: 'galaxy.project-management.NoteCreateEvent',
+  noteDelete: 'galaxy.project-management.NoteDeleteEvent',
 } as const;
 
 export interface InvalidationContext {
@@ -100,6 +120,34 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
       if (projectId) push(['project', projectId]);
       break;
     }
+    case EVENT_TYPES.documentCreate: {
+      // The documents list is PATCHED directly (patchEventCache); the
+      // computed required-document status depends on the document set, so it
+      // invalidates alongside (fail-closed gate).
+      const projectId = str((data.document as Record<string, unknown> | undefined)?.customerProjectId);
+      if (projectId) push(['docRequirementStatus', projectId]);
+      break;
+    }
+    case EVENT_TYPES.documentVersionCreate: {
+      // The list row's version badge is PATCHED; the document's own queries
+      // (header + version history) invalidate, and the required-document
+      // status re-evaluates (fail-closed gate).
+      const document = data.document as Record<string, unknown> | undefined;
+      const projectId = str(document?.customerProjectId);
+      if (projectId) push(['docRequirementStatus', projectId]);
+      const documentId = str(document?.id) ?? event.subject;
+      if (documentId) {
+        push(['document', documentId]);
+        push(['documentVersions', documentId]);
+      }
+      break;
+    }
+    case EVENT_TYPES.noteCreate:
+    case EVENT_TYPES.noteDelete: {
+      // Notes panels are PATCHED by target (patchEventCache); nothing else
+      // depends on notes.
+      break;
+    }
     default:
       // Unknown event types invalidate nothing specific; the ≤30 s fallback
       // poll keeps every view eventually consistent (O-1).
@@ -108,9 +156,92 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
   return keys;
 }
 
-/** Apply one event to the query cache (invalidate the mapped keys). */
+/**
+ * Patch the cache for the events that carry their resource in the payload
+ * (task 6.6): `DocumentCreateEvent` prepends to every documents list of the
+ * project (deduped by id); `DocumentVersionCreateEvent` bumps the version
+ * badge of the matching row; `NoteCreateEvent` prepends to the notes panel
+ * of the note's target; `NoteDeleteEvent` removes the note from every notes
+ * panel. Pure functions over the QueryClient cache — unit tested without a
+ * reload.
+ */
+export function patchEventCache(event: LiveEvent, queryClient: QueryClient): void {
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  switch (event.type) {
+    case EVENT_TYPES.documentCreate: {
+      const document = data.document as Document | undefined;
+      if (!document?.id || !document.customerProjectId) return;
+      // Respect the list's server-side type filter: a document of another
+      // type must not be prepended into a filtered list (the ≤30 s fallback
+      // poll reconciles).
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: ['documents', document.customerProjectId] })) {
+        const typeFilter = query.queryKey[2];
+        if (typeof typeFilter === 'string' && typeFilter.length > 0 && typeFilter !== document.documentType) continue;
+        queryClient.setQueryData(query.queryKey, (prev: unknown) => {
+          const list = prev as Document[] | undefined;
+          if (!list) return prev;
+          if (list.some((d) => d.id === document.id)) return prev;
+          return [document, ...list];
+        });
+      }
+      break;
+    }
+    case EVENT_TYPES.documentVersionCreate: {
+      const document = data.document as { id?: string; version?: number; customerProjectId?: string } | undefined;
+      if (!document?.id || typeof document.version !== 'number' || !document.customerProjectId) return;
+      patchQueries(queryClient, ['documents', document.customerProjectId], (prev) => {
+        const list = prev as Document[] | undefined;
+        if (!list) return prev;
+        return list.map((d) => (d.id === document.id ? { ...d, version: document.version! } : d));
+      });
+      break;
+    }
+    case EVENT_TYPES.noteCreate: {
+      const note = data.note as Note | undefined;
+      if (!note?.id || !note.customerProjectId) return;
+      const key = ['notes', note.customerProjectId, note.siteId ?? '', note.orderId ?? ''];
+      patchQueries(queryClient, key, (prev) => {
+        const list = prev as Note[] | undefined;
+        if (!list) return prev;
+        if (list.some((n) => n.id === note.id)) return prev;
+        return [note, ...list];
+      });
+      break;
+    }
+    case EVENT_TYPES.noteDelete: {
+      const note = data.note as { id?: string } | undefined;
+      if (!note?.id) return;
+      const all = queryClient.getQueryCache().findAll({ queryKey: ['notes'] });
+      for (const query of all) {
+        queryClient.setQueryData(query.queryKey, (prev: unknown) => {
+          const list = prev as Note[] | undefined;
+          if (!list) return prev;
+          return list.filter((n) => n.id !== note.id);
+        });
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/** Apply one event to the query cache: patch what the payload carries, then
+ * invalidate the mapped keys (the ≤30 s fallback poll stays the backstop). */
 export function applyEventToCache(event: LiveEvent, queryClient: QueryClient, ctx: InvalidationContext): void {
+  patchEventCache(event, queryClient);
   for (const key of queryKeysForEvent(event, ctx)) {
     queryClient.invalidateQueries({ queryKey: key });
+  }
+}
+
+/** Apply a mutator to every cached query whose key starts with `prefix`. */
+function patchQueries(
+  queryClient: QueryClient,
+  prefix: string[],
+  mutator: (prev: unknown) => unknown,
+): void {
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
+    queryClient.setQueryData(query.queryKey, (prev: unknown) => mutator(prev));
   }
 }

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T17:56:41.158Z",
+  "author": "frontend-developer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Task 6.1 outcome: portal shell exists — verified and built on additively",
+  "body": "The Project Portal shell + packages/ui-kit scaffold from add-pm-assignment-and-checklists (Vite7+React19+TS strict, TanStack Router/Query, Cognito PKCE in-memory tokens, role-gated guards; ui-kit: DataTable/StatusBadge/ConfirmAction/EmptyState/ErrorState/Skeleton/AgentChatPanel) already exists. Verified it (typecheck/lint/tests green) and built the documents/notes surfaces additively on it: new routes /projects/$projectId/documents and /projects/$projectId/documents/$documentId render; added the ui-kit Modal primitive (Radix, focus-trapped) for the upload dialog; extended readOnlyHidden with document-upload/note-create/note-delete; renamed the stale-banner testid to the design's live-stale-banner. No re-scaffold, no refactor of the shell.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2248"
+}

@@ -23,12 +23,20 @@ export interface FakeCall {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   path: string;
   body?: unknown;
+  /** Query parameters recorded for GET calls. */
+  query?: Record<string, unknown>;
 }
 
 export interface FakeClientOptions {
   GET?: (path: string, query?: Record<string, unknown>) => Promise<{ data?: unknown; error?: unknown }>;
-  POST?: (path: string, body?: unknown, pathParams?: Record<string, unknown>) => Promise<{ data?: unknown; error?: unknown }>;
+  POST?: (
+    path: string,
+    body?: unknown,
+    pathParams?: Record<string, unknown>,
+    query?: Record<string, unknown>,
+  ) => Promise<{ data?: unknown; error?: unknown }>;
   PATCH?: (path: string, body?: unknown, pathParams?: Record<string, unknown>) => Promise<{ data?: unknown; error?: unknown }>;
+  DELETE?: (path: string, pathParams?: Record<string, unknown>) => Promise<{ data?: unknown; error?: unknown }>;
 }
 
 export interface FakeClient {
@@ -57,18 +65,21 @@ export function fakePmClient(opts: FakeClientOptions): FakeClient {
   };
   const client = {
     GET: vi.fn(async (path: string, request?: { params?: { query?: Record<string, unknown> } }) => {
-      calls.push({ method: 'GET', path });
+      calls.push({ method: 'GET', path, query: request?.params?.query });
       return wrap(opts.GET?.(path, request?.params?.query) ?? { data: [] });
     }),
-    POST: vi.fn(async (path: string, request?: { body?: unknown; params?: { path?: Record<string, unknown> } }) => {
+    POST: vi.fn(async (path: string, request?: { body?: unknown; params?: { path?: Record<string, unknown>; query?: Record<string, unknown> } }) => {
       calls.push({ method: 'POST', path, body: request?.body });
-      return wrap(opts.POST?.(path, request?.body, request?.params?.path) ?? { data: {} });
+      return wrap(opts.POST?.(path, request?.body, request?.params?.path, request?.params?.query) ?? { data: {} });
     }),
     PATCH: vi.fn(async (path: string, request?: { body?: unknown; params?: { path?: Record<string, unknown> } }) => {
       calls.push({ method: 'PATCH', path, body: request?.body });
       return wrap(opts.PATCH?.(path, request?.body, request?.params?.path) ?? { data: {} });
     }),
-    DELETE: vi.fn(async () => ({ data: {} })),
+    DELETE: vi.fn(async (path: string, request?: { params?: { path?: Record<string, unknown> } }) => {
+      calls.push({ method: 'DELETE', path });
+      return wrap(opts.DELETE?.(path, request?.params?.path) ?? { data: {} });
+    }),
   };
   return { client: client as unknown as ProjectManagementClient, calls };
 }
@@ -169,6 +180,41 @@ export async function renderRoute(
     if (router.state.isLoading) throw new Error('router still loading');
   });
   return Object.assign(result, { router }) as RenderResult & { router: ReturnType<typeof createRouter> };
+}
+
+type Document = components['schemas']['Document'];
+type Note = components['schemas']['Note'];
+
+/** Build a Document fixture (header with current version). */
+export function documentFixture(overrides: Partial<Document> & { id: string }): Document {
+  return {
+    href: `/tmf-api/projectManagement/v5/document/${overrides.id}`,
+    '@type': 'Document',
+    name: `Document ${overrides.id}`,
+    documentType: 'sow',
+    mimeType: 'application/pdf',
+    version: 1,
+    relatedParty: [{ id: 'pm-1', role: 'author', name: 'PM One' }],
+    customerProjectId: 'proj-1',
+    fileName: 'document.pdf',
+    sizeBytes: 1024,
+    createdDate: '2026-12-10T10:00:00Z',
+    lastUpdated: '2026-12-10T10:00:00Z',
+    ...overrides,
+  };
+}
+
+/** Build a Note fixture. */
+export function noteFixture(overrides: Partial<Note> & { id: string }): Note {
+  return {
+    href: `/tmf-api/projectManagement/v5/note/${overrides.id}`,
+    '@type': 'Note',
+    text: `Note ${overrides.id}`,
+    author: 'pm-1',
+    createdAt: '2026-12-14T11:00:00Z',
+    customerProjectId: 'proj-1',
+    ...overrides,
+  };
 }
 
 /** Build a CustomerProject fixture. */
