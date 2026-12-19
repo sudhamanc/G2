@@ -12,8 +12,9 @@ component's repository needs:
 
 Understands the fixed SQL vocabulary the repository issues (INSERT / SELECT
 with WHERE / ORDER BY (ASC|DESC) / LIMIT / OFFSET / COUNT / UPDATE with
-``now()`` literals / ``= ANY(%s)`` / ``IS [NOT] NULL``) so handler tests run
-with real read-your-write semantics and no AWS. Rows are stored as dicts and
+``now()`` literals / ``= ANY(%s)`` / ``IS [NOT] NULL`` / the single
+``entry JOIN batch`` of the due-entry scan — merged rows carry qualified
+keys) so handler tests run with real read-your-write semantics and no AWS. Rows are stored as dicts and
 projected to positional tuples in the SELECT's column order (the repository
 maps rows positionally, as psycopg does).
 
@@ -62,8 +63,12 @@ _INSERT_RE = re.compile(
 )
 _SELECT_RE = re.compile(
     r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
+    r"(?:\s+(?P<alias>(?!WHERE\b|ORDER\b|LIMIT\b)\w+))?"
+    r"(?:\s+JOIN\s+(?P<jtable>\w+)(?:\s+(?P<jalias>(?!ON\b)\w+))?"
+    r"\s+ON\s+(?P<jleft>\w+\.\w+)\s*=\s*(?P<jright>\w+\.\w+))?"
     r"(?:\s+WHERE\s+(?P<where>.+?))?"
-    r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?)?"
+    r"(?:\s+ORDER\s+BY\s+(?:(?P<oalias>\w+)\.)?(?P<order>\w+)"
+    r"(?:\s+(?P<dir>ASC|DESC))?)?"
     r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
     re.IGNORECASE | re.DOTALL,
 )
@@ -76,11 +81,13 @@ _UPDATE_RE = re.compile(
     r"UPDATE\s+(?P<table>\w+)\s+SET\s+(?P<sets>.+?)\s+WHERE\s+(?P<where>.+?)\s*$",
     re.IGNORECASE | re.DOTALL,
 )
-#: One WHERE condition: ``col op %s`` (op in ``>= <= <> = > <``, ``= ANY(%s)``
-#: or a quoted string literal) or ``col IS [NOT] NULL``. Conditions are joined
-#: with AND by the callers; the fake applies them in order.
+#: One WHERE condition: ``[alias.]col op %s`` (op in ``>= <= <> = > <``,
+#: ``= ANY(%s)`` or a quoted string literal) or ``[alias.]col IS [NOT] NULL``.
+#: Conditions are joined with AND by the callers; the fake applies them in
+#: order. The optional ``alias.`` prefix resolves against the qualified keys
+#: of a JOIN's merged rows.
 _WHERE_COND_RE = re.compile(
-    r"(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s|'[^']*')"
+    r"(?:(?P<tbl>\w+)\.)?(?P<col>\w+)\s*(?:(?P<op>>=|<=|<>|=|>|<)\s*(?:ANY\s*\(\s*%s\s*\)|%s|'[^']*')"
     r"|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
@@ -128,15 +135,19 @@ def _apply_where(
     for condition in re.split(r"\s+AND\s+", where, flags=re.IGNORECASE):
         match = _WHERE_COND_RE.search(condition)
         assert match, f"FakeDSQL: unsupported WHERE condition {condition!r}"
+        tbl = match.group("tbl")
         col = match.group("col")
+        # A qualified condition (``b.state``) resolves against the JOIN's
+        # merged rows' qualified keys; an unqualified one against plain keys.
+        key = f"{tbl}.{col}" if tbl else col
         rhs = match.group(0)
         if match.group("op") is None:
             # IS [NOT] NULL — consumes no parameter.
             is_null = match.group("not") is None
             if is_null:
-                rows = [row for row in rows if row.get(col) is None]
+                rows = [row for row in rows if row.get(key) is None]
             else:
-                rows = [row for row in rows if row.get(col) is not None]
+                rows = [row for row in rows if row.get(key) is not None]
             continue
         op = match.group("op")
         rhs_value = rhs[rhs.index(op) + len(op) :].strip()
@@ -148,9 +159,9 @@ def _apply_where(
             idx += 1
         if re.search(r"ANY", rhs, re.IGNORECASE):
             allowed = {str(item) for item in value}
-            rows = [row for row in rows if str(row.get(col)) in allowed]
+            rows = [row for row in rows if str(row.get(key)) in allowed]
         else:
-            rows = [row for row in rows if _compare(row.get(col), op, value)]
+            rows = [row for row in rows if _compare(row.get(key), op, value)]
     return rows, idx
 
 
@@ -167,6 +178,30 @@ def _parse_literal(expr: str) -> Any:
     if expr.lower() == "now()":
         return datetime.now(UTC)
     return expr
+
+
+def _join_matches(
+    primary: dict[str, Any],
+    joined: dict[str, Any],
+    left: str,
+    right: str,
+    alias: str,
+    jalias: str,
+) -> bool:
+    """One ``a.col = b.col`` JOIN condition: each side resolves against the
+    row whose alias it names (the other side's row)."""
+
+    def resolve(
+        ref: str, own: dict[str, Any], own_alias: str, other: dict[str, Any]
+    ) -> Any:
+        ref_alias, _, ref_col = ref.partition(".")
+        if ref_alias == own_alias:
+            return own.get(ref_col)
+        return other.get(ref_col)
+
+    return str(resolve(left, primary, alias, joined)) == str(
+        resolve(right, joined, jalias, primary)
+    )
 
 
 class _Result:
@@ -270,7 +305,24 @@ class FakeDSQL:
 
     def _select(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")
-        rows = [dict(row) for row in self.tables.get(table, [])]
+        alias = match.group("alias") or table
+        jtable = match.group("jtable")
+        if jtable:
+            # The JOIN's merged rows carry **qualified keys** (``e.id``,
+            # ``b.state``) so colliding column names (both tables have ``id``
+            # and ``state``) never alias each other; the WHERE/ORDER BY/
+            # projection resolve them by their qualified names.
+            jalias = match.group("jalias") or jtable
+            jleft, jright = str(match.group("jleft")), str(match.group("jright"))
+            rows: list[dict[str, Any]] = []
+            for row in self.tables.get(table, []):
+                for jrow in self.tables.get(jtable, []):
+                    if _join_matches(row, jrow, jleft, jright, alias, jalias):
+                        merged = {f"{alias}.{k}": v for k, v in row.items()}
+                        merged.update({f"{jalias}.{k}": v for k, v in jrow.items()})
+                        rows.append(merged)
+        else:
+            rows = [dict(row) for row in self.tables.get(table, [])]
         idx = 0  # param cursor (WHERE first, then LIMIT/OFFSET)
 
         where = match.group("where")
@@ -280,7 +332,13 @@ class FakeDSQL:
         order = match.group("order")
         if order:
             reverse = (match.group("dir") or "ASC").upper() == "DESC"
-            rows.sort(key=lambda row: _sort_key(row.get(order)), reverse=reverse)
+            oalias = match.group("oalias")
+            order_key = (
+                f"{oalias}.{order}"
+                if oalias
+                else (f"{alias}.{order}" if jtable else order)
+            )
+            rows.sort(key=lambda row: _sort_key(row.get(order_key)), reverse=reverse)
 
         cols_raw = match.group("cols").strip()
         cols = _split_cols(cols_raw)

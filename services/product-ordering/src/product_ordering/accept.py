@@ -935,8 +935,11 @@ def _accept_core(
 
 def _parse_read_at(value: str) -> datetime:
     """Parse the entry's ``readAt`` stamp (ISO 8601) for the timestamptz
-    column; a malformed stamp is recorded as-is is not possible (the column
-    is timestamptz) — fail the acceptance cleanly."""
+    column. A malformed stamp is **substituted with ``now(UTC)``** — the stamp
+    is inventory-sync's own read timestamp, so a malformed value is a
+    platform-side anomaly, never the sender's fault; acceptance is not failed
+    over it and the recorded stamp is best-effort (RC-IB-6: the docstring now
+    matches the code — it previously claimed a clean failure)."""
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:

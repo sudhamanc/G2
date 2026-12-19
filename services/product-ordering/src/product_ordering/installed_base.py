@@ -41,6 +41,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any, Literal, Protocol, runtime_checkable
+from urllib.parse import quote
 
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -257,9 +258,17 @@ class InstalledBaseClient:
             headers["X-Correlation-Id"] = correlation_id
         if self._token_provider is not None:
             headers["Authorization"] = f"Bearer {self._token_provider()}"
+        # RC-IB-2 (TM-13 class): the entry id is caller-supplied (the TMF622
+        # item's ``installedBaseReference.id``; the contract bounds it only by
+        # minLength) — percent-encode it so a crafted id (``svc-1?x=2``,
+        # ``../adoptionBatch``, ``a#b``) can never alter the effective request
+        # (a query/fragment or a path traversal to another route). The
+        # comparison in ``_parse_entry`` stays against the **original** id —
+        # the server decodes the path and returns the raw id.
+        encoded_entry_id = quote(entry_id, safe="")
         url = (
             f"{self._base_url}{INVENTORY_SYNC_BASE_PATH}/installedBase/"
-            f"{inventory_type}Inventory/{entry_id}"
+            f"{inventory_type}Inventory/{encoded_entry_id}"
         )
         try:
             status, raw = self._transport.request(

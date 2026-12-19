@@ -122,7 +122,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     in its own guarded transaction (a failure on one does not block the
     others). Then the **adoption scans** (add-installed-base-read-and-adopt —
     the same handler, second scan; no second scheduled Lambda, one EventBridge
-    Scheduler rule): the due-entry scan and the rollup scan."""
+    Scheduler rule): the due-entry scan, the rollup scan and the stuck-
+    ``accepted`` recovery scan (RC-IB-4)."""
     now = datetime.now(UTC)
 
     def work(conn: Executor) -> list[dict[str, Any]]:
@@ -196,7 +197,6 @@ def _process_one_entry(entry: dict[str, Any], correlation_id: str) -> str:
                 outcome = adoption.apply_adoption_confirmation(
                     entry,
                     confirmation_id=confirmation_id,
-                    guard_state="dispatched",
                     correlation_id=correlation_id,
                 )
                 return (
@@ -230,9 +230,9 @@ def _process_one_entry(entry: dict[str, Any], correlation_id: str) -> str:
 
 
 def _process_adoption_scans(now: datetime) -> int:
-    """The due-entry scan + the rollup scan; returns how many entries were
-    processed. A failure on one entry/batch never blocks the others (the
-    delivered posture)."""
+    """The due-entry scan + the rollup scan + the stuck-``accepted`` recovery
+    scan; returns how many entries/batches were processed. A failure on one
+    entry/batch never blocks the others (the delivered posture)."""
 
     def due_work(conn: Executor) -> list[dict[str, Any]]:
         return repository.list_due_adoption_entries(conn, now=now, batch=SWEEPER_BATCH)
@@ -243,9 +243,10 @@ def _process_adoption_scans(now: datetime) -> int:
         correlation_id = new_correlation_id()
         with use_correlation(correlation_id):
             try:
-                # The batch-state filter: only ``inProgress`` batches are
-                # reconciled (a cancelled/rolled-up batch is skipped — the
-                # due scan is entry-keyed; the batch check is per entry).
+                # The batch-state filter is in the due query (RC-IB-1 — the
+                # design's SQL joins adoption_batch WHERE b.state =
+                # 'inProgress'); this per-entry re-check is a race guard only
+                # (the batch may be cancelled between the scan and here).
                 batch_id = str(entry["batch_id"])
 
                 def load_batch(conn: Executor, batch_id: str = batch_id) -> Any:
@@ -320,4 +321,78 @@ def _process_adoption_scans(now: datetime) -> int:
                         "error_type": type(exc).__name__,
                     },
                 )
+
+    # The stuck-``accepted`` recovery scan (RC-IB-4): a batch whose dispatch
+    # gate transaction failed (OCC exhaustion / transient DSQL error — the
+    # accept transaction has already committed by then) stays ``accepted``
+    # with undispatchable ``pending`` entries, and both other scans require
+    # ``inProgress`` — nothing else ever recovers it, and a same-key
+    # resubmission returns the stuck batch via the duplicate-key path.
+    # Recover the batches whose entries' grace period (``confirm_by``) has
+    # passed: attempt the gate, then dispatch. A batch still inside its grace
+    # period is the accept path's own in-flight gate — never touched.
+    def accepted_work(conn: Executor) -> list[dict[str, Any]]:
+        return repository.list_accepted_adoption_batches(conn, batch=SWEEPER_BATCH)
+
+    accepted_batches = db.transaction(accepted_work, provider=deps.get_provider())
+    for batch in accepted_batches:
+        correlation_id = new_correlation_id()
+        with use_correlation(correlation_id):
+            try:
+                stuck_batch_id = str(batch["id"])
+
+                def load_stuck_entries(
+                    conn: Executor, batch_id: str = stuck_batch_id
+                ) -> list[dict[str, Any]]:
+                    return repository.list_adoption_entries_for_batch(conn, batch_id)
+
+                stuck_entries = db.transaction(
+                    load_stuck_entries, provider=deps.get_provider()
+                )
+                stuck = any(
+                    entry["state"] == "pending" and _confirm_by_passed(entry, now)
+                    for entry in stuck_entries
+                )
+                if not stuck:
+                    continue
+                if adoption.promote_accepted_batch(
+                    stuck_batch_id, fallback_batch=batch, correlation_id=correlation_id
+                ):
+                    adoption.dispatch_pending_entries(
+                        stuck_batch_id, correlation_id=correlation_id
+                    )
+                    processed += 1
+                    _logger.info(
+                        "sweeper recovered a stuck accepted batch",
+                        extra={"batch_id": stuck_batch_id},
+                    )
+            except Exception as exc:  # noqa: BLE001 — one batch's failure
+                # never blocks the others; the next run re-scans.
+                _logger.warning(
+                    "sweeper failed to recover a stuck accepted batch "
+                    "(retried next run)",
+                    extra={
+                        "batch_id": batch["id"],
+                        "error_type": type(exc).__name__,
+                    },
+                )
     return processed
+
+
+def _confirm_by_passed(entry: dict[str, Any], now: datetime) -> bool:
+    """Whether one entry's confirmation deadline has passed (the stuck-
+    ``accepted`` recovery's grace-period check; a missing deadline is never
+    due)."""
+    value = entry.get("confirm_by")
+    if value is None:
+        return False
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            return False
+    else:
+        parsed = value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed < now

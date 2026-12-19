@@ -1009,13 +1009,34 @@ _REQUEUE_ENTRY = (
     "UPDATE adoption_entry SET state = 'pending', confirm_by = %s, "
     "updated_at = now() WHERE id = %s AND state = 'failed'"
 )
+#: The due-entry scan (RC-IB-1): the batch-state filter is **in the query**
+#: (the design's SQL joins ``adoption_batch`` and filters ``b.state =
+#: 'inProgress'``) — entries of cancelled/rolled-up batches stay ``pending``
+#: with a past ``confirm_by`` forever; without this filter they permanently
+#: fill the bounded page and starve reconciliation of every live batch.
 _SELECT_DUE_ENTRIES = (
-    f"SELECT {_ENTRY_COLUMNS} FROM adoption_entry "
-    "WHERE state = ANY(%s) AND confirm_by < %s ORDER BY confirm_by LIMIT %s"
+    "SELECT e.id, e.batch_id, e.entry_index, e.idempotency_key, e.inventory_type, "
+    "e.customer_id, e.site_id, e.inventory_item_id, e.payload, e.state, "
+    "e.attempts, e.assigned_system_id, e.external_ref, e.last_error, "
+    "e.confirmation_id, e.created_at, e.updated_at, e.dispatched_at, "
+    "e.confirmed_at, e.confirm_by "
+    "FROM adoption_entry e JOIN adoption_batch b ON e.batch_id = b.id "
+    "WHERE b.state = 'inProgress' AND e.state = ANY(%s) AND e.confirm_by < %s "
+    "ORDER BY e.confirm_by LIMIT %s"
 )
 _SELECT_IN_PROGRESS_BATCHES = (
     f"SELECT {_BATCH_COLUMNS} FROM adoption_batch "
     "WHERE state = 'inProgress' ORDER BY created_at LIMIT %s"
+)
+#: The stuck-``accepted`` recovery scan (RC-IB-4): a batch whose dispatch-gate
+#: transaction failed (OCC exhaustion / transient DSQL error) stays ``accepted``
+#: with undispatchable ``pending`` entries — both other scans require
+#: ``inProgress``, so nothing else ever recovers it. The sweeper lists the
+#: ``accepted`` batches and recovers the ones whose entries' grace period
+#: (``confirm_by``) has passed.
+_SELECT_ACCEPTED_BATCHES = (
+    f"SELECT {_BATCH_COLUMNS} FROM adoption_batch "
+    "WHERE state = 'accepted' ORDER BY created_at LIMIT %s"
 )
 _RESOLVE_OPEN_FALLOUT_FOR_ENTRY = (
     "UPDATE inventory_fallout SET state = 'resolved', resolved_at = now() "
@@ -1307,8 +1328,10 @@ def list_due_adoption_entries(
     conn: Executor, *, now: datetime, batch: int
 ) -> list[dict[str, Any]]:
     """The sweeper's bounded due-entry page: entries whose reconciliation
-    deadline has passed, oldest deadline first (the batch-state filter is
-    applied by the caller per entry — a cancelled/rolled-up batch is skipped).
+    deadline has passed, oldest deadline first, **only entries of
+    ``inProgress`` batches** (the batch-state filter is in the query — RC-IB-1:
+    cancelled-batch entries stay permanently due and must never occupy the
+    page). The caller re-checks the batch state per entry as a race guard.
     """
     rows = _rows_of(
         conn.execute(
@@ -1324,6 +1347,16 @@ def list_in_progress_adoption_batches(
 ) -> list[dict[str, Any]]:
     """The rollup scan's bounded page of ``inProgress`` batches."""
     rows = _rows_of(conn.execute(_SELECT_IN_PROGRESS_BATCHES, (batch,)))
+    return [_batch_from_row(row) for row in rows]
+
+
+def list_accepted_adoption_batches(
+    conn: Executor, *, batch: int
+) -> list[dict[str, Any]]:
+    """The stuck-``accepted`` recovery scan's bounded page (RC-IB-4): batches
+    still ``accepted`` (the dispatch gate never committed). The caller decides
+    per batch whether it is stuck (its entries' grace period has passed)."""
+    rows = _rows_of(conn.execute(_SELECT_ACCEPTED_BATCHES, (batch,)))
     return [_batch_from_row(row) for row in rows]
 
 

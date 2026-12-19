@@ -393,6 +393,40 @@ def _rollup_counts(conn: Executor, batch_id: str) -> tuple[int, int, int, int]:
     return adopted, rejected, failed, unresolved
 
 
+def promote_accepted_batch(
+    batch_id: str,
+    *,
+    fallback_batch: dict[str, Any] | None,
+    correlation_id: str,
+) -> bool:
+    """The guarded ``accepted → inProgress`` promotion (+ its event) — the
+    dispatch gate. One transaction; False on a lost race (a concurrent cancel,
+    or the sweeper's recovery leg already promoted). Shared by the accept
+    path and the sweeper's stuck-``accepted`` recovery (RC-IB-4): a batch
+    whose gate transaction failed here would otherwise stay ``accepted``
+    forever — both sweeper scans require ``inProgress``.
+
+    ``fallback_batch`` is the caller's just-read batch dict (the event writer
+    needs a batch row even if the re-read inside the transaction comes up
+    empty — it cannot, but the guard is cheap)."""
+
+    def gate(conn: Executor) -> tuple[bool, list[OutboxRow]]:
+        applied = repository.mark_adoption_batch_in_progress(conn, batch_id)
+        if not applied:
+            return False, []
+        fresh = repository.load_adoption_batch(conn, batch_id) or fallback_batch
+        if fresh is None:
+            return False, []
+        row = events.write_adoption_state_event(
+            conn, batch=fresh, state="inProgress", correlation_id=correlation_id
+        )
+        return True, [row]
+
+    applied, rows = db.transaction(gate, provider=deps.get_provider())
+    events.publish_rows(rows, provider=deps.get_provider())
+    return applied
+
+
 def rollup_adoption_batch_state(batch_id: str, *, correlation_id: str) -> bool:
     """The guarded rollup: recompute the counts from **fresh** entry states,
     compute the target state, guarded ``UPDATE … WHERE id AND state`` + the
@@ -451,7 +485,6 @@ def apply_adoption_confirmation(
     entry: dict[str, Any],
     *,
     confirmation_id: str,
-    guard_state: str,
     correlation_id: str,
     external_ref: str | None = None,
 ) -> AdoptionConfirmationOutcome:
@@ -459,14 +492,16 @@ def apply_adoption_confirmation(
     path all three confirmation sources converge on (sync response, signed
     callback, sweeper poll).
 
-    ``guard_state`` is ``"dispatched"`` (the callback/poll path) or
-    ``"pending"`` (the inline dispatch completed synchronously — the guarded
-    ``pending → dispatched → adopted`` runs in one transaction). One
-    transaction: the guarded state updates, the adoption-grain projection row,
-    the open-fallout resolution, the per-type state event with the batch
-    reference and the batch rollup. A confirmation landing on a **cancelled**
-    batch takes the divergence record (log + metric + fallout item — D10); a
-    redelivered confirmation (entry already ``adopted``) is a no-op."""
+    The guard is the **fresh DB state** read inside the transaction (an
+    ``adopted`` entry is a no-op; a ``pending`` one runs the guarded
+    ``pending → dispatched → adopted`` inline; anything else conflicts) —
+    the caller's view of the state is never trusted (RC-IB-5: the former
+    ``guard_state`` parameter was dead). One transaction: the guarded state
+    updates, the adoption-grain projection row, the open-fallout resolution,
+    the per-type state event with the batch reference and the batch rollup. A
+    confirmation landing on a **cancelled** batch takes the divergence record
+    (log + metric + fallout item — D10); a redelivered confirmation (entry
+    already ``adopted``) is a no-op."""
     entry_id = str(entry["id"])
     batch_id = str(entry["batch_id"])
     confirmed_at = datetime.now(UTC)
@@ -709,7 +744,6 @@ def apply_entry_dispatch_result(
         outcome = apply_adoption_confirmation(
             entry,
             confirmation_id=confirmation_id,
-            guard_state="pending",  # the inline path: pending → dispatched → adopted
             correlation_id=correlation_id,
             external_ref=result.external_ref,
         )
@@ -1126,18 +1160,9 @@ def _accept_adoption(
             response=response, outcome="accepted", batch_id=batch_id
         )
 
-    def gate(conn: Executor) -> tuple[bool, list[OutboxRow]]:
-        applied = repository.mark_adoption_batch_in_progress(conn, batch_id)
-        if not applied:
-            return False, []
-        fresh = repository.load_adoption_batch(conn, batch_id) or batch
-        row = events.write_adoption_state_event(
-            conn, batch=fresh, state="inProgress", correlation_id=correlation_id
-        )
-        return True, [row]
-
-    gate_applied, gate_rows = db.transaction(gate, provider=deps.get_provider())
-    events.publish_rows(gate_rows, provider=deps.get_provider())
+    gate_applied = promote_accepted_batch(
+        batch_id, fallback_batch=batch, correlation_id=correlation_id
+    )
     if not gate_applied:
         # A concurrent cancel won the race — the batch is cancelled; no
         # dispatch (the per-chunk re-check would stop it anyway).
@@ -1605,6 +1630,19 @@ def _list_entries_core(request: TmfRequest) -> TmfResponse:
                 message=f"'{field}' is not a selectable attribute",
             )
     batch_id = _bounded_param(request, "batchId")
+    if batch_id is not None:
+        # RC-IB-3: the filter is contract-declared as a plain string, but the
+        # column is uuid — a schema-valid non-UUID value must answer 400
+        # InvalidInput at the boundary, never a contained 500 (the by-id
+        # handlers validate the same way).
+        try:
+            uuid.UUID(batch_id)
+        except ValueError:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message="'batchId' must be a UUID",
+            ) from None
     result = _bounded_param(request, "result")
     inventory_type = _bounded_param(request, "inventoryType")
     if result is not None and result not in _ENTRY_RESULTS:

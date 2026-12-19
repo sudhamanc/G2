@@ -620,7 +620,7 @@ def test_confirmation_id_idempotency_redelivery_is_a_no_op(
     batch_id = _seed_batch(db_conn, entries=[("dispatched", "service")])
     entry = repository.list_adoption_entries_for_batch(db_conn, batch_id)[0]
     outcome = adoption.apply_adoption_confirmation(
-        entry, confirmation_id="conf-1", guard_state="dispatched", correlation_id="c"
+        entry, confirmation_id="conf-1", correlation_id="c"
     )
     assert outcome.applied is True
     projections_after_first = len(
@@ -633,7 +633,7 @@ def test_confirmation_id_idempotency_redelivery_is_a_no_op(
     fresh = repository.load_adoption_entry(db_conn, entry["id"])
     assert fresh is not None
     outcome_again = adoption.apply_adoption_confirmation(
-        fresh, confirmation_id="conf-1", guard_state="dispatched", correlation_id="c"
+        fresh, confirmation_id="conf-1", correlation_id="c"
     )
     assert outcome_again.applied is False  # redelivery — no-op
     projections_after_second = len(
@@ -784,6 +784,152 @@ def test_sweeper_skips_entries_of_cancelled_batches(
     result = sweeper.handler({}, None)
     assert result["adoptionProcessed"] == 0
     assert seam.invocations == []
+
+
+def test_sweeper_due_scan_not_starved_by_cancelled_batch_entries(
+    provider: Any, db_conn: Any, seam: Any
+) -> None:
+    """RC-IB-1 regression: a cancelled batch with ≥ ``SWEEPER_BATCH`` due
+    entries (permanently due — cancel leaves them ``pending`` with a past
+    ``confirm_by``) must not starve reconciliation of a live ``inProgress``
+    batch: the batch-state filter is in the due query, so the dead entries
+    never occupy the bounded page."""
+    seam.invoke_result = _completed()
+    _seed_batch(
+        db_conn,
+        batch_state="cancelled",
+        entries=[("pending", "service")] * sweeper.SWEEPER_BATCH,
+    )
+    # The dead entries are due — and due EARLIER than the live one (the
+    # oldest-deadline-first ordering would otherwise never expose the
+    # starvation).
+    dead_deadline = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    for row in db_conn.tables["adoption_entry"]:
+        row["confirm_by"] = dead_deadline
+    live_batch_id = _seed_batch(db_conn, entries=[("pending", "service")])
+    live_entry = repository.list_adoption_entries_for_batch(db_conn, live_batch_id)[0]
+    db_conn.tables["adoption_entry"][-1]["confirm_by"] = (
+        datetime.now(UTC) - timedelta(seconds=60)
+    ).isoformat()
+
+    result = sweeper.handler({}, None)
+
+    # The live entry was reconciled; the cancelled batch's entries were not.
+    assert result["adoptionProcessed"] >= 1
+    fresh = repository.load_adoption_entry(db_conn, live_entry["id"])
+    assert fresh is not None
+    assert fresh["state"] == "adopted"
+    dispatched_keys = {call["idempotency_key"] for call in seam.invocations}
+    assert live_entry["idempotency_key"] in dispatched_keys
+    assert len(dispatched_keys) == 1  # only the live entry dispatched
+
+
+def test_sweeper_recovers_stuck_accepted_batch(
+    provider: Any, db_conn: Any, seam: Any, publisher: Any
+) -> None:
+    """RC-IB-4 regression: a batch stuck ``accepted`` (its dispatch-gate
+    transaction failed after the accept committed) with ``pending`` entries
+    past the grace period is recovered by the sweeper's third scan: the gate
+    is attempted (``accepted → inProgress`` + event) and the entries are
+    dispatched with their per-entry keys."""
+    seam.invoke_result = _completed()
+    batch_id = _seed_batch(
+        db_conn, batch_state="accepted", entries=[("pending", "service")]
+    )
+    entry = repository.list_adoption_entries_for_batch(db_conn, batch_id)[0]
+    db_conn.tables["adoption_entry"][0]["confirm_by"] = (
+        datetime.now(UTC) - timedelta(seconds=60)
+    ).isoformat()
+
+    result = sweeper.handler({}, None)
+
+    assert result["adoptionProcessed"] >= 1
+    fresh_entry = repository.load_adoption_entry(db_conn, entry["id"])
+    assert fresh_entry is not None
+    assert fresh_entry["state"] == "adopted"
+    assert seam.invocations[0]["idempotency_key"] == entry["idempotency_key"]
+    batch = repository.load_adoption_batch(db_conn, batch_id)
+    assert batch is not None
+    # The gate promoted it (inProgress event) and the confirmation rolled it
+    # up — the batch is no longer stuck.
+    assert batch["state"] == "completed"
+    state_events = [
+        row
+        for row in db_conn.tables.get("inventory_sync_outbox", [])
+        if _event_type(row) == "InventoryAdoptionStateChangeEvent"
+    ]
+    event_states = []
+    for row in state_events:
+        payload = row["payload"]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        event_states.append(payload["data"]["event"]["adoptionBatch"]["state"])
+    assert "inProgress" in event_states  # the recovered gate emitted its event
+
+
+def test_sweeper_leaves_a_fresh_accepted_batch_alone(
+    provider: Any, db_conn: Any, seam: Any
+) -> None:
+    """RC-IB-4 boundary: an ``accepted`` batch still inside its grace period
+    is the accept path's own in-flight gate — the recovery scan never touches
+    it (no race with the accept invocation)."""
+    batch_id = _seed_batch(
+        db_conn, batch_state="accepted", entries=[("pending", "service")]
+    )
+    # _seed_batch's default confirm_by is 30 s in the future — inside grace.
+    result = sweeper.handler({}, None)
+    assert result["adoptionProcessed"] == 0
+    assert seam.invocations == []
+    batch = repository.load_adoption_batch(db_conn, batch_id)
+    assert batch is not None
+    assert batch["state"] == "accepted"
+
+
+def test_non_uuid_batchId_filter_is_400_not_500(
+    provider: Any, vp: Any, db_conn: Any
+) -> None:
+    """RC-IB-3 regression: the ``batchId`` collection filter is contract-
+    declared as a plain string but the column is uuid — a schema-valid
+    non-UUID value answers 400 ``InvalidInput`` naming the param, never a
+    contained 500 (the by-id handlers validate the same way)."""
+    from galaxy_common import TmfRequest
+    from galaxy_common.auth import use_caller
+    from principals import ORDER_OPERATIONS
+
+    request = TmfRequest(
+        method="GET",
+        path=f"{BASE}/adoptionEntry",
+        headers={},
+        query={"batchId": "not-a-uuid"},
+        json=None,
+        raw_body=None,
+    )
+    with use_caller(ORDER_OPERATIONS), pytest.raises(TmfApiError) as excinfo:
+        adoption._list_entries_core(request)
+    assert excinfo.value.kind == TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    assert "batchId" in (excinfo.value.message or "")
+
+
+def test_uuid_batchId_filter_is_accepted(provider: Any, vp: Any, db_conn: Any) -> None:
+    """The valid side of the RC-IB-3 boundary: a UUID ``batchId`` filter
+    answers 200 (empty here — no entries seeded for it)."""
+    from galaxy_common import TmfRequest
+    from galaxy_common.auth import use_caller
+    from principals import ORDER_OPERATIONS
+
+    request = TmfRequest(
+        method="GET",
+        path=f"{BASE}/adoptionEntry",
+        headers={},
+        query={"batchId": str(uuid.uuid4())},
+        json=None,
+        raw_body=None,
+    )
+    with use_caller(ORDER_OPERATIONS):
+        response = adoption._list_entries_core(request)
+    assert response.status == 200
+    assert response.body == []
 
 
 def test_sweeper_rollup_scan_resolves_all_resolved_batches(

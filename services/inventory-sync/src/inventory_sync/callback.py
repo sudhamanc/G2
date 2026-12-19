@@ -450,7 +450,6 @@ def _adoption_callback_result(
         outcome = adoption.apply_adoption_confirmation(
             entry,
             confirmation_id=confirmation_id,
-            guard_state="dispatched",
             correlation_id=correlation_id,
         )
         if outcome.divergence:

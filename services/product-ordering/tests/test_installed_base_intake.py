@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import urllib.error
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from galaxy_common.testing import make_api_event
@@ -263,6 +264,37 @@ def test_read_is_by_id_only_href_never_fetched() -> None:
     _read(client)
     assert len(transport.requests) == 1
     assert "evil.test" not in transport.requests[0]["url"]
+
+
+@pytest.mark.parametrize(
+    "crafted",
+    ["svc-1?x=2", "../adoptionBatch", "a#b", "a/b", "a@b:c", "svc 1", "%2e%2e"],
+)
+def test_crafted_entry_ids_are_percent_encoded_in_the_request_url(
+    crafted: str,
+) -> None:
+    """RC-IB-2 regression (the TM-13 class the threat model pinned for the
+    hub): the caller-supplied entry id is percent-encoded into the URL, so a
+    crafted reference id can never alter the effective request — ``svc-1?x=2``
+    validates the entry ``svc-1?x=2`` (not ``svc-1``), ``../adoptionBatch``
+    cannot traverse to another inventory-sync route. The path segment is
+    exactly the encoded id; the validated/recorded id stays the original."""
+    transport = FakeTransport(body={"id": crafted, "state": "active"})
+    client = _client(transport)
+    entry, state = _read(client, entry_id=crafted)
+    url = transport.requests[0]["url"]
+    marker = "/installedBase/serviceInventory/"
+    segment = url.rsplit(marker, 1)[1]
+    # The segment is exactly the encoded id: no raw query/fragment separator
+    # and no raw path separator (``..%2FadoptionBatch`` is ONE segment — the
+    # server decodes it to a literal id that does not exist → 404; the dots
+    # themselves are unreserved and safe inside a segment).
+    assert segment == quote(crafted, safe="")
+    assert "?" not in segment
+    assert "#" not in segment
+    assert "/" not in segment
+    assert state == "active"
+    assert entry.id == crafted
 
 
 # ==========================================================================
