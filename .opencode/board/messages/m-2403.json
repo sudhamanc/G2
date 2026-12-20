@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:28:01.511Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: deploy BLOCKED at diff gate — nothing deployed, escalating for arbitration",
+  "body": "Galaxy-dev-Identity carries an undeployed identity-access split (51 destroys) from add-notification-service; Identity can't be skipped (Cedar schema dependency). Options A (deploy Identity+IdentityAccess together) vs B (defer until notifications deploys). Escalating to the human.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2403"
+}

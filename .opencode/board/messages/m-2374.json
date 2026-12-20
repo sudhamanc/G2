@@ -15,8 +15,10 @@
   "stage": "review-code",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2374"
+  "id": "m-2374",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-20T03:26:32.233Z"
 }

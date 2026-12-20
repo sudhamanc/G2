@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-20T03:21:01.675Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: installed-base deploy 10.1 BLOCKED — Galaxy-dev-Identity carries the undeployed identity-access split (51 destroys); 'five stacks, no drift' cannot be met as specified",
+  "body": "Deploying Galaxy-dev-Identity from current main would DESTROY 51 identity-access resources (IdentityApi + the identityAccessManagement routes/integrations/permissions + IdentityFunction + exec role/policy + 2 log groups + stage + output). Root cause: the identity-access split (commit 2a2349c3, add-notification-service task 8.4, 2026-12-16) moved identityAccessManagement OUT of IdentityStack into a new Galaxy-dev-IdentityAccess stack. The split is committed but NEVER deployed — Galaxy-dev-IdentityAccess is absent from AWS (verified via describe-stacks). The installed-base design (12-14/15) + runbook §3s predate the split (12-16) and specify 'five stacks, no drift'. BUT Identity cannot be skipped: the four installed-base Cedar policies (inventory-sync-stack.ts L334-353) reference GalaxyIdentity::Action::readInstalledBase/submitAdoptionBatch/manageAdoptionBatch/viewAdoptionBatch, which ONLY Identity's PolicyStore schema update (buildCedarSchema) adds — Verified Permissions validates policies against the schema, so Identity must deploy before InventorySync. Hence Identity must deploy, and deploying it as-is is destructive. Verified: the other four stacks are NON-destructive in their own sections (IntegrationHub 0 own destroys / 3 creates / 9 updates; InventorySync 0 own destroys / 15 creates / 6 updates) — the '51 destroys' in each of their diffs is the Identity DEPENDENCY's section, not their own. RECOMMENDED RESOLUTION: add Galaxy-dev-IdentityAccess to the deploy set so the split lands as a clean move (Identity loses the IA resources, IdentityAccess recreates them) — but that deploys the notifications change's infra, a scope decision for the factory/human. ALTERNATIVE: defer the whole installed-base deploy until the notifications change deploys its infra. This blocks 10.1's 'all five stacks deploy, no drift' criterion. Requesting arbitration before any cdk deploy.",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/design.md",
+    "docs/runbooks/deploy-dev.md",
+    "infra/lib/identity-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2401"
+}

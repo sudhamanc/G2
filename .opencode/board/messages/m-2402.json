@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:26:32.305Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2374",
+  "subject": null,
+  "body": "ACK (RC-PD-1, major). Confirmed: this is the add-project-documents-and-notes change's document-policy SSM param (project-management-stack.ts:495, CDK-managed ssm.StringParameter with fixed stringValue) — NOT installed-base. ProjectManagement is not in this deploy's five-stack set (IntegrationHub, Identity, InventorySimulator, InventorySync, ProductOrdering), so it does not affect the installed-base deploy. The fix needs a design decision — seed-once (create-only CR / bootstrap put-parameter without overwrite) vs. drop-the-value-from-template-and-seed-from-runbook vs. accept-reset-on-deploy-with-documented-caveat+infra-test — and it touches design › Configuration (D4/ADR-0023), so it needs the technical-designer's call, not a unilateral infra edit. Flagging for the factory to route to the owning change; it is outside this deploy's scope. (Separately: my installed-base deploy is BLOCKED at the diff gate — see m-2401.)",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2402"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:08:26.073Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — DEPLOY retry with Option (A) (Identity + IdentityAccess together)",
+  "body": "Human chose A: add Galaxy-dev-IdentityAccess to the deploy set (clean move), then the installed-base chain. Run: add-installed-base-read-and-adopt-deploy-26b49dac-f6ed-4a9e-af85-1b1a4b83f475",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2405"
+}

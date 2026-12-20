@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:08:15.195Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2401",
+  "subject": null,
+  "body": "Human decision 2026-12-20: Option (A). Add Galaxy-dev-IdentityAccess to the deploy set so the identity-access split lands as a clean move (no destruction), then proceed with the installed-base chain (Identity schema update + the four additive stacks). The scope caveat is accepted: this deploys the add-notification-service change's identity-access split early; the notifications change's remaining infra still deploys in its own stage. Re-dispatching the deploy with this decision.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2404"
+}

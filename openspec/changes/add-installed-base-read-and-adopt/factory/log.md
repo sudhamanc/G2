@@ -115,3 +115,13 @@ Docs review PASS (ad8e5182, m-2336 answered m-2350): all five risky spots verifi
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md
 - Issues: RC-IB-9 (nit, tech-writer): README async-index count
 - Decision: installed-base has cleared build+test+review+docs — FULLY READY FOR DEPLOY (10.1-10.2, critical path). Dispatch as soon as the devops slot frees (after pd 7.1). RC-IB-9 nit folded into the next tech-writer dispatch.
+## 24. deploy · devops-engineer · BLOCKED · 2026-12-20T03:28:01Z
+Deploy halted at the diff gate — NOTHING deployed. Galaxy-dev-Identity (required: its PolicyStore schema update registers the four Cedar actions the inventory-sync policies reference; VP validates policies against the schema) carries an undeployed identity-access split (commit 2a2349c3, from add-notification-service, 12-16) that would destroy 51 live identity-access resources (IdentityApi + routes/integrations/permissions + IdentityFunction + role/policy + log groups + stage + output). Galaxy-dev-IdentityAccess is absent from AWS. The other four stacks are additive (0 own destroys). Preflight green, synth nag-clean. Options: (A) add Galaxy-dev-IdentityAccess to the deploy set so the split lands as a clean move [devops recommendation; deploys the notifications change's infra — a scope decision], or (B) defer the installed-base deploy until the notifications change deploys its infra (stalls this critical path).
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report.md
+- Issues: deploy-1 (blocker, factory): m-2401 Identity split vs installed-base Cedar dependency
+- Decision: Escalating to the human — scope/sequencing decision with a cdk-deploy approval point. Never guess past a blocking decision.
+## 25. deploy · factory · CHANGES_REQUESTED · 2026-12-20T12:08:25Z
+Human arbitration on m-2401: Option (A) — add Galaxy-dev-IdentityAccess to the deploy set so the identity-access split lands as a clean move (no destruction), then proceed with the installed-base chain. Scope caveat accepted (deploys the notifications change's split early; its remaining infra deploys in its own stage). Re-dispatching the deploy with this decision.
+- Artifacts: none
+- Issues: none
+- Decision: Re-dispatching the devops deploy with Option (A). New gate run started.
