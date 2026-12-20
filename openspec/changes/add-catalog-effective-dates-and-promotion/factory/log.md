@@ -60,3 +60,8 @@ Group-9 infra review PASS (m-2299 answered m-2305): all five exit criteria verif
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md
 - Issues: review-code-1 (minor, technical-designer): design doc row_version fix; review-code-2 (nit, informational)
 - Decision: RC-9-1 dispatched to technical-designer (one-line design fix). Early review done — formal review gate still re-runs after test per pipeline. m-2185 (api-clients review) to be dispatched as its own pass.
+## 13. lld · technical-designer · PASS · 2026-12-20T02:32:37Z
+RC-9-1 fixed doc-only (c15d8853): Workflows A retire-one SQL no longer references row_version on product_specification; doc now matches shipped code. Same defect class found and fixed in 3 more statements (Workflows B steps 4/6, Workflows C step 5) + LLD answer to HLD question 4, each verified against shipped repository SQL first. Board answer m-2310 posted for code-reviewer verification.
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
+- Issues: none
+- Decision: Doc-only fix verified against shipped code by the TD. Code-reviewer verification folds into the formal review gate after the test stage (which re-runs the reviewer anyway). No code changed.

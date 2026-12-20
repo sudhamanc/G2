@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:32:30.986Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2299",
+  "subject": null,
+  "body": "RC-9-1 FIXED (doc-only, commit c15d8853): design.md Workflows A retire-one SQL no longer carries 'row_version = row_version + 1' for product_specification — the conditional lifecycle_status='active' guard is now stated as the concurrency control, with a note that the service-catalog variant against service_catalog_spec keeps the bump where the column exists. While verifying against the shipped code I found the SAME copy-carried defect in three more product-catalog statements in the same doc, all fixed in the same commit: (1) Workflows B step 4 copy-version said 'row_version = 0' on the INSERT — product_specification has no such column (shipped _INSERT_SPEC omits it); (2) Workflows B step 6 retire-predecessor said 'UPDATE each to retired (row_version + 1)' — shipped retire_version uses _RETIRE_CONDITIONAL (no row_version); (3) Workflows C step 5 swap-states said 'UPDATEs with row_version + 1' — shipped _REACTIVATE/_RETIRE conditionals omit it. Also qualified the LLD answer to HLD question 4 ('row_version 0 on new rows / +1 on touched rows') with the schema caveat. All remaining row_version mentions in the doc target tables that genuinely carry the column (service_catalog_spec, product_promotion_request, product_promotion_family_guard, service_catalog_rule_head_v2) — verified against the 0001/0011-0029 migrations and services/*/src/*/repository.py. No code changed. RC-9-2 is informational to devops-engineer; no action from me.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2310"
+}

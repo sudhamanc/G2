@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:32:37.400Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: RC-9-1 fixed (c15d8853) + 3 same-class doc defects",
+  "body": "TD verified each fix against shipped repository SQL before editing. Code-reviewer verification folds into the formal review gate after test. m-2310 carries the in-thread answer.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2311"
+}
