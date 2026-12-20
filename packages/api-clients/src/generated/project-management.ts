@@ -2347,7 +2347,7 @@ export interface components {
             siteId?: string;
             /** @description The product order of the project the document is attached to, when order-scoped. Mutually exclusive with `siteId` (at most one). **Not patchable.** */
             orderId?: string;
-            /** @description The stored file name of the current version (applied at download via `response-content-disposition`). **Not patchable.** */
+            /** @description The stored file name of the current version (applied at download via `response-content-disposition`). Mirrors the write-side cap (`DocumentCreate.fileName` maxLength 255). **Not patchable.** */
             fileName?: string;
             /** @description The stored size of the current version's content in bytes. **Not patchable.** */
             sizeBytes?: number;
@@ -2387,7 +2387,7 @@ export interface components {
             mimeType: string;
             /** @description The declared size in bytes (re-checked against the stored object at confirm). */
             sizeBytes: number;
-            /** @description The original file name (stored on the version row; applied at download). */
+            /** @description The original file name (stored on the version row; applied at download). C0/C1 control characters are rejected at the Pydantic boundary (400 `InvalidInput`) — threat model TM-2; the server-side RFC 5987 encoding at download is defense in depth, not the guard. */
             fileName: string;
         };
         /** @description Payload requesting a presigned upload offer (the intent leg of ADR-0023). The payload is **closed** (`additionalProperties: false`). The server enforces the upload policy (declared size and MIME type) and the authorization **before** issuing any URL. */
@@ -2408,7 +2408,7 @@ export interface components {
             mimeType: string;
             /** @description The declared size in bytes (bounded by the presigned `content-length-range`; re-checked at confirm). */
             sizeBytes: number;
-            /** @description The original file name (stored on the version row; applied at download). */
+            /** @description The original file name (stored on the version row; applied at download). C0/C1 control characters are rejected at the Pydantic boundary (400 `InvalidInput`) — threat model TM-2; the server-side RFC 5987 encoding at download is defense in depth, not the guard. */
             fileName: string;
         };
         /** @description The upload offer: a presigned PUT URL for the server-generated staging key, valid 15 minutes, with S3 conditions pinning the exact `Content-Type` and bounding `Content-Length` (0..max) — S3 itself rejects any upload deviating from what was approved. The URL is a short-lived bearer credential for one unpublished staging object; it is never logged. */
@@ -2451,7 +2451,7 @@ export interface components {
             "@schemaLocation"?: string;
             /** @description The version number (1-based, immutable). */
             version: number;
-            /** @description The stored file name (applied at download via `response-content-disposition`). */
+            /** @description The stored file name (applied at download via `response-content-disposition`); mirrors the write-side cap (`DocumentCreate.fileName` maxLength 255). */
             fileName: string;
             /** @description The stored MIME type (HEAD-verified at confirm). */
             mimeType: string;
