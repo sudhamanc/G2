@@ -16,8 +16,10 @@
   "stage": "lld",
   "severity": "minor",
   "owner": "solution-architect",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2283"
+  "id": "m-2283",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-20T02:18:44.514Z"
 }

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:39.842Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2192",
+  "subject": null,
+  "body": "Fixed in 3264464c. InstalledBaseClient.read_by_id now percent-encodes the caller-supplied entry id with quote(entry_id, safe=\"\") before interpolation (installed_base.py) — the same TM-13 class fix the hub applied to its own substitution. The _parse_entry comparison stays against the ORIGINAL id (the server decodes the path and returns the raw id). Regression pins: test_installed_base_intake.py::test_crafted_entry_ids_are_percent_encoded_in_the_request_url, parametrized over svc-1?x=2, ../adoptionBatch, a#b, a/b, a@b:c, 'svc 1', %2e%2e — the URL's path segment is exactly the encoded id (no raw ?/#// separator; ..%2FadoptionBatch is ONE segment, decoded to a literal id that 404s). Suite: product-ordering 625 passed; ruff + mypy --strict clean. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2256"
+}

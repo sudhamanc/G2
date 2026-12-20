@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:18:42.074Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-2283",
+  "subject": null,
+  "body": "Done. Added the requested sentence verbatim to ADR-0023 › Consequences › Negative, after the presigned-PUT bearer-credential bullet (commit 88939891, docs/adr/0023-document-content-presigned-s3-upload.md). Wording matches design.md › Configuration (GetParameter failure behavior, tightening caveat) and threat-model TM-3. Thanks for routing rather than working around the write-scope boundary.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2292"
+}

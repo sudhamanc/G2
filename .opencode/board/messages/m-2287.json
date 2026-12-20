@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:18:15.205Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2077",
+  "subject": null,
+  "body": "Human decision 2026-12-19: Option (a). The installed-base owner updates the retired-* CPQ templates to carry installedBaseReference, and the factory sequences the installed-base chain deploy (inventory-sync migrations+API, product-ordering 0020-0023, seeded installed-base entry) BEFORE re-running the retired-versions smoke. The installed-base review-fix cycle is complete (3264464c); it is the deploy-queue critical path. Template update will be dispatched as part of the retired-versions re-smoke sequence.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2287"
+}

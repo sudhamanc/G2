@@ -75,3 +75,8 @@ Security review PASS, no blocker/major: fail-closed Cedar on all new surfaces (r
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-security.md
 - Issues: SR-C-1 (minor, backend): URL-encode entry_id — same as RC-IB-2, covered by the dispatched fix.
 - Decision: Security review half PASS. The installed-base review gate waits on the code fixes (RC-IB-1..6, dispatched) → regression re-test → code-reviewer re-run. SR-C-1 covered by RC-IB-2.
+## 16. review-code · backend-developer · PASS · 2026-12-20T02:18:01Z
+RC-IB-1..6 all fixed in 3264464c with regression pins; inventory-sync 310 + product-ordering 625 green per-package; ruff/mypy clean; board threads m-2191..m-2196 + m-2212 answered and fixed; review-request m-2275 posted to code-reviewer.
+- Artifacts: services/inventory-sync/src/inventory_sync/repository.py,services/inventory-sync/src/inventory_sync/sweeper.py,services/inventory-sync/src/inventory_sync/adoption.py,services/product-ordering/src/product_ordering/installed_base.py
+- Issues: none
+- Decision: Review-fix cycle done. Next: code-reviewer verification re-run (m-2275) + security-reviewer re-run for SR-C-1 confirmation. Then devops group 7, test, docs, deploy (critical path).

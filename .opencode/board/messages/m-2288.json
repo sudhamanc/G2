@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:18:20.388Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer verification of RC-IB fixes (3264464c)",
+  "body": "Verify RC-IB-1..6 fixes in commit 3264464c (review-request m-2275). Security review already PASS (SR-C-1 minor, fixed by RC-IB-2). Run: add-installed-base-read-and-adopt-review-code-43069e0a",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2288"
+}

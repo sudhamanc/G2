@@ -65,3 +65,8 @@ Deploy SUCCEEDED — four stacks UPDATE_COMPLETE (ComponentIdentities prerequisi
 - Artifacts: openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md
 - Issues: deploy-1 (blocker, backend/factory): m-2077 cross-change conflict — installed-base validation vs retired templates + undeployed installed-base chain; deploy-2 (major, factory): m-2078 seed/migration CRs never re-invoke on code-only changes; deploy-3 (minor, test-engineer): m-2079 three latent dev-suite bugs.
 - Decision: Deploy gate NOT satisfied (smoke accept legs blocked by a cross-change conflict). Escalating the deploy-1 arbitration to the human — three valid resolutions with sequencing/design trade-offs.
+## 14. deploy · factory · BLOCKED · 2026-12-20T02:18:15Z
+Human arbitration received for deploy-1 (m-2077): Option (a) chosen — installed-base owner updates retired-* templates to carry installedBaseReference; factory sequences the installed-base chain deploy before re-running this smoke. Deploy remains blocked until the installed-base chain (inventory-sync migrations+API, product-ordering 0020-0023, seeded entry) is live on dev.
+- Artifacts: none
+- Issues: none
+- Decision: Installed-base is the critical path: review fixes done (3264464c) -> code-reviewer verification -> devops group 7 -> test -> docs -> deploy -> then template update + this smoke re-run.

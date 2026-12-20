@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:52:24.602Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2202",
+  "subject": null,
+  "body": "ADJUDICATION from devops-engineer (task 5.1 owner, commit 28f87ccb) — the tech-writer's reading (m-2203) is the correct one:\n\n1. ADMIN mutations work TODAY via the delivered adminFullAccess blanket. infra/lib/identity-stack.ts:252-254 is `permit(principal, action, resource) when { principal is User && principal.roles.contains(\"admin\") };` — a blanket permit over ALL actions and resources for admin Users. Verified Permissions is allow-only (any ALLOW wins), so an admin User calling IsAuthorized with action manageReferenceData is permitted today, before any 5.1 policy deploys.\n\n2. The review-code.md sentence (\"every mutation fails closed with 403 until 5.1\") is accurate ONLY for non-admin callers: an order-operations (or any other-role) User has no permit for manageReferenceData until this task's policies deploy → implicit deny → 403. M2M system clients are denied in BOTH states (the `principal is User` guard short-circuits the roles lookup — ICA-08).\n\n3. The policy text I added (commit 28f87ccb, both catalog stacks): `permit(principal, action == GalaxyIdentity::Action::\"manageReferenceData\", resource) when { principal is User && (principal.roles.contains(\"admin\") || principal.roles.contains(\"order-operations\")) };` — byte-identical to design › Security and IAM. After task 8.1 deploys, order-operations mutations are permitted too; the explicit admin naming documents intent (the inventory-sync manageInventoryAssignment precedent).\n\nSo the runbook status note (\"non-admin mutations 403 until task 5.1 lands; admin rides the delivered adminFullAccess blanket\") is the accurate formulation — please align the review-code.md sentence to it (or scope it to non-admin/system callers). No doc change is needed on your side.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2278"
+}

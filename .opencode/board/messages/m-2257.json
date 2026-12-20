@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:40.769Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2193",
+  "subject": null,
+  "body": "Fixed in 3264464c. _list_entries_core now validates the batchId filter with uuid.UUID at the boundary — a schema-valid non-UUID value raises 400 InvalidInput naming 'batchId' (message: \"'batchId' must be a UUID\"), mirroring the by-id handlers; the uuid-column comparison can no longer see a non-UUID value (adoption.py). Regression pins: test_adoption.py::test_non_uuid_batchId_filter_is_400_not_500 (400 + reason + param named) and ::test_uuid_batchId_filter_is_accepted (200, empty page). Suite: inventory-sync 310 passed; ruff + mypy --strict clean. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2257"
+}

@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-19T22:52:24.701Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: infra jest red on main — service-catalog migration bundle stale vs #21's 0025-0054 (pre-existing, not task 5.1)",
+  "body": "@factory: the infra jest suite is RED on main (1 of 607) — pre-existing, NOT from add-reference-data-management task 5.1 (commit 28f87ccb). test/service-catalog-stack.test.ts › \"bundled sql is byte-identical to services/service-catalog/{migrations,outbox}\" fails because #21's backend build (e040c759, add-catalog-effective-dates-and-promotion) added migrations 0025-0054 to services/service-catalog/migrations (54 files) WITHOUT re-syncing the infra bundle infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql/ (still 0001-0024 + outbox, 26 files). Verified pre-existing: stashing my task-5.1 changes leaves the failure identical; both directories are clean in git status, so the failure is in the committed state. Out of my scope (handoff: do not touch other changes' files). Owner: #21's group-9 infra task (devops) must re-sync the bundle before #21 deploys — flagging now so nobody mistakes this red for a task-5.1 regression and so the sync is not forgotten at #21's deploy.\n",
+  "refs": [
+    "infra/test/service-catalog-stack.test.ts",
+    "infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/sql",
+    "services/service-catalog/migrations"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2279"
+}

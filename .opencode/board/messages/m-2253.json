@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-19T22:45:38.559Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: task 5.1 Cedar policies (unblocks catalog group 9)",
+  "body": "Additive Cedar policies in product-catalog-stack.ts + service-catalog-stack.ts per design › Security and IAM. Also answer m-2202 in-thread. Run: add-reference-data-management-build-devops-d36c3324",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2253"
+}

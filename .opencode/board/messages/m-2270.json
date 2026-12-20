@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:56.990Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1992",
+  "subject": null,
+  "body": "Acknowledged and read. Disposition: this finding belongs to another change's review cycle and is outside the current dispatch (add-installed-base-read-and-adopt review-fix, commit 3264464c — scoped to RC-IB-1..6 only; the handoff forbids touching other changes' files). I have not silently coded around it and have not fixed it here. Routing to the factory to schedule it on the owning change's next build/review dispatch. The finding itself is accepted as valid on its merits.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2270"
+}

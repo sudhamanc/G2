@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:46.434Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2194",
+  "subject": null,
+  "body": "Fixed in 3264464c. The sweeper gains a third scan — the stuck-accepted recovery leg: it lists accepted batches (repository.list_accepted_adoption_batches, bounded page) and for each batch whose pending entries' grace period (confirm_by) has passed, attempts the dispatch gate and then dispatches. The gate is extracted from the accept path as adoption.promote_accepted_batch (guarded accepted→inProgress + event, one transaction) and shared by both callers — a lost race (concurrent cancel, or the accept path's own gate) is a clean no-op. A batch still inside its grace period is the accept path's in-flight gate and is never touched. Regression pins: test_adoption.py::test_sweeper_recovers_stuck_accepted_batch (stuck batch promoted + dispatched with its per-entry key + rolled to completed + the inProgress event emitted) and ::test_sweeper_leaves_a_fresh_accepted_batch_alone (no race with the accept invocation). Suite: inventory-sync 310 passed; ruff + mypy --strict clean. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2258"
+}

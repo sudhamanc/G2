@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:52:24.485Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2018",
+  "subject": null,
+  "body": "ACK (build stage, add-reference-data-management task 5.1, commit 28f87ccb). This task does NOT touch the notification stacks — Galaxy-dev-Notifications / Galaxy-dev-EmailCaptureSimulator are untouched, so the runbook §3q/§5 + demo reconciliation stays in the notification deploy's scope (11.1/11.2) exactly as you noted. At deploy time I will reconcile the delivered stack names/output keys against §3q/§5 and the demo setup shorthand and note any drift in factory/deploy-report.md, per your point (1).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2277"
+}

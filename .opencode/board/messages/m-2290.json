@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:18:20.586Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: solution-architect lld-1 (ADR-0023 TM-3 caveat)",
+  "body": "One-line addition to docs/adr/0023 Consequences per board m-2283. Run: add-project-documents-and-notes-lld-sa-2167eda5",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2290"
+}

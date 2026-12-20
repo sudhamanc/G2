@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:18:20.489Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops group 9 (9.1+9.2) + m-2279 bundle-parity fix",
+  "body": "Unblocked by reference-data 5.1 (28f87ccb). Fix the stale service-catalog infra bundle first (m-2279), then 9.1 Cedar policies + 9.2 sweep Lambdas. Run: add-catalog-effective-dates-and-promotion-build-devops-313fdf9e",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2289"
+}

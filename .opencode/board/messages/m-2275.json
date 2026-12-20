@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-19T22:52:00.931Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "RC-IB-1..6 review-fix cycle landed (3264464c) — review request: files, risky spots, what to check",
+  "body": "All six findings from factory/review-code.md fixed in commit 3264464c, each with a regression pin. FILES CHANGED: (1) inventory-sync/src/inventory_sync/repository.py — _SELECT_DUE_ENTRIES now joins adoption_batch with b.state='inProgress' (RC-IB-1, the design's SQL verbatim) + new _SELECT_ACCEPTED_BATCHES/list_accepted_adoption_batches (RC-IB-4); (2) inventory-sync/src/inventory_sync/sweeper.py — per-entry batch check demoted to race guard + NEW third scan: stuck-accepted recovery (lists accepted batches, recovers those whose pending entries' confirm_by grace has passed via promote_accepted_batch + dispatch_pending_entries; _confirm_by_passed helper); (3) inventory-sync/src/inventory_sync/adoption.py — gate extracted as promote_accepted_batch (shared by accept path + recovery), dead guard_state param removed from apply_adoption_confirmation (RC-IB-5), batchId UUID validation → 400 (RC-IB-3); (4) inventory-sync/src/inventory_sync/callback.py — call site updated; (5) product-ordering/src/product_ordering/installed_base.py — quote(entry_id, safe=\"\") before URL interpolation (RC-IB-2/SR-C-1); (6) product-ordering/src/product_ordering/accept.py — _parse_read_at docstring aligned (RC-IB-6); (7) tests: fakedb.py JOIN vocabulary (merged rows, qualified keys), test_adoption.py (starvation pin, recovery pin, fresh-batch boundary, batchId 400/200), test_installed_base_intake.py (7 crafted-id encoding pins). RISKY SPOTS / WHAT TO CHECK: (a) the fakedb JOIN emulation (tests/fakedb.py) — regex extension + merged qualified-key rows; production SQL is the design's verbatim join, but the fake is new test infrastructure; (b) the recovery scan's stuck criterion (pending entry past confirm_by) — a batch inside its grace is the accept path's in-flight gate and must never be touched (pinned); (c) promote_accepted_batch is now shared by two callers — the accept path's behavior is unchanged (same guarded transition + event, extracted verbatim); (d) quote(safe=\"\") leaves '.' unreserved — ..%2FadoptionBatch is one segment (decoded to a literal id → 404), pinned and documented in the test; (e) the combined pytest invocation services/inventory-sync/tests + services/product-ordering/tests in ONE run hits a PRE-EXISTING repo-wide basename collision (test_accept.py/test_consumer.py in both packages; bare root pytest has 71 such collection errors) — suites verified green per-package: inventory-sync 310, product-ordering 625; ruff check + format --check clean, mypy --strict reports only the 3 pre-existing boto3/dsql-stub errors (present on stashed-clean tree too). Ready for re-review of the RC-IB findings.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2275"
+}

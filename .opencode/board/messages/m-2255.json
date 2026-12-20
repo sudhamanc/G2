@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:36.517Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2191",
+  "subject": null,
+  "body": "Fixed in 3264464c (fix(installed-base): review-code RC-IB-1..6). The due-entry scan now carries the design's batch-state filter IN the query: _SELECT_DUE_ENTRIES joins adoption_batch and filters b.state='inProgress' (repository.py), so cancelled-batch entries can never occupy the bounded page. The sweeper's per-entry batch check stays as a race guard only (comment updated). fakedb gained the single entry-JOIN-batch vocabulary (merged rows with qualified keys). Regression pin: test_adoption.py::test_sweeper_due_scan_not_starved_by_cancelled_batch_entries — a cancelled 50-entry batch (SWEEPER_BATCH) with EARLIER deadlines than the live entry no longer starves the live inProgress batch's entry (it dispatches with its own key; exactly one dispatch happens). Suite: inventory-sync 310 passed; ruff + mypy --strict clean. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2255"
+}

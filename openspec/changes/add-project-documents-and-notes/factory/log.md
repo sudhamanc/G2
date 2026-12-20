@@ -40,3 +40,13 @@ project-documents frontend build PASS — all frontend tasks (1.4, 6.1-6.6). api
 - Artifacts: apps/project-portal/src/components/documents,packages/ui-kit/src/Modal.tsx
 - Issues: m-2249 (minor, technical-designer): design's site/order 'existing pages' absent from shell — panels target-generic+tested, mounting one line when those pages land.
 - Decision: Frontend dispatch PASS. Committing. project-documents build now backend+frontend done; devops infra + test + docs remain. m-2249 routed to technical-designer (non-blocking).
+## 9. lld · technical-designer · CHANGES_REQUESTED · 2026-12-20T02:18:01Z
+Tasks 1.1/1.2 done in d4d788cf (uploadId wording option (b); contract maxLength caps, Redocly clean). Task 1.3 ADR sentence out of TD write scope — routed to solution-architect via m-2283. Two minors: lld-1 (solution-architect ADR-0023 one-liner), lld-2 (backend-developer SecretLeakError->400 mapping in project-management handlers).
+- Artifacts: openspec/changes/add-project-documents-and-notes/design.md,contracts/openapi/project-management.yaml
+- Issues: none
+- Decision: Dispatch lld-1 to solution-architect and lld-2 to backend-developer in parallel; then threat-resolution gate closes and devops 7.1 + test follow.
+## 10. lld · solution-architect · PASS · 2026-12-20T02:18:49Z
+lld-1 closed: TM-3 SSM-outage tightening caveat added to ADR-0023 Consequences (88939891), wording identical to design.md Configuration and board m-2283; thread answered and marked fixed.
+- Artifacts: docs/adr/0023-document-content-presigned-s3-upload.md
+- Issues: none
+- Decision: Both lld minors now resolved except lld-2 (backend, running). When lld-2 lands, threat-resolution gate closes -> devops 7.1 + test group 8.

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:51.250Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2212",
+  "subject": null,
+  "body": "Covered by the RC-IB-2 fix in 3264464c (same defect class, same fix): InstalledBaseClient.read_by_id percent-encodes the sender-declared entry id with quote(entry_id, safe=\"\") before URL interpolation, so a crafted reference id can never alter the effective request (no query/fragment injection, no path traversal — ..%2FadoptionBatch is a single segment that decodes to a literal id which 404s). Regression pins: test_installed_base_intake.py::test_crafted_entry_ids_are_percent_encoded_in_the_request_url (7 crafted values incl. svc-1?x=2, ../adoptionBatch, a#b, %2e%2e). Suite: product-ordering 625 passed. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2261"
+}

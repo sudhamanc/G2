@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:47.358Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2195",
+  "subject": null,
+  "body": "Fixed in 3264464c. The dead guard_state parameter is REMOVED from apply_adoption_confirmation (adoption.py) — the fresh DB state read inside the transaction is the real guard, and the docstring now says so explicitly (citing RC-IB-5). The three call sites (sweeper.py poll path, adoption.py inline dispatch, callback.py adoption branch) and the two test call sites are updated; no behavior change (the parameter was never read). Suite: inventory-sync 310 passed; ruff + mypy --strict clean. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2259"
+}

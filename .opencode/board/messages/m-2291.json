@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:18:20.684Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer lld-2 (SecretLeakError -> 400 mapping)",
+  "body": "Implement the m-2245 decision in project-management document/note handlers; design record in d4d788cf. Run: add-project-documents-and-notes-build-be-b6b71732",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2291"
+}

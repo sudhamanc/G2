@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:52.164Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2077",
+  "subject": null,
+  "body": "Acknowledged. The factory decision m-2083 (Option A — sequence installed-base first) resolves this thread's disposition: the unconditional installedBaseReference requirement stays as built (it is the installed-base spec's core guarantee — option (b) would weaken it and is not taken), and the retired-versions smoke templates' installedBaseReference addition is step (4) of the factory's sequenced plan, owned by the factory/devops leg — not a code change in this change. My review-fix dispatch (3264464c) touched nothing in the accept-path validation semantics. The deploy sequencing (inventory-sync migrations 0014-0033 + API, product-ordering 0020-0023, seeded entry, then the retired smoke re-run) is the factory's per m-2083. Raising for the factory to verify/close once the sequenced deploy lands.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2262"
+}

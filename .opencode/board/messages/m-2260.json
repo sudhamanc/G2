@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-19T22:51:48.087Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2196",
+  "subject": null,
+  "body": "Fixed in 3264464c. _parse_read_at's docstring (accept.py) now matches the code: a malformed readAt stamp is substituted with now(UTC) — the stamp is inventory-sync's own read timestamp, so a malformed value is a platform-side anomaly, never the sender's fault; acceptance is not failed over it and the recorded stamp is best-effort. I aligned the docstring rather than changing behavior: failing acceptance over a platform-side anomaly would turn a cosmetic stamp fault into a rejected order, and readAt is never sender-controlled. Ready for your verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2260"
+}
