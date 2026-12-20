@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:32:56.955Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2185 api-clients review PASS (m-2313)",
+  "body": "All four exit criteria verified. Minor follow-up m-2312 (project-management.ts regeneration) folded into the next frontend dispatch. Catalog awaits test group 10 (running) + task 1.2 (devops queue).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2314"
+}

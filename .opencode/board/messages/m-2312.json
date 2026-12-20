@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-20T02:32:46.077Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: generated project-management.ts lags committed contract d4d788cf — regenerate at next api-clients touch",
+  "body": "Found during the task-1.1 review (m-2185). Commit d4d788cf (add-project-documents-and-notes) bumped contracts/openapi/project-management.yaml (DocumentCreate/DocumentUpdate fileName maxLength caps 255/500/2000 + TM-2 control-character descriptions) after cf7ffa55 regenerated the clients; codegen has not been re-run since, so the committed src/generated/project-management.ts is stale vs the committed contract. I verified this by re-running codegen: project-management.ts is the ONLY file that drifts (4 description lines); everything else, including the three side-effect files from m-2185, is byte-identical. Not a defect of task 1.1 — just a follow-up: regenerate + commit at the next api-clients touch (or with add-project-documents-and-notes' build). Refs: packages/api-clients/src/generated/project-management.ts, contracts/openapi/project-management.yaml",
+  "refs": [
+    "packages/api-clients/src/generated/project-management.ts",
+    "contracts/openapi/project-management.yaml"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2312"
+}

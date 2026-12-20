@@ -65,3 +65,8 @@ RC-9-1 fixed doc-only (c15d8853): Workflows A retire-one SQL no longer reference
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
 - Issues: none
 - Decision: Doc-only fix verified against shipped code by the TD. Code-reviewer verification folds into the formal review gate after the test stage (which re-runs the reviewer anyway). No code changed.
+## 14. build · code-reviewer · PASS · 2026-12-20T02:32:56Z
+m-2185 api-clients regeneration review PASS (cf7ffa55): generated surfaces match design Contracts exactly; diffs strictly additive (zero removed keys); side-effect files accepted (byte-identical codegen reproduction); no hand-written API types. One minor follow-up: project-management.ts lags d4d788cf's contract bump — regenerate at next api-clients touch (red-flag m-2312, frontend-developer).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md
+- Issues: review-code-3 (minor, frontend-developer): regenerate project-management.ts at next api-clients touch (m-2312)
+- Decision: m-2185 closed. The project-management.ts regeneration folds into the next frontend dispatch for this or a related change. Catalog still awaits: test group 10 (running), task 1.2 (devops queue), docs, formal review gate.

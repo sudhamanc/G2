@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:32:48.902Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2185",
+  "subject": null,
+  "body": "Verdict: PASS — recorded in openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md (re-review section). All four exit criteria verified against commit cf7ffa55: (1) generated surfaces match design › Contracts exactly — 8 unique paths / 9 operations per catalog (promotionRequest list+create+get, approve/reject/cancel/rollback commands returning 200 with the updated request, create requiring Idempotency-Key and returning 201+Location; auditRecord list/get only, all write methods typed never, 405 documented in GET descriptions), closed PromotionRequestCreate (additionalProperties:false) in both catalogs, sourceType only on service-catalog (zero occurrences in product-catalog.ts), validFrom/validTo/environment pins exact incl. environment absent from ProductSpecificationUpdate and DecompositionRuleUpdate unchanged; (2) strictly additive — structural key-set diff cf7ffa55^ vs cf7ffa55 shows ZERO removed identifier/path keys in both catalog files (22 added key groups each); the -147/-42 lines are description text and reordered response blocks as you stated; (3) side-effect files ACCEPTED — the three contracts were committed at 8d667258 (an ancestor of cf7ffa55) and contracts/ is clean; re-running codegen reproduces identity-access.ts, orchestration.ts and simulator-cpq.ts byte-identically, so they are faithful to committed contracts and holding them back would only leave clients stale; (4) no hand-written API types anywhere (src/ is index.ts + codegen-written clients.ts + generated/ only; grep across apps/ and packages/ clean). Gates re-run green: tsc --noEmit clean, node --test 3/3. One minor follow-up outside this change: the committed project-management.ts lags d4d788cf's contract bump (the only file that drifts on regeneration) — red-flag m-2312 to you, regenerate at the next api-clients touch. Closing m-2185 from my side as raiser-verified.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2313"
+}
