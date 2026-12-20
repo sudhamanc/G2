@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:56:49.070Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — group 8 (8.1-8.5 + SecretPatternContent shape test)",
+  "body": "Unblocked by pd 7.1. Includes the lld-2 SecretPatternContent contract shape test (snippet in m-2296). Run: add-project-documents-and-notes-test-f6e916c9-30a1-4ad3-83ba-519b7e979b6f",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2363"
+}

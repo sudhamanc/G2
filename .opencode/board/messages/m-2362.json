@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:56:48.970Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — DEPLOY 10.1-10.2 (critical path)",
+  "body": "Synth+deploy in design order (integration-hub -> Identity -> InventorySimulator -> InventorySync -> ProductOrdering) + 13-leg smoke. Human approval for cdk deploy. Run: add-installed-base-read-and-adopt-deploy-1dc36b50-743f-42fc-a504-c228f19b8b39",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2362"
+}

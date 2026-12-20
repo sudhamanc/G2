@@ -55,3 +55,8 @@ lld-2 implemented (43600af7): SecretLeakError -> 400 SecretPatternContent (field
 - Artifacts: services/project-management/src/project_management/documents.py,services/project-management/src/project_management/notes.py
 - Issues: build-1 (minor, test-engineer): SecretPatternContent contract shape test pending in task 8.2
 - Decision: Next: devops 7.1 (queued behind installed-base group 7 — devops serialization), then test group 8 (incl. build-1 snippet), docs, deploy.
+## 12. build · devops-engineer · PASS · 2026-12-20T02:56:39Z
+Task 7.1 delivered (184a1f99, infra-only): router-role grants extended to project-documents/* + staging/* (project-reports untouched) + staging-conditioned ListBucket; 1-day lifecycle rule on staging; document-policy SSM parameter + exact-ARN GetParameter grant; cdk-nag IAM5 ack extended. eslint+tsc clean, jest 638/638, synth nag-clean (validateScope SUCCESS). Caveat: npm run infra:check root lint red on PRE-EXISTING out-of-scope Python lint (m-2357). Challenge m-2333: no s3:CopyObject IAM action — copy = Get(source)+Put(destination), both prefixes carry Get+Put.
+- Artifacts: infra/lib/project-management-stack.ts,infra/test/project-management-stack.test.ts
+- Issues: build-1 (minor, factory): m-2357 infra:check lint red on pre-existing Python lint; m-2333 (challenge, technical-designer): s3:CopyObject design wording
+- Decision: pd build gate closed (backend+frontend+7.1). Test stage group 8 unblocked — dispatching. m-2333 routed to technical-designer; m-2357 lint failures: the two untracked promotion_hardening files are likely the running catalog test-engineer's in-progress work; the committed identity-access test failure routes to its owner.
