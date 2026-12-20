@@ -16,8 +16,9 @@
  *   ['notes', projectId, site, order]         notes for one target
  *
  * The four document/note events (change add-project-documents-and-notes,
- * task 6.6) PATCH the cache directly — `DocumentCreateEvent` prepends to the
- * documents list, `DocumentVersionCreateEvent` bumps the version badge,
+ * task 6.6) PATCH the cache directly — `DocumentCreateEvent` appends to the
+ * documents list (the server serves it `created_at` ascending, oldest first),
+ * `DocumentVersionCreateEvent` bumps the version badge,
  * `NoteCreateEvent`/`NoteDeleteEvent` patch the matching notes panel by
  * target — so a second viewer sees the change without a reload; the required-
  * document status (computed from documents) invalidates alongside.
@@ -158,8 +159,9 @@ export function queryKeysForEvent(event: LiveEvent, ctx: InvalidationContext): s
 
 /**
  * Patch the cache for the events that carry their resource in the payload
- * (task 6.6): `DocumentCreateEvent` prepends to every documents list of the
- * project (deduped by id); `DocumentVersionCreateEvent` bumps the version
+ * (task 6.6): `DocumentCreateEvent` appends to every documents list of the
+ * project (deduped by id) to match the server's oldest-first order;
+ * `DocumentVersionCreateEvent` bumps the version
  * badge of the matching row; `NoteCreateEvent` prepends to the notes panel
  * of the note's target; `NoteDeleteEvent` removes the note from every notes
  * panel. Pure functions over the QueryClient cache — unit tested without a
@@ -172,7 +174,7 @@ export function patchEventCache(event: LiveEvent, queryClient: QueryClient): voi
       const document = data.document as Document | undefined;
       if (!document?.id || !document.customerProjectId) return;
       // Respect the list's server-side type filter: a document of another
-      // type must not be prepended into a filtered list (the ≤30 s fallback
+      // type must not be appended into a filtered list (the ≤30 s fallback
       // poll reconciles).
       for (const query of queryClient.getQueryCache().findAll({ queryKey: ['documents', document.customerProjectId] })) {
         const typeFilter = query.queryKey[2];
@@ -181,7 +183,10 @@ export function patchEventCache(event: LiveEvent, queryClient: QueryClient): voi
           const list = prev as Document[] | undefined;
           if (!list) return prev;
           if (list.some((d) => d.id === document.id)) return prev;
-          return [document, ...list];
+          // Append, not prepend: the server serves the list `created_at`
+          // ascending (oldest first), so the newest document belongs at the
+          // end (RC-PD-6).
+          return [...list, document];
         });
       }
       break;

@@ -5,7 +5,9 @@
  * Legs: (1) client pre-check from `getDocumentUploadPolicy` — friendly, NOT
  * the enforcement; (2) **intent** (`POST /document/uploadIntent`) — a TMF
  * 400 shows the server's message verbatim with the reason code as its own
- * `data-testid`, a Cedar 403/503 shows access-refused; (3) **PUT** the bytes
+ * `data-testid`, a Cedar 403 shows access-refused while a 503 (policy or
+ * upstream temporarily unavailable) shows a retry message — never an access
+ * refusal; (3) **PUT** the bytes
  * straight to S3 against the presigned URL (an S3 failure surfaces as
  * "upload failed — please retry"); (4) **confirm** (`POST /document`, same
  * `Idempotency-Key` retry semantics) — success closes the dialog and
@@ -34,7 +36,7 @@ interface LegFailure {
   message: string;
   /** TMF reason code (intent/confirm 400s), rendered as its own test hook. */
   reason?: string;
-  /** Cedar 403/503 — access-refused rendering, no server message detail. */
+  /** Cedar 403 — access-refused rendering, no server message detail. */
   accessRefused?: boolean;
 }
 
@@ -163,8 +165,15 @@ export function UploadDialog({ projectId, open, onOpenChange }: UploadDialogProp
 
   function toFailure(err: unknown, leg: Leg): LegFailure {
     if (err instanceof ApiError) {
-      if (err.status === 403 || err.status === 503) {
+      // Only a 403 (Cedar deny) is an access refusal. A 503 on this path is
+      // PolicyUnavailable / PolicyServiceUnavailable / UpstreamUnavailable —
+      // a transient server-side failure, so it gets a retry message, NOT an
+      // access-refused message (RC-PD-5).
+      if (err.status === 403) {
         return { leg, accessRefused: true, message: 'Access refused — you may not upload documents here.' };
+      }
+      if (err.status === 503) {
+        return { leg, message: 'The document service is temporarily unavailable — please retry.' };
       }
       return { leg, message: err.parsed.message, reason: err.parsed.reason };
     }
@@ -260,7 +269,9 @@ export function UploadDialog({ projectId, open, onOpenChange }: UploadDialogProp
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={busy}
-            maxLength={255}
+            // The contract + model allow 500 chars for the document name
+            // (255 is the fileName cap) — the UI must not be stricter (RC-PD-4).
+            maxLength={500}
             className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm disabled:opacity-50"
             placeholder="e.g. SOW-2027"
             required

@@ -1,7 +1,7 @@
 /**
  * Task 6.6 — AppSync live bridge for the four document/note events on the
- * existing `/projects/{projectId}` channel: `DocumentCreateEvent` prepends
- * to the documents list, `DocumentVersionCreateEvent` bumps the version
+ * existing `/projects/{projectId}` channel: `DocumentCreateEvent` appends
+ * to the documents list (the server serves it oldest-first), `DocumentVersionCreateEvent` bumps the version
  * badge + invalidates the versions query, `NoteCreateEvent`/`NoteDeleteEvent`
  * patch the matching notes panel by target — cache patches land WITHOUT a
  * reload. The ≥30 s refetch fallback stays and the stale banner
@@ -26,17 +26,19 @@ const DOC_A = documentFixture({ id: 'doc-a', name: 'SOW-2027', documentType: 'so
 const DOC_B = documentFixture({ id: 'doc-b', name: 'Permit-1', documentType: 'permit', version: 1 });
 
 describe('live bridge — cache patches (task 6.6)', () => {
-  it('DocumentCreateEvent prepends to the documents list without a reload', () => {
+  it('DocumentCreateEvent appends to the documents list in server order (oldest-first) without a reload', () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['documents', 'proj-1', ''], [DOC_A]);
     patchEventCache(
       { type: EVENT_TYPES.documentCreate, subject: DOC_B.id, data: { document: DOC_B } },
       queryClient,
     );
-    expect(queryClient.getQueryData(['documents', 'proj-1', ''])).toEqual([DOC_B, DOC_A]);
+    // The server serves the list created_at ascending, so the newest document
+    // lands at the end — not prepended (RC-PD-6).
+    expect(queryClient.getQueryData(['documents', 'proj-1', ''])).toEqual([DOC_A, DOC_B]);
   });
 
-  it('DocumentCreateEvent does not prepend into a type-filtered list of another type', () => {
+  it('DocumentCreateEvent does not append into a type-filtered list of another type', () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['documents', 'proj-1', 'permit'], [DOC_B]);
     patchEventCache(

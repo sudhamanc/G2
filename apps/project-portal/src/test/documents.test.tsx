@@ -6,9 +6,10 @@
  * filter reaches the API (`documentType` query) and filters rows; the upload
  * dialog drives intent → PUT → confirm with the success closing the dialog
  * and invalidating the list; an intent 400 shows the TMF message verbatim
- * with the reason code as its own testid and lists nothing; a Cedar 403/503
- * shows access-refused; a PUT failure shows "upload failed — please retry";
- * a confirm failure shows the reason — and no leg's failure leaves a
+ * with the reason code as its own testid and lists nothing; a Cedar 403
+ * shows access-refused while a 503 shows a service-unavailable retry message
+ * (never an access refusal); a PUT failure shows "upload failed — please
+ * retry"; a confirm failure shows the reason — and no leg's failure leaves a
  * half-listed document.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -179,6 +180,42 @@ describe('documents area (task 6.2)', () => {
 
     const error = await screen.findByTestId('upload-intent-error');
     expect(error).toHaveTextContent('Access refused');
+  });
+
+  it('a 503 on intent shows a service-unavailable retry message, not access-refused (RC-PD-5)', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })));
+    const pm = docsClient({
+      documents: [SOW],
+      intentError: { status: 503, code: '503', reason: 'PolicyUnavailable', message: 'policy service unavailable' },
+    });
+    await renderRoute('/projects/proj-1/documents', { pm });
+    await screen.findByTestId('document-row-doc-sow');
+
+    await openDialogAndFill(user);
+    await user.click(screen.getByTestId('upload-submit'));
+
+    const error = await screen.findByTestId('upload-intent-error');
+    expect(error).toHaveTextContent('temporarily unavailable');
+    // A transient server-side failure must NOT tell the user they lack
+    // permission.
+    expect(error).not.toHaveTextContent('Access refused');
+    // The retry affordance stays available.
+    expect(screen.getByTestId('upload-retry')).toBeInTheDocument();
+  });
+
+  it('the name input allows the contract maximum of 500 characters (RC-PD-4)', async () => {
+    const user = userEvent.setup();
+    await renderRoute('/projects/proj-1/documents', { pm: docsClient({ documents: [] }) });
+    await screen.findByTestId('documents-table');
+
+    await user.click(screen.getByTestId('documents-upload-button'));
+    // The contract (DocumentCreate.name) and the model (DOCUMENT_NAME_MAX_LEN)
+    // allow 500 chars; 255 is the fileName cap and must not clamp the name.
+    expect(screen.getByTestId('upload-name')).toHaveAttribute('maxLength', '500');
+    const longName = 'n'.repeat(500);
+    await user.type(screen.getByTestId('upload-name'), longName);
+    expect(screen.getByTestId('upload-name')).toHaveValue(longName);
   });
 
   it('a PUT failure shows "upload failed — please retry"', async () => {
