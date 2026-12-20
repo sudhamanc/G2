@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:48:10.332Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2423 pattern-half decision PASS (d5695ec9) — option (c), explicit 'dev' context",
+  "body": "Patterns carry environment='dev' (dev-side config precedent). Relaying to backend to complete both m-2423 halves.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2434"
+}

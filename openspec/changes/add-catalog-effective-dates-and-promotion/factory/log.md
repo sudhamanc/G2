@@ -80,3 +80,8 @@ TEST-CAT-1..5 all fixed (c6e54be0, b3992656, cac86039): promotion responses omit
 - Artifacts: services/product-catalog/src/product_catalog/promotions.py,services/service-catalog/src/service_catalog/spec_handlers.py,services/service-catalog/src/service_catalog/rule_handlers.py
 - Issues: build-1 (major, m-2423): SC patch/delete + fulfillmentPattern env-context gap; build-2 (minor, m-2427): pytest basename collisions
 - Decision: TEST-CAT-1..5 done. Routing m-2423: technical-designer decides the fulfillmentPattern env-context approach; backend-developer mirrors product-catalog's pre-read for the patch/delete paths. m-2427 routed to a test-file hygiene fix. Catalog test re-run held for a comprehensive pass (TEST-CAT + m-2423 + 10.5 cloud, the latter pending AWS credentials).
+## 17. lld · technical-designer · PASS · 2026-12-20T12:48:10Z
+m-2423 pattern-half decision (d5695ec9): option (c) — every fulfillmentPattern mutation (create/update/delete/dryRun) carries an explicit 'dev' environment context via web.authorize_manage(environment='dev'); patterns are dev-side config (no environment column, promotion deferred), same precedent as promotion create/cancel (ADR-0026 decision 2). TM-01 fail-closed preserved with no policy change. Recorded in design.md Handlers/Security/Risks/Q6; openspec strict passes; m-2423 answered (m-2433) with the implementation pointer (four authorize_manage call sites in pattern_handlers.py).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
+- Issues: none
+- Decision: Pattern half decided. Relaying to the running backend session so it completes both m-2423 halves (patch/delete pre-read + pattern env context) before the catalog deploy (task 12.1).
