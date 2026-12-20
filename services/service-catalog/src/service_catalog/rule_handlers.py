@@ -53,7 +53,7 @@ def rule_body(resource: dict[str, Any]) -> dict[str, Any]:
 def list_rules(request: TmfRequest) -> TmfResponse:
     offset, limit = web.parse_paging(request)
     fields = web.parse_fields(request, _ALLOWED_FIELDS)
-    for name in ("productSpecificationVersionId", "lifecycleStatus"):
+    for name in ("productSpecificationVersionId", "lifecycleStatus", "environment"):
         if name in request.query and not request.query[name]:
             raise invalid_input(f"{name} filter must be a non-empty string")
     total, items = deps.rule_service().list(
@@ -61,15 +61,24 @@ def list_rules(request: TmfRequest) -> TmfResponse:
         limit=limit,
         product_spec_id=request.query.get("productSpecificationVersionId"),
         lifecycle_status=request.query.get("lifecycleStatus"),
+        environment=request.query.get("environment"),
     )
     bodies = web.project([rule_body(i) for i in items], fields, _REQUIRED)
     return TmfResponse(200, bodies, headers=web.page_headers(total, len(bodies)))
 
 
 def create_rule(request: TmfRequest) -> TmfResponse:
-    web.authorize_manage()
+    body_dict = web.require_body(request)
+    # The create evaluation carries the payload's environment (default dev) so
+    # the dev-only forbid can fire on create (TEST-CAT-4, board m-2410).
+    environment = (
+        (body_dict.get("environment") or "dev")
+        if isinstance(body_dict, dict)
+        else "dev"
+    )
+    web.authorize_manage(environment=environment)
     resource = deps.rule_service().create(
-        web.require_body(request),
+        body_dict,
         authorization=web.bearer(request),
         correlation_id=web.correlation_id(),
         traceparent=request.headers.get("traceparent"),

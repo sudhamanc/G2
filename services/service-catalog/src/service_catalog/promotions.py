@@ -226,8 +226,17 @@ def _iso(value: Any) -> str | None:
 
 def promotion_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     """Map a promotion-request row dict to its resource attributes (the handler
-    adds ``href``/``@type``)."""
-    return {
+    adds ``href``/``@type``).
+
+    Unset (``None``) attributes are **omitted**, never emitted as ``null``: the
+    contract (``PromotionRequest``) declares every optional attribute as a
+    non-nullable ``type: string`` — an absent field satisfies the schema — and
+    the repo-wide TMF convention is ``exclude_none`` (TEST-CAT-1, board m-2406).
+    The required identity attributes (``id``, ``sourceType``, ``familyKey``,
+    ``sourceVersionId``, ``targetEnvironment``, ``state``, ``requesterId``) are
+    never ``None`` on a stored row, so they are always present.
+    """
+    raw: dict[str, Any] = {
         "id": str(row["id"]),
         "sourceType": row["source_type"],
         "familyKey": row["family_key"],
@@ -253,6 +262,7 @@ def promotion_to_resource(row: dict[str, Any]) -> dict[str, Any]:
         "decidedAt": _iso(row.get("decided_at")),
         "rolledBackAt": _iso(row.get("rolled_back_at")),
     }
+    return {key: value for key, value in raw.items() if value is not None}
 
 
 def _row_to_promotion(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -1257,9 +1267,16 @@ def approve_promotion_request(request: TmfRequest) -> TmfResponse:
                 )
             )
             if predecessor is not None:
+                # The predecessor dict was loaded BEFORE the retire, so its
+                # ``lifecycle_status`` is stale — pass the post-retire status
+                # explicitly (TEST-CAT-3, board m-2409; product-catalog does the
+                # same via ``new_status="retired"``).
                 outbox_rows.append(
                     events.write_spec_state_change_event(
-                        conn, predecessor, correlation_id=correlation_id
+                        conn,
+                        predecessor,
+                        correlation_id=correlation_id,
+                        new_status="retired",
                     )
                 )
         else:
@@ -1271,7 +1288,10 @@ def approve_promotion_request(request: TmfRequest) -> TmfResponse:
             if predecessor is not None:
                 outbox_rows.append(
                     events.write_rule_state_change_event(
-                        conn, predecessor, correlation_id=correlation_id
+                        conn,
+                        predecessor,
+                        correlation_id=correlation_id,
+                        new_status="retired",
                     )
                 )
 

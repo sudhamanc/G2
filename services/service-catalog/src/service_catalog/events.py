@@ -78,8 +78,14 @@ OUTBOX_TABLE = "service_catalog_outbox"
 PROMOTION_EVENT_TYPE = "PromotionStateChangeEvent"
 
 
-def spec_event(spec: Doc) -> EventSpec:
-    """``ServiceSpecificationStateChangeEvent`` for a spec in its new state."""
+def spec_event(spec: Doc, *, new_status: str | None = None) -> EventSpec:
+    """``ServiceSpecificationStateChangeEvent`` for a spec in its new state.
+
+    ``new_status`` overrides the dict's ``lifecycle_status`` when given — the
+    promotion apply passes the predecessor's post-retirement status explicitly
+    (its dict was loaded before the retire), mirroring product-catalog's
+    ``write_state_change_event(new_status=...)`` (TEST-CAT-3, board m-2409).
+    """
     return EventSpec(
         component=COMPONENT,
         event_type="ServiceSpecificationStateChangeEvent",
@@ -91,15 +97,22 @@ def spec_event(spec: Doc) -> EventSpec:
                 "version": spec["version_number"],
                 "familyName": spec["family_name"],
                 "serviceRole": spec["service_role"],
-                "lifecycleStatus": spec["lifecycle_status"],
+                "lifecycleStatus": (
+                    new_status if new_status is not None else spec["lifecycle_status"]
+                ),
             }
         },
         order_id=None,
     )
 
 
-def rule_event(rule: Doc) -> EventSpec:
-    """``DecompositionRuleStateChangeEvent`` for a rule in its new state."""
+def rule_event(rule: Doc, *, new_status: str | None = None) -> EventSpec:
+    """``DecompositionRuleStateChangeEvent`` for a rule in its new state.
+
+    ``new_status`` overrides the dict's ``lifecycle_status`` when given (the
+    promotion apply passes the predecessor's post-retirement status explicitly;
+    TEST-CAT-3, board m-2409).
+    """
     return EventSpec(
         component=COMPONENT,
         event_type="DecompositionRuleStateChangeEvent",
@@ -109,7 +122,9 @@ def rule_event(rule: Doc) -> EventSpec:
                 "id": rule["id"],
                 "productSpecificationVersionId": rule["product_spec_id"],
                 "versionNumber": rule["version_number"],
-                "lifecycleStatus": rule["lifecycle_status"],
+                "lifecycleStatus": (
+                    new_status if new_status is not None else rule["lifecycle_status"]
+                ),
             }
         },
         order_id=None,
@@ -323,22 +338,30 @@ def write_promotion_event(
 
 
 def write_spec_state_change_event(
-    conn: Executor, spec: Doc, *, correlation_id: str
+    conn: Executor, spec: Doc, *, correlation_id: str, new_status: str | None = None
 ) -> OutboxRow:
     """Write a ``ServiceSpecificationStateChangeEvent`` outbox row for a spec
-    version in its current state (the promotion apply/rollback tail)."""
+    version in its current state (the promotion apply/rollback tail).
+
+    ``new_status`` overrides the dict's ``lifecycle_status`` when given — the
+    promotion apply passes the retired predecessor's status explicitly because
+    its dict was loaded before the retire (TEST-CAT-3, board m-2409)."""
     return OutboxWriter(table=OUTBOX_TABLE).write(
-        conn, spec_event(spec), correlation_id=correlation_id
+        conn, spec_event(spec, new_status=new_status), correlation_id=correlation_id
     )
 
 
 def write_rule_state_change_event(
-    conn: Executor, rule: Doc, *, correlation_id: str
+    conn: Executor, rule: Doc, *, correlation_id: str, new_status: str | None = None
 ) -> OutboxRow:
     """Write a ``DecompositionRuleStateChangeEvent`` outbox row for a rule
-    version in its current state (the promotion apply/rollback tail)."""
+    version in its current state (the promotion apply/rollback tail).
+
+    ``new_status`` overrides the dict's ``lifecycle_status`` when given — the
+    promotion apply passes the retired predecessor's status explicitly because
+    its dict was loaded before the retire (TEST-CAT-3, board m-2409)."""
     return OutboxWriter(table=OUTBOX_TABLE).write(
-        conn, rule_event(rule), correlation_id=correlation_id
+        conn, rule_event(rule, new_status=new_status), correlation_id=correlation_id
     )
 
 

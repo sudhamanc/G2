@@ -123,12 +123,25 @@ def require_body(request: TmfRequest) -> dict[str, Any]:
     return request.json
 
 
-def authorize_manage(resource_id: str | None = None) -> None:
-    """One fail-closed Cedar decision per mutation (deny → 403, VP error → 503)."""
+def authorize_manage(
+    resource_id: str | None = None, *, environment: str | None = None
+) -> None:
+    """One fail-closed Cedar decision per mutation (deny → 403, VP error → 503).
+
+    ``environment`` attaches the authoring evaluation's ``context.environment``
+    (the create payload's environment) so the dev-only ``has``-guarded forbid
+    can fire (TM-01; TEST-CAT-4, board m-2410). When given, the call also sets
+    ``require_environment`` so a call site that omits the key fails loudly with
+    a 503 (defense-in-depth) — mirroring product-catalog's ``_authorize``.
+    Mutations that do not yet carry an environment (patch/delete/pattern) pass
+    ``None`` and keep the delivered behaviour.
+    """
     authorize(
         action=MANAGE_ACTION,
         resource=MANAGE_RESOURCE,
         resource_id=resource_id,
+        extra_context={"environment": environment} if environment is not None else None,
+        require_environment=environment is not None,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
     )

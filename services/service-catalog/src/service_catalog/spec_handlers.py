@@ -71,6 +71,7 @@ def _list_filters(request: TmfRequest) -> dict[str, str | None]:
         ("serviceRole", "service_role"),
         ("name", "name"),
         ("familyName", "family_name"),
+        ("environment", "environment"),
     ):
         value = request.query.get(query_name)
         if value is not None and not value:
@@ -89,8 +90,17 @@ def list_specifications(request: TmfRequest) -> TmfResponse:
 
 
 def create_specification(request: TmfRequest) -> TmfResponse:
-    web.authorize_manage()
-    body = spec_body(deps.spec_service().create(web.require_body(request)))
+    body_dict = web.require_body(request)
+    # The create evaluation carries the payload's environment (default dev) so
+    # the dev-only forbid can fire on create (TEST-CAT-4, board m-2410; the
+    # product-catalog mirror passes extra_context={"environment": ...}).
+    environment = (
+        (body_dict.get("environment") or "dev")
+        if isinstance(body_dict, dict)
+        else "dev"
+    )
+    web.authorize_manage(environment=environment)
+    body = spec_body(deps.spec_service().create(body_dict))
     return TmfResponse(201, body, headers={"Location": body["href"]})
 
 
