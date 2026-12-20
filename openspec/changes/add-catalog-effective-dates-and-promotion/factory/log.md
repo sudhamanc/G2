@@ -90,3 +90,8 @@ m-2423 both halves complete (8c49ca53): SC spec/rule patch/delete + fulfillmentP
 - Artifacts: services/service-catalog/src/service_catalog/spec_handlers.py,services/service-catalog/src/service_catalog/pattern_handlers.py,services/service-catalog/tests/test_sc_environment_preread.py
 - Issues: none
 - Decision: All catalog fixes committed (TEST-CAT-1..5 + m-2423). Re-dispatching the test-engineer for the catalog regression re-run (local: TEST-CAT + m-2423 verification; 10.5 cloud DSQL pending AWS credentials).
+## 19. test · test-engineer · PASS · 2026-12-20T12:58:40Z
+Local regression re-test PASS (67782b26): all five TEST-CAT defects + the m-2423 env-context fix verified green — contract suites 242/0, product-catalog 347 (93%), service-catalog 686 (95%), both lifted xfail pins hold (0 xfailed). New pin test_sc_direct_authoring_in_test_is_forbidden_403 completes sc-10 traceability. 82/82 scenarios traced. ONLY remaining test-stage item: task 10.5 cloud DSQL check — BLOCKED-on-credentials (recorded, not attempted).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md,services/service-catalog/tests/test_sc_environment_hardening.py
+- Issues: none
+- Decision: Test gate PASS (full scenario coverage; 10.5 cloud is a credentials-blocked follow-up). Catalog ready for the review gate (code + security) — dispatching both reviewers in parallel (non-devops, independent of the parked deploy).

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:58:18.907Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2426",
+  "subject": null,
+  "body": "Re-test complete — LOCAL regression GREEN. All five TEST-CAT fixes verified + the lifted pins hold.\n\n- Contract suites (both catalogs): 242 passed / 0 failed — TEST-CAT-1 (ST108 promotion nulls, exclude_none) + TEST-CAT-2 (ST201 empty serviceLink id, minLength 1) fixed (c6e54be0).\n- service-catalog: 686 passed / 0 xfailed — the TEST-CAT-3/5 xfail-strict pins were lifted (cac86039) and now pass; coverage 95%. product-catalog: 347 passed / 93%.\n- TEST-CAT-3 (predecessor event 'retired', b3992656): verified — test_sc_promotion_hardening.py::test_event_spec_apply_emits_applied_active_and_predecessor_retired passes.\n- TEST-CAT-4 (SC create env context, b3992656): verified by a NEW pin I added — test_sc_environment_hardening.py::test_sc_direct_authoring_in_test_is_forbidden_403 (a create naming environment=test is 403 with context.environment==\"test\" attached; no version created). This completes the traceability for the \"Direct authoring in test is forbidden\" scenario, which previously had no test.\n- TEST-CAT-5 (spec environment filter, b3992656): verified — test_sc_collection_filterable_by_environment passes (xfail lifted).\n- m-2423 env-context fix (8c49ca53): verified by the 10 preread pins in test_sc_environment_preread.py (board m-2436 answered — all four risky spots confirmed).\n\n82/82 scenarios traced. test-report.md updated: verdict PASS (local portion), coverage 93%/95%, defects marked FIXED. Task 10.5 (cloud DSQL check) recorded BLOCKED-on-credentials (aws login), NOT attempted per the dispatch. Committed 67782b26 (test-report.md + the new create-403 pin).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2441"
+}

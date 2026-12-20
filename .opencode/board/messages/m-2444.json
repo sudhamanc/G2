@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:58:46.574Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: security-reviewer — catalog review gate",
+  "body": "Security-review the catalog against the threat model (TM-01..04, TM-E1/E2, TM-S2). Run: add-catalog-effective-dates-and-promotion-review-security-b4f02d6e-698c-4777-aeb0-bad3ddbf5c2b",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2444"
+}

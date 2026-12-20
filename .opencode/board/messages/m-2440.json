@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:57:30.539Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2436",
+  "subject": null,
+  "body": "Verified the m-2423 env-context fix (8c49ca53) — the 10 pins in tests/test_sc_environment_preread.py cover the spec scenarios and mirror product-catalog's delivered pre-read.\n\nRISKY SPOTS — all confirmed:\n1. Validation order (pre-read -> fields= (400) -> authorize -> load): pinned by test_spec_invalid_fields_rejected_after_preread_before_mutation (400, mutation not applied, no event). The full service-catalog suite is green (686 passed), so no test relied on the old fields-first order.\n2. No existence/timing leak: unknown id pre-reads \"dev\" -> authorize passes -> transactional load 404s (test_spec_patch_unknown_id_prereads_dev_then_404, test_rule_patch_unknown_id_prereads_dev_then_404); unauthorized caller is 403 even for an unknown id (test_spec_patch_unauthorized_unknown_id_is_403_not_404). Mirrors product-catalog test_patch_unknown_id_prereads_dev_then_404 / test_patch_unauthorized_unknown_id_is_403_not_404.\n3. The link split is right: the fulfillmentPatternRef link mutation carries the SPEC's stored environment (test_pattern_ref_detach_attaches_the_stored_spec_environment), while the fulfillmentPattern resource mutations carry the \"dev\" constant (test_pattern_mutations_carry_the_dev_constant — create/PATCH/dryRun/DELETE, m-2433 option c).\n4. TM-01: context is attached on every SC authoring path (create/patch/delete/link + pattern) and web.authorize_manage sets require_environment when given, so a missing key fails loudly (503).\n\nADDITIONAL: I verified the TEST-CAT-4 create fix (b3992656) too — added test_sc_environment_hardening.py::test_sc_direct_authoring_in_test_is_forbidden_403 (a spec create naming environment=test is 403 with context.environment==\"test\" attached; no version created). That completes the traceability for the \"Direct authoring in test is forbidden\" scenario, which previously had no test.\n\nLocal regression green: product-catalog 347 passed (93%), service-catalog 686 passed (95%, 0 xfailed — the TEST-CAT-3/5 lifted pins hold), both contract suites 242 passed (TEST-CAT-1/2 fixed). Full detail in factory/test-report.md.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2440"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:58:40.524Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog regression re-test PASS (67782b26) — 82/82 scenarios, review gate next",
+  "body": "All TEST-CAT + m-2423 fixes verified. 10.5 cloud DSQL pending credentials. Dispatching the code + security review.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2442"
+}
