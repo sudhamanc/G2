@@ -3,7 +3,9 @@ import * as cdk from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as cr from 'aws-cdk-lib/custom-resources';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
+import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import { CfnOutput, Duration, Tags, Validations } from 'aws-cdk-lib';
@@ -27,6 +29,14 @@ import type { Construct } from 'constructs';
  * Deploy order: Foundation → Identity → ComponentIdentities → EventHub →
  * ProductCatalog → ServiceCatalog (it consumes the ProductCatalog API endpoint
  * for `GALAXY_PRODUCT_CATALOG_URL`).
+ *
+ * **add-catalog-effective-dates-and-promotion (additive, tasks 9.1/9.2):**
+ * the `has`-guarded dev-only authoring forbid + the `serviceDesigner`
+ * rollback permit (NO `approveCatalogPromotion` permit — admin-only by
+ * design, see the stack comment), the expiry-sweep Lambda
+ * (`service_catalog.sweep.handler`, with the reference-guard) and its
+ * `galaxy-dev-service-catalog-expiry-sweep` Scheduler schedule (rate from
+ * the `expirySweepIntervalMinutes` stack context, default 15).
  */
 export interface ServiceCatalogStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -143,6 +153,55 @@ export class ServiceCatalogStack extends cdk.Stack {
       name: 'name/serviceCatalogManageReferenceData',
       definition: { static: { statement: manageReferenceDataStatement } },
     });
+
+    // name/serviceCatalogDevOnlyAuthoringForbid — the dev-only authoring
+    // forbid (add-catalog-effective-dates-and-promotion task 9.1; design ›
+    // Security and IAM policy 1; threat-model TM-01/TM-E2). **`has`-guarded,
+    // fail-closed form — do NOT "simplify" it to a plain `when`:** in Cedar,
+    // referencing an ABSENT context key raises an evaluation error and the
+    // policy is not considered, so `when { context.environment != "dev" }`
+    // would silently stop firing when the key is missing and the authoring
+    // permit would apply (fail-OPEN). With the `has` guard a missing key
+    // makes the `unless` condition evaluate to false (no evaluation error),
+    // the forbid MATCHES, and the request denies — fail-closed rests on the
+    // policy itself, not on call-site discipline: even a future route or
+    // refactor that forgets `context.environment` on an authoring evaluation
+    // denies instead of allowing. The handler's `authorize` wrapper still
+    // asserts the key is present (503 PolicyServiceUnavailable) as
+    // defense-in-depth (design › Handlers).
+    const devOnlyAuthoringForbidStatement =
+      'forbid(principal, action == GalaxyIdentity::Action::"manageServiceCatalog", resource) ' +
+      'unless { context has environment && context.environment == "dev" };';
+
+    new verifiedpermissions.CfnPolicy(this, 'ServiceCatalogDevOnlyAuthoringForbid', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/serviceCatalogDevOnlyAuthoringForbid',
+      definition: { static: { statement: devOnlyAuthoringForbidStatement } },
+    });
+
+    // name/serviceCatalogRollbackPromotion — the rollback permit (task 9.1;
+    // design › Security and IAM policy 2): `serviceDesigner` may roll back a
+    // promotion. `admin` rides the delivered `adminFullAccess` blanket.
+    const rollbackPromotionStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"rollbackCatalogPromotion", resource) ' +
+      'when { principal is User && principal.roles.contains("serviceDesigner") };';
+
+    new verifiedpermissions.CfnPolicy(this, 'ServiceCatalogRollbackPromotion', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/serviceCatalogRollbackPromotion',
+      definition: { static: { statement: rollbackPromotionStatement } },
+    });
+
+    // approveCatalogPromotion: **NO permit policy is added — deliberately.**
+    // The delivered `adminFullAccess` blanket
+    // (`permit(principal, action, resource) when { principal is User &&
+    // principal.roles.contains("admin") }`) covers every action for platform
+    // admins; every other role implicit-denies → 403. Approval independence
+    // (TM-E1) rests on this absence plus the application-level self-approval
+    // check (409 SelfApprovalDisallowed — Cedar cannot see the requester on
+    // the request row). A future edit MUST NOT "fix" the absence by adding a
+    // role-keyed permit for `approveCatalogPromotion` (design › Security and
+    // IAM policy 3; threat-model TM-E1).
 
     // ------------------------------------------------- DSQL migrations (CR)
     // Applies the bundled service-catalog migrations (spec, characteristic,
@@ -354,6 +413,91 @@ export class ServiceCatalogStack extends cdk.Stack {
 
     this.apiEndpoint = serviceApi.api.apiEndpoint;
 
+    // ------------------------------------------------- expiry sweep (9.2)
+    // The scheduled expiry-retirement sweep (add-catalog-effective-dates-
+    // and-promotion task 9.2; design › Workflows A / ADR-0027): a plain
+    // Lambda (no tmf_handler, no HTTP surface, IAM-only invocation — no JWT,
+    // TM-S2), invoked by EventBridge Scheduler. The schedule rate comes from
+    // the stack context `expirySweepIntervalMinutes` (default 15 — the
+    // delivered event-hub sweeper Schedule pattern). The sweep carries the
+    // service-catalog reference-guard (an active decomposition rule version
+    // in the same environment targeting a candidate skips it — design ›
+    // Workflows A step 2).
+    //
+    // LEAST PRIVILEGE (design › Security and IAM; TM-05/m-1802): `dsql:
+    // DbConnect` + `dsql:DbConnectAdmin` on the cluster ARN (the delivered
+    // ICA-12 pattern — cluster-wide admin is ACCEPTED because DSQL offers no
+    // finer grant; the sweep code path performs only the › Workflows A
+    // statements, so the broad grant is never exercised beyond them) +
+    // `secretsmanager:GetSecretValue` confined to the component's M2M client
+    // secret path (hub publish). NO `verifiedpermissions:IsAuthorized`, NO
+    // Cognito/JWKS grants, NO DynamoDB (a scheduled invocation carries no
+    // JWT and no idempotency key), NO SQS/S3.
+    const expirySweepIntervalMinutes = Number(
+      this.node.tryGetContext('expirySweepIntervalMinutes') ?? 15,
+    );
+
+    const sweepFunction = new GalaxyPythonFunction(this, 'ServiceCatalogExpirySweepFunction', {
+      component: 'service-catalog',
+      entry: path.join(__dirname, '..', '..', 'services', 'service-catalog'),
+      handler: 'service_catalog.sweep.handler',
+      description: 'Galaxy service-catalog expiry sweep (add-catalog-effective-dates-and-promotion)',
+      timeout: Duration.minutes(5),
+      // Env per design › Configuration: DSQL + hub publish (M2M token) only.
+      // NO GALAXY_AUTH_ISSUER/JWKS_URL/AUDIENCE (no inbound tokens), NO
+      // IDEMPOTENCY_TABLE_NAME, NO GALAXY_VP_POLICY_STORE_ID.
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        // ICA-12: connects as the `admin` DSQL role (the delivered pattern).
+        GALAXY_DSQL_USER: 'admin',
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        GALAXY_M2M_CLIENT_ID: m2mClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: `https://${USER_POOL_DOMAIN}.auth.${region}.amazoncognito.com/oauth2/token`,
+      },
+      policyStatements: [
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        // The M2M client secret for the hub publish call (read at run time;
+        // the wildcard is confined to the service-catalog secret path — the
+        // Secrets Manager ARN carries a random suffix).
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+      ],
+    });
+
+    const sweepTarget = new LambdaInvoke(sweepFunction);
+    new scheduler.Schedule(this, 'ExpirySweepSchedule', {
+      scheduleName: 'galaxy-dev-service-catalog-expiry-sweep',
+      schedule: scheduler.ScheduleExpression.rate(Duration.minutes(expirySweepIntervalMinutes)),
+      target: sweepTarget,
+    });
+    // The LambdaInvoke target creates a schedule-invocation role on the stack
+    // (`SchedulerRoleForTarget-<hash>`) granting `lambda:InvokeFunction` on
+    // the sweep function ARN only (TM-S2: the scheduler execution role is the
+    // ONLY invoker). The trailing `:*` is how EventBridge Scheduler targets a
+    // function version/alias — acknowledge the IAM5 wildcard (the delivered
+    // event-hub sweeper precedent).
+    for (const child of this.node.children) {
+      const leaf = child.node.path.split('/').pop() ?? '';
+      if (leaf.startsWith('SchedulerRoleForTarget')) {
+        Validations.of(child).acknowledge({
+          id: 'AwsSolutions-IAM5',
+          reason:
+            'EventBridge Scheduler invokes the expiry sweep via lambda:InvokeFunction on the ' +
+            'function ARN with the version/alias suffix (:<name>:*); the trailing wildcard ' +
+            'is how Scheduler targets a function version, not an over-broad grant ' +
+            '(aws-cdk-lib aws-scheduler-targets LambdaInvoke internal role).',
+        });
+      }
+    }
+
     // ---------------------------------------------------------------- outputs
     new CfnOutput(this, 'ApiEndpoint', {
       value: serviceApi.api.apiEndpoint,
@@ -387,16 +531,26 @@ export class ServiceCatalogStack extends cdk.Stack {
       'uses a trailing wildcard; the wildcard is confined to the galaxy/dev/service-catalog ' +
       'secret path (design › Security and IAM).';
 
-    const functions = [migrationFunction, roleSeedFunction, contentSeedFunction, apiFunction];
+    const functions = [
+      migrationFunction,
+      roleSeedFunction,
+      contentSeedFunction,
+      apiFunction,
+      sweepFunction,
+    ];
     for (const fn of functions) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
       }
     }
-    // IAM5 only where a wildcard grant exists (the API function's secret grant).
+    // IAM5 only where a wildcard grant exists (the API function's and the
+    // sweep function's secret grants).
     if (apiFunction.role) {
       Validations.of(apiFunction.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
+    }
+    if (sweepFunction.role) {
+      Validations.of(sweepFunction.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
     }
 
     // CDK custom-resources Provider framework internals (aws-cdk-lib).

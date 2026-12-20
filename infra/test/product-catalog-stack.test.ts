@@ -167,9 +167,48 @@ describe('ProductCatalogStack — Cedar policies (6.1, D8/ADR-0003/TM-02)', () =
 
   test('all policy names carry the name/ prefix (the delivered ICA fix)', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(3);
+    // 5: catalogManager permit, publish binding, reference-data permit,
+    // dev-only authoring forbid, rollback permit (task 9.1).
+    expect(names).toHaveLength(5);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
+    }
+  });
+
+  // add-catalog-effective-dates-and-promotion task 9.1 (design › Security and
+  // IAM policy 1; threat-model TM-01/TM-E2): the `has`-guarded fail-closed
+  // dev-only authoring forbid.
+  test('the dev-only authoring forbid is the has-guarded fail-closed form', () => {
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/productCatalogDevOnlyAuthoringForbid',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('forbid(principal');
+    expect(policy!.statementJson).toContain('manageProductSpecification');
+    // TM-01: the `has` guard — a missing context key makes the `unless`
+    // false, the forbid matches and the request DENIES (fail-closed). The
+    // plain `when { context.environment != "dev" }` form is fail-open and
+    // must never appear.
+    expect(policy!.statementJson).toContain('unless { context has environment');
+    expect(policy!.statementJson).toContain('context.environment == \\"dev\\"');
+    expect(policy!.statementJson).not.toContain('when { context.environment != ');
+  });
+
+  // task 9.1 (design › Security and IAM policy 2): the catalogManager
+  // rollback permit; admin rides the adminFullAccess blanket.
+  test('the rollback permit is catalogManager-only and User-guarded', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/productCatalogRollbackPromotion');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('rollbackCatalogPromotion');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('roles.contains(\\"catalogManager\\")');
+  });
+
+  // task 9.1 (design › Security and IAM policy 3; threat-model TM-E1):
+  // approveCatalogPromotion has NO permit policy — admin-only by design.
+  test('NO policy permits approveCatalogPromotion (admin rides the blanket)', () => {
+    for (const p of cedarPolicies()) {
+      expect(p.statementJson).not.toContain('approveCatalogPromotion');
     }
   });
 
@@ -242,6 +281,76 @@ describe('ProductCatalogStack — IAM grants (6.1, m-0015 lesson)', () => {
     for (const doc of iamPolicyDocuments()) {
       expect(doc).not.toContain('events:PutEvents');
     }
+  });
+});
+
+// add-catalog-effective-dates-and-promotion task 9.2 (design › Security and
+// IAM / › Configuration / › Workflows A; threat-model TM-05/m-1802, TM-S2).
+describe('ProductCatalogStack — expiry sweep (9.2)', () => {
+  const SWEEP_HANDLER = 'product_catalog.sweep.handler';
+
+  test('the sweep Lambda exists with the documented env and NO inbound-auth env', () => {
+    const env = envOfHandler(SWEEP_HANDLER);
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('component-m2m-id-1234');
+    expect(String(env.GALAXY_AUTH_TOKEN_ENDPOINT)).toContain('amazoncognito.com/oauth2/token');
+    // No inbound-token config, no idempotency table, no VP store (a scheduled
+    // invocation carries no JWT and no idempotency key — design › Configuration).
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
+    expect(env.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBeUndefined();
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+  });
+
+  test('the sweep role is least-privilege: DSQL + the M2M secret path only', () => {
+    // The sweep role is the DSQL+secret doc WITHOUT the API role's VP /
+    // DynamoDB grants.
+    const docs = iamPolicyDocuments().filter(
+      (d) =>
+        d.includes('dsql:DbConnectAdmin') &&
+        d.includes('secretsmanager:GetSecretValue') &&
+        !d.includes('verifiedpermissions:') &&
+        !d.includes('dynamodb:'),
+    );
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toContain('secret:galaxy/dev/product-catalog/m2m-client-secret');
+    // TM-05/m-1802: cluster-wide admin accepted (ICA-12 — DSQL offers no
+    // finer grant); the sweep code path performs only › Workflows A.
+    expect(docs[0]).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+    // NO VP, NO DynamoDB, NO SQS/S3 on the sweep role.
+    expect(docs[0]).not.toContain('verifiedpermissions:');
+    expect(docs[0]).not.toContain('dynamodb:');
+    expect(docs[0]).not.toContain('sqs:');
+    expect(docs[0]).not.toContain('s3:');
+  });
+
+  test('one Scheduler schedule drives the sweep at rate(15 minutes) by default', () => {
+    const schedules = synthProductCatalog().findResources('AWS::Scheduler::Schedule');
+    expect(Object.keys(schedules)).toHaveLength(1);
+    const props = Object.values(schedules)[0].Properties as {
+      Name?: string;
+      ScheduleExpression?: string;
+    };
+    expect(props.Name).toBe('galaxy-dev-product-catalog-expiry-sweep');
+    expect(props.ScheduleExpression).toBe('rate(15 minutes)');
+  });
+
+  test('the scheduler execution role holds lambda:InvokeFunction on the sweep function only', () => {
+    // The CDK custom-resources Provider framework roles also carry
+    // lambda:InvokeFunction (onEvent invocation + lambda:GetFunction); the
+    // scheduler role is the one WITHOUT the framework's GetFunction verb.
+    const docs = iamPolicyDocuments().filter(
+      (d) => d.includes('lambda:InvokeFunction') && !d.includes('lambda:GetFunction'),
+    );
+    expect(docs).toHaveLength(1);
+    // The sweep function ARN (logical id of the sweep Lambda).
+    const sweepIds = functionIdsByHandler([SWEEP_HANDLER]);
+    expect(sweepIds).toHaveLength(1);
+    expect(docs[0]).toContain(sweepIds[0]);
   });
 });
 

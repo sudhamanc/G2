@@ -233,17 +233,21 @@ describe('ServiceCatalogStack — IAM grants (6.2, least privilege)', () => {
 
   test('GetSecretValue only on the service-catalog secret path', () => {
     const matches = iamPolicyDocs().filter(({ doc }) => doc.includes('secretsmanager:'));
-    expect(matches).toHaveLength(1);
-    expect(matches[0].doc).toContain('secret:galaxy/dev/service-catalog/m2m-client-secret*');
-    expect(matches[0].doc).not.toContain('product-catalog');
-    expect(matches[0].doc).toContain('secretsmanager:GetSecretValue');
-    expect(matches[0].doc).not.toContain('secretsmanager:Create');
+    // 2: the API role + the expiry-sweep role (task 9.2) — both confined to
+    // the service-catalog secret path.
+    expect(matches).toHaveLength(2);
+    for (const m of matches) {
+      expect(m.doc).toContain('secret:galaxy/dev/service-catalog/m2m-client-secret*');
+      expect(m.doc).not.toContain('product-catalog');
+      expect(m.doc).toContain('secretsmanager:GetSecretValue');
+      expect(m.doc).not.toContain('secretsmanager:Create');
+    }
   });
 
   test('DSQL connect + admin on the cluster ARN', () => {
     const dsql = iamPolicyDocs().filter(({ doc }) => doc.includes('dsql:DbConnectAdmin'));
-    // router + migration + role seed + content seed
-    expect(dsql).toHaveLength(4);
+    // router + migration + role seed + content seed + expiry sweep (9.2)
+    expect(dsql).toHaveLength(5);
     for (const d of dsql) {
       expect(d.doc).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
     }
@@ -268,13 +272,91 @@ describe('ServiceCatalogStack — IAM grants (6.2, least privilege)', () => {
   test('seed/migration roles carry DSQL only (no VP, DynamoDB, secrets)', () => {
     const docs = iamPolicyDocs().filter(
       ({ doc }) =>
-        doc.includes('dsql:DbConnectAdmin') && !doc.includes('verifiedpermissions:IsAuthorized'),
+        doc.includes('dsql:DbConnectAdmin') &&
+        !doc.includes('verifiedpermissions:IsAuthorized') &&
+        // The expiry-sweep role (9.2) legitimately carries the M2M secret
+        // grant — checked in its own test below.
+        !doc.includes('secretsmanager:'),
     );
     expect(docs).toHaveLength(3);
     for (const d of docs) {
       expect(d.doc).not.toContain('dynamodb:');
       expect(d.doc).not.toContain('secretsmanager:');
     }
+  });
+
+  // add-catalog-effective-dates-and-promotion task 9.2 (design › Security and
+  // IAM; threat-model TM-05/m-1802, TM-S2): the sweep role's least privilege.
+  test('the sweep role is least-privilege: DSQL + the M2M secret path only', () => {
+    // The sweep role is the DSQL+secret doc WITHOUT the API role's VP /
+    // DynamoDB grants.
+    const docs = iamPolicyDocs().filter(
+      ({ doc }) =>
+        doc.includes('dsql:DbConnectAdmin') &&
+        doc.includes('secretsmanager:GetSecretValue') &&
+        !doc.includes('verifiedpermissions:') &&
+        !doc.includes('dynamodb:'),
+    );
+    expect(docs).toHaveLength(1);
+    expect(docs[0].doc).toContain('secret:galaxy/dev/service-catalog/m2m-client-secret');
+    // TM-05/m-1802: cluster-wide admin accepted (ICA-12 — DSQL offers no
+    // finer grant); the sweep code path performs only › Workflows A.
+    expect(docs[0].doc).toContain('arn:aws:dsql:us-east-2:123456789012:cluster/abc123');
+    // NO VP, NO DynamoDB, NO SQS/S3 on the sweep role.
+    expect(docs[0].doc).not.toContain('verifiedpermissions:');
+    expect(docs[0].doc).not.toContain('dynamodb:');
+    expect(docs[0].doc).not.toContain('sqs:');
+    expect(docs[0].doc).not.toContain('s3:');
+  });
+});
+
+// add-catalog-effective-dates-and-promotion task 9.2 (design › Security and
+// IAM / › Configuration / › Workflows A; threat-model TM-05/m-1802, TM-S2).
+describe('ServiceCatalogStack — expiry sweep (9.2)', () => {
+  const SWEEP_HANDLER = 'service_catalog.sweep.handler';
+
+  test('the sweep Lambda exists with the documented env and NO inbound-auth env', () => {
+    const env = envOfHandler(SWEEP_HANDLER);
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('service-m2m-id-5678');
+    expect(String(env.GALAXY_AUTH_TOKEN_ENDPOINT)).toContain('amazoncognito.com/oauth2/token');
+    // No inbound-token config, no idempotency table, no VP store (a scheduled
+    // invocation carries no JWT and no idempotency key — design › Configuration).
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
+    expect(env.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBeUndefined();
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+  });
+
+  test('one Scheduler schedule drives the sweep at rate(15 minutes) by default', () => {
+    const schedules = synth().findResources('AWS::Scheduler::Schedule');
+    expect(Object.keys(schedules)).toHaveLength(1);
+    const props = Object.values(schedules)[0].Properties as {
+      Name?: string;
+      ScheduleExpression?: string;
+    };
+    expect(props.Name).toBe('galaxy-dev-service-catalog-expiry-sweep');
+    expect(props.ScheduleExpression).toBe('rate(15 minutes)');
+  });
+
+  test('the scheduler execution role holds lambda:InvokeFunction on the sweep function only', () => {
+    // The CDK custom-resources Provider framework roles also carry
+    // lambda:InvokeFunction (onEvent invocation + lambda:GetFunction); the
+    // scheduler role is the one WITHOUT the framework's GetFunction verb.
+    const docs = iamPolicyDocs()
+      .filter(
+        ({ doc }) => doc.includes('lambda:InvokeFunction') && !doc.includes('lambda:GetFunction'),
+      )
+      .map(({ doc }) => doc);
+    expect(docs).toHaveLength(1);
+    // The sweep function ARN (logical id of the sweep Lambda).
+    const sweepIds = functionIdsByHandler([SWEEP_HANDLER]);
+    expect(sweepIds).toHaveLength(1);
+    expect(docs[0]).toContain(sweepIds[0]);
   });
 });
 
@@ -302,10 +384,49 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('exactly three policies, all with the name/ prefix', () => {
+  test('exactly five policies, all with the name/ prefix', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(3);
+    // 5: serviceDesigner permit, publish binding, reference-data permit,
+    // dev-only authoring forbid, rollback permit (task 9.1).
+    expect(names).toHaveLength(5);
     for (const n of names) expect(n).toMatch(/^name\//);
+  });
+
+  // add-catalog-effective-dates-and-promotion task 9.1 (design › Security and
+  // IAM policy 1; threat-model TM-01/TM-E2): the `has`-guarded fail-closed
+  // dev-only authoring forbid.
+  test('the dev-only authoring forbid is the has-guarded fail-closed form', () => {
+    const policy = cedarPolicies().find(
+      (p) => p.name === 'name/serviceCatalogDevOnlyAuthoringForbid',
+    );
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('forbid(principal');
+    expect(policy!.statementJson).toContain('manageServiceCatalog');
+    // TM-01: the `has` guard — a missing context key makes the `unless`
+    // false, the forbid matches and the request DENIES (fail-closed). The
+    // plain `when { context.environment != "dev" }` form is fail-open and
+    // must never appear.
+    expect(policy!.statementJson).toContain('unless { context has environment');
+    expect(policy!.statementJson).toContain('context.environment == \\"dev\\"');
+    expect(policy!.statementJson).not.toContain('when { context.environment != ');
+  });
+
+  // task 9.1 (design › Security and IAM policy 2): the serviceDesigner
+  // rollback permit; admin rides the adminFullAccess blanket.
+  test('the rollback permit is serviceDesigner-only and User-guarded', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/serviceCatalogRollbackPromotion');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('rollbackCatalogPromotion');
+    expect(policy!.statementJson).toContain('principal is User');
+    expect(policy!.statementJson).toContain('roles.contains(\\"serviceDesigner\\")');
+  });
+
+  // task 9.1 (design › Security and IAM policy 3; threat-model TM-E1):
+  // approveCatalogPromotion has NO permit policy — admin-only by design.
+  test('NO policy permits approveCatalogPromotion (admin rides the blanket)', () => {
+    for (const p of cedarPolicies()) {
+      expect(p.statementJson).not.toContain('approveCatalogPromotion');
+    }
   });
 
   // add-reference-data-management task 5.1 (design › Security and IAM;
