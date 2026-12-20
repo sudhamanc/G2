@@ -198,8 +198,17 @@ def _iso(value: Any) -> str | None:
 
 def promotion_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     """Map a promotion-request row dict to its resource attributes (the handler
-    adds ``href``/``@type``)."""
-    return {
+    adds ``href``/``@type``).
+
+    Unset (``None``) attributes are **omitted**, never emitted as ``null``: the
+    contract (``PromotionRequest``) declares every optional attribute as a
+    non-nullable ``type: string`` — an absent field satisfies the schema — and
+    the repo-wide TMF convention is ``exclude_none`` (TEST-CAT-1, board m-2406).
+    The required identity attributes (``id``, ``familyKey``, ``sourceVersionId``,
+    ``targetEnvironment``, ``state``, ``requesterId``) are never ``None`` on a
+    stored row, so they are always present.
+    """
+    raw: dict[str, Any] = {
         "id": str(row["id"]),
         "familyKey": row["family_key"],
         "sourceVersionId": str(row["source_version_id"]),
@@ -224,6 +233,7 @@ def promotion_to_resource(row: dict[str, Any]) -> dict[str, Any]:
         "decidedAt": _iso(row.get("decided_at")),
         "rolledBackAt": _iso(row.get("rolled_back_at")),
     }
+    return {key: value for key, value in raw.items() if value is not None}
 
 
 def _row_to_promotion(row: tuple[Any, ...]) -> dict[str, Any]:

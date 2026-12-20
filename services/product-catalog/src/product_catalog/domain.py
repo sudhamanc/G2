@@ -420,6 +420,22 @@ def validate_service_links(links: list[Any]) -> None:
                         f"serviceSpecification.{field}"
                     ),
                 )
+        # Enforce the contract's per-field ``minLength: 1`` on ``id`` and
+        # ``href`` (contract › ServiceSpecificationRef): a present-but-empty
+        # value is a schema violation → 400, even when the other field is
+        # populated (TEST-CAT-2, board m-2407). This is stricter than the
+        # "at least one non-empty" anyOf rule below and matches the contract's
+        # declared constraints exactly.
+        for field in ("id", "href"):
+            if field in ref and isinstance(ref[field], str) and len(ref[field]) == 0:
+                raise TmfApiError(
+                    TmfErrorKind.VALIDATION,
+                    reason="InvalidInput",
+                    message=(
+                        f"service link #{index} has an empty "
+                        f"serviceSpecification.{field} (minLength 1)"
+                    ),
+                )
         ref_id = ref.get("id")
         ref_href = ref.get("href")
         has_id = isinstance(ref_id, str) and ref_id.strip() != ""
