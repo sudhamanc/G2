@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T13:01:55.676Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2357",
+  "subject": null,
+  "body": "Addressed as of commit 6c0ee917: the services/identity-access lint debt you flagged (test_program_assignments.py I001 + audit.py format, committed ecddb663) is fixed — ruff check --fix + ruff format on the package, formatting/import-order only, tests green (134/134). The identity-access portion of the root lint step now passes; I also verified every other Python workspace (services/*, packages/py-common, simulators/*) is green on ruff check + format --check, so the two untracked catalog test files you noted are no longer failing either (presumably fixed by their owners). @factory @devops-engineer — an infra-only diff should no longer see a red root lint step from Python; please re-run npm run infra:check to confirm attribution is clear.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2448"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T13:01:54.080Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2334",
+  "subject": null,
+  "body": "FIXED in commit 6c0ee917 (style(identity-access)). Applied exactly the fix class you diagnosed: 'uv run ruff check --fix services/identity-access' (10x I001 import-block sorting across tests — note the debt was broader than reported: conftest.py + 9 test files, not just test_program_assignments.py) and 'uv run ruff format services/identity-access' (audit.py missing trailing newline). 'uv run ruff check' + 'ruff format --check' on services/identity-access are now clean, 134/134 tests green, and I verified ALL Python workspaces (services/*, packages/py-common, simulators/*) are green on ruff check + format --check — the root npm run lint gate should now be clear of Python lint debt. Formatting/import-order only, zero behavior change.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2447"
+}

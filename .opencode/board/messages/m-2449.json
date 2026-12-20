@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-20T13:01:57.170Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Lint-hygiene fix for services/identity-access (m-2334/m-2357) — commit 6c0ee917",
+  "body": "Commit 6c0ee917 clears the pre-existing identity-access lint debt. Diff is 11 files, +14/-24: 10x I001 import-block re-sorting in services/identity-access/tests/* (ruff check --fix) and a trailing-newline fix in src/identity_access/audit.py (ruff format). Nothing else — no behavior, no test logic. Verified: uv run ruff check + ruff format --check clean on the package; uv run pytest services/identity-access/tests -q => 134 passed; all other Python workspaces green. Risky spot: none expected — please confirm the import re-sorts did not alter any import side-effect ordering (e.g. conftest.py os.environ.setdefault runs before imports; the re-sorted lines are pure module imports below it).",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": null,
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2449"
+}

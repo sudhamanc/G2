@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:02:03.968Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: identity-access lint debt cleared (6c0ee917)",
+  "body": "Formatting-only fix; all Python workspaces green; root lint/infra:check Python step no longer reddens. m-2334 + m-2357 closed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2450"
+}

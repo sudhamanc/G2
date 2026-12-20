@@ -45,3 +45,8 @@ pm-assignment frontend build PASS — all 8 frontend tasks. api-clients regenera
 - Artifacts: apps/project-portal,packages/ui-kit
 - Issues: none
 - Decision: Frontend dispatch PASS. Committing. pm-assignment build now backend+frontend done; devops infra group (Cedar 11.2, bridge 11.4) + test + docs remain. project-documents/outbox still held on api-clients+project-management contention until pm-assignment build completes.
+## 10. build · backend-developer · PASS · 2026-12-20T13:02:03Z
+Lint hygiene fix (6c0ee917): cleared the pre-existing services/identity-access lint debt — 10x I001 import-order in tests (conftest + 9 test files, committed at HEAD in ecddb663) + missing trailing newline in audit.py. Formatting-only (11 files, +14/-24, no behavior/test-logic changes). ruff check + format clean on the package, 134/134 tests pass, full sweep confirms all 25 Python workspaces green — root npm run lint / infra:check Python step no longer reddens. m-2334 + m-2357 answered (fixed).
+- Artifacts: services/identity-access/src/identity_access/audit.py,services/identity-access/tests/conftest.py
+- Issues: none
+- Decision: Persistent lint debt (flagged 3x: m-2334, m-2357, catalog security review) cleared. The infra gate no longer misattributes red to unrelated devops work.
