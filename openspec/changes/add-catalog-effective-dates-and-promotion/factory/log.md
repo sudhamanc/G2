@@ -55,3 +55,8 @@ Group 9 delivered (d966ffb2) + m-2279 bundle-parity fix (0ff4699d, both catalogs
 - Artifacts: infra/lib/product-catalog-stack.ts,infra/lib/service-catalog-stack.ts,infra/lambda/service-catalog-migrations,infra/lambda/product-catalog-migrations
 - Issues: none
 - Decision: Build gate met except task 1.2 (migration-runner VALIDATE-job check, devops — queued for next devops slot). Dispatching test stage (group 10) + early code-review of the infra (m-2299) in parallel.
+## 12. review-code · code-reviewer · PASS · 2026-12-20T02:31:37Z
+Group-9 infra review PASS (m-2299 answered m-2305): all five exit criteria verified — sweep path within Workflows A, has-guarded fail-closed Cedar verbatim, approve-permit absence pinned, bundles byte-identical, acks reuse delivered reasons. jest 61/61 + lambda suites 12/12 re-run green. Two non-blocking follow-ups: RC-9-1 (minor, technical-designer — design.md Workflows A retire-one SQL references a non-existent row_version column on product_specification; shipped code correct) and RC-9-2 (nit, informational).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md
+- Issues: review-code-1 (minor, technical-designer): design doc row_version fix; review-code-2 (nit, informational)
+- Decision: RC-9-1 dispatched to technical-designer (one-line design fix). Early review done — formal review gate still re-runs after test per pipeline. m-2185 (api-clients review) to be dispatched as its own pass.

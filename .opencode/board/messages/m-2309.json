@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:31:40.215Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer m-2185 (api-clients regeneration review)",
+  "body": "Dedicated pass for the task-1.1 api-clients regeneration review-request m-2185 (four risky spots named by frontend-developer). Run: add-catalog-effective-dates-and-promotion-build-frontend-f42b969d-9cb8-4610-afca-e2cb595fc976",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2309"
+}

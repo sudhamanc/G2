@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:31:40.112Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: technical-designer RC-9-1 (design doc row_version fix)",
+  "body": "design.md:1024-1027 Workflows A retire-one SQL references a non-existent row_version column on product_specification; shipped code is correct — fix the doc only. Run: add-catalog-effective-dates-and-promotion-lld-td-6b642f99-3034-4eb4-a4f6-fd58738831e4",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2308"
+}
