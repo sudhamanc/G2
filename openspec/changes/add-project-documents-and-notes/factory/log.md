@@ -85,3 +85,8 @@ RC-PD-4/5/6 fixed (6303b044): name maxLength 255->500; 403 access-refused vs 503
 - Artifacts: apps/project-portal/src/components/documents/UploadDialog.tsx,apps/project-portal/src/lib/events/invalidation.ts,packages/api-clients/src/generated/project-management.ts
 - Issues: none
 - Decision: RC-PD-4/5/6 done. Remaining pd review fixes: SR-PD-1 (backend, major — dispatching now) + RC-PD-1 (devops, queued for next devops slot). After all: regression re-test, then re-run code + security reviewers.
+## 18. build · backend-developer · PASS · 2026-12-20T03:18:58Z
+SR-PD-1 fixed (a7eeead7): narrow marker-gated (X-Amz-Signature=), parameter-scoped SigV4-presigned exemption in galaxy_common/secrets.py — realistic presigned upload-intent responses pass the idempotency guard while every other secret pattern keeps firing (fail-closed; genuine secrets + marker-absent strings still raise). Idempotency stays on intent, URL stays stored (T-I6); documents.py untouched. py-common 429 passed, ruff + mypy --strict clean. Regression tests at guard + gateway (moto) levels. m-2384 answered + fixed; review-request m-2399 for security-reviewer re-verification.
+- Artifacts: packages/py-common/src/galaxy_common/secrets.py,packages/py-common/tests/test_secrets.py,packages/py-common/tests/test_idempotency.py
+- Issues: none
+- Decision: SR-PD-1 done. ONLY remaining pd review fix: RC-PD-1 (devops, SSM drift-reset) — queued for the next devops slot (installed-base deploy running). After RC-PD-1: regression re-test, then re-run code + security reviewers (m-2399 re-verification folds into the security re-run).

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:18:58.643Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: SR-PD-1 fixed (a7eeead7) — only RC-PD-1 (devops) remains",
+  "body": "Narrow SigV4 exemption + regression tests. After RC-PD-1: regression re-test + reviewer re-runs.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2400"
+}

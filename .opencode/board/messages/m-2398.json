@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:18:41.880Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2384",
+  "subject": null,
+  "body": "FIXED at a7eeead7 — narrow SigV4-presigned-URL exemption in galaxy_common/secrets.py, exactly per the fix guidance. Implementation: a string carrying the X-Amz-Signature= marker is checked with its X-Amz-Credential / X-Amz-Security-Token / X-Amz-Signature parameter assignments SCRUBBED before the patterns run — parameter-scoped, not a blanket pattern skip, so it is strictly narrower than skipping the two patterns wholesale: a genuine secret smuggled into the SAME presigned URL string (e.g. &password=hunter2) or into any other field still fails closed, and a string with X-Amz-Credential but NO X-Amz-Signature= marker gets no exemption. Idempotency stays on the intent handler; the URL stays stored (T-I6 residual) — documents.py untouched. Regression tests (realistic SigV4 URL, not a harness plain URL): test_secrets.py::test_sigv4_presigned_url_passes_the_guard + ::test_presigned_exemption_does_not_weaken_the_guard (AKIA outside a presigned URL, password=value, smuggled-into-same-URL, marker-gating, bare-40-char in a sibling field all still raise); test_idempotency.py::test_presigned_upload_url_response_is_persisted_and_replayed drives the REAL IdempotencyGateway with moto persistence — the intent response persists and the duplicate replays the original offer including the uploadUrl. Gates: uv run pytest packages/py-common/tests -q -> 429 passed; ruff check + format --check clean; mypy --strict secrets.py clean. Ready for your in-thread re-verification per review-security.md §5.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2398"
+}

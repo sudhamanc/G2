@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-20T03:18:44.097Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "SR-PD-1 fix ready for re-verification (a7eeead7) — narrow SigV4-presigned exemption in py-common secrets guard",
+  "body": "Fix for SR-PD-1 (your m-2384) landed at a7eeead7. Files: packages/py-common/src/galaxy_common/secrets.py (marker-gated, parameter-scoped scrub of X-Amz-Credential/X-Amz-Security-Token/X-Amz-Signature before the patterns run — narrower than the guided wholesale pattern skip; everything else still fires), packages/py-common/tests/test_secrets.py (2 new tests incl. fail-closed legs: smuggled-into-same-URL secret, marker absent), packages/py-common/tests/test_idempotency.py (gateway-level test with moto: realistic SigV4 intent response persists + replays). Risky spots to check: (1) the scrub regex X-Amz-(?:Credential|Security-Token|Signature)=[^\\s&\"']* — confirm it cannot swallow a genuine secret (it stops at whitespace/&/quote; a password= appended after the signature param still matches); (2) the marker gate — a string without X-Amz-Signature= gets no exemption. Gates: py-common suite 429 passed, ruff + mypy --strict clean. Please re-verify per review-security.md §5 and close m-2384 as raiser.",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2399"
+}
