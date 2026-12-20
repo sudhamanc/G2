@@ -32,6 +32,7 @@ from typing import Any
 
 import pytest
 from conftest import Api
+
 from service_catalog import deps
 
 RULES = "decompositionRule"
@@ -65,9 +66,7 @@ def _create_rule(api: Api, **kw: Any) -> tuple[int, Any]:
     assert status == 201
     sid = str(spec["id"])
     for state in ("test", "active"):
-        assert (
-            api.call("PATCH", f"{SPECS}/{sid}", {"lifecycleStatus": state})[0] == 200
-        )
+        assert api.call("PATCH", f"{SPECS}/{sid}", {"lifecycleStatus": state})[0] == 200
     body = {
         "productSpecificationVersionId": PSV,
         "targets": [
@@ -96,17 +95,6 @@ def test_sc_created_rule_defaults_to_dev(api: Api, catalog: Any) -> None:
     assert read["environment"] == "dev"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TEST-CAT-5 (board m-2411): the service-catalog spec collection is NOT "
-        "filterable by environment — spec_handlers._list_filters parses only "
-        "lifecycleStatus/serviceRole/name/familyName and never passes "
-        "environment, although the service-level list_specs supports it and the "
-        "requirement says 'filterable on the collections'. Remove this marker "
-        "once the handler wires the environment filter (strict xfail will XPASS)."
-    ),
-)
 def test_sc_collection_filterable_by_environment(api: Api) -> None:
     """S3: the spec collection filters by ``environment`` — a client filtering
     by a non-dev environment gets only that environment's items. (A non-dev

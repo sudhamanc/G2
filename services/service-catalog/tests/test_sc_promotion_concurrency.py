@@ -34,12 +34,13 @@ from __future__ import annotations
 import copy
 import uuid
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg.errors
 import pytest
 from galaxy_common.db import transaction as db_transaction
+
 from service_catalog import promotions as promo
 
 FAMILY = "race-family"
@@ -80,7 +81,11 @@ class _Tx:
         for (t, key), (op, row) in self.writes.items():
             if t != table:
                 continue
-            rows = [r for r in rows if str(r.get("id")) != key and str(r.get("family_key")) != key]
+            rows = [
+                r
+                for r in rows
+                if str(r.get("id")) != key and str(r.get("family_key")) != key
+            ]
             if op != "delete" and row is not None:
                 rows.append(dict(row))
         return rows
@@ -126,7 +131,7 @@ class RaceDB:
     def _commit(self, tx: _Tx) -> None:
         # Write-write conflict: every written guard key must still match the
         # snapshot (a concurrent commit of the same guard row conflicts).
-        for (table, key), (_op, _row) in tx.writes.items():
+        for table, key in tx.writes:
             if table != GUARD_TABLE:
                 continue
             committed = next(
@@ -218,7 +223,10 @@ class RaceDB:
             and r.get("target_environment") == target
             and r.get("state") == "promoted"
         ]
-        rows.sort(key=lambda r: r.get("decided_at") or datetime.min.replace(tzinfo=UTC), reverse=True)
+        rows.sort(
+            key=lambda r: r.get("decided_at") or datetime.min.replace(tzinfo=UTC),
+            reverse=True,
+        )
         return Result([(str(r["id"]),) for r in rows])
 
     def _insert_promotion(self, tx: _Tx, p: tuple[Any, ...]) -> Result:

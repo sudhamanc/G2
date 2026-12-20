@@ -27,11 +27,11 @@ import json
 import uuid
 from typing import Any
 
-import pytest
 from galaxy_common.testing import make_api_event
 from sc_fakedb import FakeDSQL
-from service_catalog import deps, router
 from service_catalog_principals import ADMIN, CATALOG_MANAGER, SERVICE_DESIGNER
+
+from service_catalog import deps, router
 
 BASE = "/tmf-api/serviceCatalogManagement/v5"
 PROMOTIONS = f"{BASE}/promotionRequest"
@@ -180,7 +180,9 @@ def _promotion_envelopes(publisher: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _assert_promotion_envelope_invariants(envelope: dict[str, Any], request_id: str) -> None:
+def _assert_promotion_envelope_invariants(
+    envelope: dict[str, Any], request_id: str
+) -> None:
     assert envelope["type"] == PROMOTION_EVENT_TYPE
     assert envelope["subject"] == request_id
     assert envelope["correlationid"], "correlationid extension must be present"
@@ -263,7 +265,10 @@ def test_event_creation_publishes_exactly_one_invariant_envelope(
         make_api_event(
             method="POST",
             path=PROMOTIONS,
-            headers={"Idempotency-Key": "sc-ev-create", "X-Correlation-Id": "corr-scev"},
+            headers={
+                "Idempotency-Key": "sc-ev-create",
+                "X-Correlation-Id": "corr-scev",
+            },
             body={
                 "sourceType": "specification",
                 "sourceVersionId": source_id,
@@ -332,19 +337,6 @@ def test_event_rule_approval_emits_rule_state_change_event(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "TEST-CAT-3 (board m-2409): the service-catalog apply emits the "
-        "predecessor's ServiceSpecificationStateChangeEvent with the STALE "
-        "lifecycleStatus 'active' instead of 'retired' — _apply_spec_promotion "
-        "loads the predecessor before retiring it and returns the stale dict, "
-        "and write_spec_state_change_event reads the status from it (product-"
-        "catalog passes new_status='retired' explicitly and is correct). "
-        "Remove this marker once the backend fix lands (strict xfail will "
-        "XPASS and force the removal)."
-    ),
-)
 def test_event_spec_apply_emits_applied_active_and_predecessor_retired(
     as_caller: Any, dsql: FakeDSQL, vp: Any, publisher: Any
 ) -> None:
@@ -415,7 +407,10 @@ def test_event_cancellation_publishes_cancelled_envelope_with_invariants(
     as_caller(SERVICE_DESIGNER)
     source_id = _seed_spec(dsql, environment="dev", lifecycle_status="active")
     request_id = _seed_promotion(
-        dsql, source_version_id=source_id, target_environment="test", requester_id="sd-sub"
+        dsql,
+        source_version_id=source_id,
+        target_environment="test",
+        requester_id="sd-sub",
     )
     result = router.handler(
         make_api_event(method="POST", path=_action(request_id, "cancel")), None

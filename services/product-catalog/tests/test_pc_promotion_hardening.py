@@ -151,7 +151,9 @@ def _promotion_envelopes(publisher: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _assert_promotion_envelope_invariants(envelope: dict[str, Any], request_id: str) -> None:
+def _assert_promotion_envelope_invariants(
+    envelope: dict[str, Any], request_id: str
+) -> None:
     """The asyncapi envelope invariants for a PromotionStateChangeEvent."""
     assert envelope["type"] == PROMOTION_EVENT_TYPE
     assert envelope["subject"] == request_id
@@ -186,7 +188,9 @@ def test_tm01_create_authoring_context_carries_environment(
     )
     assert result["statusCode"] == 201
     # Every recorded VP decision for the authoring action carried the key.
-    authoring = [c for c in vp.calls if c["action"]["actionId"] == "manageProductSpecification"]
+    authoring = [
+        c for c in vp.calls if c["action"]["actionId"] == "manageProductSpecification"
+    ]
     assert authoring, "the create must evaluate the authoring action"
     for call in authoring:
         assert "environment" in call["context"], (
@@ -208,12 +212,18 @@ def test_tm01_promotion_create_context_is_the_dev_constant(
             method="POST",
             path=PROMOTIONS,
             headers={"Idempotency-Key": "tm01-promo", "X-Correlation-Id": "corr-tm01p"},
-            body={"sourceVersionId": source_id, "targetEnvironment": "test", "reason": "r"},
+            body={
+                "sourceVersionId": source_id,
+                "targetEnvironment": "test",
+                "reason": "r",
+            },
         ),
         None,
     )
     assert result["statusCode"] == 201
-    authoring = [c for c in vp.calls if c["action"]["actionId"] == "manageProductSpecification"]
+    authoring = [
+        c for c in vp.calls if c["action"]["actionId"] == "manageProductSpecification"
+    ]
     assert authoring
     for call in authoring:
         assert call["context"].get("environment") in (
@@ -252,9 +262,7 @@ def test_approve_blocked_while_valid_from_future_returns_409_not_yet_effective(
     assert row["state"] == "pendingApproval"
     # No version landed in test, no event, no audit row.
     test_versions = [
-        r
-        for r in dsql.tables["product_specification"]
-        if r["environment"] == "test"
+        r for r in dsql.tables["product_specification"] if r["environment"] == "test"
     ]
     assert not test_versions
     assert _promotion_envelopes(publisher) == []
@@ -277,7 +285,11 @@ def test_event_creation_publishes_exactly_one_invariant_envelope(
             method="POST",
             path=PROMOTIONS,
             headers={"Idempotency-Key": "ev-create", "X-Correlation-Id": "corr-ev"},
-            body={"sourceVersionId": source_id, "targetEnvironment": "test", "reason": "r"},
+            body={
+                "sourceVersionId": source_id,
+                "targetEnvironment": "test",
+                "reason": "r",
+            },
         ),
         None,
     )
@@ -286,7 +298,9 @@ def test_event_creation_publishes_exactly_one_invariant_envelope(
     envelopes = _promotion_envelopes(publisher)
     assert len(envelopes) == 1, "exactly one PromotionStateChangeEvent per state change"
     _assert_promotion_envelope_invariants(envelopes[0], request_id)
-    assert envelopes[0]["data"]["event"]["promotionRequest"]["state"] == "pendingApproval"
+    assert (
+        envelopes[0]["data"]["event"]["promotionRequest"]["state"] == "pendingApproval"
+    )
 
 
 def test_event_approval_publishes_promoted_envelope_with_invariants(
@@ -341,8 +355,10 @@ def test_event_apply_emits_applied_active_and_predecessor_retired(
     applied_id = _body(result)["appliedVersionId"]
     # Collect the productSpecification state-change events by (id, status).
     spec_events = [
-        (env["data"]["event"]["productSpecification"]["id"],
-         env["data"]["event"]["productSpecification"]["lifecycleStatus"])
+        (
+            env["data"]["event"]["productSpecification"]["id"],
+            env["data"]["event"]["productSpecification"]["lifecycleStatus"],
+        )
         for env in publisher.published
         if "productSpecification" in env.get("data", {}).get("event", {})
     ]
@@ -384,7 +400,10 @@ def test_event_cancellation_publishes_cancelled_envelope_with_invariants(
     as_caller(CATALOG_MANAGER)
     source_id = _seed_spec(dsql, environment="dev", lifecycle_status="active")
     request_id = _seed_promotion(
-        dsql, source_version_id=source_id, target_environment="test", requester_id="cm-sub"
+        dsql,
+        source_version_id=source_id,
+        target_environment="test",
+        requester_id="cm-sub",
     )
     result = router.handler(
         make_api_event(method="POST", path=_action(request_id, "cancel")), None
@@ -483,7 +502,11 @@ def test_vp_down_promotion_create_fails_closed_503(
             method="POST",
             path=PROMOTIONS,
             headers={"Idempotency-Key": "vp-down-create"},
-            body={"sourceVersionId": source_id, "targetEnvironment": "test", "reason": "r"},
+            body={
+                "sourceVersionId": source_id,
+                "targetEnvironment": "test",
+                "reason": "r",
+            },
         ),
         None,
     )
@@ -515,18 +538,14 @@ def test_vp_down_promotion_approve_fails_closed_503(
     assert _outbox_rows(dsql) == []
 
 
-def test_vp_down_promotion_read_still_works(
-    as_caller: Any, dsql: Any, vp: Any
-) -> None:
+def test_vp_down_promotion_read_still_works(as_caller: Any, dsql: Any, vp: Any) -> None:
     """Reads are auth-only (no Cedar decision), so a policy-service outage does
     not break them — the promotion collection still reads 200."""
     as_caller(CATALOG_MANAGER)
     vp.raises = RuntimeError("VP unavailable")
     source_id = _seed_spec(dsql, environment="dev", lifecycle_status="active")
     _seed_promotion(dsql, source_version_id=source_id, target_environment="test")
-    result = router.handler(
-        make_api_event(method="GET", path=PROMOTIONS), None
-    )
+    result = router.handler(make_api_event(method="GET", path=PROMOTIONS), None)
     assert result["statusCode"] == 200, "auth-only reads keep working when VP is down"
 
 

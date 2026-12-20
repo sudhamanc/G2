@@ -21,6 +21,15 @@ packages = ["src/service_catalog"]
 [tool.mypy]
 strict = true
 
+# Pin the isort first-party classification (the product-catalog precedent,
+# board m-0190 / m-0649): from the repo root ruff's src detection does not see
+# src/service_catalog and treats it as third-party, while from this package it
+# is first-party — the two runs then disagree on the import order of every test
+# file that imports ``service_catalog``. Config discovery is per-file (ruff
+# walks up from each file), so this applies to both runs.
+[tool.ruff.lint.isort]
+known-first-party = ["service_catalog"]
+
 [[tool.mypy.overrides]]
 module = ["boto3.*", "botocore.*", "aurora_dsql_psycopg.*"]
 ignore_missing_imports = true

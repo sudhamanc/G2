@@ -31,6 +31,7 @@ import pytest
 from galaxy_common.tmf import TmfApiError
 from memstore import MemStore, RecordingSink, install
 from sc_fakedb import FakeDSQL, FakeDSQLProvider
+
 from service_catalog import repository as repo
 from service_catalog.specs import SpecService
 
@@ -83,9 +84,15 @@ def test_sc_effective_dates_set_at_creation_and_readable(svc: SpecService) -> No
     assert "validTo" not in read
 
 
-def test_sc_contradictory_effective_window_rejected(svc: SpecService, store: MemStore) -> None:
+def test_sc_contradictory_effective_window_rejected(
+    svc: SpecService, store: MemStore
+) -> None:
     """S2: validTo at/before validFrom → 400 InvalidInput, nothing stored."""
-    e = _err(lambda: _create(svc, validFrom="2027-03-01T00:00:00Z", validTo="2027-02-01T00:00:00Z"))
+    e = _err(
+        lambda: _create(
+            svc, validFrom="2027-03-01T00:00:00Z", validTo="2027-02-01T00:00:00Z"
+        )
+    )
     assert e.reason == "InvalidInput"
     assert store.specs == {}, "nothing is stored"
 
@@ -140,7 +147,9 @@ def _promote_to_test(svc: SpecService, spec_id: str) -> None:
     svc.update(spec_id, {"lifecycleStatus": "test"})
 
 
-def test_sc_activation_before_valid_from_refused(svc_sc: tuple[SpecService, RecordingSink]) -> None:
+def test_sc_activation_before_valid_from_refused(
+    svc_sc: tuple[SpecService, RecordingSink],
+) -> None:
     """S4: test → active while now() < validFrom → 409 NotYetEffective naming
     the date; the state remains test and no event is published."""
     svc, sink = svc_sc
@@ -154,7 +163,9 @@ def test_sc_activation_before_valid_from_refused(svc_sc: tuple[SpecService, Reco
     assert len(sink.events) == before, "the refused activation publishes no event"
 
 
-def test_sc_activation_after_valid_from_succeeds(svc_sc: tuple[SpecService, RecordingSink]) -> None:
+def test_sc_activation_after_valid_from_succeeds(
+    svc_sc: tuple[SpecService, RecordingSink],
+) -> None:
     """S5: test → active once validFrom has passed → 200 active and exactly one
     state-change event reporting active."""
     svc, sink = svc_sc
