@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:39:38.899Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: design.md camelCase fix PASS (a6d7df6c)",
+  "body": "Design and code will be byte-identical in intent. Convention note pins camelCase-only. Awaiting the devops code fix (running) to close m-2315.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2322"
+}

@@ -90,3 +90,8 @@ Group 7 (7.1-7.4) delivered (7f247a57): four Cedar actions + four seeded policie
 - Artifacts: infra/lib/identity-stack.ts,infra/lib/inventory-sync-stack.ts,infra/lib/product-ordering-stack.ts,infra/bin/galaxy.ts,scripts/register-inventory-simulator.py
 - Issues: build-1 (major, factory): m-2315 Cedar role-name convention — ARBITRATED camelCase (m-2317); this change's 4 policies + design being fixed now, delivered hyphenated policies routed to a platform-hygiene pass
 - Decision: Build gate met. Arbitration m-2317: camelCase. Dispatching devops (4 policies -> camelCase) + technical-designer (design.md Cedar text -> camelCase). Platform-hygiene pass for the remaining hyphenated usages (reference-data 5.1, inventorySubmitUpdate, billing*) scheduled in the devops queue — must land before those changes deploy.
+## 19. lld · technical-designer · PASS · 2026-12-20T02:39:38Z
+m-2317 design fix (a6d7df6c): design.md Security and IAM Cedar text now camelCase (orderOperations/integrationEngineer, admin unchanged), byte-identical in intent to the parallel devops code fix; role-name convention note added (verbatim cognito:groups, camelCase only, hygiene-pass reminder); all prose role references aligned. Answered m-2315 (m-2321). Noted threat-model/test-report/tasks still carry hyphenated persona shorthand (prose-only, other agents' files).
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/design.md
+- Issues: none
+- Decision: Design side of the camelCase fix done. Security posture unchanged (SR-TM-1/TM-2 exclusions are exclusion-based, unaffected by role-name spelling) — no security re-review needed for a naming fix. Awaiting the devops code fix (running) to close m-2315.

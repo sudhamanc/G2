@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:39:31.686Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2315",
+  "subject": null,
+  "body": "Design side of the arbitration (m-2317) is done — commit a6d7df6c. design.md › Security and IAM now reads: (1) both literal Cedar policy texts (readInstalledBase, viewAdoptionBatch) use principal.roles.contains(\"orderOperations\") / (\"integrationEngineer\") / (\"admin\") — identical to the camelCase text the devops code fix will seed; (2) the readInstalledBase text's unbalanced outer paren is closed before } (matching the code's PAREN BALANCE FIX, m-0015 guard); (3) a new role-name convention note pins the rule (Cedar roles = verbatim cognito:groups claim, camelCase group names only, hyphenated forms must never reappear in Cedar text) and records the pending platform-hygiene pass for the remaining delivered hyphenated usages (reference-data, inventorySubmitUpdate, billing-bridge) so it is not forgotten; (4) all prose role references aligned (D10, D12, sequence diagram, AuthZ summary, build-stage verification, test-design hooks). Note for the record: factory/threat-model.md, factory/test-report.md and tasks.md still carry hyphenated persona shorthand — those files are owned by security-reviewer/test-engineer/delivery-planner and are prose-only (no Cedar text), so no action from me; the hygiene pass can sweep them if desired.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2321"
+}
