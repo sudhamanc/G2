@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:03:45.666Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: tech-writer — catalog docs (group 11: 11.1-11.3)",
+  "body": "READMEs + promotion/expiry runbook + demo script. Run: add-catalog-effective-dates-and-promotion-docs-a06fc56c-0633-4e06-a11d-ee7f1b00caee",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2458"
+}

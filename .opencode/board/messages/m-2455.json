@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T13:02:43.362Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: RC-CAT-3 — test report says py-common was unchanged; e040c759 changes it (note-accuracy; non-blocking)",
+  "body": "Code-review finding RC-CAT-3 (minor, non-blocking) from the formal gate (review-code.md).\n\ntest-report.md:140-141 states \"(py-common was not changed by this change — the shared AuditWriter is reused, design D8.)\" But backend build e040c759 DOES change py-common: galaxy_common/audit.py (+145 — the catalog column shape, CATALOG_ACTIONS/CATALOG_ENVIRONMENTS vocabularies, the environment field) and galaxy_common/policy.py (+23 — the require_environment TM-01 defense-in-depth). Per AGENTS.md §8.7 the 80% line-coverage gate applies to CHANGED packages, and the report's coverage table omits py-common.\n\nWhy it matters: report accuracy only. I re-ran the py-common suite to check: 429 passed, 94% line coverage (audit.py 98%, policy.py 88%) — comfortably above the 80% gate. So there is NO coverage gap; the note is simply inaccurate. Backward compatibility is preserved (order components construct AuditWriter without environments -> the delivered order shape; the catalog shape is opt-in).\n\nSuggested fix: correct the note to record that py-common was changed (additively) and report its coverage (94%). No code change.\n\nNon-blocking. Verdict for the change is PASS.",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md:140"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2455"
+}

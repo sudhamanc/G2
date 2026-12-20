@@ -100,3 +100,8 @@ Security review PASS — no findings. Every threat-model mitigation verified in 
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-security.md
 - Issues: none
 - Decision: Security half PASS. Awaiting the code-reviewer (running). The persistent identity-access lint debt (m-2334/m-2357, 3rd flag) routed to backend-developer for a proper fix so the infra gate stops going red.
+## 21. review-code · code-reviewer · PASS · 2026-12-20T13:03:40Z
+Full catalog build review PASS — all six scoped behaviours implemented as designed (effective dates, environments, promotionRequest family, read-only auditRecord, TEST-CAT fixes, m-2423 env-context pre-read); TM-01..05 wired; DSQL/contract/idempotency standards met; coverage 93/95% (py-common re-verified 94%). No blockers/majors. Four non-blocking follow-ups: RC-CAT-1 (minor, backend — stale rule-head pointer on first rule rollback, functionally harmless), RC-CAT-2 (minor, devops — VALIDATE-job comments overstate the runner, tied to task 1.2), RC-CAT-3 (minor, test — test-report omits py-common coverage note), RC-CAT-4 (nit, backend — duplicated TMF paging helpers). Review gate FULLY CLOSED (code + security).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md
+- Issues: RC-CAT-1..4 (non-blocking follow-ups, folded into later dispatches)
+- Decision: Review gate closed. Catalog -> docs (group 11). RC-CAT-1/4 fold into the next backend dispatch; RC-CAT-2 into task 1.2 (queued); RC-CAT-3 into the next test dispatch. NOTE: code-reviewer flagged ~92 stale review-request threads from prior changes (board-hygiene debt) — factory to sweep.

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T13:02:35.115Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: RC-CAT-1 — first rule-promotion rollback leaves a stale rule-head pointer (non-blocking follow-up)",
+  "body": "Code-review finding RC-CAT-1 (minor, non-blocking follow-up) from the formal gate (review-code.md).\n\nIn the rollback transaction, the rule head is pointed back at the rollback point only when rollback_point_id is not None (promotions.py:1487-1491). For a FIRST promotion into the target environment (rollback_point_id is None), the applied rule is retired but the head is left pointing at that now-retired rule — an inconsistent guard row. The apply path always upserts the head (_apply_rule_promotion:1077), so the None branch is the only one that leaves it dangling.\n\nWhy it matters: low impact, but a genuine asymmetry (restoration branch exists, clear branch does not). CONFIRMED FUNCTIONALLY HARMLESS today: decomposition/evaluate resolution (_ACTIVE_RULE_FOR) and promotion predecessor lookup (find_active_rule_in_environment) read the RULE table, not the head; the only head-value reader, G1 activate_rule (repository.py:1206-1227), tolerates a stale head via the predecessor=None fallback and self-heals on the next activation; and a retired rule can never reach activate_rule (retired is terminal for clients). So the \"one active rule per (product_spec_id, environment)\" invariant is never violated.\n\nSuggested fix: on a rule rollback, always set the head — to the rollback point when present, otherwise clear it (mirror retire_rule's _SET_HEAD(None,...), repository.py:1238). One-line addition in the rollback_point_id-is-None branch.\n\nNon-blocking: fix at the next service-catalog touch or fold into a follow-up. Verdict for the change is PASS.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/promotions.py:1487"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2453"
+}

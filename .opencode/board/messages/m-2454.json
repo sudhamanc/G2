@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T13:02:37.381Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: RC-CAT-2 — migration VALIDATE-job comments overstate the runner (tied to task 1.2; non-blocking)",
+  "body": "Code-review finding RC-CAT-2 (minor, non-blocking follow-up) from the formal gate (review-code.md).\n\nThe migration VALIDATE-job comments (product-catalog 0014/0018; service-catalog counterparts 0028/0032/0040) assert \"the migration runner waits for VALIDATE jobs, design › Data model › Migration-runner note.\" The design's note (design.md:980-984) says the opposite: \"The delivered runner waits for async INDEX jobs; the build must confirm it also waits for VALIDATE jobs (or poll sys.jobs).\" And the runner does not: galaxy_common.db._is_async_index_ddl (db.py:517-521) matches only \"create index async\" / \"create unique index async\", so ALTER TABLE ASYNC … VALIDATE CONSTRAINT jobs are NOT awaited (recorded in test-report.md › Migration-runner behaviour). The comment misquotes the design and claims behaviour the code does not have.\n\nWhy it matters: comment-only, and NO functional break today — the constraint-swap migrations (0019→0020, 0041→0042) depend on CREATE UNIQUE INDEX ASYNC, which the runner DOES wait for, and the VALIDATE files validate CHECK constraints that no later migration depends on. But a misleading comment in shipped code can cause a future maintainer to add a migration that depends on a validated constraint, trusting the comment.\n\nSuggested fix: the durable fix is task 1.2 (already queued for devops) — make the runner await VALIDATE jobs (or poll sys.jobs), which makes the comments true. Until 1.2 lands, soften the comments to match the delivered runner. Either way the comment and the runner must agree.\n\nNon-blocking: task 1.2 is already tracked. Verdict for the change is PASS.",
+  "refs": [
+    "services/product-catalog/migrations/0014_product_spec_environment_validate.sql:1",
+    "services/product-catalog/migrations/0018_product_spec_valid_window_validate.sql:1",
+    "packages/py-common/src/galaxy_common/db.py:517"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2454"
+}

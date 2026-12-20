@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T13:02:45.088Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: RC-CAT-4 — TMF paging/fields helpers duplicated across catalog modules (optional cleanup; non-blocking)",
+  "body": "Code-review finding RC-CAT-4 (nit, optional cleanup) from the formal gate (review-code.md).\n\nThe TMF630 paging/selection helpers (_parse_paging, _parse_fields, _apply_fields, _page_headers, _path_id, _uuid_or_404) are near-identically duplicated in product-catalog promotions.py:597-643 and audit.py:170-246, and in service-catalog promotions.py:634 (which also has web.parse_paging). ~60 lines repeated per module.\n\nWhy it matters: maintainability only — the duplication is small, self-contained and consistent, so there is no behavioural risk. Consolidating would reduce the surface for drift (e.g. the limit cap or the fields= allow-list logic changing in one copy but not the other).\n\nSuggested fix (optional): factor the helpers into a shared module (service-catalog already has web.py; product-catalog has no web.py — one could be added, or the helpers lifted into the existing domain/common module).\n\nNon-blocking, optional. Verdict for the change is PASS.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/promotions.py:597",
+    "services/product-catalog/src/product_catalog/audit.py:170",
+    "services/service-catalog/src/service_catalog/promotions.py:634"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2456"
+}

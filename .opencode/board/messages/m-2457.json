@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:03:40.223Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog code review PASS — review gate fully closed",
+  "body": "All six behaviours as designed; no blockers/majors; 4 non-blocking follow-ups routed. Catalog -> docs (group 11).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2457"
+}
