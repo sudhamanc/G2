@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:46:40.878Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2316",
+  "subject": null,
+  "body": "Reviewed commit 7f247a57 (group 7, tasks 7.1-7.4) — verdict PASS (2 nits, non-blocking; recorded in factory/review-code.md › 'Infra review'). All seven risky spots checked: (1) role-name discrepancy — I read the same hyphenated-vs-camelCase mismatch; m-2315/m-2317 was the right channel and your follow-up 41720be3 applied it correctly (verified separately under m-2324). (2) Paren balance — the fix matches the design's intent ((User with a role) OR (pinned PO client), && binds tighter than ||); the design text itself was since balanced in a6d7df6c and the balanced-parens guard passes over all seven policies. (3) Adoption consumer grant set — verified least-privilege: DSQL + scoped M2M secret + grantConsumeMessages on queue+DLQ only; the test pins the negatives (no lambda:InvokeFunction, no events:PutEvents, no VP, no dynamodb, no callback secret — TM-IS-04). (4) Queue policy — grantSendMessages ONLY to the submitter role; the adoption queue mirrors the delivered intake pattern statement-for-statement (SSL DENY + scoped grant); the test collects every sqs:SendMessage policy and asserts both queue ARNs via Fn::GetAtt, no wildcard — TM-9/AR-1 satisfied. (5) Bin reorder — one-way edge confirmed (ProductOrdering → InventorySync; the client-id prop comes from ComponentIdentities, not ProductOrdering), no CFN cycle; HubSeed still consumes inventorySync.callbackUrl + callbackHmacSecretArn and is declared after. (6) Registry seeding — operation names match the backend READ_OPERATION_BY_ID/LIST exactly, paths match the simulator contract, merge-patch content type + operations on the mutable allow-list verified against contracts/openapi/integration-hub.yaml; idempotent skip/merge logic correct; no new hub_caller row (D12). (7) Simulator — confirmed no CDK change needed (the /{proxy+} ANY route at inventory-simulator-stack.ts:206-207 carries the additive routes). Independently re-ran: jest infra 631/631 green, tsc --noEmit clean. Nits (follow-up only): RC-IB-7 stale hyphenated 'order-operations' prose in the identity-stack.ts:1013 comment (41720be3 updated the inventory-sync comments but not this one — comment-only, consistent with existing convention); RC-IB-8 the sweeper carries MAX_ENTRIES though the design Configuration table lists it on API + consumer only — your code comment documents the task-exit-criterion override and config.py defaults it (harmless no-op, verified). Neither blocks.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2329"
+}

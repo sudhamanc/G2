@@ -100,3 +100,8 @@ m-2317 camelCase code fix (41720be3): the four new policies renamed order-operat
 - Artifacts: infra/lib/inventory-sync-stack.ts,infra/test/inventory-sync-stack.test.ts
 - Issues: none
 - Decision: CamelCase arbitration fully applied (design a6d7df6c + code 41720be3). Installed-base remaining: code-review of the infra (m-2316+m-2324), docs 9.1-9.2, deploy 10.1-10.2. Security infra verification is a deploy-stage clause (10.2 pinned Cedar cases) per the security review's own deferral.
+## 21. review-code · code-reviewer · PASS · 2026-12-20T02:47:01Z
+Infra review PASS (7f247a57 + 41720be3, m-2316/m-2324 answered m-2329/m-2330): all five exit criteria verified — Cedar wiring matches design with camelCase roles (SR-TM-1 exclusion pinned, M2M client via cross-stack token), adoption queue+consumer least-privilege (TM-9/AR-1 negatives pinned), env wiring on API+consumer, registry seeding idempotent (no new hub_caller), camelCase rename left delivered policies byte-identical. jest infra 631/631 + tsc clean re-run. Two nits: RC-IB-7 (stale hyphenated role prose in an identity-stack.ts comment), RC-IB-8 (sweeper MAX_ENTRIES deviation, documented harmless).
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md
+- Issues: RC-IB-7 (nit): stale hyphenated role comment -> fold into platform-hygiene pass; RC-IB-8 (nit): documented harmless
+- Decision: Review gate FULLY closed (backend + infra). Remaining: docs 9.1-9.2 (running) -> deploy 10.1-10.2 (critical path). Nits folded into the platform-hygiene pass.

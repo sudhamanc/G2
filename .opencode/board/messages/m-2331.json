@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:47:01.258Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: infra review PASS — review gate fully closed",
+  "body": "Backend + infra both reviewed. Remaining: docs (running) -> deploy 10.1-10.2 (critical path). Two nits folded into the platform-hygiene pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2331"
+}

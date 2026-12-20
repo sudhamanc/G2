@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:47:20.441Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — m-2280 (ref-data 5.1) + m-2218/m-2223 (docs reviews)",
+  "body": "Clear three pending review requests: m-2280 (reference-data 5.1 Cedar policy — flag the hyphenated-role bug for the hygiene pass), m-2218 (appointment-flowback docs), m-2223 (fulfillment-simulators docs). Run: add-reference-data-management-review-code-e2d99a93-9264-482b-b3f4-fbe18d9abaa8",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2332"
+}
