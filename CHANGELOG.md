@@ -3,6 +3,78 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-installed-base-read-and-adopt (2026-12-19)
+
+### Added
+
+- **inventory-sync** (modified capability): the **installed-base read
+  surface** — TMF630-style Galaxy-extension reads over the **assigned**
+  source of truth (`GET /installedBase/{product|service|resource}Inventory`
+  + by-id; filters `customerId`/`siteId`/`specificationId`/`state`, paging +
+  totals, `sourceSystem`/`readAt` stamps; 400 unassigned / 503
+  `SourceSystemUnavailable` naming the source; **never projection-served**;
+  fail-closed Cedar `readInstalledBase`, the product-ordering M2M client
+  pinned) and the **bulk adopt-existing surface** — the `adoptionBatch` /
+  `adoptionEntry` family (TMF630-style batch with state
+  `accepted → inProgress → completed | partial | failed` / `cancelled` before
+  dispatch, per-entry results `pending → dispatched → adopted | failed` +
+  terminal `rejected`, dual sync+async entry over one idempotent handler,
+  per-entry key `<batchId>#e<index>`, cancel-before-dispatch vs PONR,
+  operator retry with the same key, fallout items, guarded rollup recomputed
+  from fresh entry states, `InventoryAdoptionStateChangeEvent` + per-type
+  state events with the batch reference). Adoption creates **inventory only**
+  — no product order, service order, orchestration plan or fulfillment
+  instruction; it runs as plain Lambdas + the extended reconciliation sweeper
+  (ADR-0012 extension — no durable execution, a batch may sit open for months).
+  New tables `adoption_batch`/`adoption_entry` (migrations 0014–0033);
+  additive fallout/projection columns; new `galaxy-dev-inventory-adoption-intake`
+  queue + DLQ + consumer; four fail-closed Cedar actions
+  (`readInstalledBase`, `submitAdoptionBatch`, `manageAdoptionBatch`,
+  `viewAdoptionBatch` — the latter excluding `customerProjectManager` and
+  system clients, SR-TM-1).
+- **product-ordering** (modified capability — strictly additive): **lifecycle
+  intake validation** — TMF622 items with `action: modify | delete` must carry
+  an `installedBaseReference` (declared Galaxy extension, contract 1.3.0) and
+  the referenced entry must exist and be `active`, read live from the assigned
+  source of truth through inventory-sync at intake (routing → catalog →
+  lifecycle → agreement → transaction; `add`/`noChange`-only orders skip the
+  hop). Whole-order 400 `InstalledBaseValidationFailed` naming item + entry +
+  state; clean 503 `InstalledBaseUnavailable` with the key not consumed (a
+  same-key retry after recovery creates exactly one order); both entries over
+  the one idempotent handler. The validated reference is recorded on the order
+  item in the same transaction and rides `ProductOrderCreateEvent`. The
+  "new orders, never edits" rule (OM-INV-04) is enforced by the delivered
+  final-state guards — no new mechanism.
+- **integration-hub** (modified capability — additive, ADR-0025): **invoke
+  query-parameter substitution** — a registry operation may declare
+  `queryParams: {<name>: <payloadField>}`; at invoke (pipeline step 4c) the
+  hub appends each parameter whose payload field is present and non-empty
+  (the integer `0` counts as present — `offset=0` appended, SR-TM-2),
+  URL-encodes values, and the SSRF guard validates the fully-built URL.
+  Save-time validation mirrors `pathParams` (name charset
+  `^[A-Za-z0-9._-]{1,64}$`, queue transport excluded); operations without
+  `queryParams` are unchanged; no new invoke error code. Makes filtered,
+  paginated collection reads expressible — the installed-base reads ride it.
+- **simulators** (modified capability — additive): the **inventory simulator
+  read surface** — `GET` on the three TMF637/638/639 collections (filters
+  `customerId`/`siteId`/`specificationId`/`state`, paging + totals,
+  side-effect-free and idempotent, `X-Api-Key` auth), admin-protected seeding
+  (`POST /_sim/inventory/seed` — 1–500 pre-existing entries, merge-by-id,
+  cleared by reset), read-behavior scenarios on the existing scenario control
+  (`happy-path`/`reject`/`timeout`; `late-confirm` serves reads normally) and
+  adoption-create keying (batch-reference tuple + `galaxyCustomerId` index;
+  adopted entries readable with their adoption reference, failed/rejected
+  entries never held as adopted). CPQ simulator: the lifecycle change-order
+  demo templates (`tpl-lifecycle-change-active`/`-unknown`/`-terminated`) and
+  the 50-entry migration adoption payload (`tpl-adoption-migration-50`).
+
+### Changed
+
+- **docs**: component READMEs (inventory-sync, product-ordering,
+  integration-hub, inventory simulator), `docs/runbooks/deploy-dev.md` (§3s
+  deploy + smoke + adoption operations; teardown additions), demo script
+  `docs/demo/add-installed-base-read-and-adopt.md`.
+
 ## add-fulfillment-simulators (2026-12-19)
 
 ### Added

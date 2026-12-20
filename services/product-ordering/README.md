@@ -25,8 +25,15 @@ lifecycle items (the installed base keeps running retired products) and
 rejected with a reason-naming TMF 400 for `add`/`noChange` new-sales items —
 see [The action-aware version-state rule](#the-action-aware-version-state-rule-allow-retired-versions-for-lifecycle-orders).
 
+Change `add-installed-base-read-and-adopt` adds **lifecycle installed-base
+validation**: TMF622 orders whose items carry `action: modify | delete` must
+reference an installed-base entry that exists and is `active` — read live from
+the assigned source of truth through [inventory-sync](../inventory-sync/README.md)
+at intake, on both entries over the one idempotent handler — see
+[Lifecycle installed-base validation](#lifecycle-installed-base-validation-add-installed-base-read-and-adopt).
+
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
-1.1.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
+1.3.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
 (the four event types). Spec deltas:
 [`openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md)
 (12 requirements / 36 scenarios; delivered behavior now in
@@ -97,14 +104,16 @@ payload is closed against `{productOrder, cancellationReason, requestedCancellat
   anywhere** — the order tables carry no TTL and no component computes age, so
   an order open for more than 12 months stays valid by construction (the
   1-year rollover guard is a plan-item concern, change 6).
-- **Acceptance** (design › §3.4; extended by `add-intake-routing-and-agreement`):
+- **Acceptance** (design › §3.4; extended by `add-intake-routing-and-agreement`
+  and `add-installed-base-read-and-adopt`):
   boundary validation → natural-key extraction → revision guard → **routing
   evaluation (pure, first — a mis-routed order is rejected before any read)** →
-  catalog validation (all items, **before any write**) → **iff the order
-  carries an `agreementReference`: agreement read + contracted-value
-  validation** → one DSQL transaction (order `acknowledged` + items + item
-  relationships + `product_spec_usage` rows + revision row + outbox) →
-  post-commit publish → `201` + `Location`.
+  catalog validation (all items, **before any write**) → **iff the order has ≥ 1
+  item with `action: modify | delete`: lifecycle installed-base validation** →
+  **iff the order carries an `agreementReference`: agreement read +
+  contracted-value validation** → one DSQL transaction (order `acknowledged` +
+  items + item relationships + `product_spec_usage` rows + revision row +
+  outbox) → post-commit publish → `201` + `Location`.
 - **Catalog validation** (design › D4; the version-state check is
   **action-aware** — `allow-retired-versions-for-lifecycle-orders`): every
   item's referenced product specification version must exist, its state must
@@ -282,6 +291,73 @@ rule match; the rules' job is rejecting mis-routed reference-less orders.
   agreement system's response body and internal detail never appear in a TMF
   message.
 
+## Lifecycle installed-base validation (add-installed-base-read-and-adopt)
+
+Changes to **live** services (change, move, suspend/resume, disconnect) arrive
+as TMF622 orders whose items carry `action: modify | delete`. Such an item is a
+**lifecycle item** and MUST carry an `installedBaseReference` (the declared
+Galaxy extension `{id, inventoryType}` — contract 1.3.0, the
+`agreementReference` precedent): the platform reads the referenced entry **live
+from the assigned source of truth** at intake and validates it against reality
+— a stale or empty installed base is never accepted as validation input.
+
+- **Pipeline position:** routing → catalog → **lifecycle installed-base** →
+  agreement → transaction. The step runs **only** when the order has ≥ 1 item
+  with `action: modify | delete` (`add`/`noChange`-only orders skip it entirely
+  — new-sale intake pays no extra hop), after catalog validation and **before
+  any write**. Revisions (`supplements`) are gated identically through the
+  shared core.
+- **The client** (`installed_base.py`, mirrors `agreement.py`):
+  `InstalledBaseClient.read_by_id(entry_id, inventory_type)` →
+  `GET {GALAXY_INVENTORY_SYNC_API_URL}/tmf-api/inventorySyncManagement/v5/
+  installedBase/{type}Inventory/{entry_id}` with the component's M2M bearer
+  (its client id joins inventory-sync's audience), `X-Correlation-Id`, **no
+  redirects**, timeout `GALAXY_INVENTORY_READ_TIMEOUT_S` (default 10 s — a
+  hanging read fails intake cleanly, it never stalls). Pydantic v2 validation
+  at the boundary (a malformed entry → fail-closed 503); the read is **by id
+  only** — the entry's `href` is never fetched, and the id is percent-encoded
+  into the path (RC-IB-2 fix).
+- **Per-item validation** (sequential; the first failure rejects the **whole
+  order** — no order is created and the `Idempotency-Key` is **not consumed**):
+
+  | inventory-sync outcome | product-ordering result |
+  |---|---|
+  | item carries no `installedBaseReference` | `400 InstalledBaseValidationFailed` naming the item (no read needed) |
+  | 200, entry state `active` (product `status` / service `state` / resource `usageState`) | validated — accept |
+  | 200, entry in another state | `400` naming the item, the entry **and its state** (e.g. `terminated`) |
+  | 404 (the source gave a definitive verdict) | `400` naming the item + the unknown entry |
+  | 400 `NoSourceOfTruthAssigned` (platform configuration fault) | `503 InstalledBaseUnavailable` naming the type — fail closed, never the sender's fault |
+  | 503 / any other non-2xx / transport failure / malformed entry | `503 InstalledBaseUnavailable` (transient) |
+
+  Error bodies name the item, the entry and the reason class only — never the
+  target's response body (TM-20 leak test).
+- **Both entries, one idempotent handler:** the validation step lives inside
+  the delivered `_accept` core, so the sync entry and the async consumer run it
+  identically. Async classification: a 400 `InstalledBaseValidationFailed` is
+  **permanent** (logged + acked; a duplicate key over either entry replays the
+  original rejection); a 503 `InstalledBaseUnavailable` is **transient**
+  (batch-item failure → redelivery → DLQ after 5). A retry with the same key
+  after recovery creates **exactly one** order.
+- **Recording:** on acceptance the validated reference (entry id, inventory
+  type, source system, read timestamp) is written in the **same transaction**
+  as the order (four nullable typed columns on `product_order_item` — text, not
+  a foreign key; the entry lives in another component's source of truth) and is
+  retrievable from the order; `installedBaseReference` rides the item in
+  `ProductOrderCreateEvent` (inherited via the OpenAPI `ProductOrder` schema
+  ref — no asyncapi edit).
+- **"New orders, never edits" (OM-INV-04): no new mechanism.** The delivered
+  final-state guards enforce it — PATCH on a final-state order → 409, revision
+  of a final-state order → 409, transitions out of a final state → 409. The
+  supported path for a change to a live service is a **new** lifecycle order
+  referencing the installed-base entry; the original order is never edited
+  (pinned by tests for the live-service case).
+- **Boundary:** reference-level validation only — which actions are allowed per
+  item, move coordination and lifecycle-action semantics belong to roadmap
+  change 12 `add-lifecycle-action-set`.
+- Demo:
+  [`docs/demo/add-installed-base-read-and-adopt.md`](../../docs/demo/add-installed-base-read-and-adopt.md);
+  dev e2e: `tests/integration/test_installed_base_dev.py`.
+
 ## Dual-entry idempotency model (design › D3)
 
 One accept module (`accept.py`) serves both entries; a duplicate on either
@@ -387,10 +463,11 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 | `intake_routing_rule` | the intake routing rules — `condition` jsonb (opaque predicate list, never filtered), `target_path` text+CHECK, `enabled` + `priority` typed (the evaluation read), `condition_version`, `seeded` |
 | `contracted_value_validation_rule` | the contracted-value validation rules — `ordered_value` / `contracted_value` selector jsonb, `comparison` text+CHECK, `enabled` + `priority`, `seeded` |
 
-`migrations/0001..0019` (the tables + async indexes; `0013..0019` the
+`migrations/0001..0025` (the tables + async indexes; `0013..0019` the
 intake-routing/agreement additions — both rule tables, the `product_order`
 columns, the `intake_path` CHECK added `NOT VALID` then validated
-asynchronously, one DDL statement per file) and `outbox/0001..0002`
+asynchronously; `0020..0023` the four nullable installed-base columns on
+`product_order_item`; `0024..0025` the audit trail) and `outbox/0001..0002`
 hold one DDL statement per file, applied by the
 `Galaxy-dev-ProductOrdering`
 stack's migration custom resource (byte-identical bundled copies, parity
@@ -415,6 +492,8 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | Mis-routed transactional order (a rule requiring the agreement path fired, no `agreementReference`) — message names the fired rule; sync re-submission with the same key replays the original rejection (D11) | 400 | `IntakeRoutingRejected` |
 | Agreement verification failure (unknown agreement, non-active agreement, customer not a party, order names no customer party, agreement system's definitive `target-4xx` verdict) — message names the agreement + reason, never the target's body | 400 | `AgreementVerificationFailed` |
 | Contracted-value violation — message enumerates each violation (item, ordered value, contracted value) | 400 | `ContractedValueViolation` |
+| Lifecycle installed-base validation failure (`action: modify\|delete` item with no `installedBaseReference`, referencing an unknown entry, or referencing an entry not in state `active` — message names the item, the entry and (for a non-active entry) its state; **the whole order**, no order created, the key not consumed — a same-key re-submission replays the original rejection) | 400 | `InstalledBaseValidationFailed` |
+| Installed-base read unavailable (inventory-sync 503 / its `NoSourceOfTruthAssigned` config fault / transport failure / malformed entry) — **nothing stored, idempotency key not consumed** (a retry after recovery creates exactly one order) | 503 | `InstalledBaseUnavailable` |
 | Agreement system unavailable (unreachable/timeout/5xx, malformed agreement payload, registry/configuration fault incl. `missing-path-param`) — **nothing stored, idempotency key not consumed** (a retry creates exactly one order) | 503 | `AgreementSystemUnavailable` |
 | OCC retries exhausted | 503 | `ServiceUnavailable` |
 | Concurrent duplicate command still in progress | 503 | `CommandInProgress` |
@@ -521,6 +600,8 @@ parameters, no secret values in config — design › §10):
 | `GALAXY_HUB_URL` | ✓ | ✓ | IntegrationHub API base — the `/invoke` seam the agreement read goes through (D5; billing-bridge precedent) |
 | `GALAXY_AGREEMENT_SYSTEM_ID` | ✓ | ✓ | the agreement-system registry entry id the agreement client resolves (`agreement-system`) |
 | `GALAXY_CATALOG_API_URL` | ✓ | ✓ | catalog read base URL (fixed — no SSRF surface) |
+| `GALAXY_INVENTORY_SYNC_API_URL` | ✓ | ✓ | the inventory-sync HTTP API base URL for the lifecycle-intake installed-base read (absolute https URL; a missing value fails the validation with a clean 503 — the `GALAXY_HUB_URL` precedent) |
+| `GALAXY_INVENTORY_READ_TIMEOUT_S` | ✓ | ✓ | the installed-base read client's timeout (default 10 s — sits below the 30 s API function budget) |
 | `GALAXY_M2M_CLIENT_ID` | ✓ | ✓ | the dedicated publisher/catalog client (consumed from ComponentIdentities, ADR-0004) |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | ✓ | ✓ | client-credentials token exchange |
 | `GALAXY_ASYNC_INTAKE_SYSTEM_ID` | — | ✓ | the async intake consumer's actor identity for `create` entries (the CPQ simulator's registered system identity, demo `cpq-sim`; a deploy-time constant — fallback when unset is the component id, never anonymous). *Pending:* wired by the held group-7 infra task; until then the consumer falls back to the component id |
@@ -550,8 +631,9 @@ workspaces). The contract suite (Schemathesis against
 `contracts/openapi/product-ordering.yaml`), the security suite and the
 real-AWS integration suites (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
 `tests/integration/test_product_ordering_dev.py`, incl. the routing /
-agreement-path scenarios, and `tests/integration/test_retired_versions_dev.py`,
-the action-aware retired-version rule) live under `tests/contract/`,
+agreement-path scenarios, `tests/integration/test_retired_versions_dev.py`,
+the action-aware retired-version rule, and the lifecycle installed-base legs of
+`tests/integration/test_installed_base_dev.py`) live under `tests/contract/`,
 `tests/security/` and `tests/integration/` at the repo root.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3i, §5).
@@ -585,18 +667,22 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 ## Links
 
 - Contracts: `contracts/openapi/product-ordering.yaml` (1.3.0 — includes the
-  read-only `auditRecord` collection),
+  read-only `auditRecord` collection and the `installedBaseReference` extension
+  on order items),
   `contracts/asyncapi/product-ordering.yaml`
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
   `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`,
-  `openspec/changes/add-entity-audit-trail/specs/product-ordering/spec.md`
+  `openspec/changes/add-entity-audit-trail/specs/product-ordering/spec.md`,
+  `openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
   action-aware version-state rule),
-  `openspec/changes/add-entity-audit-trail/` (the entity audit trail)
+  `openspec/changes/add-entity-audit-trail/` (the entity audit trail),
+  `openspec/changes/add-installed-base-read-and-adopt/` (lifecycle intake
+  validation)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
@@ -615,4 +701,5 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 - Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/demo/add-intake-routing-and-agreement.md`,
   `docs/demo/add-entity-audit-trail.md`,
-  `docs/demo/allow-retired-versions-for-lifecycle-orders.md`
+  `docs/demo/allow-retired-versions-for-lifecycle-orders.md`,
+  `docs/demo/add-installed-base-read-and-adopt.md`

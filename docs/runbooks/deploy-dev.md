@@ -2170,6 +2170,167 @@ time). The demo walkthrough is
 
 Rollback of this change: §5 "Fulfillment-simulator stacks teardown".
 
+## 3s. Installed-base reads + adoption lifecycle — deploy (add-installed-base-read-and-adopt)
+
+All **additive** (design › Migration Plan): no existing table, policy, stack
+behavior or event changes. The deploy order is the design's:
+
+```text
+IntegrationHub (queryParams, ADR-0025) → Identity (4 Cedar actions + audience)
+  → InventorySimulator (read surface) → InventorySync (tables, APIs, queue,
+  consumer, sweeper, registry seeding) → ProductOrdering (validation step)
+```
+
+`Galaxy-dev-ProductOrdering` now consumes the `Galaxy-dev-InventorySync`
+`ApiEndpoint` output (`GALAXY_INVENTORY_SYNC_API_URL` on **both** the API and
+the consumer function — the m-1254 lesson: assert every function's upstream env
+at smoke), so InventorySync deploys **before** ProductOrdering.
+
+```bash
+cd infra
+npx cdk deploy Galaxy-dev-IntegrationHub Galaxy-dev-Identity \
+  Galaxy-dev-InventorySimulator Galaxy-dev-InventorySync Galaxy-dev-ProductOrdering \
+  --profile aws-toolkit --outputs-file cdk-outputs.dev.json
+```
+
+What each stack adds:
+
+- **IntegrationHub**: the `queryParams` substitution (invoke step 4c) +
+  registry save-time validation — code only, no registry data change here.
+- **Identity**: the four Cedar-schema actions (`readInstalledBase`,
+  `submitAdoptionBatch`, `manageAdoptionBatch`, `viewAdoptionBatch`) registered
+  in `buildCedarSchema()`; the audience wiring itself lives in the InventorySync
+  stack (below).
+- **InventorySimulator**: the additive `GET` collection routes (the read
+  surface), the `/_sim/inventory/seed` control route (admin-gated) and the
+  scenario-enum extension. No new secret, no new IAM.
+- **InventorySync**: the `adoption_batch` + `adoption_entry` tables and the
+  additive fallout/projection column changes (migrations `0014..0033`, applied
+  by the migration custom resource — the content-hash trigger re-invokes it on
+  a code-only change, idempotent); the read + adoption API families on the
+  router; the new `galaxy-dev-inventory-adoption-intake` queue + DLQ
+  (`maxReceiveCount` 5) + adoption consumer Lambda (the queue policy grants
+  `sqs:SendMessage` **only** to the dedicated submitter execution role via
+  scoped cross-stack grants — TM-9/AR-1); the sweeper extension (no IAM
+  change); **four additive Cedar policies** in the Identity store
+  (`name/inventoryReadInstalledBase` — the `orderOperations`/`integrationEngineer`/`admin`
+  roles + the **pinned product-ordering M2M client**; `name/inventorySubmitAdoptionBatch`;
+  `name/inventoryManageAdoptionBatch` — `orderOperations` only, system clients
+  excluded; `name/inventoryViewAdoptionBatch` — `orderOperations`/`integrationEngineer`/`admin`
+  **only**, `customerProjectManager` and system clients excluded, SR-TM-1);
+  the audience env `GALAXY_AUTH_AUDIENCE` += the product-ordering M2M client id
+  (per-caller CDK prop, never a literal — m-1252); `GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES`
+  (200) + `GALAXY_INVENTORY_ADOPTION_CHUNK` (10) on the API + consumer +
+  sweeper. Outputs add `AdoptionIntakeQueueUrl`, `AdoptionIntakeQueueArn`,
+  `AdoptionConsumerRoleArn`.
+- **ProductOrdering**: the lifecycle-intake validation step + the four nullable
+  installed-base columns on `product_order_item` (migrations `0020..0023`) +
+  `GALAXY_INVENTORY_SYNC_API_URL` / `GALAXY_INVENTORY_READ_TIMEOUT_S` (10) on
+  both functions.
+
+### Registry read-operation seeding (a data change — run once after deploy)
+
+The inventory-simulator registry entries gain the **six declared read
+operations** (`get{Product,Service,Resource}InventoryById` with
+`pathParams: {id: id}`; `list{Product,Service,Resource}Inventory` with the
+`queryParams` mapping `customerId`/`siteId`/`specificationId`/`state`/`offset`/`limit`)
+via the delivered seeding script — idempotent, re-runnable:
+
+```bash
+AWS_PROFILE=aws-toolkit uv run --with boto3 python scripts/register-inventory-simulator.py
+# → [create|skip] inventory-simulator … [verify] six read operations present
+```
+
+No new `hub_caller` row (inventory-sync's existing caller row covers the new
+operations — D12). The same operations are re-declarable per registry entry for
+future live systems (config only, no deploy — AGENTS.md §2.3).
+
+### Smoke (deploy verification, Migration Plan step 6 / task 10.2)
+
+With an admin-capable token (the delivered `galaxy-admin` user works via
+`adminFullAccess`):
+
+```bash
+IS_URL=<InventorySync ApiEndpoint output>
+ISBASE="$IS_URL/tmf-api/inventorySyncManagement/v5"
+PO_URL=<ProductOrdering ApiEndpoint output>
+ADMIN_TOKEN=<admin access token>
+
+# 1. Unauthenticated installed-base read → TMF-shaped 401 (no token).
+# 2. Unauthorized read → 403 (galaxy-pm on readInstalledBase — Cedar deny, audited).
+# 3. Read the unassigned type (resource → NULL seed) → 400 NoSourceOfTruthAssigned.
+# 4. Seed the estate (admin): POST <InventorySimulator>/_sim/inventory/seed with
+#    the demo entries (svc-seed-0001 active, svc-seed-terminated-0001 terminated);
+#    happy-path filtered read → 200 with the seeded entries + totals headers.
+# 5. timeout scenario → 503 SourceSystemUnavailable naming the source; retry
+#    after reset → entries.
+# 6. Lifecycle order referencing an active entry → 201 with the reference
+#    retrievable from the order; unknown entry → 400 naming item + entry;
+#    terminated entry → 400 naming the state.
+# 7. Async duplicate of a rejected order → the original rejection; timeout during
+#    intake → 503, no order, same-key retry → exactly one order.
+# 8. Adoption batch of three valid entries → completed, all readable, and no
+#    product order / service order / orchestration plan / instruction created
+#    (query all three components).
+# 9. Invalid entry → rejected + batch partial; reject scenario → entry failed +
+#    fallout, operator retry → adopted once (same-key assertion at the
+#    simulator's idempotency records); resubmission with the same key → the
+#    original result.
+# 10. Cancel an accepted batch → cancelled, no call; cancel a dispatched batch
+#     → 409 PastPointOfNoReturn.
+# 11. InventoryAdoptionStateChangeEvent and ServiceStateChangeEvent (batch
+#     reference) on the bus (listener registered with component=inventory-sync).
+# 12. Amendment of a completed order → TMF error; order and installed base
+#     unchanged (OM-INV-04).
+# 13. The four pinned Cedar cases (factory/test-report.md §8.2): customerProjectManager
+#     denied 403 on viewAdoptionBatch while orderOperations/integrationEngineer
+#     are accepted; VP outage → 503 PolicyServiceUnavailable; the product-ordering
+#     M2M client denied on viewAdoptionBatch + the adoption commands, accepted on
+#     readInstalledBase; role-set consistency.
+```
+
+Record the results (endpoints, smoke outcomes, the per-function env wiring
+check, the cost check — no hourly-charged service is added; no new secret) in
+`openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report.md`,
+then run the real-AWS integration suite
+(`tests/integration/test_installed_base_dev.py`, `GALAXY_RUN_CLOUD_TESTS=1`).
+The demo walkthrough is `docs/demo/add-installed-base-read-and-adopt.md`.
+
+### Adoption operations (submit / cancel / retry / fallout)
+
+- **Submit (sync):** `POST $ISBASE/adoptionBatch` with `Idempotency-Key`
+  (required) + the closed `AdoptionBatchCreate` payload → `201` (state
+  `accepted`).
+- **Submit (async):** `SendMessage` on the `AdoptionIntakeQueueUrl` output with
+  the message attributes `Idempotency-Key` (required — absent → permanent
+  400-class rejection) + `X-Correlation-Id`, from a principal with
+  `sqs:SendMessage` on the queue (the queue policy is the authorization
+  boundary).
+- **Read:** `GET $ISBASE/adoptionBatch?state=…`, `GET $ISBASE/adoptionBatch/{id}`,
+  `GET $ISBASE/adoptionEntry?batchId=…` (filters `result`/`inventoryType`) —
+  all behind `viewAdoptionBatch` (403 for `customerProjectManager` and system
+  clients by design).
+- **Cancel:** `POST $ISBASE/adoptionBatch/{id}/cancel` — `accepted` →
+  `cancelled` (no source-of-truth call); after the first dispatch → `409
+  PastPointOfNoReturn` naming the dispatched count (dispatched entries are not
+  recalled).
+- **Retry (fallout recovery):** `POST $ISBASE/adoptionBatch/{id}/retry` —
+  re-dispatches every `failed` entry with the **same per-entry key**
+  (`<batchId>#e<index>`); on confirmation the fallout item resolves
+  (`GET $ISBASE/inventoryFallout` shows it resolved) and the rollup
+  re-evaluates (`partial → completed` when the last failed entry adopts).
+- **Sweeper:** the delivered `rate(1 minute)` rule now also scans due adoption
+  entries (re-dispatch / poll / fail + fallout) and rolls up resolved batches —
+  no separate schedule; a batch may sit open for months with no rollover
+  machinery (ADR-0012 extension).
+
+Rollback of this change: §5 "Inventory-simulator and inventory-sync teardown"
+(the additions below). The six registry read operations are additive registry
+data — inert if unused; to revert, remove them from the `inventory-simulator`
+entries via the hub management API (`PATCH
+/tmf-api/integrationHubManagement/v5/integrationSystem/inventory-simulator`,
+`application/merge-patch+json`) — a registry data change, no redeploy.
+
 ## 4. Smoke test, then idempotency re-run
 
 From the repo root, run the smoke test (it reads the URL from
@@ -2877,19 +3038,29 @@ It must report **no changes** (idempotent re-deployment).
 
   Most resources are CFN-managed and go with the stacks: both HTTP APIs +
   router/consumer/sweeper Lambdas, the intake queue + DLQ, the submitter
-  execution role, the migration custom resource, the three additive Cedar
+  execution role, the migration custom resource, the additive Cedar
   policies (`name/inventorySubmitUpdate`, `name/inventoryManageAssignment`,
-  `name/inventorySyncPublishBinding` — `CfnPolicy` resources of the
+  `name/inventorySyncPublishBinding` — and, from
+  `add-installed-base-read-and-adopt`, `name/inventoryReadInstalledBase`,
+  `name/inventorySubmitAdoptionBatch`, `name/inventoryManageAdoptionBatch`,
+  `name/inventoryViewAdoptionBatch` — `CfnPolicy` resources of the
   InventorySync stack, in the Identity stack's store), the simulator's
   DynamoDB state table, and the simulator stack's two Secrets Manager secrets
   (`galaxy/dev/inventory-simulator/api-key`,
   `galaxy/dev/integration-hub/registry/inventory-simulator/callback-hmac`).
+  The adoption additions of `add-installed-base-read-and-adopt` are likewise
+  CFN-managed and go with the stack: the `galaxy-dev-inventory-adoption-intake`
+  queue + DLQ, the adoption consumer Lambda + its execution role, the four
+  new Cedar policies above and the audience addition (the product-ordering
+  M2M client id in `GALAXY_AUTH_AUDIENCE` — a stack env, no separate cleanup).
 
   Three things are **not** CFN-managed and survive `cdk destroy`:
 
   1. **DSQL tables created by the migration custom resource** —
      `inventory_update`, `inventory_projection`, `inventory_assignment`,
-     `inventory_fallout` (and their async indexes) and `inventory_sync_outbox`
+     `inventory_fallout` (and their async indexes), `adoption_batch` +
+     `adoption_entry` (from `add-installed-base-read-and-adopt`) and
+     `inventory_sync_outbox`
      are DDL applied by the migration custom resource, not CFN resources. If
      you are also destroying `Galaxy-dev-Foundation` (full teardown), the
      shared cluster goes with it and this step is moot. If you keep the
@@ -2897,6 +3068,8 @@ It must report **no changes** (idempotent re-deployment).
 
      ```sql
      DROP TABLE IF EXISTS inventory_sync_outbox;
+     DROP TABLE IF EXISTS adoption_entry;
+     DROP TABLE IF EXISTS adoption_batch;
      DROP TABLE IF EXISTS inventory_fallout;
      DROP TABLE IF EXISTS inventory_assignment;
      DROP TABLE IF EXISTS inventory_projection;
@@ -2934,7 +3107,7 @@ It must report **no changes** (idempotent re-deployment).
        --force-delete-without-recovery --profile aws-toolkit --region us-east-2
      ```
 
-  **Revert the three additive entries** (design › Migration Plan step 7 — all
+  **Revert the additive entries** (design › Migration Plan step 7 — all
   are config/registry changes applied by redeploying the owning stack; each is
   inert if unused, so this is only needed for a clean teardown):
 
@@ -2951,6 +3124,12 @@ It must report **no changes** (idempotent re-deployment).
   3. `Galaxy-dev-EventHub`: `GALAXY_OUTBOX_TABLES` on the sweeper goes back to
      `'demo_outbox,product_catalog_outbox,service_catalog_outbox,product_ordering_outbox'`
      — redeploy.
+  4. (`add-installed-base-read-and-adopt`): remove the four
+     `GalaxyIdentity::Action::` registrations (`readInstalledBase`,
+     `submitAdoptionBatch`, `manageAdoptionBatch`, `viewAdoptionBatch`) from
+     `buildCedarSchema()` and redeploy Identity; the six registry read
+     operations on the `inventory-simulator` entries are removed via the hub
+     management API (§3s rollback note).
 
   Confirm nothing is retained:
 

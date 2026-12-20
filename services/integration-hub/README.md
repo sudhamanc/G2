@@ -15,6 +15,10 @@ from `simulator` to `live` with one PATCH. Change
 **invoke path-parameter substitution**, so a registered operation can express
 a read-by-id call — the TMF651 `GET /agreement/{id}` the agreement path reads
 at order intake — and the registry's system-kind enum gains `agreement`.
+Change `add-installed-base-read-and-adopt` adds the sibling capability
+(ADR-0025): **invoke query-parameter substitution**, so a registered operation
+can express a filtered, paginated collection read — the TMF637/638/639 reads
+the installed-base surface rides.
 
 Components never call external systems directly (design D1): orchestration
 plan items (change 6) and inventory-sync reach fulfillment, billing and
@@ -39,7 +43,9 @@ Spec deltas:
 [`openspec/specs/integration-hub/spec.md`](../../openspec/specs/integration-hub/spec.md))
 and
 [`openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`](../../openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md)
-(3 ADDED requirements / 8 scenarios — the notification ingress). Designs:
+(3 ADDED requirements / 8 scenarios — the notification ingress) and
+[`openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md`](../../openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md)
+(1 ADDED requirement / 6 scenarios — query-parameter substitution). Designs:
 [`openspec/changes/archive/2026-12-08-add-integration-hub/design.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/design.md)
 and
 [`openspec/changes/add-appointment-flowback/design.md`](../../openspec/changes/add-appointment-flowback/design.md).
@@ -47,6 +53,7 @@ ADRs:
 [0011 — the GALAXY_HUB_SEAM contract](../../docs/adr/0016-galaxy-hub-seam-contract.md),
 [0012 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md),
 [0018 — invoke path-parameter substitution](../../docs/adr/0018-hub-invoke-path-parameter-substitution.md),
+[0025 — invoke query-parameter substitution](../../docs/adr/0025-hub-invoke-query-parameter-substitution.md),
 [0030 — inbound notifications published as TMF646 events](../../docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md).
 
 ## The 21-operation API surface
@@ -224,6 +231,46 @@ code: "missing-path-param", …}}` with **no request sent**.
   operation (`GET /tmf-api/agreementManagement/v5/agreement/{id}`,
   `pathParams: {id: agreementId}`, completion `sync`) — product-ordering's
   agreement read at order intake.
+
+## Invoke query-parameter substitution (ADR-0025)
+
+Additive (`add-installed-base-read-and-adopt`): a registered operation can
+express a **filtered, paginated collection read** — the shape a TMF-conformant
+TMF637/638/639 source of truth serves. An operation declares
+`queryParams: {<queryParamName>: <payloadFieldName>}`; at invoke time (pipeline
+**step 4c** — after the registry/operation lookup and the `pathParams`
+substitution, **before** the active-mapping resolution and the SSRF guard) the
+hub appends each declared query parameter whose payload field is **present and
+non-empty**, URL-encodes the value with `quote(value, safe="")` (a value can
+never inject a parameter or break out of the query string) and lets the SSRF
+guard validate the **fully-built URL** before any request.
+
+- **Omission rule:** only missing / `null` / empty-string fields are omitted —
+  so one operation serves filtered, partially filtered and unfiltered reads.
+  **The integer `0` counts as present** (`offset=0` is appended — the first
+  page; the falsy-zero trap, SR-TM-2, pinned by unit test).
+- **No new invoke error code:** an absent/empty field simply omits its
+  parameter (there is no `missing-query-param` mode); a malformed declaration
+  is a **save-time** 400, never an invoke-path failure. The
+  `InvokeRequest`/`InvokeResult` wire shape (ADR-0016) is untouched.
+- **Save-time validation** (`registry.py`, mirroring `pathParams`): a
+  `queryParams` mapping whose payload-field name is missing or empty, a
+  **queue-transport** operation declaring `queryParams`, or a name outside
+  `^[A-Za-z0-9._-]{1,64}$` (names enter the URL raw — dotted names like
+  `productSpecification.id` remain expressible) → `400 InvalidInput` naming
+  the offending operation; no entry created or changed.
+- **Backward compatible:** operations without `queryParams` keep the verbatim
+  `baseUrl + path` behavior.
+- **Per-value length cap:** the invoke-time bound on caller-supplied values is
+  the **caller component's** responsibility — inventory-sync pins
+  `maxLength: 256` on its filter parameters (400 at its boundary, never in the
+  hub query string; SR-TM-2).
+- **First consumer:** the inventory-sync installed-base collection reads — the
+  `list{Product,Service,Resource}Inventory` operations on the
+  `inventory-simulator` registry entries (identity mappings — the seam sends the
+  payload fields as query parameters and returns the target's body verbatim).
+  A future live TMF-conformant system re-declares the same operations with its
+  own `queryParams` names — configuration only, no deploy (AGENTS.md §2.3).
 
 ## Callbacks, correlation and completion routing (ADR-0017)
 
@@ -626,14 +673,17 @@ Gateway without rework. When that agent lands:
   `contracts/asyncapi/integration-hub.yaml`
 - Spec deltas: `openspec/changes/archive/2026-12-08-add-integration-hub/specs/integration-hub/spec.md`,
   `openspec/changes/add-intake-routing-and-agreement/specs/integration-hub/spec.md`,
-  `openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`
+  `openspec/changes/add-appointment-flowback/specs/integration-hub/spec.md`,
+  `openspec/changes/add-installed-base-read-and-adopt/specs/integration-hub/spec.md`
 - Changes: `openspec/changes/archive/2026-12-08-add-integration-hub/`,
   `openspec/changes/add-intake-routing-and-agreement/`,
   `openspec/changes/add-appointment-flowback/` (proposal, design,
-  tasks, `factory/threat-model.md`, `factory/test-report.md`)
+  tasks, `factory/threat-model.md`, `factory/test-report.md`),
+  `openspec/changes/add-installed-base-read-and-adopt/`
 - ADRs: `docs/adr/0016-galaxy-hub-seam-contract.md`,
   `docs/adr/0017-hub-callback-completion-routing.md`,
   `docs/adr/0018-hub-invoke-path-parameter-substitution.md`,
+  `docs/adr/0025-hub-invoke-query-parameter-substitution.md`,
   `docs/adr/0030-hub-inbound-notifications-published-as-tmf646-events.md`
 - Runbook (agreement-system registry, repoint-to-live):
   `docs/runbooks/intake-routing-and-agreement.md`; flowback operations:

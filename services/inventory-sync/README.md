@@ -13,16 +13,31 @@ answer inventory questions without querying external systems. This closes the
 order-to-activate loop (order → fulfillment → inventory) that change 4
 (billing-bridge) and the Project Portal acts (changes 19–23) build on.
 
+Change `add-installed-base-read-and-adopt` extends the component with the
+**installed-base read surface** (TMF630-style Galaxy-extension reads over the
+assigned source of truth, never projection-served) and the **bulk adopt-existing
+surface** (`adoptionBatch` / `adoptionEntry` — loads existing services into the
+installed base as inventory-only work: no product order, service order,
+orchestration plan or fulfillment instruction) — see
+[Installed-base reads](#installed-base-reads-add-installed-base-read-and-adopt)
+and
+[Bulk adoption — the adoptionBatch family](#bulk-adoption--the-adoptionbatch-family-add-installed-base-read-and-adopt).
+
 Contracts: [`contracts/openapi/inventory-sync.yaml`](../../contracts/openapi/inventory-sync.yaml)
-(the API) and [`contracts/asyncapi/inventory-sync.yaml`](../../contracts/asyncapi/inventory-sync.yaml)
-(the four event types). Spec deltas:
+1.1.0 (the API) and [`contracts/asyncapi/inventory-sync.yaml`](../../contracts/asyncapi/inventory-sync.yaml)
+(the event types — four order-scoped + the batch-scoped adoption family). Spec
+deltas:
 [`specs/inventory-sync/spec.md`](../../openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md)
 (34 scenarios) and
 [`specs/simulators/spec.md`](../../openspec/changes/add-inventory-sync/specs/simulators/spec.md)
-(18 scenarios — the [inventory simulator](../../simulators/inventory/README.md)).
-Design: [`openspec/changes/add-inventory-sync/design.md`](../../openspec/changes/add-inventory-sync/design.md).
+(18 scenarios — the [inventory simulator](../../simulators/inventory/README.md));
+[`add-installed-base-read-and-adopt` deltas](../../openspec/changes/add-installed-base-read-and-adopt/specs/inventory-sync/spec.md)
+(reads + adoption). Designs:
+[`openspec/changes/add-inventory-sync/design.md`](../../openspec/changes/add-inventory-sync/design.md)
+and
+[`openspec/changes/add-installed-base-read-and-adopt/design.md`](../../openspec/changes/add-installed-base-read-and-adopt/design.md).
 
-## Resources — the 13-operation API surface
+## Resources — the 26-operation API surface
 
 Base path `/tmf-api/inventorySyncManagement/v5`, dispatched by the single
 Lambda entry point `inventory_sync.router.handler` (an unknown route gets a
@@ -43,6 +58,15 @@ marked; the callback receiver is internal, not a TMF operation.
 | `replaceInventoryAssignment` | `PUT /inventoryAssignment/{inventoryType}` (**Galaxy extension**; closed body `{systemId}` only, full replace, idempotent) | optional | `manageInventoryAssignment` — **system clients deliberately excluded** |
 | `listInventoryFallout` | `GET /inventoryFallout` (filters `state`/`orderId`/`orderItemId`/`systemId`) | n/a (read) | auth-only |
 | `getInventoryFallout` | `GET /inventoryFallout/{id}` | n/a (read) | auth-only |
+| `list{Product,Service,Resource}Inventory` | `GET /installedBase/{product\|service\|resource}Inventory` (**Galaxy extension** — installed-base reads; filters `customerId`/`siteId`/`specificationId`/`state`, all optional/combinable; `offset`/`limit` + `X-Total-Count`/`X-Result-Count`; `fields=` allow-list) | n/a (read) | `readInstalledBase` (fail-closed Cedar) |
+| `get{Product,Service,Resource}InventoryById` | `GET /installedBase/{product\|service\|resource}Inventory/{id}` (**Galaxy extension** — read-by-id; 404 when the entry does not exist) | n/a (read) | `readInstalledBase` (fail-closed Cedar) |
+| `createAdoptionBatch` | `POST /adoptionBatch` → `201` (closed payload; the sync entry; the async SQS entry runs the same accept module) | **required** | `submitAdoptionBatch` |
+| `listAdoptionBatch` | `GET /adoptionBatch` (filter `state`) | n/a (read) | `viewAdoptionBatch` (fail-closed Cedar) |
+| `getAdoptionBatch` | `GET /adoptionBatch/{id}` | n/a (read) | `viewAdoptionBatch` (fail-closed Cedar) |
+| `cancelAdoptionBatch` | `POST /adoptionBatch/{id}/cancel` (**Galaxy extension**; pre-dispatch only — after the first dispatch → 409 `PastPointOfNoReturn`) | optional | `manageAdoptionBatch` |
+| `retryAdoptionBatch` | `POST /adoptionBatch/{id}/retry` (**Galaxy extension**; operator retry of `failed` entries, same per-entry key) | optional | `manageAdoptionBatch` |
+| `listAdoptionEntry` | `GET /adoptionEntry` (filters `batchId`/`result`/`inventoryType`) | n/a (read) | `viewAdoptionBatch` (fail-closed Cedar) |
+| `getAdoptionEntry` | `GET /adoptionEntry/{id}` | n/a (read) | `viewAdoptionBatch` (fail-closed Cedar) |
 | `inventorySyncCallback` | `POST /callbacks/inventory-sync` (**internal** — the hub's delivery target for connector completions; HMAC-authenticated, the only operation without the `cognitoBearer` scheme) | n/a | HMAC signature |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
@@ -224,6 +248,146 @@ projection change or double event). No jeopardy/rollover: the lifecycle is
 minutes-scale (ADR-0012); the 1-year durable rollover guard is a plan-item
 concern and is deliberately absent here.
 
+**Adoption extension** (`add-installed-base-read-and-adopt`): the **same
+handler** runs a second scan after the instruction scan — no second scheduled
+Lambda, one Scheduler rule. It scans due adoption entries (batch `inProgress` ∧
+entry `pending`/`dispatched` ∧ `confirm_by < now()`, bounded page of 50 ordered
+by `confirm_by`): `dispatched` past the deadline **polls first** (confirmed →
+the shared guarded confirmation), else re-dispatches with the **same per-entry
+key** while attempts remain, else `failed` + fallout + rollup; `pending` past
+the deadline dispatches with the same key or fails + fallout. A final **rollup
+scan** gives `inProgress` batches whose entries are all resolved their guarded
+rollup state + event. The due-entry scan filters on the batch state
+(`inProgress` only) — a cancelled batch's entries never starve live batches.
+
+## Installed-base reads (add-installed-base-read-and-adopt)
+
+The platform's live view of what is **already running** in the customer's
+systems of record — TMF637/638/639 collections over the **assigned** source of
+truth, one resource per inventory type
+(`GET /installedBase/{product|service|resource}Inventory` + `/{id}`).
+
+- **Live, never projection-served.** Every read resolves the type's assignment
+  **per call** (an assignment switch redirects subsequent reads — no call to
+  the previous system) and invokes the assigned registry entry through the
+  `HubSeam`: by-id via the `get{Type}InventoryById` operation
+  (`pathParams`, ADR-0018), collections via `list{Type}Inventory`
+  (`queryParams`, ADR-0025). **No code path from any read to
+  `inventory_projection`** (grep-pinned by a unit test).
+- **Stamps and totals.** Every returned entry carries the Galaxy extensions
+  `sourceSystem` (the registry entry id) and `readAt`; collections page with
+  `offset`/`limit` (defaults 0/50, always sent) and `X-Total-Count`/
+  `X-Result-Count` headers; `fields=` uses the post-query allow-list.
+- **Failure behavior (no fallback).** Unassigned type → `400
+  NoSourceOfTruthAssigned` naming the type. Source timeout / 5xx / unreachable /
+  misconfigured read operation → `503 SourceSystemUnavailable` **naming the
+  source system** — never a projection-derived or empty substitute. Retry after
+  recovery returns current entries (nothing is cached).
+- **Authorization.** JWT (401 keeps the TMF `Error` body) **and** the fail-closed
+  Cedar action `readInstalledBase` (deny → 403 + audit; VP error → 503
+  `PolicyServiceUnavailable`, never access). Granted to the `orderOperations`,
+  `integrationEngineer` and `admin` roles **and pinned to the product-ordering
+  M2M client** (the lifecycle-intake read — the only system client on this
+  action). These are the only permission-gated reads on this API.
+- **Boundary hygiene.** Every filter/query parameter carries `maxLength: 256`
+  mirrored in the Pydantic handler models — an over-length value is a TMF
+  `400 InvalidInput` **at this boundary** and never reaches the hub query
+  string (SR-TM-2). Read-by-id reuses the hub's path-encoding verbatim (a
+  crafted id cannot escape the path segment, TM-13).
+
+## Bulk adoption — the adoptionBatch family (add-installed-base-read-and-adopt)
+
+Bringing an enterprise's **pre-existing services** under management (migrations,
+platform transitions): a bulk load that creates **inventory only** — no product
+order, service order, orchestration plan or fulfillment instruction is created
+anywhere on the path (asserted by querying all three components in the dev
+integration suite).
+
+- **Resource shape** (TMF630 style): `adoptionBatch` — state
+  `accepted → inProgress → completed | partial | failed`, or `cancelled` before
+  dispatch; denormalized rollup counts (`entryCount`, `adoptedCount`,
+  `rejectedCount`, `failedCount`) and the `dispatchedAt` **PONR stamp**.
+  `adoptionEntry` — child records with result
+  `pending → dispatched → adopted | failed`, plus terminal `rejected` (invalid
+  input or unassigned type — never dispatched). Per-entry idempotency key
+  `<batchId>#e<index>`, stable across resubmission, sweeper re-dispatch and
+  operator retry — the source of truth applies each entry exactly once.
+- **Accept** (`adoption.py`, mirrors the delivered `accept.py`): closed-payload
+  validation — **structural** faults (missing batch field, entry missing
+  `inventoryType`/`customerId`/`inventory`, entry count above
+  `GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES` (default 200), keys outside the closed
+  allow-list) reject the **whole request** 400 naming the field, no batch;
+  **per-entry content** faults (missing field inside `inventory`, `@type`
+  mismatching `inventoryType`) resolve as that entry's `rejected` result with
+  the reason — the batch continues (partial-success semantics). Per-entry
+  assignment resolution at accept time (unassigned type → entry `rejected`
+  naming the type). One DSQL transaction: batch `accepted` + entries + counts +
+  outbox row; `UNIQUE(idempotency_key)` violation → the **original 201-shaped
+  result** (no second batch, no second event). Post-accept rollup: every entry
+  `rejected` → batch `failed` (no dispatch, no source-of-truth call); otherwise
+  `accepted → inProgress` — the dispatch gate.
+- **Dual entry, one idempotent handler** (delivered pattern): sync
+  `POST /adoptionBatch` with `Idempotency-Key` (**required** — 400
+  `MissingIdempotencyKey` without) + the async channel: the dedicated
+  `galaxy-dev-inventory-adoption-intake` SQS queue + DLQ (`maxReceiveCount` 5),
+  consumer Lambda running the **same** accept module (no gateway, no Cedar — the
+  queue's IAM policy is the authorization boundary; the `Idempotency-Key`
+  message attribute is required). A duplicate on either entry — even from a
+  different principal — returns the original result.
+- **Dispatch** (inline chunked loop, then the sweeper): after `inProgress`, the
+  same invocation dispatches entries in chunks of `GALAXY_INVENTORY_ADOPTION_CHUNK`
+  (default 10), sequential within the invocation, stopping below the hub-timeout
+  budget — undispatched entries stay `pending` for the sweeper. Each entry rides
+  the delivered `applyInventoryUpdate` operation/payload shape with the adoption
+  stamps (`galaxyCustomerId` + `galaxyAdoptionBatchId` replacing the order
+  references). Outcomes: `completed` → guarded `pending → dispatched → adopted`
+  in one transaction + projection row (adoption grain, `active`) + per-type
+  state event **with the batch reference** + rollup; `accepted` (external ref) →
+  `dispatched` + `confirm_by` + the batch `dispatchedAt` **PONR stamp** (first
+  time only); retryable failure → attempts + 1, jittered backoff (the delivered
+  policy reused verbatim: 2 s / 2.0 / 60 s / max 3 attempts — no new knobs), the
+  sweeper re-dispatches with the same key; permanent failure (4xx incl. the
+  simulator's reject TMF 409) → `failed` + **fallout item** (entry, batch,
+  system, reason — `last_error` never the target's body) + rollup.
+- **Confirmation paths** converge on one guarded transition: the sync response;
+  the signed-callback adoption branch (the external ref is looked up in
+  `inventory_update` **first**, then `adoption_entry`; confirmation-id
+  idempotency — a redelivery is a no-op; a confirmation landing on a
+  **cancelled** batch takes the divergence record — log + metric + fallout item,
+  never applied, never dropped); the sweeper's poll fallback.
+- **Cancel** (`manageAdoptionBatch`): `accepted → cancelled` (+ `cancelledAt` +
+  event), **no call to any source of truth**, entries untouched; already
+  `cancelled` → no-op 200; any other state → `409 PastPointOfNoReturn` naming
+  the dispatched/adopted entry count — dispatched entries are **not** recalled,
+  the batch runs to its rollup state. The cancel-vs-dispatch race is handled by
+  the guarded transition + the per-chunk batch-state re-check.
+- **Operator retry** (`manageAdoptionBatch`): valid only when the batch has ≥ 1
+  `failed` entry (else `409 StateConflict` — `rejected` entries are terminal and
+  not retryable). Each `failed` entry re-enters dispatch with the **same
+  per-entry key**, the batch re-enters `inProgress` (guarded + event), and on
+  confirmation the fallout item resolves (same transaction) and the rollup
+  re-evaluates (`partial → completed` when the last failed entry adopts).
+- **Guarded rollup** (the batch state's only writer besides the
+  accept/cancel/retry guards): one OCC-safe transaction recomputes the counts
+  from **fresh** entry states — all adopted → `completed`; mixed → `partial`;
+  none-adopted → `failed`; still in progress → no-op; cancelled/rolled-up →
+  no-op. Guarded `UPDATE … WHERE id AND state`; the outbox row commits in the
+  same transaction; bounded jittered OCC retry recomputes on retry — a lost race
+  is a clean no-op or 409, never a double projection write or double event.
+- **No durable execution** (extends ADR-0012): plain Lambdas + the reconciliation
+  sweeper; the state lives entirely in DSQL, so a batch may sit open for months
+  (the migration use case) with no rollover machinery — the 1-year bound is void
+  by construction.
+- **Authorization** (fail-closed Cedar): `submitAdoptionBatch` (create —
+  `orderOperations` + `integrationEngineer` roles; unlisted system clients
+  denied), `manageAdoptionBatch` (cancel/retry — `orderOperations`; **system
+  clients deliberately excluded** — a machine never drives fallout recovery),
+  `viewAdoptionBatch` (all four batch/entry reads — `orderOperations`,
+  `integrationEngineer`, `admin` **only**; `customerProjectManager` and system
+  clients excluded: batches carry cross-customer inventory payloads and the
+  audience is the shared PKCE pool — SR-TM-1, the `viewOrchestrationData`
+  precedent).
+
 ## Events
 
 Four **order-scoped** event types (CloudEvents 1.0, contract
@@ -244,6 +408,20 @@ state does not change); rejected commands (400/409) emit nothing. The
 confirmation transaction writes **two** outbox rows (the instruction state
 change + the type state change) in one transaction — exactly one event per
 effect.
+
+**Adoption family** (`add-installed-base-read-and-adopt` — **batch-scoped**, no
+order exists): `galaxy.inventory-sync.InventoryAdoptionStateChangeEvent` on
+every committed batch transition (`accepted`, `inProgress`, `completed`,
+`partial`, `failed`, `cancelled` — `subject` = batch id, `correlationid`
+required, **no `orderid`**: the hub boundary requires `orderid` only when the
+event name contains `Order`, verified, no configuration change — board ruling
+m-0025), and the delivered per-type `Product`/`Service`/`ResourceStateChangeEvent`
+on every **confirmed adopted entry**, carrying the entry, the **batch reference**
+(`adoptionBatch.id` + `confirmedAt`) and the confirmation timestamp — emitted
+from the same guarded confirmation transaction as the projection update.
+Retries within `inProgress` emit no event; exactly one event per committed
+transition. Consumers need no new subscriptions beyond standard TMF688
+hub/listener registration.
 
 The outbox row (`inventory_sync_outbox`, derived statement-for-statement from
 py-common `OUTBOX_DDL` per the m-0027 resolution — a parity unit test proves
@@ -272,47 +450,57 @@ role and pinned system clients) or `manageInventoryAssignment` (the assignment
 PUT — admin and order-operations **only**; system clients are deliberately
 excluded, a machine never repoints a source of truth). Deny → TMF `403` +
 `denied` audit entry; policy service unavailable → TMF `503`
-`PolicyServiceUnavailable` + `failed` audit entry (never allow). **Reads are
-auth-only** (customer-scoped visibility arrives with the UIs, changes 19–23).
-The async consumer runs no JWT/Cedar step — the intake queue's IAM policy
+`PolicyServiceUnavailable` + `failed` audit entry (never allow). The delivered
+instruction/projection/assignment/fallout **reads are auth-only** (customer-scoped
+visibility arrives with the UIs, changes 19–23); the installed-base reads and
+the adoption batch/entry reads are the exception — each gated by its fail-closed
+Cedar action (`readInstalledBase`, `viewAdoptionBatch`; see the sections above).
+The async consumers run no JWT/Cedar step — the intake queues' IAM policies
 (`SendMessage` only from the submitter execution role, scoped cross-stack
-grant, never a wildcard) is the authorization boundary for that entry.
+grant, never a wildcard) are the authorization boundary for those entries.
 
 ## Data model and migrations
 
-Five tables in the shared DSQL cluster (Foundation stack), all owned by
+Seven tables in the shared DSQL cluster (Foundation stack), all owned by
 `inventory-sync` (design › §2):
 
 | Table | Contents |
 |---|---|
 | `inventory_update` | one row per instruction; `idempotency_key` **UNIQUE NOT NULL** (the cross-entry guard); `confirm_by` the single reconciliation deadline; `state`/`action`/`inventory_type` text + CHECK enums; `payload` jsonb (never filtered on); **no TTL and no expiry column** (audit-relevant) |
-| `inventory_projection` | unique grain `(order_id, order_item_id, site_id, inventory_type)` with the **`''` site sentinel NOT NULL**; `state` CHECK; `in_flight_update_id` logical ref (no FK) |
+| `inventory_projection` | unique grain `(order_id, order_item_id, site_id, inventory_type)` with the **`''` site sentinel NOT NULL**; `state` CHECK; `in_flight_update_id` logical ref (no FK). **Adoption additions** (`add-installed-base-read-and-adopt`): nullable `adoption_batch_id`/`adoption_entry_id`, the order refs `DROP NOT NULL`, and a grain `CHECK` (added `NOT VALID` + async validate) pinning exactly one grain per row — order-driven rows or adoption rows; order-driven behavior unchanged |
 | `inventory_assignment` | type PK; `system_id` NULL = the explicit unassigned marker; `updated_by` audit |
-| `inventory_fallout` | state CHECK open/resolved |
-| `inventory_sync_outbox` | py-common `OUTBOX_DDL` renamed per m-0027 (parity unit test) |
+| `inventory_fallout` | state CHECK open/resolved. **Adoption additions:** nullable `adoption_entry_id` + `batch_id`; the instruction refs `DROP NOT NULL`; an origin `CHECK` — an item names **either** an instruction **or** an adoption entry |
+| `adoption_batch` | one row per bulk-adoption batch (`add-installed-base-read-and-adopt`); `idempotency_key` **UNIQUE** (the cross-entry, cross-principal resubmission guard); `state` text + CHECK; denormalized rollup counts + a counts-consistency CHECK; `dispatched_at` the PONR stamp; async indexes on state / created_at; **no TTL** (audit-relevant) |
+| `adoption_entry` | one row per submitted entry; `UNIQUE(batch_id, entry_index)` + `UNIQUE(idempotency_key)` (the per-entry key `<batchId>#e<index>`); `state` text + CHECK (`pending`/`dispatched`/`adopted`/`rejected`/`failed`); typed columns for every filter/sort field (`payload` the sole opaque jsonb); `confirm_by` the reconciliation deadline; `confirmation_id` the confirmation idempotency key; async indexes on batch / `(state, confirm_by)` / external_ref |
+| `inventory_sync_outbox` | py-common `OUTBOX_DDL` renamed per m-0027 (parity unit test) — adoption events reuse it, no new outbox table |
 
-`migrations/0001..0013` (four tables + nine async indexes) and
-`outbox/0001..0002` hold one DDL statement per
+`migrations/0001..0033` (the four delivered tables + nine async indexes;
+`0014..0033` the adoption additions — `adoption_batch` + `adoption_entry` +
+five async indexes, the additive fallout/projection column changes with
+`NOT VALID` + async-validate CHECKs) and `outbox/0001..0002` hold one DDL
+statement per
 file, applied by the `Galaxy-dev-InventorySync` stack's migration custom
 resource (byte-identical bundled copies, parity enforced by a unit test;
 `schema_migrations` ledger — re-deploys are no-ops). The migration **seeds the
 three assignments** (product/service → the simulator registry entry, resource →
 NULL); reseeding creates no duplicates. No new DynamoDB tables: idempotency
-uses the shared `galaxy-idempotency` table.
+uses the shared `galaxy-idempotency` table; adoption confirmations reuse the
+hub's `callback_correlation` table.
 
 ## Error model
 
 | Failure | Status | `reason` |
 |---|---|---|
 | Missing / invalid / expired token, wrong audience; bad callback HMAC | 401 | `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience`, `InvalidSignature` |
-| Cedar deny on a command (no `submitInventoryUpdate` / `manageInventoryAssignment`) | 403 | `Forbidden` (+ `denied` audit) |
-| VP unavailable on a command | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
-| Unknown instruction / projection / fallout / assignment id; callback `externalRef` matches no instruction | 404 | `NotFound` |
-| Invalid payload (closed-payload key, missing required field, `inventory`/`inventoryType` mismatch, unknown `fields=` attribute, malformed callback body, async message missing the `Idempotency-Key` attribute — each names the offending field) | 400 | `InvalidInput` |
-| Unassigned source of truth at submission | 400 | `NoSourceOfTruthAssigned` — names the type; **no instruction created** |
-| Command without `Idempotency-Key` (create) | 400 | `MissingIdempotencyKey` |
-| Cancellation past the point of no return (`sent`/`confirmed`/`failed`) | 409 | `PastPointOfNoReturn` — instruction unchanged, update never recalled |
-| Retry of a non-`failed` instruction | 409 | `StateConflict` — unchanged |
+| Cedar deny on a command or gated read (no `submitInventoryUpdate` / `manageInventoryAssignment` / `readInstalledBase` / `submitAdoptionBatch` / `manageAdoptionBatch` / `viewAdoptionBatch`) | 403 | `Forbidden` (+ `denied` audit) |
+| VP unavailable on a command or gated read | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
+| Unknown instruction / projection / fallout / assignment / batch / entry id; callback `externalRef` matches no instruction; by-id installed-base read of a nonexistent entry | 404 | `NotFound` |
+| Invalid payload (closed-payload key, missing required field, `inventory`/`inventoryType` mismatch, unknown `fields=` attribute, malformed callback body, async message missing the `Idempotency-Key` attribute, adoption structural fault — missing batch field, entry missing `inventoryType`/`customerId`/`inventory`, entry count above the ceiling, key outside the closed allow-list — each names the offending field; the adoption structural fault creates **no batch**) | 400 | `InvalidInput` |
+| Unassigned source of truth at submission; installed-base read of an unassigned type; over-length filter value (> 256 chars) | 400 | `NoSourceOfTruthAssigned` (names the type; **no instruction created**) / `InvalidInput` (names the parameter) |
+| Source of truth timeout / 5xx / unreachable / misconfigured read operation on an installed-base read | 503 | `SourceSystemUnavailable` — **names the source system**; never a projection/empty substitute |
+| Command without `Idempotency-Key` (create — instruction or adoption batch) | 400 | `MissingIdempotencyKey` |
+| Cancellation past the point of no return (instruction `sent`/`confirmed`/`failed`; adoption batch past the first dispatch) | 409 | `PastPointOfNoReturn` — instruction unchanged, update never recalled; the batch names the dispatched/adopted entry count and dispatched entries are **not** recalled |
+| Retry of a non-`failed` instruction; cancel of a rolled-up adoption batch; retry of a batch with no `failed` entry | 409 | `StateConflict` — unchanged |
 | OCC retries exhausted | 503 | `ServiceUnavailable` |
 | Concurrent duplicate command still in progress | 503 | `CommandInProgress` |
 | Any unexpected failure | 500 | `InternalServerError` — contained, no internal detail |
@@ -330,7 +518,7 @@ parameters, no secret values in config — design › §12):
 |---|---|---|---|---|
 | `GALAXY_DSQL_HOST` / `GALAXY_DSQL_REGION` / `GALAXY_DSQL_USER` | ✓ | ✓ | ✓ | DSQL connection (user `admin`, ICA-12) |
 | `GALAXY_VP_POLICY_STORE_ID` | ✓ | — | — | Cedar policy store |
-| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | ✓ | — | — | JWT verification (audience = PKCE + the submitter client id) |
+| `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | ✓ | — | — | JWT verification (audience = PKCE + the submitter client id **+ the product-ordering M2M client id** — appended per-caller in CDK, never a literal, m-1252 pattern; the lifecycle-intake read authenticates with it) |
 | `IDEMPOTENCY_TABLE_NAME` | ✓ | — | — | shared idempotency table (DynamoDB) |
 | `GALAXY_HUB_PUBLISH_URL` | ✓ | ✓ | ✓ | hub-boundary publish endpoint |
 | `GALAXY_M2M_CLIENT_ID` | ✓ | ✓ | ✓ | the dedicated publisher client (consumed from ComponentIdentities, ADR-0004) |
@@ -339,13 +527,20 @@ parameters, no secret values in config — design › §12):
 | `GALAXY_HUB_URL` | when `http` | when `http` | when `http` | the hub's invoke/poll base URL (fixed — no SSRF) |
 | `GALAXY_HUB_TIMEOUT_S` | ✓ | ✓ | ✓ | hub-seam read timeout (default 10 s, below the 30 s function budget — REV-IS-4) |
 | `GALAXY_CALLBACK_HMAC_SECRET_ARN` | ✓ | — | — | the **receiver** callback HMAC secret (Secrets Manager ARN) — **API function only** (TM-IS-04) |
-| `GALAXY_INVENTORY_MAX_ATTEMPTS` / `_BACKOFF_INITIAL` / `_BACKOFF_COEFFICIENT` / `_BACKOFF_MAX` / `_CONFIRMATION_TIMEOUT` / `_DISPATCH_GRACE` | ✓ | ✓ | ✓ | the retry policy (defaults: 3 / 2 s / 2.0 / 60 s / 30 s / 30 s) |
+| `GALAXY_INVENTORY_MAX_ATTEMPTS` / `_BACKOFF_INITIAL` / `_BACKOFF_COEFFICIENT` / `_BACKOFF_MAX` / `_CONFIRMATION_TIMEOUT` / `_DISPATCH_GRACE` | ✓ | ✓ | ✓ | the retry policy (defaults: 3 / 2 s / 2.0 / 60 s / 30 s / 30 s) — **reused verbatim** by the adoption entries, no new knobs |
+| `GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES` | ✓ | ✓ (adoption consumer) | — | the batch-size ceiling (default 200; the contract pins the platform maximum, a deployment may lower it) |
+| `GALAXY_INVENTORY_ADOPTION_CHUNK` | ✓ | ✓ (adoption consumer) | ✓ | the inline dispatch chunk size (default 10, sequential within an invocation) |
 | `GALAXY_POLICY_FORCE_FAIL` | never | never | never | **test-only** fail-closed toggle |
 
 The consumer additionally gets the SQS vars (queue URL, batch 10,
 `ReportBatchItemFailures`) and drops the JWT/Cedar/idempotency vars **and**
 `GALAXY_CALLBACK_HMAC_SECRET_ARN`; the sweeper drops the SQS vars and the
-callback-secret var too.
+callback-secret var too. The **adoption consumer** (new Lambda, SQS ESM on
+`galaxy-dev-inventory-adoption-intake` + DLQ) follows the same pattern — it
+retains the hub-seam/M2M/publish vars (it dispatches on the queue path too) and
+drops the JWT/Cedar/idempotency/callback-secret vars; it holds **no**
+`lambda:InvokeFunction` (no durable execution) and **no** `events:PutEvents`
+(publishes via the boundary).
 
 Secrets (Secrets Manager only — values never in config, logs or responses):
 `galaxy/dev/inventory-sync/m2m-client-secret` (provisioned by the
@@ -368,8 +563,10 @@ Or from the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces). The contract suite (Schemathesis against
 `contracts/openapi/inventory-sync.yaml`), the security suite and the real-AWS
 integration suite (`tests/integration/test_inventory_sync_dev.py`, cloud-marked,
-run **after deploy** — task 9.3) live in the repo-root `tests/` tree; see
-`factory/test-report.md`.
+run **after deploy** — task 9.3) plus the installed-base dev suite
+(`tests/integration/test_installed_base_dev.py`, run after the
+`add-installed-base-read-and-adopt` deploy) live in the repo-root `tests/` tree;
+see `factory/test-report.md`.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3j, §5).
 Demo notes: `docs/demo/add-inventory-sync.md`.
@@ -393,19 +590,27 @@ Demo notes: `docs/demo/add-inventory-sync.md`.
 
 ## Links
 
-- Contracts: `contracts/openapi/inventory-sync.yaml`,
+- Contracts: `contracts/openapi/inventory-sync.yaml` (1.1.0),
   `contracts/asyncapi/inventory-sync.yaml`,
-  `contracts/openapi/simulators/inventory.yaml`
+  `contracts/openapi/simulators/inventory.yaml` (1.1.0)
 - Spec deltas: `openspec/changes/add-inventory-sync/specs/inventory-sync/spec.md`,
-  `openspec/changes/add-inventory-sync/specs/simulators/spec.md`
-- Change: `openspec/changes/add-inventory-sync/` (proposal, design, tasks,
-  `factory/threat-model.md`)
+  `openspec/changes/add-inventory-sync/specs/simulators/spec.md`,
+  `openspec/changes/add-installed-base-read-and-adopt/specs/inventory-sync/spec.md`,
+  `openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md`
+- Changes: `openspec/changes/add-inventory-sync/` (proposal, design, tasks,
+  `factory/threat-model.md`),
+  `openspec/changes/add-installed-base-read-and-adopt/` (proposal, design,
+  tasks, `factory/threat-model.md`, `factory/test-report.md`)
 - ADRs: `docs/adr/0012-inventory-update-lifecycle-plain-lambda-reconciliation-sweeper.md`
-  (the reconciliation-sweeper lifecycle — no durable executions),
+  (the reconciliation-sweeper lifecycle — no durable executions; extended by
+  `add-installed-base-read-and-adopt` to the adoption lifecycle),
+  `docs/adr/0025-hub-invoke-query-parameter-substitution.md` (the filtered
+  collection reads ride the hub's `queryParams` seam),
   `docs/adr/0003-per-component-m2m-publisher-identity.md`,
   `docs/adr/0004-component-identities-stack.md`,
   `docs/adr/0001-hub-boundary-publish-api.md`,
   `docs/adr/0008-simulator-deployment-and-run-state.md` (the simulator shape)
-- Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
-- Demo notes: `docs/demo/add-inventory-sync.md`
+- Deploy/teardown runbook: `docs/runbooks/deploy-dev.md` (§3m, §3s, §5)
+- Demo notes: `docs/demo/add-inventory-sync.md`,
+  `docs/demo/add-installed-base-read-and-adopt.md`
 - Simulator: `simulators/inventory/README.md`

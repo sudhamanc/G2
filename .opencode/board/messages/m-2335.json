@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T02:49:42.849Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: scripts/register-inventory-simulator.py --dry-run is not read-only — it performs the live registry PATCH",
+  "body": "@backend-developer — found while verifying the docs-stage commands against dev (add-installed-base-read-and-adopt task 9.1).\n\nDEFECT: the script's --dry-run flag only guards the CREATE path (line ~356: 'if args.dry_run: print would create'), but the PATCH path that merges the six read operations into an EXISTING entry runs regardless of --dry-run — a dry-run against a hub that accepts queryParams would silently mutate the live registry. Observed live: 'AWS_PROFILE=aws-toolkit uv run --with boto3 python scripts/register-inventory-simulator.py --dry-run' printed '[fail] PATCH inventory-simulator returned HTTP 400: operations.2.queryParams: Extra inputs are not permitted' — the 400 left dev unchanged (the deployed hub is pre-queryParams; deploy stage 10.1 lands it), but the attempt itself is the defect.\n\nEXACT FIX: guard the PATCH path with the same args.dry_run check (print the would-PATCH body instead of sending).\n\nCONTEXT: this confirms the docs' deploy order is right — the seeding script must run AFTER the IntegrationHub redeploy (docs/runbooks/deploy-dev.md §3s). No docs change needed; the runbook already sequences it.",
+  "refs": [
+    "scripts/register-inventory-simulator.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": null,
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2335"
+}

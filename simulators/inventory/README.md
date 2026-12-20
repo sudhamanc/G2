@@ -10,12 +10,25 @@ in for all three inventory families; the per-type assignment in inventory-sync
 makes a mixed setup (a different product-inventory vendor, say) a configuration
 change.
 
+Change `add-installed-base-read-and-adopt` extends it with the **read surface**
+(the TMF637/638/639 collections and by-id reads the installed-base surface
+rides), **seeding** (pre-existing entries for the migration demo) and
+**read-behavior scenarios** — the demo and contract-test mechanism for the
+reads, the lifecycle-intake validation and the bulk adoption; a live
+TMF-conformant system serves the same contract later.
+
 Contract: [`contracts/openapi/simulators/inventory.yaml`](../../contracts/openapi/simulators/inventory.yaml)
-(inventory + control APIs). **No AsyncAPI** — the simulator publishes **no hub
+1.1.0 (inventory + control APIs). **No AsyncAPI** — the simulator publishes **no hub
 events** (CPQ precedent); confirmations go through the response or the signed
-callback only. Spec delta:
+callback only. Spec deltas:
 [`openspec/changes/add-inventory-sync/specs/simulators/spec.md`](../../openspec/changes/add-inventory-sync/specs/simulators/spec.md)
-(18 scenarios). Design: [`openspec/changes/add-inventory-sync/design.md`](../../openspec/changes/add-inventory-sync/design.md) §9.
+(18 scenarios) and
+[`openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md`](../../openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md)
+(4 scenarios — the read surface). Designs:
+[`openspec/changes/add-inventory-sync/design.md`](../../openspec/changes/add-inventory-sync/design.md)
+§9 and
+[`openspec/changes/add-installed-base-read-and-adopt/design.md`](../../openspec/changes/add-installed-base-read-and-adopt/design.md)
+› Simulator read surface.
 
 ## Inventory endpoints (the hub's call target)
 
@@ -27,15 +40,34 @@ Auth: `X-Api-Key` header — the registry entry's API key (the registry auth typ
 
 | Endpoint | Operations |
 |---|---|
-| `/tmf-api/productInventory/v4/product` | `POST` apply (create-or-update keyed on the order item reference, **idempotent on `Idempotency-Key`** — a duplicate returns the original result and applies nothing), `GET /{id}` retrieve (the polling target), `PATCH /{id}` merge-patch (published for TMF conformance) |
-| `/tmf-api/serviceInventory/v4/service` | same three operations (TMF638 v4 `Service`) |
-| `/tmf-api/resourceInventoryManagement/v4/resource` | same three operations (TMF639 v4 `Resource`) |
+| `/tmf-api/productInventory/v4/product` | `POST` apply (create-or-update keyed on the order item reference, **idempotent on `Idempotency-Key`** — a duplicate returns the original result and applies nothing), `GET` collection (installed-base read — see below), `GET /{id}` retrieve (the polling target), `PATCH /{id}` merge-patch (published for TMF conformance) |
+| `/tmf-api/serviceInventory/v4/service` | same operations (TMF638 v4 `Service`) |
+| `/tmf-api/resourceInventoryManagement/v4/resource` | same operations (TMF639 v4 `Resource`) |
 
 The **inventory item id is deterministic** —
 `inv-<sha256(seed|inventoryType|orderId|orderItemId|siteId)[:12]>` — so polling
 resolves it and replays are identical. Distinct updates (different keys) apply
 separately; the recorded update carries the order item reference
 (`galaxyOrderItemRef`).
+
+## Installed-base read surface (add-installed-base-read-and-adopt)
+
+`GET` on the three inventory collections — the target the integration hub's
+`list{Product,Service,Resource}Inventory` operations call (the registry entry's
+`queryParams` declaration, ADR-0025). Auth: `X-Api-Key` like every inventory
+endpoint — **no accidentally public route** (TM-17).
+
+- **Filters** (all optional, combinable): `customerId` (the held item's
+  `galaxyCustomerId` characteristic — stamped at apply by an instruction or
+  adoption create — or a seeded entry's `customerId`); `siteId` (the item's
+  `place` id); `specificationId` (the type's specification ref `id`); `state`
+  (matches `status` product / `state` service / `usageState` resource).
+- **Paging:** `offset`/`limit` + `X-Total-Count`/`X-Result-Count` headers.
+- **Side-effect-free and idempotent:** repeated reads are identical, state
+  unchanged (the spec scenario). The delivered `GET /{id}` by-id reads serve
+  the same held state.
+- Filter values cannot inject into the simulator's DynamoDB key/index
+  construction (TM-17 hygiene, pinned by test).
 
 ## Scripted scenarios (deterministic per seed)
 
@@ -53,6 +85,23 @@ the same outcome pattern**:
 Scenario, seed, latency, failure rate, callback delay, completion mode and
 callback URL change **live** through the control API — no redeployment.
 
+**Read behavior rides the same scenario control** (no new control surface, no
+new secret): `happy-path` serves the held items; `reject` answers a TMF-shaped
+409 (the platform's read-failure mapping); `timeout` does not respond within
+the read timeout (the platform's clean-503 path — retry after reset returns
+entries); `late-confirm` serves reads normally.
+
+**Adoption write keying** (`add-installed-base-read-and-adopt`): the delivered
+apply surface accepts **adoption creates** (no order item) keyed on the
+batch-reference tuple `(seed, inventoryType, batchRef, entryIndex, siteId)` —
+the per-entry idempotency key `<batchId>#e<index>` rides as the
+`Idempotency-Key`, so a duplicate applies nothing and returns the original
+result. The apply path extracts `galaxyCustomerId` from the characteristics
+into the held item's customer index (the `customerId` filter target), and the
+held item carries `galaxyAdoptionBatchId` — **adopted entries are readable with
+their adoption reference**, and a failed/rejected entry is **never** held as
+adopted (no apply ever ran for it).
+
 ## Control API (`/_sim/inventory`)
 
 Admin-protected (handler-side Cognito JWT + the delivered `admin` role — no new
@@ -65,7 +114,8 @@ is **never** returned — only `apiKeyConfigured`.
 | `listScenarios` / `selectScenario` | `GET /_sim/inventory/scenarios`, `PUT /_sim/inventory/scenario` |
 | `listUpdates` / `getUpdate` | `GET /_sim/inventory/updates` (paginated, filters `inventoryType`/`orderId`/`orderItemId`), `GET /_sim/inventory/updates/{id}` |
 | `listItems` | `GET /_sim/inventory/items` (paginated, filters `inventoryType`/`orderId`/`orderItemId`) |
-| `resetSimulator` | `POST /_sim/inventory/reset` (clears items, indexes, update records and idempotency records; restores the seeded default config) |
+| `seedSimulator` | `POST /_sim/inventory/seed` (**Galaxy extension**, `add-installed-base-read-and-adopt`): 1–500 pre-existing entries `{inventoryType, customerId, siteId?, id?, item}` — **merge-by-id** (an existing `id` replaces); absent `id` → a deterministic id from `(seed, inventoryType, customerId, siteId, position)`; seeded entries join the filterable collections + by-id reads immediately; **cleared by a reset** |
+| `resetSimulator` | `POST /_sim/inventory/reset` (clears items, indexes, update records and idempotency records — **including seeded entries** — and restores the seeded default config) |
 
 ## Callback signing and the split-secret topology (TM-IS-01)
 
@@ -96,7 +146,8 @@ kept; send-time → the callback is aborted and logged).
 `inventory-simulator-state` (on-demand + TTL, simulator-owned, nobody else
 reads it): `CONFIG#global` (scenario, seed, latencyMs, failureRate,
 callbackDelayMs, completionMode, callbackUrl, updateCounter), `ITEM#<type>#<id>`
-(the item), `ITEMIDX#orderitem#…` (the order-item index — termination resolves
+(the item — held entries from applies **and from seeding**), `ITEMIDX#orderitem#…`
+(the order-item index — termination resolves
 the item by order item reference), `UPDATE#<updateId>` (the update record; TTL
 ~7 days) + `UPDATEIDX#orderitem#…` (history by order item), `IDEM#<key>` (the
 idempotency record — a duplicate returns the original result). `reset` deletes
@@ -130,17 +181,24 @@ The contract suite (Schemathesis against
 `contracts/openapi/simulators/inventory.yaml`) and the security suite
 (url_guard ranges, fail-closed behavior, control-API authz, constant-time
 API-key compare) live in the repo-root `tests/` tree; see
-`openspec/changes/add-inventory-sync/factory/test-report.md`.
+`openspec/changes/add-inventory-sync/factory/test-report.md` and
+`openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md`.
 
-Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3j, §5).
-Demo notes: `docs/demo/add-inventory-sync.md`.
+Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3m, §3s, §5).
+Demo notes: `docs/demo/add-inventory-sync.md`,
+`docs/demo/add-installed-base-read-and-adopt.md`.
 
 ## Links
 
-- Contract: `contracts/openapi/simulators/inventory.yaml`
-- Spec delta: `openspec/changes/add-inventory-sync/specs/simulators/spec.md`
-- Change: `openspec/changes/add-inventory-sync/` (proposal, design §9, tasks,
-  `factory/threat-model.md`)
-- ADR: `docs/adr/0008-simulator-deployment-and-run-state.md`
+- Contract: `contracts/openapi/simulators/inventory.yaml` (1.1.0)
+- Spec deltas: `openspec/changes/add-inventory-sync/specs/simulators/spec.md`,
+  `openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md`
+- Changes: `openspec/changes/add-inventory-sync/` (proposal, design §9, tasks,
+  `factory/threat-model.md`),
+  `openspec/changes/add-installed-base-read-and-adopt/` (proposal, design,
+  tasks, `factory/threat-model.md`, `factory/test-report.md`)
+- ADR: `docs/adr/0008-simulator-deployment-and-run-state.md`;
+  `docs/adr/0025-hub-invoke-query-parameter-substitution.md` (the read
+  operations' `queryParams` declaration)
 - Component: `services/inventory-sync/README.md`
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
