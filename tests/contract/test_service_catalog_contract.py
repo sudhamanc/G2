@@ -2744,3 +2744,181 @@ def test_service_catalog__reference_data__fields_unknown_attribute_400() -> None
         # Identity + required fields always survive the projection.
         assert {"id", "href", "@type", "type", "code", "name", "status"} <= set(item)
         assert "description" not in item
+
+
+# ===========================================================================
+# add-catalog-effective-dates-and-promotion (task 10.1): the promotionRequest
+# and auditRecord contract surfaces. The state-dependent 409 reason set and
+# the admin-only approval are pinned by the service unit suites
+# (services/service-catalog/tests/test_sc_promotions*.py); these explicit tests
+# pin the contract SHAPES the generated suite cannot guarantee.
+# ===========================================================================
+
+PROMOTIONS = f"{BASE}/promotionRequest"
+AUDIT_RECORDS = f"{BASE}/auditRecord"
+
+
+def _promotion_create_body(source_id: str, **overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
+        "sourceType": "specification",
+        "sourceVersionId": source_id,
+        "targetEnvironment": "test",
+        "reason": "contract promotion",
+    }
+    body.update(overrides)
+    return body
+
+
+def test_service_catalog__promotion_create__closed_payload_unknown_key_400() -> None:
+    """The create payload is closed: a key outside
+    {sourceType, sourceVersionId, targetEnvironment, reason} — including
+    server-owned ``state``/``requesterId``/``approverId`` — is a 400."""
+    for forbidden in ("state", "requesterId", "approverId", "id", "environment"):
+        reset_harness()
+        refused = call(
+            "POST",
+            PROMOTIONS,
+            headers={"Idempotency-Key": f"sc-closed-{forbidden}"},
+            json_body=_promotion_create_body(str(SPEC_CFS_ACTIVE_ID), **{forbidden: "x"}),
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+
+
+def test_service_catalog__promotion_create__missing_idempotency_key_400() -> None:
+    """Promotion create requires an Idempotency-Key (400 MissingIdempotencyKey)."""
+    refused = call(
+        "POST",
+        PROMOTIONS,
+        json_body=_promotion_create_body(str(SPEC_CFS_ACTIVE_ID)),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "MissingIdempotencyKey"
+
+
+def test_service_catalog__promotion_create__unknown_source_404() -> None:
+    """An unknown source version is a TMF 404 (the create path's referential
+    guard). A successful create + idempotent replay is pinned by the unit suite
+    (test_sc_promotions.py) — the contract harness does not wire the promotion
+    SQL path (see the paging test's note)."""
+    refused = call(
+        "POST",
+        PROMOTIONS,
+        headers={"Idempotency-Key": "sc-promo-unknown-1"},
+        json_body=_promotion_create_body("ss-does-not-exist"),
+    )
+    _assert_tmf_error(refused, 404)
+
+
+def test_service_catalog__promotion_list__paging_headers_and_filters() -> None:
+    """The promotion collection pages with the TMF headers and filters on
+    state/targetEnvironment/sourceType.
+
+    NOTE: the service-catalog contract harness wires the spec/rule/pattern
+    routes to the in-memory ``MemStore`` but not the promotion SQL path
+    (``load_spec_summary`` + the promotion write path), so a successful
+    promotion create is not reachable here; the Schemathesis conformance test
+    exercises the route's response shapes and the create/replay/list/409
+    behaviour is pinned by the unit suite (test_sc_promotions.py). This test
+    therefore pins the empty-collection paging shape only."""
+    page = call("GET", f"{PROMOTIONS}?state=pendingApproval&limit=10&offset=0")
+    assert page.status == 200
+    assert page.headers["x-total-count"] == "0"
+    assert page.headers["x-result-count"] == "0"
+    assert page.body == []
+    empty = call("GET", f"{PROMOTIONS}?state=rejected")
+    assert empty.status == 200
+    assert empty.headers["x-total-count"] == "0"
+    assert empty.body == []
+
+
+def test_service_catalog__audit_record__write_methods_refused_405() -> None:
+    """Every write method on the audit paths is a TMF-shaped 405."""
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        refused = call(method, AUDIT_RECORDS, json_body={"action": "created"})
+        _assert_tmf_error(refused, 405)
+        assert refused.body["reason"] == "MethodNotAllowed"
+        item = call(method, f"{AUDIT_RECORDS}/00000000-0000-4000-8000-000000000001")
+        _assert_tmf_error(item, 405)
+        assert item.body["reason"] == "MethodNotAllowed"
+
+
+def test_service_catalog__promotion_and_audit__unauthenticated_401() -> None:
+    """Every new route answers a missing bearer token with the TMF 401."""
+    for path in (PROMOTIONS, AUDIT_RECORDS, f"{PROMOTIONS}/x"):
+        refused = call("GET", path, headers={"Authorization": ""})
+        _assert_tmf_error(refused, 401)
+
+
+def test_service_catalog__audit_record__empty_collection_paging_shape() -> None:
+    """The audit collection pages with the TMF headers even when empty.
+
+    NOTE: the service-catalog contract harness wires the spec/rule/pattern
+    routes to the in-memory ``MemStore`` but not the audit write, so a committed
+    change does not produce an audit record here; the audit filters/paging/
+    fields behaviour is pinned by the unit suite (test_audit_records.py) and by
+    the product-catalog contract test (which wires the audit write)."""
+    page = call("GET", f"{AUDIT_RECORDS}?offset=0&limit=10")
+    assert page.status == 200
+    assert page.headers["x-total-count"] == "0"
+    assert page.headers["x-result-count"] == "0"
+    assert page.body == []
+    unknown = call("GET", f"{AUDIT_RECORDS}/00000000-0000-4000-8000-000000000001")
+    _assert_tmf_error(unknown, 404)
+
+
+# ---------------------------------------------------------------------------
+# Task 10.1 gaps (design › Test design hooks › Contract tests): the closed
+# PATCH allowlist refuses ``environment`` and a contradictory effective window
+# is a 400. (The skip-environment promotion 400 is unreachable in this harness —
+# it needs the promotion SQL path to load a valid source — and is pinned by the
+# unit suite test_sc_promotions.py::test_create_skip_environment_returns_400.)
+# ---------------------------------------------------------------------------
+
+
+def test_service_catalog__patch_environment__immutable_400() -> None:
+    """Scenario: Environments scope service catalog configuration — ``environment``
+    is immutable after creation. The merge-patch allow-list
+    {name, description, validFrom, validTo, characteristics, lifecycleStatus}
+    excludes it, so a PATCH naming it is a 400 naming the key in every state."""
+    for spec_id in (SPEC_DRAFT_ID, SPEC_CFS_ACTIVE_ID):
+        reset_harness()
+        refused = call(
+            "PATCH",
+            _spec(str(spec_id)),
+            json_body={"environment": "test"},
+            content_type="application/merge-patch+json",
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert "environment" in refused.body["message"], "the 400 names the key"
+        stored = call("GET", _spec(str(spec_id))).body
+        assert stored["environment"] == "dev"
+
+
+def test_service_catalog__effective_window__contradictory_400() -> None:
+    """Scenario: A contradictory effective window is rejected — ``validTo`` at or
+    before ``validFrom`` is a 400 InvalidInput storing nothing.
+
+    NOTE: only the creation leg is pinned here. The contract harness patches the
+    repository work-functions to the in-memory ``MemStore``, which does not
+    persist effective dates across a merge-patch, so the PATCH leg (validTo set
+    against the stored validFrom) is not faithfully observable at this level —
+    it is pinned at the unit level instead, against the real ``specs.py`` over
+    ``sc_fakedb``: ``test_sc_effective_dates_hardening.py`` (S2b, patch leg)."""
+    before = _collection_count(SPECS)
+    refused = call(
+        "POST",
+        SPECS,
+        headers={"Idempotency-Key": "sc-window-create-bad"},
+        json_body={
+            "name": "Contradictory Window",
+            "serviceRole": "CFS",
+            "validFrom": "2027-03-01T00:00:00Z",
+            "validTo": "2027-02-01T00:00:00Z",
+        },
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "validTo" in refused.body["message"], "the 400 names the window violation"
+    assert _collection_count(SPECS) == before, "a rejected creation stores nothing"

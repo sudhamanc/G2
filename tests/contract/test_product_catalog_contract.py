@@ -1662,3 +1662,248 @@ def test_product_catalog__reference_data__fields_unknown_attribute_400() -> None
         # Identity + required fields always survive the projection.
         assert {"id", "href", "@type", "type", "code", "name", "status"} <= set(item)
         assert "description" not in item
+
+
+# ===========================================================================
+# add-catalog-effective-dates-and-promotion (task 10.1): the promotionRequest
+# and auditRecord contract surfaces. The state-dependent 409 reason set
+# (NotYetEffective, SourceExpired, SelfApprovalDisallowed, PendingPromotion-
+# Exists, NotPendingApproval, NotMostRecentPromotion, AlreadyRolledBack,
+# StateConflict) and the admin-only approval are pinned by the service unit
+# suites (services/*/tests/test_*promotions*.py) — the right level for
+# state-dependent guards; these explicit tests pin the contract SHAPES the
+# generated suite cannot guarantee.
+# ===========================================================================
+
+PROMOTIONS = f"{BASE}/promotionRequest"
+AUDIT_RECORDS = f"{BASE}/auditRecord"
+
+
+def _promotion_create_body(source_id: str, **overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
+        "sourceVersionId": source_id,
+        "targetEnvironment": "test",
+        "reason": "contract promotion",
+    }
+    body.update(overrides)
+    return body
+
+
+def test_product_catalog__promotion_create__closed_payload_unknown_key_400() -> None:
+    """The create payload is closed: a key outside
+    {sourceVersionId, targetEnvironment, reason} — including server-owned
+    ``state``/``requesterId``/``approverId`` — is a 400 naming the key."""
+    for forbidden in ("state", "requesterId", "approverId", "id", "environment"):
+        reset_harness()
+        refused = call(
+            "POST",
+            PROMOTIONS,
+            headers={"Idempotency-Key": f"closed-{forbidden}"},
+            json_body=_promotion_create_body(str(SPEC_ACTIVE_ID), **{forbidden: "x"}),
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+
+
+def test_product_catalog__promotion_create__missing_idempotency_key_400() -> None:
+    """Promotion create requires an Idempotency-Key (400 MissingIdempotencyKey)."""
+    refused = call(
+        "POST",
+        PROMOTIONS,
+        json_body=_promotion_create_body(str(SPEC_ACTIVE_ID)),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "MissingIdempotencyKey"
+
+
+def test_product_catalog__promotion_create__replay_returns_original_result() -> None:
+    """The same Idempotency-Key replays the original 201 (same request id), and
+    exactly one request exists for the family."""
+    first = call(
+        "POST",
+        PROMOTIONS,
+        headers={"Idempotency-Key": "promo-replay-1"},
+        json_body=_promotion_create_body(str(SPEC_ACTIVE_ID)),
+    )
+    assert first.status == 201
+    assert first.headers.get("location")
+    replay = call(
+        "POST",
+        PROMOTIONS,
+        headers={"Idempotency-Key": "promo-replay-1"},
+        json_body=_promotion_create_body(str(SPEC_ACTIVE_ID)),
+    )
+    assert replay.status == 201
+    assert replay.body["id"] == first.body["id"], "replay returns the original result"
+
+
+def test_product_catalog__promotion_list__paging_headers_and_filters() -> None:
+    """The promotion collection pages with X-Total-Count/X-Result-Count and
+    filters on state/targetEnvironment."""
+    created = call(
+        "POST",
+        PROMOTIONS,
+        headers={"Idempotency-Key": "promo-list-1"},
+        json_body=_promotion_create_body(str(SPEC_ACTIVE_ID)),
+    )
+    assert created.status == 201
+    page = call("GET", f"{PROMOTIONS}?state=pendingApproval&limit=10&offset=0")
+    assert page.status == 200
+    assert page.headers["x-total-count"] == "1"
+    assert page.headers["x-result-count"] == "1"
+    assert page.body[0]["state"] == "pendingApproval"
+    assert page.body[0]["targetEnvironment"] == "test"
+    # A filter that matches nothing returns an empty page with a zero total.
+    empty = call("GET", f"{PROMOTIONS}?state=rejected")
+    assert empty.status == 200
+    assert empty.headers["x-total-count"] == "0"
+    assert empty.body == []
+
+
+def test_product_catalog__audit_record__write_methods_refused_405() -> None:
+    """Every write method on the audit paths is a TMF-shaped 405 (the collection
+    is read-only; no DML path exists)."""
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        refused = call(method, AUDIT_RECORDS, json_body={"action": "created"})
+        _assert_tmf_error(refused, 405)
+        assert refused.body["reason"] == "MethodNotAllowed"
+        item = call(method, f"{AUDIT_RECORDS}/00000000-0000-4000-8000-000000000001")
+        _assert_tmf_error(item, 405)
+        assert item.body["reason"] == "MethodNotAllowed"
+
+
+def test_product_catalog__promotion_and_audit__unauthenticated_401() -> None:
+    """Every new route answers a missing bearer token with the TMF 401."""
+    for path in (PROMOTIONS, AUDIT_RECORDS, f"{PROMOTIONS}/x"):
+        refused = call("GET", path, headers={"Authorization": ""})
+        _assert_tmf_error(refused, 401)
+
+
+def test_product_catalog__audit_record__filters_paging_and_fields() -> None:
+    """A committed configuration change writes an audit record; the collection
+    filters by entityId, pages with the TMF headers and honours fields=."""
+    created = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "audit-src-1"},
+        json_body={"name": "Audit Source", "familyName": "audit-family"},
+    )
+    assert created.status == 201
+    spec_id = created.body["id"]
+
+    filtered = call("GET", f"{AUDIT_RECORDS}?entityId={spec_id}&offset=0&limit=10")
+    assert filtered.status == 200
+    assert filtered.headers["x-total-count"] == "1"
+    assert filtered.headers["x-result-count"] == "1"
+    record = filtered.body[0]
+    assert record["entityId"] == spec_id
+    assert record["entityType"] == "productSpecification"
+    assert record["action"] == "created"
+    assert record["environment"] == "dev"
+
+    projected = call("GET", f"{AUDIT_RECORDS}?entityId={spec_id}&fields=action")
+    assert projected.status == 200
+    for item in projected.body:
+        assert {"id", "href", "@type"} <= set(item)
+        assert "action" in item
+
+
+# ---------------------------------------------------------------------------
+# Task 10.1 gaps (design › Test design hooks › Contract tests): the closed
+# PATCH allowlist refuses ``environment``, a contradictory effective window is
+# a 400, and a promotion may only move to the NEXT environment.
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__patch_environment__immutable_400() -> None:
+    """Scenario: Environments scope product catalog configuration — ``environment``
+    is immutable after creation. The merge-patch allowlist
+    {name, description, validFrom, validTo, characteristics, serviceLinks,
+    lifecycleStatus} excludes it, so a PATCH naming it is a 400 naming the key
+    in every lifecycle state (never silently ignored, never the state 409)."""
+    for spec_id in (SPEC_DRAFT_ID, SPEC_ACTIVE_ID):
+        reset_harness()
+        refused = call(
+            "PATCH",
+            _item(str(spec_id)),
+            json_body={"environment": "test"},
+            content_type="application/merge-patch+json",
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert "environment" in refused.body["message"], "the 400 names the key"
+        # The stored environment is unchanged.
+        stored = call("GET", _item(str(spec_id))).body
+        assert stored["environment"] == "dev"
+
+
+def test_product_catalog__effective_window__contradictory_400() -> None:
+    """Scenario: A contradictory effective window is rejected — ``validTo`` at or
+    before ``validFrom`` is a 400 InvalidInput storing nothing, both at creation
+    and on a draft merge-patch."""
+    before = _collection_count()
+    # At creation: validTo before validFrom.
+    refused = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "window-create-bad"},
+        json_body={
+            "name": "Contradictory Window",
+            "familyName": "window-family",
+            "validFrom": "2027-03-01T00:00:00Z",
+            "validTo": "2027-02-01T00:00:00Z",
+        },
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert _collection_count() == before, "a rejected creation stores nothing"
+    # Equal bounds are also contradictory (valid_to > valid_from is strict).
+    equal = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "window-create-equal"},
+        json_body={
+            "name": "Equal Bounds",
+            "familyName": "window-family",
+            "validFrom": "2027-03-01T00:00:00Z",
+            "validTo": "2027-03-01T00:00:00Z",
+        },
+    )
+    _assert_tmf_error(equal, 400)
+    # On a draft merge-patch: setting validTo at/before the stored validFrom.
+    reset_harness()
+    patched = call(
+        "PATCH",
+        _item(str(SPEC_DRAFT_ID)),
+        json_body={"validFrom": "2027-03-01T00:00:00Z"},
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200
+    bad_patch = call(
+        "PATCH",
+        _item(str(SPEC_DRAFT_ID)),
+        json_body={"validTo": "2027-02-01T00:00:00Z"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(bad_patch, 400)
+    assert bad_patch.body["reason"] == "InvalidInput"
+
+
+def test_product_catalog__promotion_create__skip_environment_400() -> None:
+    """Scenario: Promotion requests are created, validated and cancellable — only
+    next-environment moves are accepted. A ``dev`` source promoted straight to
+    ``prod`` (skipping ``test``) is a 400 InvalidInput naming the allowed
+    target; the check fires before the one-pending-per-family guard."""
+    reset_harness()
+    refused = call(
+        "POST",
+        PROMOTIONS,
+        headers={"Idempotency-Key": "promo-skip-env"},
+        json_body=_promotion_create_body(str(SPEC_ACTIVE_ID), targetEnvironment="prod"),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "test" in refused.body["message"], "the 400 names the allowed target"
+    # No request was stored for the family.
+    page = call("GET", PROMOTIONS)
+    assert page.headers["x-total-count"] == "0"

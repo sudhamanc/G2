@@ -394,6 +394,9 @@ def _seed(store: _memstore.MemStore) -> None:
         "row_version": 3,
         "created_at": ts,
         "updated_at": ts,
+        "environment": "dev",
+        "valid_from": None,
+        "valid_to": None,
         "characteristics": [
             {
                 "name": "bandwidthMbps",
@@ -418,6 +421,9 @@ def _seed(store: _memstore.MemStore) -> None:
         "row_version": 1,
         "created_at": ts,
         "updated_at": ts,
+        "environment": "dev",
+        "valid_from": None,
+        "valid_to": None,
         "characteristics": [],
     }
     store.specs[str(SPEC_DRAFT_ID)] = {
@@ -433,6 +439,9 @@ def _seed(store: _memstore.MemStore) -> None:
         "row_version": 0,
         "created_at": ts,
         "updated_at": ts,
+        "environment": "dev",
+        "valid_from": None,
+        "valid_to": None,
         "characteristics": [],
     }
     store.specs[str(SPEC_TEST_ID)] = {
@@ -448,6 +457,9 @@ def _seed(store: _memstore.MemStore) -> None:
         "row_version": 1,
         "created_at": ts,
         "updated_at": ts,
+        "environment": "dev",
+        "valid_from": None,
+        "valid_to": None,
         "characteristics": [],
     }
     store.patterns[str(PATTERN_PUBLISHED_ID)] = {
@@ -499,6 +511,7 @@ def _seed(store: _memstore.MemStore) -> None:
             "row_version": 2,
             "created_at": ts,
             "updated_at": ts,
+            "environment": "dev",
             "targets": [
                 {
                     "spec_id": str(SPEC_CFS_ACTIVE_ID),
