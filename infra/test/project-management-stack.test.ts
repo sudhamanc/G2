@@ -618,8 +618,10 @@ describe('ProjectManagementStack — command queue + command consumer (7.1, add-
     expect(policies).toContain('s3:PutObject');
     expect(policies).toContain('s3:GetObject');
     expect(policies).toContain('project-reports/*');
-    // No other S3 surface (no bucket-wide grant, no other prefix, no ListBucket).
-    expect(policies).not.toContain('s3:ListBucket');
+    // No wildcard S3 surface. (add-project-documents-and-notes task 7.1: the
+    // role NOW also carries the two new prefix grants + the prefix-conditioned
+    // ListBucket — asserted in the dedicated describe block below; the
+    // project-reports/* grant itself is still Put/Get only.)
     expect(policies).not.toContain('s3:*');
     // The #6 grants are retained (purely additive change).
     expect(policies).toContain('dsql:DbConnect');
@@ -661,6 +663,165 @@ describe('ProjectManagementStack — command queue + command consumer (7.1, add-
       IgnorePublicAcls: true,
       RestrictPublicBuckets: true,
     });
+  });
+});
+
+describe('ProjectManagementStack — document storage (add-project-documents-and-notes task 7.1, design › IAM/CDK deltas)', () => {
+  const POLICY_PARAM_NAME = '/galaxy/dev/project-management/document-policy';
+
+  /** The API role's inline policy document, parsed. */
+  function apiRolePolicy(): { Statement: Array<Record<string, unknown>> } {
+    return JSON.parse(rolePoliciesJson('ProjectManagementApiFunctionExecutionRole'));
+  }
+
+  /** The statement's actions as an array (CDK renders a single action as a
+   * one-element array). */
+  function actionsOf(statement: Record<string, unknown>): string[] {
+    const action = statement.Action;
+    return Array.isArray(action) ? (action as string[]) : [action as string];
+  }
+
+  /** The documents bucket's logical ID (its ARN renders as Fn::GetAtt, so the
+   * grant assertions reference the logical ID + the exact prefix suffix). */
+  function documentsBucketLogicalId(): string {
+    const buckets = synthProjectManagement().findResources('AWS::S3::Bucket');
+    const [id] = Object.keys(buckets).filter(
+      (k) =>
+        (buckets[k].Properties as { BucketName?: string }).BucketName ===
+        'galaxy-dev-project-management-documents',
+    );
+    expect(id).toBeDefined();
+    return id;
+  }
+
+  /** Assert a grant statement targets the documents bucket with the given
+   * exact object-key suffix (the ARN renders as Fn::GetAtt + the suffix). */
+  function expectBucketSuffix(statement: Record<string, unknown>, suffix: string): void {
+    const resJson = JSON.stringify(statement.Resource);
+    expect(resJson).toContain(documentsBucketLogicalId());
+    expect(resJson).toContain(suffix);
+  }
+
+  test('the router role grants Get/Put/Delete scoped to project-documents/* ONLY', () => {
+    const doc = apiRolePolicy();
+    const stmt = doc.Statement.find((s) =>
+      JSON.stringify(s.Resource).includes('/project-documents/*'),
+    );
+    expect(stmt).toBeDefined();
+    expect(actionsOf(stmt!)).toEqual(['s3:GetObject', 's3:PutObject', 's3:DeleteObject']);
+    expectBucketSuffix(stmt!, '/project-documents/*');
+    // The staging→final CopyObject is authorized by GetObject on the SOURCE
+    // prefix + PutObject on the DESTINATION prefix (AWS docs — there is NO
+    // s3:CopyObject IAM action); both prefixes carry Get+Put, so
+    // "copy source+destination" is covered (board challenge m-2333).
+  });
+
+  test('the router role grants Get/Put/Delete + prefix-conditioned ListBucket on project-documents-staging/*', () => {
+    const doc = apiRolePolicy();
+    const objStmt = doc.Statement.find((s) =>
+      JSON.stringify(s.Resource).includes('/project-documents-staging/*'),
+    );
+    expect(objStmt).toBeDefined();
+    expect(actionsOf(objStmt!)).toEqual(['s3:GetObject', 's3:PutObject', 's3:DeleteObject']);
+    expectBucketSuffix(objStmt!, '/project-documents-staging/*');
+    // ListBucket on the bucket ARN ONLY with the staging-prefix condition
+    // (design › IAM/CDK deltas 1 — never a bare bucket-wide list).
+    const listStmt = doc.Statement.find((s) => actionsOf(s).includes('s3:ListBucket'));
+    expect(listStmt).toBeDefined();
+    expect(JSON.stringify(listStmt!.Resource)).toContain(documentsBucketLogicalId());
+    expect(listStmt!.Condition).toEqual({
+      StringLike: { 's3:prefix': 'project-documents-staging/*' },
+    });
+  });
+
+  test('the delivered project-reports/* grant is untouched (Put/Get only)', () => {
+    const doc = apiRolePolicy();
+    const stmt = doc.Statement.find((s) =>
+      JSON.stringify(s.Resource).includes('/project-reports/*'),
+    );
+    expect(stmt).toBeDefined();
+    expect(actionsOf(stmt!)).toEqual(['s3:PutObject', 's3:GetObject']);
+    expectBucketSuffix(stmt!, '/project-reports/*');
+  });
+
+  test('exactly ONE lifecycle rule expires project-documents-staging/ after 1 day; the other prefixes are excluded', () => {
+    const buckets = synthProjectManagement().findResources('AWS::S3::Bucket');
+    const bucket = Object.values(buckets).find(
+      (b) =>
+        (b.Properties as { BucketName?: string }).BucketName ===
+        'galaxy-dev-project-management-documents',
+    );
+    expect(bucket).toBeDefined();
+    const rules = (bucket!.Properties as { LifecycleConfiguration?: { Rules?: unknown[] } })
+      .LifecycleConfiguration?.Rules ?? [];
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({
+      Id: 'ExpireStagingUploads',
+      Prefix: 'project-documents-staging/',
+      Status: 'Enabled',
+      ExpirationInDays: 1,
+    });
+    // No rule touches the immutable finals or the report PDFs.
+    const ruleJson = JSON.stringify(rules);
+    expect(ruleJson).not.toContain('project-documents/');
+    expect(ruleJson).not.toContain('project-reports/');
+  });
+
+  test('the SSM document-policy parameter is seeded with the design defaults', () => {
+    const params = synthProjectManagement().findResources('AWS::SSM::Parameter');
+    const entries = Object.values(params).filter(
+      (p) => (p.Properties as { Name?: string }).Name === POLICY_PARAM_NAME,
+    );
+    expect(entries).toHaveLength(1);
+    const props = entries[0].Properties as { Type?: string; Value?: string; Tier?: string };
+    expect(props.Type).toBe('String');
+    expect(props.Tier).toBe('Standard');
+    const policy = JSON.parse(props.Value ?? '{}') as {
+      maxFileSizeBytes?: number;
+      allowedMimeTypes?: string[];
+      customDocumentTypes?: string[];
+    };
+    expect(policy.maxFileSizeBytes).toBe(26214400);
+    expect(policy.allowedMimeTypes).toEqual([
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'image/png',
+      'image/jpeg',
+      'text/plain',
+      'text/csv',
+    ]);
+    expect(policy.customDocumentTypes).toEqual([]);
+  });
+
+  test('the router role grants ssm:GetParameter scoped to the EXACT parameter ARN (no wildcard)', () => {
+    const doc = apiRolePolicy();
+    // Exactly ONE ssm statement, the read-only GetParameter, targeting the
+    // DocumentPolicyParameter construct's OWN ARN (rendered as a Ref to the
+    // parameter resource — the exact ARN, never a wildcard).
+    const ssmStmts = doc.Statement.filter((s) => actionsOf(s).some((a) => a.startsWith('ssm:')));
+    expect(ssmStmts).toHaveLength(1);
+    expect(actionsOf(ssmStmts[0])).toEqual(['ssm:GetParameter']);
+    expect(JSON.stringify(ssmStmts[0].Resource)).toContain('DocumentPolicyParameter');
+    const policies = rolePoliciesJson('ProjectManagementApiFunctionExecutionRole');
+    expect(policies).not.toContain('ssm:*');
+  });
+
+  test('no new Lambda, queue, bucket or table — the delta is IAM + lifecycle + SSM only', () => {
+    const template = synthProjectManagement();
+    // The delivered resource counts are UNCHANGED (design › IAM/CDK deltas 4:
+    // no new Lambda, queue, topic, bucket, table or hourly-charged service).
+    // The 9 Lambdas are the delivered set: 6 Galaxy functions (migration,
+    // hub-registration, API router, consumer, command-consumer,
+    // flowback-consumer) + 3 framework/provider functions.
+    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(9);
+    expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(6);
+    expect(Object.keys(template.findResources('AWS::S3::Bucket'))).toHaveLength(1);
+    expect(template.findResources('AWS::DynamoDB::Table')).toEqual({});
+    // The ONLY new resource kind is the seeded SSM parameter.
+    expect(Object.keys(template.findResources('AWS::SSM::Parameter'))).toHaveLength(1);
   });
 });
 

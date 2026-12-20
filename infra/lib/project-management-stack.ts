@@ -4,6 +4,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
@@ -74,6 +75,19 @@ import type { Construct } from 'constructs';
  * / `component=integration-hub`, reusing the delivered registration function
  * + provider; the delivered product-ordering registration is untouched — D5).
  * No new stack, no new secret, no new Cedar policy.
+ *
+ * **add-project-documents-and-notes (task 7.1) — additive:** the documents
+ * bucket gains ONE lifecycle rule expiring `project-documents-staging/`
+ * after 1 day (the orphan backstop; the `project-documents/` and
+ * `project-reports/` prefixes are excluded), the router execution role's
+ * documents-bucket grant is extended to the two NEW prefixes
+ * (`project-documents/*` + `project-documents-staging/*`, design › IAM/CDK
+ * deltas 1 — the delivered `project-reports/*` grant untouched) plus the
+ * prefix-conditioned ListBucket, and ONE SSM parameter
+ * `/galaxy/dev/project-management/document-policy` is seeded with the
+ * design's defaults + a read-only `ssm:GetParameter` grant scoped to the
+ * exact ARN (design › Configuration / D4 — ADR-0023). No new Lambda, queue,
+ * bucket, table or hourly-charged service.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -183,6 +197,32 @@ const COMMANDS_QUEUE_NAME = 'project-management-commands';
 const DOCUMENTS_BUCKET = 'galaxy-dev-project-management-documents';
 /** The presigned-URL TTL default (design › §8, threat-model R5): 15 minutes. */
 const REPORT_DOWNLOAD_TTL_SECONDS = '900';
+/** The deploy-free upload policy parameter (add-project-documents-and-notes
+ * design › Configuration / D4 — ADR-0023): ONE SSM JSON parameter seeded by
+ * CDK with the design's defaults; operations edit it in place or via CLI —
+ * no deployment (the spec's configuration-change scenario). The backend
+ * reader's default name matches this exactly (the `DOCUMENT_POLICY_PARAMETER`
+ * env override is optional — no env var is set). */
+const DOCUMENT_POLICY_PARAMETER = '/galaxy/dev/project-management/document-policy';
+/** The upload policy defaults (design › Configuration — the closed JSON
+ * schema): a 25 MB cap, the common office/image/PDF/text MIME set and NO
+ * custom document types seeded (the known set — sow/bom/msa/handoffForm/
+ * permit — is code-level, not configuration). */
+const DEFAULT_DOCUMENT_POLICY = {
+  maxFileSizeBytes: 26214400,
+  allowedMimeTypes: [
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'image/png',
+    'image/jpeg',
+    'text/plain',
+    'text/csv',
+  ],
+  customDocumentTypes: [],
+} as const;
 
 export class ProjectManagementStack extends cdk.Stack {
   /**
@@ -435,6 +475,32 @@ export class ProjectManagementStack extends cdk.Stack {
       }),
     );
 
+    // add-project-documents-and-notes (design › IAM/CDK deltas 2): the orphan
+    // backstop — ONE lifecycle rule expiring the staging prefix after 1 day.
+    // The rule's `prefix` scopes it to `project-documents-staging/` ONLY:
+    // the `project-documents/` (immutable finals) and `project-reports/`
+    // prefixes are excluded (a prefix-scoped rule never matches other keys).
+    documentsBucket.addLifecycleRule({
+      id: 'ExpireStagingUploads',
+      prefix: 'project-documents-staging/',
+      expiration: Duration.days(1),
+    });
+
+    // ------------------------------------------------- document policy (D4)
+    // The deploy-free upload policy (add-project-documents-and-notes design ›
+    // Configuration / D4 — ADR-0023): one SSM String parameter seeded with
+    // the design's defaults. Operations edit it in place or via CLI — no
+    // deployment. The router role's read-only grant is scoped to the EXACT
+    // parameter ARN below (no wildcard).
+    const documentPolicy = new ssm.StringParameter(this, 'DocumentPolicyParameter', {
+      parameterName: DOCUMENT_POLICY_PARAMETER,
+      stringValue: JSON.stringify(DEFAULT_DOCUMENT_POLICY),
+      description:
+        'Galaxy project-management upload policy (maxFileSizeBytes, allowedMimeTypes, ' +
+        'customDocumentTypes) — edit in place, no deployment (design › Configuration)',
+      tier: ssm.ParameterTier.STANDARD,
+    });
+
     // --------------------------------------------------------- project API (§4)
     // The authorizer seam is deliberately UNSET (design › §4: handler-side
     // RS256/JWKS auth via `tmf_handler(auth=AuthConfig(...))`, so the 401 log
@@ -539,6 +605,46 @@ export class ProjectManagementStack extends cdk.Stack {
         new iam.PolicyStatement({
           actions: ['s3:PutObject', 's3:GetObject'],
           resources: [`${documentsBucket.bucketArn}/project-reports/*`],
+        }),
+        // add-project-documents-and-notes (design › IAM/CDK deltas 1): the
+        // TWO NEW document prefixes on the SAME documents bucket — the
+        // delivered `project-reports/*` grant above is untouched.
+        // `project-documents/*` — the immutable final keys: GetObject (the
+        // presigned GET + the HEAD existence check), PutObject (confirm
+        // copies the staged object here) and DeleteObject (the non-author
+        // delete guard). The staging→final CopyObject is authorized by
+        // GetObject on the SOURCE prefix + PutObject on the DESTINATION
+        // prefix — AWS docs: a CopyObject requires s3:GetObject on the source
+        // and s3:PutObject on the destination; there is NO `s3:CopyObject`
+        // IAM action. Both prefixes carry Get+Put, so "copy source+
+        // destination" is covered (board challenge m-2333).
+        new iam.PolicyStatement({
+          actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+          resources: [`${documentsBucket.bucketArn}/project-documents/*`],
+        }),
+        // `project-documents-staging/*` — the upload staging area: GetObject
+        // (the HEAD staging check + the copy SOURCE), PutObject (the
+        // presigned PUT lands here) and DeleteObject (the best-effort staging
+        // cleanup; the 1-day lifecycle rule is the orphan backstop).
+        new iam.PolicyStatement({
+          actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+          resources: [`${documentsBucket.bucketArn}/project-documents-staging/*`],
+        }),
+        // ListBucket on the bucket ARN ONLY with the staging-prefix condition
+        // (design › IAM/CDK deltas 1 — the prefix condition; never a bare
+        // bucket-wide list).
+        new iam.PolicyStatement({
+          actions: ['s3:ListBucket'],
+          resources: [documentsBucket.bucketArn],
+          conditions: {
+            StringLike: { 's3:prefix': 'project-documents-staging/*' },
+          },
+        }),
+        // The deploy-free upload policy (design › Configuration): read-only,
+        // scoped to the EXACT parameter ARN (no wildcard).
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [documentPolicy.parameterArn],
         }),
         // NO SQS grant (design › §7 — the API function never touches the
         // queue) and NO events:PutEvents grant: publication goes through the
@@ -1138,7 +1244,11 @@ export class ProjectManagementStack extends cdk.Stack {
       'Secrets Manager appends a random suffix to secret ARNs, so the secret-path grants ' +
       'use a trailing wildcard confined to the galaxy/dev/project-management secret path, ' +
       'and the documents-bucket grant uses the project-reports/* prefix wildcard ' +
-      '(add-project-reporting-and-appointments design › §7); neither is account-wide.';
+      '(add-project-reporting-and-appointments design › §7); neither is account-wide. ' +
+      'add-project-documents-and-notes (design › IAM/CDK deltas 4) extends the SAME ' +
+      'acknowledgement verbatim to the two new document prefixes ' +
+      '(project-documents/* and project-documents-staging/*) — same rationale: ' +
+      'prefix-scoped wildcard grants on the documents bucket, never account-wide.';
 
     for (const fn of [
       migrationFunction,
