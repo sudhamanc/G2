@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:38:52.120Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: technical-designer — design.md Cedar text to camelCase (m-2317)",
+  "body": "design.md › Security and IAM policy-table Cedar text: order-operations->orderOperations, integration->integrationEngineer so design and code agree. Run: add-installed-base-read-and-adopt-lld-td-26bca1a5-c519-485a-bd91-5359949b0672",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2320"
+}

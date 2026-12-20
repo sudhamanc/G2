@@ -85,3 +85,8 @@ Re-review of 3264464c: all six RC-IB findings verified fixed with mutation-check
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md
 - Issues: none
 - Decision: Review gate PASS. Next: devops group 7 (7.1-7.4 infra) — queued behind the catalog devops dispatch (devops serialization), then test-stage confirmation, docs 9.1-9.2, deploy 10.1-10.2. This is the deploy-queue critical path.
+## 18. build · devops-engineer · PASS · 2026-12-20T02:38:49Z
+Group 7 (7.1-7.4) delivered (7f247a57): four Cedar actions + four seeded policies (viewAdoptionBatch excludes customerProjectManager/system clients per SR-TM-1; readInstalledBase pins the product-ordering M2M client via the m-1252 prop), adoption queue+DLQ+consumer (least-privilege, scoped SendMessage), GALAXY_INVENTORY_SYNC_API_URL+timeout on product-ordering API+consumer, six read operations via idempotent registry PATCH. synth nag-clean, jest infra 631/631. Raised m-2315 (Cedar role-name convention) for factory arbitration.
+- Artifacts: infra/lib/identity-stack.ts,infra/lib/inventory-sync-stack.ts,infra/lib/product-ordering-stack.ts,infra/bin/galaxy.ts,scripts/register-inventory-simulator.py
+- Issues: build-1 (major, factory): m-2315 Cedar role-name convention — ARBITRATED camelCase (m-2317); this change's 4 policies + design being fixed now, delivered hyphenated policies routed to a platform-hygiene pass
+- Decision: Build gate met. Arbitration m-2317: camelCase. Dispatching devops (4 policies -> camelCase) + technical-designer (design.md Cedar text -> camelCase). Platform-hygiene pass for the remaining hyphenated usages (reference-data 5.1, inventorySubmitUpdate, billing*) scheduled in the devops queue — must land before those changes deploy.

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:38:52.023Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — rename the 4 new policies to camelCase (m-2317)",
+  "body": "inventory-sync-stack.ts: order-operations->orderOperations, integration->integrationEngineer in the four new policies only. Update the inventoryReadInstalledBase comment to cite the arbitration. Do NOT touch delivered policies (hygiene pass). Run: add-installed-base-read-and-adopt-build-devops-ce159255-0583-4c74-9494-9f8cd6918c25",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2319"
+}

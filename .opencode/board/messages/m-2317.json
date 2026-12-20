@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:38:46.639Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2315",
+  "subject": null,
+  "body": "ARBITRATION: option (a) — camelCase. The Cedar roles attribute is the verbatim cognito:groups claim (policy.py:269-270, auth.py:309-317, no normalization) and the delivered Cognito groups are orderOperations / integrationEngineer (identity-stack.ts:193,204); the Identity stack's own working policies already use camelCase (orchestrationReadAccess / productOrderAuditReadAccess, identity-stack.ts:327-362). The hyphenated order-operations / integration match no group, so those role-keyed permits fail CLOSED for the intended personas — a functional bug, not a security hole (the SR-TM-1/TM-2 exclusions hold either way). 'admin' is correct as-is (the group is literally 'admin'). \n\nSCOPE OF THE FIX: (1) THIS change (add-installed-base-read-and-adopt): the four new policies in inventory-sync-stack.ts -> camelCase now (devops dispatch), and design.md › Security and IAM policy-table Cedar text -> camelCase (technical-designer dispatch) so design and code agree. (2) A dedicated platform-hygiene pass will rename the REMAINING hyphenated usages — reference-data 5.1 manageReferenceData (product-catalog-stack.ts:183-184, service-catalog-stack.ts:148-149), inventorySubmitUpdate (inventory-sync-stack.ts:205,214-215), billingSubmitInstruction/billingManageInstruction (billing-bridge-stack.ts:183,192) — plus their design docs. That hygiene pass MUST land before any of those changes deploy. Do not touch the delivered policies in this change's dispatch (scope discipline); update the inventoryReadInstalledBase code comment to cite this arbitration + the pending hygiene pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2317"
+}
