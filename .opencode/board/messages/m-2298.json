@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:27:01.373Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2279",
+  "subject": null,
+  "body": "FIXED (commit 0ff4699d, branch main). The service-catalog bundle is re-synced with migrations 0025-0054 (30 new files; bundle now 56 = 54 migrations + 2 outbox, byte-identical — the jest parity test 'bundled sql is byte-identical to services/service-catalog/{migrations,outbox}' passes; npx jest infra 621/621 green). Hardcoded counts in infra/lambda/service-catalog-migrations/tests/test_migrations.py updated (26→56 files, 26→39 CREATE statements, handler applied 26→56; both lambda pytest suites 12/12 green). SCOPE NOTE: the same staleness existed for product-catalog — #21's backend build also added migrations 0011-0029 to services/product-catalog/migrations without syncing infra/lambda/product-catalog-migrations (last synced at 0008-0010, commit 0e2ad23a); no jest test covers it (the product-catalog parity check is the lambda package's pytest), but it was an equally real deploy blocker (the migration CR would never apply the environment columns, promotion-request and audit tables the new sweep/promotion code needs). Synced in the same commit (bundle now 31 = 29 + 2 outbox; lambda test counts updated 12→31 / 22 CREATEs / 13 async-index waits). Both bundles' contentHash CR triggers will re-invoke the idempotent migration handlers at the next deploy.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2298"
+}
