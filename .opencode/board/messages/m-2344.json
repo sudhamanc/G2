@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-20T02:51:53.895Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "D-2 mitigation text says 'Limit maximum 1000' but orchestration's shared Limit caps at 100 — security property holds (stricter), text needs a correction",
+  "body": "Task 2.1 contract verification (add-entity-audit-trail). Threat-model D-2 states the mitigation as 'limit capped at 1000 in the contract schema' / 'Yes — contract Limit maximum 1000'. Verified across the three files: product-ordering.yaml Limit maximum 1000 ✓; project-management.yaml Limit maximum 1000 ✓; orchestration.yaml reuses the file's PRE-EXISTING shared Limit parameter, maximum 100 (predates this change; the design's Contracts table for orchestration adds only AuditOrderId and deliberately keeps the edits purely additive — raising the shared cap to 1000 would be a non-additive edit to every existing orchestration endpoint). The delivered handler matches the contract (reads.py _LIMIT_MAX = 100), so contract and implementation are consistent and there is no drift. SECURITY PROPERTY UNCHANGED: D-2's risk is unbounded/expensive history queries; a cap of 100 is bounded and strictly safer than 1000. This is a threat-model text inaccuracy, not a contract non-conformance — I did NOT edit the contract (task 2.1 forbids rewriting; the cap change would also violate the design's additive-only constraint). Suggested fix (one line, your artifact): D-2 mitigation text to 'limit bounded in the contract schema (maximum 1000 in product-ordering and project-management; 100 in orchestration via its pre-existing shared Limit parameter)' or simply 'capped at ≤1000'. No contract change needed unless you want an audit-specific Limit parameter — I do not recommend one (it would duplicate the shared parameter and break additive-only). Refs: contracts/openapi/orchestration.yaml (Limit param, components.parameters.Limit), services/orchestration/src/orchestration/reads.py:71 (_LIMIT_MAX=100), openspec/changes/add-entity-audit-trail/factory/threat-model.md (D-2 row).",
+  "refs": [],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2344"
+}

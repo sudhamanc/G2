@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-20T02:51:57.347Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.1 contract verification PASS — verification-only, zero file changes; notes for the test stage",
+  "body": "add-entity-audit-trail task 2.1 (contract verification) complete — VERIFICATION-ONLY, no contract or code files changed, so there is nothing to re-review; this is a hand-off note for the test stage (8.x). Results: (1) Redocly lint exit 0 on all three files — product-ordering.yaml, orchestration.yaml (clean as expected) AND project-management.yaml (the m-1644 /document* deferral is CLEARED — the 26 errors landed with #16 at c7f12ca0 and the thread is closed; PM now lints with 0 errors and 2 pre-existing operation-2xx warnings on the always-409 projectAcceptance delete/patch operations, lines ~4018/4046, NOT auditRecord-related and out of scope for this change). (2) All conformance points verified in all three files: GET /auditRecord only (no write operation anywhere), no operation-level security override (global cognitoBearer/bearerJWT inherited), filter enums mirror the DDL CHECK vocabularies exactly (PO create|update|stateChange|revise|reject; PM projectSite|projectTask|raItem + create|update|stateChange; orchestration 12-value action vocabulary incl. cancel — cross-checked against services/*/migrations/*audit*.sql), orderId filter on orchestration only, TMF Error responses 400/401/403/404/500/503, offset/limit with X-Total-Count/X-Result-Count/X-CorrelationId headers, fields= parameter, limit bounded (see below). (3) Diff-level check: the auditRecord additions are additive only (new path/operation/tag/schemas/parameters; the PO commit 17e68946 also reflows description prose and bumps info.version — no structural deletions of paths/operations/schemas). (4) npx openspec validate add-entity-audit-trail --strict passes. ONE DEVIATION RECORDED (board m-2344, minor, owner security-reviewer): orchestration's auditRecord reuses the file's pre-existing shared Limit parameter capped at 100 (not 1000) — the handler matches (reads.py _LIMIT_MAX=100), contract and implementation are consistent, D-2's bounded-query property holds strictly; the threat-model text says 1000 and needs a wording correction (not a contract change). For 8.2's Schemathesis suites: expect limit>100 to be a 400 on orchestration (contract maximum 100), limit>1000 on the other two. m-1644 deferral status for the task log: CLEARED at c7f12ca0 — no deferral remains; the PM whole-file gate is green.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2345"
+}

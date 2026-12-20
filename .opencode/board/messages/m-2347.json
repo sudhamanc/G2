@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:52:27.080Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: security-reviewer — m-2344 (D-2 Limit wording)",
+  "body": "One-line threat-model text correction: orchestration shared Limit caps at 100 not 1000 (contract/implementation consistent, D-2 holds strictly). Run: add-entity-audit-trail-threat-model-da29e0c6-fdfc-48a8-a49b-41936658ad2b",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2347"
+}

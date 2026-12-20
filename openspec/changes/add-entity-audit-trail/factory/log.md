@@ -110,3 +110,8 @@ Group 7 (task 7.1) PASS — the additive platform entries for the audit read sur
 - Artifacts: infra/lib/identity-stack.ts,infra/lib/product-ordering-stack.ts
 - Issues: build-1 (minor, tech-writer): m-2172 py-common/README.md AuditEntry example fails ruff format --check (pre-existing, commit c81ac9c2).
 - Decision: Group 7 committed — entity-audit-trail build complete (groups 4-7). Verify the m-2172 lint claim; the reference-data docs agent also touches py-common/README.md, so coordinate the reformat.
+## 23. build · backend-developer · PASS · 2026-12-20T02:52:10Z
+Task 2.1 verified (f1c78c9a, verification-only): all three contracts lint exit 0 (m-1644 /document* deferral cleared at c7f12ca0); GET-only auditRecord, no security override, enums mirror DDL CHECK vocabularies, orderId on orchestration only, TMF Error/paging/fields/limit all conformant; additive-only diff; openspec strict validate passes. One minor deviation (m-2344): orchestration shared Limit caps at 100 not 1000 — contract/implementation consistent, D-2 holds strictly; threat-model text needs a wording fix (security-reviewer).
+- Artifacts: openspec/changes/add-entity-audit-trail/tasks.md
+- Issues: build-1 (minor, security-reviewer): m-2344 threat-model D-2 Limit wording (100 not 1000)
+- Decision: Build gate FULLY closed (groups 4-7 + 2.1). Next: test stage (m-2345 handed verification notes to test-engineer). m-2344 threat-model text fix routed to security-reviewer.
