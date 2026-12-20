@@ -5,7 +5,11 @@ the order-walking-skeleton initiative): TMF633 v5 service specifications
 (CFS/RFS) with versioning and an enforced lifecycle, versioned decomposition
 rules that map a product specification version to those services, and
 versioned, data-defined fulfillment patterns with a side-effect-free dry run
-and content-hash-gated publication. It is the second component to publish
+and content-hash-gated publication — plus effective dates, environments,
+approved promotions with rollback and an immutable configuration-audit trail
+(change `add-catalog-effective-dates-and-promotion`; see
+[Effective dates, environments and promotions](#effective-dates-environments-and-promotions-add-catalog-effective-dates-and-promotion)).
+It is the second component to publish
 events and the first to call another component (product-catalog). Everything
 downstream — service ordering (change 5) and orchestration (change 6) —
 decomposes and fulfills orders from the data this component stores.
@@ -40,6 +44,8 @@ all dispatched by the single Lambda entry point `service_catalog.router.handler`
 | `fulfillmentPattern` | list / create (steps or `copyFrom`) / get / patch / delete | TMF630-style custom resource (TMF633 extension per AGENTS.md §2.1) | reads auth-only; mutations need `serviceDesigner` |
 | `POST /fulfillmentPattern/{id}/dryRun` | dry-run a draft/test version against a sample order item | plan preview; writes only a hash record | `serviceDesigner` |
 | `referenceData` | list / create / get / patch (incl. retirement) — **no DELETE** | Galaxy extension, TMF630 style (`add-reference-data-management`) | reads auth-only; mutations need `order-operations` or `admin` (`manageReferenceData`) |
+| `promotionRequest` | list / create / get + `POST .../{id}/approve` / `reject` / `cancel` / `rollback` — sources are spec **or** decomposition-rule versions (`sourceType`) | Galaxy extension, TMF630 style (`add-catalog-effective-dates-and-promotion`) | reads auth-only; create/cancel need `serviceDesigner` (`manageServiceCatalog`, dev context); approve/reject admin-only (`approveCatalogPromotion` — **no permit policy**, admin rides the `adminFullAccess` blanket); rollback needs `serviceDesigner` (`rollbackCatalogPromotion`) |
+| `auditRecord` | list / get — **read-only** (any write method → 405 `MethodNotAllowed`) | Galaxy extension, TMF630 style (`add-catalog-effective-dates-and-promotion`) | reads auth-only |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count` (collection order
@@ -72,8 +78,8 @@ response. Empty `offset=`/`limit=` → 400.
   characteristic — never free-form code), ordered targets (`serviceRole`,
   `multiplicity` `perItem`/`perSite`, characteristic mappings) and a
   `productLinkCheck` record. Exactly **one active rule version per product
-  specification version**; activating a version retires its predecessor in the
-  same transaction. Lifecycle `draft → active → retired`; content edits on
+  specification version per environment**; activating a version retires its
+  predecessor in the same transaction. Lifecycle `draft → active → retired`; content edits on
   `draft` only. `POST /decompositionEvaluation` is deterministic: the same
   input always yields the same output; outcomes `MATCHED`,
   `NO_APPLICABLE_RULE`, `NO_ACTIVE_RULE` are all HTTP 200.
@@ -92,9 +98,8 @@ response. Empty `offset=`/`limit=` → 400.
   makes concurrent violators conflict (`40001`, retried — the whole unit of
   work including reads is re-run, ≤ 5 attempts, then `503 ServiceUnavailable`
   with nothing committed):
-  - **G1** — one active rule per product spec version: a
-    `service_catalog_rule_head` guard row per product spec version, written on
-    every activation/retirement.
+  - **G1** — one active rule per product spec version **per environment**: a
+    `service_catalog_rule_head` guard row per `(product_spec_id, environment)`, written on every activation/retirement.
   - **G2** — a spec cannot be retired/deleted while an active rule targets it
     (and vice versa): rule activation bumps every target spec's `row_version`.
   - **G3** — attach vs. pattern retire/edit, pattern create vs. spec retire:
@@ -156,6 +161,66 @@ registry (same shared validation, same state machine, same event semantics):
 Demo script:
 [`docs/demo/add-reference-data-management.md`](../../docs/demo/add-reference-data-management.md).
 
+## Effective dates, environments and promotions (`add-catalog-effective-dates-and-promotion`)
+
+The service-catalog mirror of the product-catalog governance surface (same
+design, ADRs 0026/0027, runbook and demo script — see
+[`docs/runbooks/catalog-promotion-and-expiry.md`](../../docs/runbooks/catalog-promotion-and-expiry.md)
+and
+[`docs/demo/add-catalog-effective-dates-and-promotion.md`](../../docs/demo/add-catalog-effective-dates-and-promotion.md)):
+
+- **Effective dates** on **specification versions** only (rules carry no
+  effective dates — they inherit effective behavior through promotion):
+  optional `validFrom`/`validTo`, patchable only while `draft`/`test` (409
+  `StateConflict` on `active`/`retired`), `validTo <= validFrom` → `400`.
+  The `test → active` transition before `validFrom` → `409 NotYetEffective`
+  naming the date, no event.
+- **Expiry sweep:** `service_catalog.sweep.handler` on the same schedule
+  (stack context `expirySweepIntervalMinutes`, default 15 minutes), retiring
+  expired `active` specs with exactly one retirement + one
+  `ServiceSpecificationStateChangeEvent` per version — **plus the
+  reference-guard**: a candidate is **skipped** (counted `ExpirySweepSkipped`)
+  when an **active decomposition rule in the same environment** targets it
+  (a dev rule does not guard a `test` spec).
+- **Environments** on specs **and** decomposition rules: assigned at creation
+  (default `dev`), immutable (`400` on patch), filterable on both
+  collections. Direct authoring is **dev-only** via the `has`-guarded
+  fail-closed forbid `serviceCatalogDevOnlyAuthoringForbid` (non-dev → `403
+  Forbidden`); `test`/`prod` are promotion-only. Spec uniqueness is per
+  `(family_key, environment, version_number)`; rule uniqueness per
+  `(product_spec_id, environment, version_number)`. Fulfillment patterns are
+  **not** environment-scoped (pattern promotion is deferred — their mutations
+  carry the `"dev"` context constant).
+- **Decomposition resolution is environment-aware:** evaluate / rule-head
+  resolution picks the **highest-environment active rule** for a product spec
+  version (`prod` > `test` > `dev`) — dev-only behavior is preserved
+  bit-for-bit until the first promotion. The rule-head guard row is keyed
+  `(product_spec_id, environment)` (migrations `0044`–`0047` copy-swap).
+- **Promotion requests** (`promotionRequest`): the product-catalog mirror
+  with a **`sourceType` discriminator** (`specification` |
+  `decompositionRule`) on the create payload and list filters. Same state
+  machine (`pendingApproval → promoted | rejected | cancelled | rolledBack`),
+  same guards (active source 409 `StateConflict`, next-environment 400,
+  one-pending-per-family 409 `PendingPromotionExists`, requester-only
+  cancel, admin-only approve/reject with `SelfApprovalDisallowed` /
+  `NotYetEffective` / `SourceExpired` / `NotPendingApproval` 409s,
+  most-recent-only rollback with `NotMostRecentPromotion` /
+  `AlreadyRolledBack` and the TM-03 0-rows pin). Spec apply copies
+  characteristics verbatim and the `fulfillment_pattern_id` pointer verbatim
+  (pattern content is global). **Rule apply** copies the rule row plus its
+  ordered target rows (target order preserved) and upserts the rule head for
+  the target environment; the applied rule is `active` and the target
+  environment's active rule is retired as the rollback point.
+- **Audit trail** (`auditRecord`, read-only, `405` on every write method):
+  entity types `serviceSpecification`, `decompositionRule`,
+  `promotionRequest`; same action vocabulary, filters, paging and auth-only
+  read model as product-catalog.
+- **Storage:** `service_catalog_promotion_request` (with `source_type`),
+  `service_catalog_promotion_family_guard` and
+  `service_catalog_audit_record` (migrations `0025`–`0054` — environment /
+  effective-date columns and uniqueness re-keys on specs and rules, the
+  rule-head copy-swap, the three new tables and their async indexes).
+
 ## Authentication and authorization model
 
 **Authentication — handler-side JWT (Cognito).** Every route authenticates
@@ -187,7 +252,9 @@ component's dedicated M2M client (secret read at run time, cached 55 min per
 warm environment). Publication is at-least-once: a publish failure is absorbed
 (the response is unaffected, a `PublishFailures` metric is recorded) and the
 hub outbox sweeper republishes via the `GALAXY_OUTBOX_TABLES` registry.
-Consumers dedupe on `eventId`.
+Consumers dedupe on `eventId`. A fifth type,
+`galaxy.service-catalog.PromotionStateChangeEvent` (subject = the promotion
+request id), fires on every promotion state change.
 
 | `type` | Subject | Fires on |
 |---|---|---|
@@ -195,6 +262,7 @@ Consumers dedupe on `eventId`.
 | `galaxy.service-catalog.DecompositionRuleStateChangeEvent` | rule version id | rule activation/retirement — **two** events when activation retires a predecessor |
 | `galaxy.service-catalog.FulfillmentPatternStateChangeEvent` | pattern version id | each pattern lifecycle transition |
 | `galaxy.service-catalog.ReferenceDataStateChangeEvent` | entry id | each successful reference-data **create** (status `active`) and **retirement** (status `retired`) — payload `data.event.referenceData = {id, type, code, name, status}` |
+| `galaxy.service-catalog.PromotionStateChangeEvent` | promotion request id | each promotion state change (`pendingApproval`, `promoted`, `rejected`, `cancelled`, `rolledBack`); approval emits the applied version's `ServiceSpecificationStateChangeEvent` `active` + the predecessor's `retired` — or the `DecompositionRuleStateChangeEvent` variants for `sourceType: decompositionRule` |
 
 Creation (of specs, rules and patterns), attach/detach, dry run, reference-data
 content edits and rejected transitions publish **nothing**.
@@ -202,7 +270,8 @@ content edits and rejected transitions publish **nothing**.
 ## Data model and migrations
 
 Eight tables in the shared DSQL cluster (Foundation stack), all owned by
-`service-catalog`, all `service_catalog_`-prefixed (design › Data model):
+`service-catalog`, all `service_catalog_`-prefixed (design › Data model) —
+plus the three `add-catalog-effective-dates-and-promotion` tables below:
 
 | Table | Contents |
 |---|---|
@@ -212,15 +281,20 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 | `service_catalog_dry_run` | one row per (pattern, hash) that dry-ran successfully; upsert + prune to the 3 most recent per pattern (TM-SC-4); deleted with the pattern |
 | `service_catalog_rule` | rule document jsonb + promoted `product_spec_id`, `version_number`, `lifecycle_status` |
 | `service_catalog_rule_target` | typed target rows (declared order = evaluation order) so "who references this spec" is an indexed query |
-| `service_catalog_rule_head` | **guard row** (D9a): one per product spec version, `active_rule_id` |
+| `service_catalog_rule_head` | **guard row** (D9a): one per `(product_spec_id, environment)`, `active_rule_id` (the `0044`–`0047` copy-swap widened the key) |
 | `service_catalog_reference_data` | the reference-data registry (`add-reference-data-management`): `type`/`status` text + CHECK enums, `UNIQUE (type, code)` (`uq_sc_reference_data_type_code`), `attributes` jsonb (never filtered on), `created_by` (caller `sub`) + timestamps |
+| `service_catalog_promotion_request` | promotion requests (`add-catalog-effective-dates-and-promotion`): same shape as product-catalog's **plus** `source_type` CHECK (`specification`/`decompositionRule`) |
+| `service_catalog_promotion_family_guard` | one guard row per family — the write-skew serializer |
+| `service_catalog_audit_record` | the immutable audit trail (entity types `serviceSpecification`/`decompositionRule`/`promotionRequest`) |
 | `service_catalog_outbox` | py-common `OUTBOX_DDL` renamed (parity unit test proves the derivation) |
 
 No FKs between tables (DSQL: enforced in the transaction); enums are `text` +
 `CHECK`; every filtered/sorted column is typed and indexed with
-`CREATE INDEX ASYNC` (16 index files in `migrations/` 0008–0024 — `0023`/
-`0024` are the reference-data `type`/`status` indexes — plus the outbox
-`published_at` index in `outbox/0002`). `migrations/0001..0024` and
+`CREATE INDEX ASYNC` (index files in `migrations/` 0008–0054 — `0023`/
+`0024` are the reference-data `type`/`status` indexes, `0025`–`0054` are the
+environment / effective-date columns, uniqueness re-keys, the rule-head
+copy-swap and the promotion/audit tables — plus the outbox
+`published_at` index in `outbox/0002`). `migrations/0001..0054` and
 `outbox/0001..0002` hold one DDL statement per file, applied by the
 `Galaxy-dev-ServiceCatalog` stack's migration custom resource (byte-identical
 bundled copies, parity enforced by a unit test; re-deploys are no-ops). No new
@@ -285,6 +359,13 @@ needs a product spec id from product-catalog (the demo script creates it).
 | Attach: pattern not `published` or belongs to another spec | 400 | `InvalidPatternReference` — names both |
 | Invalid transition, active/published immutability, referenced retire/delete, attach to non-active spec, pattern on retired spec | 409 | `StateConflict` — names the referrer where applicable |
 | Reference-data: duplicate `(type, code)` on create (irrespective of status) / reactivation of a retired entry | 409 | `StateConflict` — the duplicate names the existing entry; state unchanged, no event |
+| Activation before `validFrom` / promotion approval before `validFrom` | 409 | **`NotYetEffective`** — names the date; state/request unchanged, no event |
+| Promotion approval whose source `validTo` has passed (spec sources only — rules carry no effective dates) | 409 | **`SourceExpired`** — names the date; request stays `pendingApproval`, no event (TM-04) |
+| Self-approval / self-rejection; second pending promotion for the family; approve/reject/cancel on a non-`pendingApproval` request; non-most-recent rollback; already-rolled-back rollback; promotion create/approval on a non-`active` source; rollback swap whose applied version is no longer `active` (TM-03) | 409 | **`SelfApprovalDisallowed`** / **`PendingPromotionExists`** / **`NotPendingApproval`** / **`NotMostRecentPromotion`** / **`AlreadyRolledBack`** / `StateConflict` — nothing changed, request stays as it was |
+| Any write method (POST/PUT/PATCH/DELETE) on an `auditRecord` path | 405 | **`MethodNotAllowed`** — structural; no record written |
+| Non-dev authoring (create/patch/link/delete on `test`/`prod` specs or rules) | 403 | `Forbidden` — "test and prod accept configuration only through promotion" |
+| Non-admin approve/reject; non-role promotion create; non-requester cancel | 403 | `Forbidden` — Cedar deny / application check |
+| `validTo <= validFrom`; promotion target not the next environment; rollback/reject without a non-empty reason; `environment` on a PATCH | 400 | `InvalidInput` — message names the offending value/key |
 | Publish without a dry run of the current content hash | 409 | `DryRunRequired` |
 | Explicit `version` already exists in the family | 409 | `AlreadyProcessed` |
 | OCC retries exhausted / DSQL unavailable | 503 | `ServiceUnavailable` |
@@ -316,6 +397,14 @@ parameters, no secret values in config):
 | `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` | **optional** comma-separated override of the reserved catch-all list (read on every validation call; unset/empty → the py-common default constant). Tuning it is a config change, never a code release — see the [runbook](../../docs/runbooks/reference-data-operations.md) |
 | `GALAXY_POLICY_FORCE_FAIL` | **test-only** fail-closed toggle — never set by the stack |
 
+The **sweep Lambda** (`service_catalog.sweep.handler`) runs with a reduced
+environment — `GALAXY_DSQL_HOST`/`REGION`/`USER`, `GALAXY_HUB_PUBLISH_URL`,
+`GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT` only: **no** JWT
+issuer/JWKS/audience (no inbound tokens), no `IDEMPOTENCY_TABLE_NAME`, no VP
+store id. Its schedule rate comes from the stack context
+`expirySweepIntervalMinutes` (default `15`;
+`cdk deploy Galaxy-dev-ServiceCatalog -c expirySweepIntervalMinutes=30`).
+
 Limits (`MAX_STEPS=200`, pattern body ≤ 256 KB, `MAX_EXPANDED_ITEMS=500`,
 `MAX_SITES=100`, general body ≤ 64 KB) are code constants stated by the
 contract — not runtime-configurable.
@@ -330,7 +419,7 @@ from logs by the redaction filter.
 From this directory (the workspace is discovered automatically):
 
 ```bash
-uv run pytest -q                          # unit tests (575 passing — no AWS: fakes + moto)
+uv run pytest -q                          # unit tests (686 passing — no AWS: fakes + moto)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
@@ -352,13 +441,19 @@ Demo notes: `docs/demo/add-service-catalog.md`.
 - Specs: `openspec/changes/add-service-catalog/specs/service-catalog/spec.md`,
   `openspec/changes/add-service-catalog/specs/fulfillment-patterns/spec.md`;
   reference-data delta:
-  `openspec/changes/add-reference-data-management/specs/service-catalog/spec.md`
+  `openspec/changes/add-reference-data-management/specs/service-catalog/spec.md`;
+  effective-dates/promotion/audit delta:
+  `openspec/changes/add-catalog-effective-dates-and-promotion/specs/service-catalog/spec.md`
 - Change: `openspec/changes/add-service-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`)
 - ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
   registry lives per component, TMF630-style),
+  `docs/adr/0026-catalog-environments-and-approved-promotion.md` (environments
+  and approved promotion),
+  `docs/adr/0027-catalog-expiry-sweep-scheduled-retirement.md` (scheduled
+  expiry retirement),
   `docs/adr/0005-catalog-to-catalog-reads-forward-caller-token.md`
   (product-catalog reads), `docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md`
   (the DSL contract), `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`
@@ -369,6 +464,9 @@ Demo notes: `docs/demo/add-service-catalog.md`.
   (`galaxy_common.reference_data`)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`;
   reference-data operations runbook:
-  `docs/runbooks/reference-data-operations.md`
+  `docs/runbooks/reference-data-operations.md`;
+  promotion and expiry runbook:
+  `docs/runbooks/catalog-promotion-and-expiry.md`
 - Demo notes: `docs/demo/add-service-catalog.md`,
-  `docs/demo/add-reference-data-management.md`
+  `docs/demo/add-reference-data-management.md`,
+  `docs/demo/add-catalog-effective-dates-and-promotion.md`

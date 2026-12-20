@@ -3,6 +3,47 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-catalog-effective-dates-and-promotion (2026-12-20)
+
+### Added
+
+- **product-catalog** (modified capability — strictly additive): **effective
+  dates** on product specification versions (`validFrom`/`validTo`, patchable
+  only while `draft`/`test`, the `test → active` gate `409 NotYetEffective`
+  naming the date); the **expiry sweep** (scheduled Lambda retiring expired
+  `active` versions — conditional update, exactly one retirement + one
+  `ProductSpecificationStateChangeEvent`, audit row `expiryRetired`);
+  **environments** (`dev`/`test`/`prod`, immutable, filterable; dev-only
+  direct authoring via the `has`-guarded fail-closed Cedar forbid,
+  `test`/`prod` promotion-only); the **`promotionRequest`** family
+  (`pendingApproval → promoted | rejected | cancelled | rolledBack`,
+  one-pending-per-family, admin-only approval with `SelfApprovalDisallowed`
+  separation, atomic apply, most-recent-only rollback with a recorded
+  rollback point); the read-only **`auditRecord`** collection (405 on every
+  write method); `PromotionStateChangeEvent`; new 409 reasons
+  (`NotYetEffective`, `SourceExpired`, `SelfApprovalDisallowed`,
+  `PendingPromotionExists`, `NotPendingApproval`, `NotMostRecentPromotion`,
+  `AlreadyRolledBack`). New tables `product_promotion_request`,
+  `product_promotion_family_guard`, `product_catalog_audit_record`
+  (migrations 0011–0029); sweep schedule via stack context
+  `expirySweepIntervalMinutes` (default 15).
+- **service-catalog** (modified capability — strictly additive): the same
+  six behaviors for service specification versions **and** decomposition
+  rules — effective dates on specs only (rules inherit effective behavior
+  through promotion), environments on specs and rules, the promotion family
+  with the `sourceType` discriminator (`specification` |
+  `decompositionRule`; rule apply copies rule + ordered targets and upserts
+  the rule head), the environment-aware rule resolution (highest-environment
+  active rule) and the sweep **reference-guard** (an expired spec targeted by
+  an active rule in the same environment is not retired). New tables
+  `service_catalog_promotion_request`, `service_catalog_promotion_family_guard`,
+  `service_catalog_audit_record` and the rule-head key widening
+  (migrations 0025–0054).
+- **Docs:** runbook `docs/runbooks/catalog-promotion-and-expiry.md`
+  (promotion lifecycle, expiry sweep and interval tuning, 403/409/503
+  troubleshooting, event recovery); demo script
+  `docs/demo/add-catalog-effective-dates-and-promotion.md`.
+
 ## add-installed-base-read-and-adopt (2026-12-19)
 
 ### Added
