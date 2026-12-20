@@ -79,6 +79,12 @@ rejected operations must publish no events and store nothing.
   one content type and a size bound — the exposure window is minutes and the
   blast radius is one unpublished staging object (mitigation noted; same class
   as ADR-0019's presigned GETs).
+- A policy tightening (e.g. removing a MIME type after an incident) is not
+  guaranteed to take effect within the advertised ≤30 s TTL while SSM is
+  unavailable: warm environments serve the last-known-good policy of any age,
+  so an SSM outage can delay a restriction rollout beyond the TTL (threat
+  model TM-3). A loosening is never delayed, and a stale restriction is still
+  a restriction — the caveat is one-directional.
 
 ## Alternatives considered
 
