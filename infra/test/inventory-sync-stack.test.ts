@@ -197,18 +197,19 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
   });
 
   // ---- add-installed-base-read-and-adopt (task 7.1; design › Security and
-  // IAM). The four installed-base / adoption policies. The role grants follow
-  // the design's policy text (order-operations / integration / admin — the
-  // hyphenated convention the delivered inventorySubmitUpdate follows; the
-  // board red-flag tracks the role-name reconciliation with the delivered
-  // camelCase Cognito groups).
+  // IAM). The four installed-base / adoption policies. The role grants use the
+  // camelCase Cognito group names (orderOperations / integrationEngineer /
+  // admin) per the factory arbitration m-2317 — the Cedar `roles` attribute is
+  // the verbatim `cognito:groups` claim, so the hyphenated design text matched
+  // no group. The delivered hyphenated policies are routed to a separate
+  // platform-hygiene pass (m-2317) and are asserted unchanged below.
 
   test('inventoryReadInstalledBase grants the roles AND pins the product-ordering M2M client', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/inventoryReadInstalledBase');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('readInstalledBase');
-    expect(policy!.statementJson).toContain('order-operations');
-    expect(policy!.statementJson).toContain('integration');
+    expect(policy!.statementJson).toContain('orderOperations');
+    expect(policy!.statementJson).toContain('integrationEngineer');
     expect(policy!.statementJson).toContain('admin');
     // The product-ordering M2M client is pinned (the lifecycle-intake read must
     // pass the 403 gate — D12); CDK-interpolated, never a literal.
@@ -217,23 +218,23 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
     expect(policy!.statementJson).not.toContain('customerProjectManager');
   });
 
-  test('inventorySubmitAdoptionBatch grants the order-operations role only (no system client pinned)', () => {
+  test('inventorySubmitAdoptionBatch grants the orderOperations role only (no system client pinned)', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/inventorySubmitAdoptionBatch');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('submitAdoptionBatch');
-    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('orderOperations');
     // No system client is explicitly listed for this change (the demo submitter
     // is a user role), so no Client:: pin appears — an unlisted client denies.
     expect(policy!.statementJson).not.toContain('Client::');
     expect(policy!.statementJson).not.toContain('customerProjectManager');
   });
 
-  test('inventoryManageAdoptionBatch is admin/order-operations ONLY (system clients excluded)', () => {
+  test('inventoryManageAdoptionBatch is admin/orderOperations ONLY (system clients excluded)', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/inventoryManageAdoptionBatch');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('manageAdoptionBatch');
     expect(policy!.statementJson).toContain('admin');
-    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('orderOperations');
     // System clients are DELIBERATELY EXCLUDED (a machine never drives fallout
     // recovery — the manageInventoryAssignment precedent).
     expect(policy!.statementJson).not.toContain('Client::');
@@ -244,8 +245,8 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/inventoryViewAdoptionBatch');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('viewAdoptionBatch');
-    expect(policy!.statementJson).toContain('order-operations');
-    expect(policy!.statementJson).toContain('integration');
+    expect(policy!.statementJson).toContain('orderOperations');
+    expect(policy!.statementJson).toContain('integrationEngineer');
     expect(policy!.statementJson).toContain('admin');
     // SR-TM-1: customerProjectManager is DELIBERATELY ABSENT (the PM
     // enumeration path is the pinned regression), and system clients are

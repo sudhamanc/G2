@@ -245,22 +245,28 @@ export class InventorySyncStack extends cdk.Stack {
     // product-ordering M2M client id is CDK-interpolated from the
     // ComponentIdentities token (never a literal — the m-1252 pattern).
     //
-    // ROLE-NAME NOTE (board red-flag, raised with this task): the design's
-    // policy text names the roles `order-operations` / `integration` / `admin`
-    // (hyphenated), which is the convention the delivered inventory-sync
-    // `inventorySubmitUpdate` and the recent add-reference-data-management
-    // policies follow. The delivered Cognito groups are `orderOperations` /
-    // `integrationEngineer` / `admin` (camelCase), and the Cedar `roles`
-    // attribute is the verbatim `cognito:groups` claim (no normalization in
-    // py-common policy.py) — so the hyphenated names match no group today and
-    // the role-keyed permits fail closed (deny) for those personas. The
-    // security-critical requirement (SR-TM-1: exclude customerProjectManager +
-    // system clients) holds either way. Reconcile the role names with the
-    // factory before the deploy smoke's "order-operations + integration
-    // accepted" leg is exercised with real demo users.
+    // ROLE-NAME NOTE (board red-flag m-2315; factory arbitration m-2317):
+    // the design's policy text originally named the roles hyphenated
+    // (`order-operations` / `integration`), but the Cedar `roles` attribute is
+    // the verbatim `cognito:groups` claim (no normalization in py-common
+    // policy.py) and the delivered Cognito groups are camelCase
+    // (`orderOperations` / `integrationEngineer` / `admin`) — the hyphenated
+    // names match no group, so those role-keyed permits fail closed (deny) for
+    // the intended personas. The factory arbitrated camelCase (m-2317): these
+    // four policies use `orderOperations` / `integrationEngineer` / `admin`,
+    // matching the delivered groups and the Identity stack's working policies
+    // (`orchestrationReadAccess` / `productOrderAuditReadAccess`). The
+    // REMAINING hyphenated usages — the delivered `inventorySubmitUpdate` /
+    // `inventoryManageAssignment` in this stack, `billingSubmitInstruction` /
+    // `billingManageInstruction` (billing-bridge), and the reference-data
+    // `manageReferenceData` policies (product-catalog / service-catalog) —
+    // are routed to a dedicated platform-hygiene pass that MUST land before
+    // those changes deploy; they are deliberately NOT touched here (scope
+    // discipline). The security-critical requirement (SR-TM-1: exclude
+    // customerProjectManager + system clients) holds either way.
     //
     // BUILD-STAGE CEDAR VERIFICATION (the m-0015 lesson — moto cannot prove
-    // this): at deploy smoke the order-operations role is ACCEPTED on the
+    // this): at deploy smoke the orderOperations role is ACCEPTED on the
     // adoption commands, `customerProjectManager` is DENIED 403 on
     // `viewAdoptionBatch` (the SR-TM-1 PM-enumeration regression pin), the
     // product-ordering M2M client is DENIED on the adoption reads/commands and
@@ -268,7 +274,7 @@ export class InventorySyncStack extends cdk.Stack {
     // denied on `manageAdoptionBatch`.
 
     // name/inventoryReadInstalledBase — the live installed-base reads. The
-    // order-operations + integration + admin roles AND the pinned
+    // orderOperations + integrationEngineer + admin roles AND the pinned
     // product-ordering M2M client (the lifecycle-intake read must pass the
     // 403 gate — D12). Admin is additionally covered by the delivered
     // `adminFullAccess` blanket permit; naming the role documents intent.
@@ -284,21 +290,21 @@ export class InventorySyncStack extends cdk.Stack {
     // pinned PO client)`, exactly the design's intent.
     const readInstalledBaseStatement =
       'permit(principal, action == GalaxyIdentity::Action::"readInstalledBase", resource) ' +
-      'when { (principal is User && (principal.roles.contains("order-operations") ' +
-      '|| principal.roles.contains("integration") ' +
+      'when { (principal is User && (principal.roles.contains("orderOperations") ' +
+      '|| principal.roles.contains("integrationEngineer") ' +
       '|| principal.roles.contains("admin")) ' +
       `|| principal == Client::"${props.productOrderingM2mClientId}") };`;
 
     // name/inventorySubmitAdoptionBatch — the sync adoption create. The
-    // order-operations role (the demo submitter is a user role); system clients
+    // orderOperations role (the demo submitter is a user role); system clients
     // are pinned ONLY if explicitly listed (the publish-binding precedent — an
     // unlisted system client is denied; none is listed for this change, so no
     // Client:: pin appears). Admin rides the delivered blanket permit.
     const submitAdoptionBatchStatement =
       'permit(principal, action == GalaxyIdentity::Action::"submitAdoptionBatch", resource) ' +
-      'when { principal is User && principal.roles.contains("order-operations") };';
+      'when { principal is User && principal.roles.contains("orderOperations") };';
 
-    // name/inventoryManageAdoptionBatch — cancel/retry. Admin + order-operations
+    // name/inventoryManageAdoptionBatch — cancel/retry. Admin + orderOperations
     // ONLY; system clients are DELIBERATELY EXCLUDED (the
     // `manageInventoryAssignment` precedent: a machine never drives fallout
     // recovery). Admin is additionally covered by the blanket permit; naming it
@@ -306,7 +312,7 @@ export class InventorySyncStack extends cdk.Stack {
     const manageAdoptionBatchStatement =
       'permit(principal, action == GalaxyIdentity::Action::"manageAdoptionBatch", resource) ' +
       'when { principal is User && (principal.roles.contains("admin") ' +
-      '|| principal.roles.contains("order-operations")) };';
+      '|| principal.roles.contains("orderOperations")) };';
 
     // name/inventoryViewAdoptionBatch — the SR-TM-1 read gate. Batches/entries
     // carry cross-customer inventory payloads and inventory-sync's audience is
@@ -321,8 +327,8 @@ export class InventorySyncStack extends cdk.Stack {
     // through `readInstalledBase`, not batch reads).
     const viewAdoptionBatchStatement =
       'permit(principal, action == GalaxyIdentity::Action::"viewAdoptionBatch", resource) ' +
-      'when { principal is User && (principal.roles.contains("order-operations") ' +
-      '|| principal.roles.contains("integration") ' +
+      'when { principal is User && (principal.roles.contains("orderOperations") ' +
+      '|| principal.roles.contains("integrationEngineer") ' +
       '|| principal.roles.contains("admin")) };';
 
     new verifiedpermissions.CfnPolicy(this, 'InventoryReadInstalledBase', {
