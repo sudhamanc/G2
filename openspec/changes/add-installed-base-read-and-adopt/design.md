@@ -254,7 +254,7 @@ See `proposal.md` for motivation. What shapes the approach:
   owns this for instructions).
 - **D10 — Cancellation: before dispatch cancels; after dispatch (PONR = first
   entry dispatched) it is reported past the point of no return.** `POST
-  /adoptionBatch/{id}/cancel` (order-operations): `accepted` → `cancelled`,
+  /adoptionBatch/{id}/cancel` (`orderOperations` role): `accepted` → `cancelled`,
   no call to the source of truth, entries untouched; once any entry has been
   dispatched → TMF 409 reporting past PONR, dispatched entries are **not**
   recalled, and the batch runs to its rollup state. The cancel-vs-inline-
@@ -280,9 +280,9 @@ See `proposal.md` for motivation. What shapes the approach:
 - **D12 — AuthZ: three new fail-closed Cedar actions; the product-ordering
   client joins inventory-sync's audience.** `readInstalledBase` (gates the
   read API — the delta's 403 scenario requires a permission decision, not
-  just a token), `submitAdoptionBatch` (order-operations + integration
+  just a token), `submitAdoptionBatch` (`orderOperations` + `integrationEngineer`
   roles; system clients only if pinned per the publish-binding pattern),
-  `manageAdoptionBatch` (cancel/retry — order-operations). inventory-sync's
+  `manageAdoptionBatch` (cancel/retry — `orderOperations`). inventory-sync's
   `GALAXY_AUTH_AUDIENCE` gains the product-ordering M2M client id (additive)
   so D1's intake read authenticates. The hub side needs no new `hub_caller`
   row (inventory-sync's existing caller row covers the new read operations
@@ -640,7 +640,7 @@ sequenceDiagram
     HUB-->>FN: ConnectorResult failed (non-retryable)<br/>/ retryable failures retried within policy, same key
     FN->>DB: entry → failed + fallout item (entry, system, reason)<br/>+ batch rollup → partial/failed + event;<br/>projection unchanged; entry NOT readable as adopted
     Note over OP,DB: B — operator retries the failed entry
-    OP->>FN: POST /adoptionBatch/{id}/retry (order-operations, Cedar)
+    OP->>FN: POST /adoptionBatch/{id}/retry (orderOperations, Cedar)
     FN->>HUB: re-send with the SAME key <batchId>#e2 — SoT applies exactly once
     HUB-->>FN: confirmed
     FN->>DB: entry → adopted + projection + fallout resolved<br/>+ batch rollup re-evaluated + events
@@ -730,9 +730,9 @@ The security reviewer builds the threat model from this section.
   `galaxy_common.auth`); audiences extended additively (D12).
 - **AuthZ (fail-closed Cedar, deny → 403 + audit, VP error → 503 + audit):**
   `readInstalledBase` — gates the read API (the delta's 403 scenario);
-  `submitAdoptionBatch` — order-operations + integration roles (system
+  `submitAdoptionBatch` — `orderOperations` + `integrationEngineer` roles (system
   clients only if pinned per the publish-binding pattern);
-  `manageAdoptionBatch` — cancel/retry (order-operations). Order commands
+  `manageAdoptionBatch` — cancel/retry (`orderOperations`). Order commands
   keep the delivered order-intake action; lifecycle orders add **no** new
   product-ordering permission (validation is part of intake, not a new
   command).
@@ -1518,21 +1518,36 @@ fourth is an LLD-stage addition closing the adoption-reads IDOR-class gap).
 Delivered seeding pattern.** Registered in the identity stack's schema
 (`GalaxyIdentity::Action`, reference-only — validation stays off, the
 delivered posture) and seeded as policies in this change's inventory-sync
-stack (CDK-interpolated client ids, never literals):
+stack (CDK-interpolated client ids, never literals).
+
+**Role-name convention (board m-2315, factory arbitration m-2317):** the
+Cedar `roles` attribute is the **verbatim `cognito:groups` claim** — no
+normalization anywhere in the stack — and the delivered Cognito groups are
+camelCase: `orderOperations`, `integrationEngineer`, `admin`. Every Cedar
+policy text in this design (and the seeded policies) uses those exact
+names. The hyphenated `order-operations` / `integration` spellings that
+appeared in earlier drafts match **no group** and fail closed (deny) for
+the intended personas — they must never reappear in Cedar policy text.
+Prose in this document that names a role uses the camelCase group name;
+a platform-hygiene pass will rename the remaining hyphenated usages in the
+delivered stacks (reference-data `manageReferenceData`,
+`inventorySubmitUpdate`, billing-bridge `billingSubmitInstruction` /
+`billingManageInstruction`) plus their design docs before those changes
+deploy — out of this change's scope.
 
 | Action | appliesTo | Policies (seeded) |
 |---|---|---|
-| `readInstalledBase` | `['User', 'Client']` / resource type `InstalledBase` | `name/inventoryReadInstalledBase`: `permit(principal, action == GalaxyIdentity::Action::"readInstalledBase", resource) when { (principal is User && (principal.roles.contains("order-operations") || principal.roles.contains("integration") || principal.roles.contains("admin")) || principal == Client::"<productOrderingClientId>" }` — the **product-ordering M2M client is pinned** (the lifecycle-intake read must pass the 403 gate; D12). Admin is additionally covered by the delivered `adminFullAccess` blanket permit; naming the roles documents intent. |
-| `submitAdoptionBatch` | `['User', 'Client']` / `AdoptionBatch` | `name/inventorySubmitAdoptionBatch`: order-operations role + **pinned system clients only if explicitly listed** (the publish-binding precedent — an unlisted system client is denied; the demo submitter is a user role). |
-| `manageAdoptionBatch` | `['User']` / `AdoptionBatch` | `name/inventoryManageAdoptionBatch`: order-operations (and admin via the blanket permit) — cancel/retry; **system clients deliberately excluded** (the `manageInventoryAssignment` precedent: a machine never drives fallout recovery). |
-| `viewAdoptionBatch` **[SR-TM-1]** | `['User']` / resource types `AdoptionBatch`, `AdoptionEntry` | `name/inventoryViewAdoptionBatch`: `permit(principal, action == GalaxyIdentity::Action::"viewAdoptionBatch", resource) when { principal is User && (principal.roles.contains("order-operations") || principal.roles.contains("integration") || principal.roles.contains("admin")) };` — gates `GET /adoptionBatch(+/{id})` and `GET /adoptionEntry(+/{id})`. Batches/entries carry **cross-customer inventory payloads** (customer ids, site ids, full inventory bodies) and inventory-sync's audience is the shared PKCE web client serving both Studio and Project Portal — an auth-only read would let any pool user, **including `customerProjectManager`**, enumerate other customers' estates (§8.6 violation). This mirrors the delivered `viewOrchestrationData` precedent (m-1129/TM-ORCH-01: reads gated, **deliberately NOT granted to customerProjectManager**) and closes the asymmetry with `readInstalledBase` (the same data class, already gated). The pinned product-ordering M2M client is **not** granted (the lifecycle-intake reads go through `readInstalledBase`, not batch reads); system clients are excluded (`['User']` principal types — fail closed). |
+| `readInstalledBase` | `['User', 'Client']` / resource type `InstalledBase` | `name/inventoryReadInstalledBase`: `permit(principal, action == GalaxyIdentity::Action::"readInstalledBase", resource) when { (principal is User && (principal.roles.contains("orderOperations") || principal.roles.contains("integrationEngineer") || principal.roles.contains("admin")) || principal == Client::"<productOrderingClientId>") };` — the **product-ordering M2M client is pinned** (the lifecycle-intake read must pass the 403 gate; D12). The outer parentheses are balanced (`(User with a role) OR (the pinned client)` — Cedar's `&&` binds tighter than `||`); the m-0015 balanced-parens guard requires it. Admin is additionally covered by the delivered `adminFullAccess` blanket permit; naming the roles documents intent. |
+| `submitAdoptionBatch` | `['User', 'Client']` / `AdoptionBatch` | `name/inventorySubmitAdoptionBatch`: `orderOperations` role + **pinned system clients only if explicitly listed** (the publish-binding precedent — an unlisted system client is denied; the demo submitter is a user role). |
+| `manageAdoptionBatch` | `['User']` / `AdoptionBatch` | `name/inventoryManageAdoptionBatch`: `orderOperations` (and admin via the blanket permit) — cancel/retry; **system clients deliberately excluded** (the `manageInventoryAssignment` precedent: a machine never drives fallout recovery). |
+| `viewAdoptionBatch` **[SR-TM-1]** | `['User']` / resource types `AdoptionBatch`, `AdoptionEntry` | `name/inventoryViewAdoptionBatch`: `permit(principal, action == GalaxyIdentity::Action::"viewAdoptionBatch", resource) when { principal is User && (principal.roles.contains("orderOperations") || principal.roles.contains("integrationEngineer") || principal.roles.contains("admin")) };` — gates `GET /adoptionBatch(+/{id})` and `GET /adoptionEntry(+/{id})`. Batches/entries carry **cross-customer inventory payloads** (customer ids, site ids, full inventory bodies) and inventory-sync's audience is the shared PKCE web client serving both Studio and Project Portal — an auth-only read would let any pool user, **including `customerProjectManager`**, enumerate other customers' estates (§8.6 violation). This mirrors the delivered `viewOrchestrationData` precedent (m-1129/TM-ORCH-01: reads gated, **deliberately NOT granted to customerProjectManager**) and closes the asymmetry with `readInstalledBase` (the same data class, already gated). The pinned product-ordering M2M client is **not** granted (the lifecycle-intake reads go through `readInstalledBase`, not batch reads); system clients are excluded (`['User']` principal types — fail closed). |
 
 Fail-closed semantics unchanged: explicit deny → 403 + audit; VP unavailable
 → 503 `PolicyServiceUnavailable`, never access. **Build-stage verification**
 (the m-0015 lesson — moto cannot prove Cedar): the deploy smoke accepts
-order-operations, denies an unroled user (403), denies a system client on
+`orderOperations`, denies an unroled user (403), denies a system client on
 `manageAdoptionBatch`, **denies `customerProjectManager` on `viewAdoptionBatch`
-(403) while accepting order-operations and integration (SR-TM-1 — the PM
+(403) while accepting `orderOperations` and `integrationEngineer` (SR-TM-1 — the PM
 enumeration path is the pinned regression)**, denies the product-ordering M2M
 client on `viewAdoptionBatch`, and **accepts the product-ordering M2M client
 on `readInstalledBase`** (the new edge — pinned by test).
@@ -1743,10 +1758,10 @@ execution):**
    whose item activated `ib-1` → TMF error, order + installed base unchanged;
    a new lifecycle order referencing `ib-1` → accepted, the original
    unchanged.
-4. **Cedar (build-stage, the m-0015 lesson):** order-operations accepted on
+4. **Cedar (build-stage, the m-0015 lesson):** `orderOperations` accepted on
    the adoption commands; an unroled user denied 403; a system client denied
    on `manageAdoptionBatch`; **`customerProjectManager` denied 403 on
-   `viewAdoptionBatch` while order-operations/integration are accepted (the
+   `viewAdoptionBatch` while `orderOperations`/`integrationEngineer` are accepted (the
    SR-TM-1 regression pin — the PM enumeration path)**; the product-ordering
    M2M client denied on `viewAdoptionBatch` and on the adoption commands;
    **the product-ordering M2M client accepted on `readInstalledBase`** (the
