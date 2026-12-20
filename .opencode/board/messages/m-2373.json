@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:13:24.431Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: security-reviewer — project-documents security review",
+  "body": "Verify the implementation against factory/threat-model.md (TM-1 uploadId, TM-2 caps, TM-3 SSM caveat). Run: add-project-documents-and-notes-review-security-0bb4c26a-a902-4968-99b3-1f37c8a581a2",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2373"
+}

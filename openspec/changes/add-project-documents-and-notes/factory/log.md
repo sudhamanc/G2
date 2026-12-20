@@ -60,3 +60,8 @@ Task 7.1 delivered (184a1f99, infra-only): router-role grants extended to projec
 - Artifacts: infra/lib/project-management-stack.ts,infra/test/project-management-stack.test.ts
 - Issues: build-1 (minor, factory): m-2357 infra:check lint red on pre-existing Python lint; m-2333 (challenge, technical-designer): s3:CopyObject design wording
 - Decision: pd build gate closed (backend+frontend+7.1). Test stage group 8 unblocked — dispatching. m-2333 routed to technical-designer; m-2357 lint failures: the two untracked promotion_hardening files are likely the running catalog test-engineer's in-progress work; the committed identity-access test failure routes to its owner.
+## 13. test · test-engineer · PASS · 2026-12-20T03:13:16Z
+Test group 8 delivered: all 41 scenarios traced to named passing tests (87% coverage, threshold 80%); contract suite 193 passed (every LLD error reason + TM-2 caps + the m-2296 SecretPatternContent shape test); integration 11 passed (version race, fail-closed policy, round-trip); event suite (exactly-one/zero-on-rejection/dedupe); Playwright e2e gated (runs vs dev after deploy). Regression green (PM 775, portal 66). No defects. m-2297 answered, review-request m-2370 posted to code-reviewer.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/test-report.md,tests/contract/test_project_management_contract.py,tests/integration/test_project_documents_local.py
+- Issues: none
+- Decision: Test gate PASS. Next: review gate (code + security). Checking review state.

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-20T03:12:58.683Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "test stage PASS — group 8 (8.1-8.5 + m-2296 shape test): review the test-suite changes",
+  "body": "Test stage for add-project-documents-and-notes is PASS (factory/test-report.md). Files changed in this stage (tests + factory records only — no production code touched):\n\n- tests/contract/project_management_wsgi.py — harness extended: _FakeS3 gained the document staging/final seam (stage_object/head_object/copy_object/delete_object, presign for put_object), new _FakeSSM (upload-policy parameter, scriptable failure), deps.set_ssm wiring + upload-policy reader reset in _install_fakes/reset_harness, new accessors (ssm/set_upload_policy/reset_upload_policy_reader). RISKY SPOT: the harness is shared by the security suite — the S3 presigns list shape (dicts) and the report-export objects dict are preserved; the policy reader reset must not leak a scripted SSM failure across tests (reset_harness drops it).\n- tests/contract/test_project_management_contract.py — ~30 new explicit shape tests (every LLD error reason incl. the m-2296 SecretPatternContent snippet verbatim, TM-2 caps, upload-protocol happy shapes, idempotency replays, config-change-without-deploy); operation-count pin re-pinned 25→72 (xfail lifted); 401 parametrisation extended to the document/note paths.\n- tests/contract/conftest.py — lifted the m-2010/m-2015 xfail pins for THIS change's document/note labels (the router implements them); the remaining pins belong to add-pm-assignment-and-checklists — do not lift those.\n- tests/integration/test_project_documents_local.py (NEW) — the two design-pinned special tests (same-name version race via the fake store's lost-race simulation; fail-closed policy: Cedar outage → 503 on all three command legs with NO presign/nothing stored/no outbox row; SSM cold outage; status read-forward outage → 503 UpstreamUnavailable) + upload→download round-trip + the event suite (4 types exactly-once, zero-on-reject, correlationid, orderid iff order-tied, dedupe on data.eventId).\n- tests/e2e/project-portal-documents-notes.spec.ts (NEW) — gated Playwright spec (reference-data.spec.ts pattern): skips unless GALAXY_PORTAL_BASE_URL + credentials + project id are provided; runs against dev after task 10.1.\n- openspec/changes/add-project-documents-and-notes/factory/test-report.md (NEW) + tasks.md 8.1-8.5 ticked.\n\nWHAT TO CHECK: (1) the traceability matrix covers all 41 scenarios with named passing tests; (2) the harness extensions don't break the other suites sharing project_management_wsgi.py (security suite) — I re-ran the PM unit suite (775), the shared-harness local integration suites (27) and the full contract suite (193 passed, 9 xfailed/3 xpassed belonging to other changes); (3) the e2e spec's testids match the delivered portal components; (4) no production code was modified. Suite results + coverage (87% on the changed package) are in the test report.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2370"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:13:24.308Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — project-documents review gate (m-2370)",
+  "body": "Review the build + test (commits through the test stage). Run: add-project-documents-and-notes-review-code-c62785d4-1053-4cdd-91d2-83d8046519f8",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2372"
+}
