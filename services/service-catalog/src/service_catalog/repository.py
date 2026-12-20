@@ -68,7 +68,9 @@ __all__ = [
     "load_characteristics",
     "load_pattern",
     "load_rule",
+    "load_rule_environment",
     "load_spec",
+    "load_spec_environment",
     "load_spec_summary",
     "mark_outbox_published",
     "pattern_referrer",
@@ -921,6 +923,9 @@ _RULE_COLUMNS = (
     "condition, row_version, created_at, updated_at, environment"
 )
 _SELECT_RULE = f"SELECT {_RULE_COLUMNS} FROM service_catalog_rule WHERE id = %s"
+#: The read-only pre-read of the stored rule version's environment (the Cedar
+#: context for patch/delete — TM-01; mirrors ``_SELECT_SPEC_ENVIRONMENT``).
+_SELECT_RULE_ENVIRONMENT = "SELECT environment FROM service_catalog_rule WHERE id = %s"
 _RULE_COUNT = "SELECT COUNT(*) FROM service_catalog_rule"
 _RULE_LIST = f"SELECT {_RULE_COLUMNS} FROM service_catalog_rule"
 _RULE_CONDITIONS = {
@@ -1054,6 +1059,19 @@ def load_rule(conn: Executor, rule_id: str) -> Doc | None:
         for t in _rows(conn.execute(_SELECT_TARGETS, (rule_id,)))
     ]
     return rule
+
+
+def load_rule_environment(conn: Executor, rule_id: str) -> str:
+    """Read-only pre-read of the stored rule version's environment (Cedar context).
+
+    An **unknown id returns ``"dev"``** so ``authorize`` passes and the
+    transactional load returns 404 — the delivered validation order is
+    preserved (the pre-read never reveals existence). Side-effect-free.
+    Mirrors :func:`load_spec_environment` (product-catalog pattern)."""
+    rows = _rows(conn.execute(_SELECT_RULE_ENVIRONMENT, (rule_id,)))
+    if not rows or rows[0][0] is None:
+        return "dev"
+    return str(rows[0][0])
 
 
 def list_rules(

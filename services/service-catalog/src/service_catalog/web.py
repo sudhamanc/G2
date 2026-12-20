@@ -129,12 +129,18 @@ def authorize_manage(
     """One fail-closed Cedar decision per mutation (deny → 403, VP error → 503).
 
     ``environment`` attaches the authoring evaluation's ``context.environment``
-    (the create payload's environment) so the dev-only ``has``-guarded forbid
-    can fire (TM-01; TEST-CAT-4, board m-2410). When given, the call also sets
+    so the dev-only ``has``-guarded forbid can fire (TM-01; TEST-CAT-4, board
+    m-2410; board m-2423/m-2428). When given, the call also sets
     ``require_environment`` so a call site that omits the key fails loudly with
     a 503 (defense-in-depth) — mirroring product-catalog's ``_authorize``.
-    Mutations that do not yet carry an environment (patch/delete/pattern) pass
-    ``None`` and keep the delivered behaviour.
+
+    Every authoring path now carries the key: create → the payload's
+    environment (default ``dev``); spec/rule patch, link (``fulfillmentPatternRef``
+    attach/detach) and delete → a read-only pre-read of the stored version's
+    environment (``_preread_environment``; unknown id → ``"dev"``);
+    fulfillmentPattern mutations → the ``"dev"`` constant (patterns are not
+    environment-scoped — m-2433 decision, option (c)). ``None`` remains only
+    for evaluations the forbid does not target.
     """
     authorize(
         action=MANAGE_ACTION,

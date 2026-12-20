@@ -246,6 +246,9 @@ class FakeDSQL:
         reference = self._reference_guard(body, params)
         if reference is not None:
             return reference
+        referrer = self._rule_referrer(body, params)
+        if referrer is not None:
+            return referrer
 
         max_version = _MAX_VERSION_RE.match(body)
         if max_version:
@@ -353,6 +356,42 @@ class FakeDSQL:
             ):
                 return _Result([(1,)])
         return _Result([])
+
+    def _rule_referrer(self, body: str, params: tuple[Any, ...]) -> _Result | None:
+        """The ``rule_referrer_of_spec`` JOIN (the spec-delete guard): the first
+        rule — in the requested lifecycle states — with a target on this spec
+        version, ordered by ``(created_at, id)``. Returns the four projected
+        columns (id, lifecycle_status, product_spec_id, version_number)."""
+        if "JOIN service_catalog_rule r ON r.id = t.rule_id" not in body:
+            return None
+        spec_id = str(params[0])
+        states = {str(s) for s in params[1]}
+        rules = self.tables.get("service_catalog_rule", [])
+        targets = self.tables.get("service_catalog_rule_target", [])
+        rule_by_id = {str(r["id"]): r for r in rules}
+        referrer_ids = {
+            str(t.get("rule_id")) for t in targets if str(t.get("spec_id")) == spec_id
+        }
+        candidates = [
+            rule_by_id[rid]
+            for rid in referrer_ids
+            if rid in rule_by_id
+            and str(rule_by_id[rid].get("lifecycle_status")) in states
+        ]
+        candidates.sort(key=lambda r: (str(r.get("created_at")), str(r.get("id"))))
+        if not candidates:
+            return _Result([])
+        r = candidates[0]
+        return _Result(
+            [
+                (
+                    r["id"],
+                    r["lifecycle_status"],
+                    r["product_spec_id"],
+                    r["version_number"],
+                )
+            ]
+        )
 
     def _max_version(self, match: re.Match[str], params: tuple[Any, ...]) -> _Result:
         table = match.group("table")

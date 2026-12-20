@@ -57,7 +57,14 @@ class FakePolicyClient:
         entities: list[dict[str, Any]] | None,
     ) -> IsAuthorizedResult:
         self.calls.append(
-            {"principal": principal, "action": action, "resource": resource}
+            {
+                "principal": principal,
+                "action": action,
+                "resource": resource,
+                # Recorded for the TM-01 context pins (board m-2423/m-2428):
+                # the authoring evaluations carry context.environment.
+                "context": context,
+            }
         )
         if self.raises is not None:
             raise self.raises

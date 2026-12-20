@@ -15,10 +15,11 @@ from galaxy_common import (
     TmfErrorKind,
     TmfRequest,
     TmfResponse,
+    db,
     tmf_handler,
 )
 
-from service_catalog import deps, web
+from service_catalog import deps, repository, web
 from service_catalog.common import invalid_input
 from service_catalog.config import auth_config
 
@@ -48,6 +49,20 @@ _REQUIRED = (
 
 def rule_body(resource: dict[str, Any]) -> dict[str, Any]:
     return web.with_identity(resource, RESOURCE, "DecompositionRule")
+
+
+def _preread_environment(rule_id: str) -> str:
+    """Read-only pre-read of the stored rule version's environment (Cedar context).
+
+    An **unknown id returns ``"dev"``** so ``authorize`` passes and the
+    transactional load returns 404 — the delivered validation order is
+    preserved (the pre-read never reveals existence). Side-effect-free.
+    Mirrors product-catalog's delivered pre-read (TM-01; board m-2423/m-2428).
+    """
+    return db.transaction(
+        lambda conn: repository.load_rule_environment(conn, rule_id),
+        provider=deps.get_provider(),
+    )
 
 
 def list_rules(request: TmfRequest) -> TmfResponse:
@@ -94,10 +109,15 @@ def get_rule(request: TmfRequest) -> TmfResponse:
 
 
 def update_rule(request: TmfRequest) -> TmfResponse:
+    # Pre-read (context fetch): the stored rule version's environment for the
+    # Cedar context (TM-01; board m-2423/m-2428 — the product-catalog mirror).
+    # An unknown id reads "dev" so authorize passes and the load 404s.
+    rule_id = web.require_uuid_id(request, RESOURCE)
+    environment = _preread_environment(rule_id)
     fields = web.parse_fields(request, _ALLOWED_FIELDS)
-    web.authorize_manage(web.path_id(request, RESOURCE))
+    web.authorize_manage(rule_id, environment=environment)
     resource = deps.rule_service().update(
-        web.require_uuid_id(request, RESOURCE),
+        rule_id,
         web.require_body(request),
         authorization=web.bearer(request),
         correlation_id=web.correlation_id(),
@@ -107,8 +127,12 @@ def update_rule(request: TmfRequest) -> TmfResponse:
 
 
 def delete_rule(request: TmfRequest) -> TmfResponse:
-    web.authorize_manage(web.path_id(request, RESOURCE))
-    deps.rule_service().delete(web.require_uuid_id(request, RESOURCE))
+    # Pre-read (context fetch) → authorize BEFORE the load; an unknown id reads
+    # "dev" so authorize passes and the load 404s (product-catalog mirror).
+    rule_id = web.require_uuid_id(request, RESOURCE)
+    environment = _preread_environment(rule_id)
+    web.authorize_manage(rule_id, environment=environment)
+    deps.rule_service().delete(rule_id)
     return TmfResponse(204)
 
 

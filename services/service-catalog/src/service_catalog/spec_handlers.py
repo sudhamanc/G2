@@ -18,10 +18,11 @@ from galaxy_common import (
     TmfErrorKind,
     TmfRequest,
     TmfResponse,
+    db,
     tmf_handler,
 )
 
-from service_catalog import deps, web
+from service_catalog import deps, repository, web
 from service_catalog.common import invalid_input
 from service_catalog.config import API_BASE_PATH, auth_config
 
@@ -80,6 +81,20 @@ def _list_filters(request: TmfRequest) -> dict[str, str | None]:
     return out
 
 
+def _preread_environment(spec_id: str) -> str:
+    """Read-only pre-read of the stored version's environment (Cedar context).
+
+    An **unknown id returns ``"dev"``** so ``authorize`` passes and the
+    transactional load returns 404 — the delivered validation order is
+    preserved (the pre-read never reveals existence). Side-effect-free.
+    Mirrors product-catalog's delivered pre-read (TM-01; board m-2423/m-2428).
+    """
+    return db.transaction(
+        lambda conn: repository.load_spec_environment(conn, spec_id),
+        provider=deps.get_provider(),
+    )
+
+
 def list_specifications(request: TmfRequest) -> TmfResponse:
     offset, limit = web.parse_paging(request)
     fields = web.parse_fields(request, _ALLOWED_FIELDS)
@@ -111,17 +126,24 @@ def get_specification(request: TmfRequest) -> TmfResponse:
 
 
 def update_specification(request: TmfRequest) -> TmfResponse:
+    # Pre-read (context fetch): the stored version's environment for the Cedar
+    # context (TM-01; board m-2423/m-2428 — the product-catalog mirror). An
+    # unknown id reads "dev" so authorize passes and the load 404s.
+    spec_id = web.require_uuid_id(request, RESOURCE)
+    environment = _preread_environment(spec_id)
     fields = web.parse_fields(request, _ALLOWED_FIELDS)  # validated before the mutation
-    web.authorize_manage(web.path_id(request, RESOURCE))
-    spec = deps.spec_service().update(
-        web.require_uuid_id(request, RESOURCE), web.require_body(request)
-    )
+    web.authorize_manage(spec_id, environment=environment)
+    spec = deps.spec_service().update(spec_id, web.require_body(request))
     return TmfResponse(200, web.project([spec_body(spec)], fields, _REQUIRED)[0])
 
 
 def delete_specification(request: TmfRequest) -> TmfResponse:
-    web.authorize_manage(web.path_id(request, RESOURCE))
-    deps.spec_service().delete(web.require_uuid_id(request, RESOURCE))
+    # Pre-read (context fetch) → authorize BEFORE the load; an unknown id reads
+    # "dev" so authorize passes and the load 404s (product-catalog mirror).
+    spec_id = web.require_uuid_id(request, RESOURCE)
+    environment = _preread_environment(spec_id)
+    web.authorize_manage(spec_id, environment=environment)
+    deps.spec_service().delete(spec_id)
     return TmfResponse(204)
 
 
@@ -141,9 +163,13 @@ def pattern_ref_business(request: TmfRequest) -> TmfResponse:
     method = request.method.upper()
     if method not in ("PUT", "DELETE"):
         raise TmfApiError(TmfErrorKind.NOT_FOUND)
-    fields = web.parse_fields(request, _ALLOWED_FIELDS)
-    web.authorize_manage(web.path_id(request, RESOURCE))
+    # Pre-read (context fetch) → fields= → authorize BEFORE the load; an unknown
+    # id reads "dev" so authorize passes and the load 404s (product-catalog
+    # mirror — the link mutation carries the stored spec's environment).
     spec_id = web.require_uuid_id(request, RESOURCE)
+    environment = _preread_environment(spec_id)
+    fields = web.parse_fields(request, _ALLOWED_FIELDS)
+    web.authorize_manage(spec_id, environment=environment)
     service = deps.spec_service()
     if method == "DELETE":
         spec = service.detach_pattern(spec_id)

@@ -79,7 +79,11 @@ def list_patterns(request: TmfRequest) -> TmfResponse:
 
 
 def create_pattern(request: TmfRequest) -> TmfResponse:
-    web.authorize_manage()
+    # Patterns are not environment-scoped (design › Risks; no environment
+    # column, pattern promotion deferred) — pattern authoring is dev-side
+    # catalog configuration, so the evaluation carries the "dev" context
+    # constant (m-2433 decision, option (c); the ADR-0026 promotion precedent).
+    web.authorize_manage(environment="dev")
     body = pattern_body(deps.pattern_service().create(web.require_body(request)))
     return TmfResponse(201, body, headers={"Location": body["href"], **_etag(body)})
 
@@ -93,7 +97,9 @@ def get_pattern(request: TmfRequest) -> TmfResponse:
 
 def update_pattern(request: TmfRequest) -> TmfResponse:
     fields = web.parse_fields(request, _ALLOWED_FIELDS)
-    web.authorize_manage(web.path_id(request, RESOURCE))
+    # The "dev" context constant — patterns are not environment-scoped
+    # (m-2433 decision, option (c); dev-side catalog configuration).
+    web.authorize_manage(web.path_id(request, RESOURCE), environment="dev")
     resource = deps.pattern_service().update(
         web.require_uuid_id(request, RESOURCE), web.require_body(request)
     )
@@ -104,7 +110,9 @@ def update_pattern(request: TmfRequest) -> TmfResponse:
 
 
 def delete_pattern(request: TmfRequest) -> TmfResponse:
-    web.authorize_manage(web.path_id(request, RESOURCE))
+    # The "dev" context constant — patterns are not environment-scoped
+    # (m-2433 decision, option (c); dev-side catalog configuration).
+    web.authorize_manage(web.path_id(request, RESOURCE), environment="dev")
     deps.pattern_service().delete(web.require_uuid_id(request, RESOURCE))
     return TmfResponse(204)
 
@@ -122,7 +130,9 @@ def item_business(request: TmfRequest) -> TmfResponse:
 
 def dry_run(request: TmfRequest) -> TmfResponse:
     """``POST /fulfillmentPattern/{id}/dryRun`` — needs ``manageServiceCatalog`` (it records)."""
-    web.authorize_manage(web.path_id(request, RESOURCE))
+    # The "dev" context constant — patterns are not environment-scoped
+    # (m-2433 decision, option (c); dev-side catalog configuration).
+    web.authorize_manage(web.path_id(request, RESOURCE), environment="dev")
     pattern_id = web.require_uuid_id(request, RESOURCE)
     caller = current_caller()
     principal = caller.subject if caller is not None else "unknown"
