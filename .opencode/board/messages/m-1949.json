@@ -16,8 +16,9 @@
   "stage": "test",
   "severity": "minor",
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1949"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-1949",
+  "closedTs": "2026-12-20T13:13:08.049Z"
 }

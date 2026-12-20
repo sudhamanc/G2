@@ -10,9 +10,10 @@
   "to": [
     "code-reviewer"
   ],
-  "resolved": false,
-  "resolvedBy": null,
-  "status": "acked",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
   "ackedBy": "code-reviewer",
-  "ackedTs": "2026-12-11T06:54:37.170Z"
+  "ackedTs": "2026-12-11T06:54:37.170Z",
+  "closedTs": "2026-12-20T13:13:05.195Z"
 }

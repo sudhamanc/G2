@@ -19,8 +19,9 @@
   "stage": "docs",
   "severity": null,
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2459"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-2459",
+  "closedTs": "2026-12-20T13:13:11.458Z"
 }

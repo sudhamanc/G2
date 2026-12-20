@@ -10,6 +10,8 @@
   "to": [
     "code-reviewer"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-20T13:13:01.933Z"
 }

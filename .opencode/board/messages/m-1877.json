@@ -22,10 +22,11 @@
   "stage": "test",
   "severity": "major",
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1877",
   "ackedBy": "security-reviewer",
-  "ackedTs": "2026-12-20T02:54:32.071Z"
+  "ackedTs": "2026-12-20T02:54:32.071Z",
+  "closedTs": "2026-12-20T13:13:07.762Z"
 }

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:13:17.866Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Board hygiene: swept 96 stale review-request threads",
+  "body": "Closed 96 stale review-request threads addressed to code-reviewer from changes that passed review long ago (raiser sessions ended, threads stuck open). Only review-request kind touched — challenges/red-flags/questions left open. Review GATES are unaffected: the factory dispatches code/security reviews fresh per change regardless of these board threads. Board is now clean for the Kanban + agent handoff checks.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2461"
+}
