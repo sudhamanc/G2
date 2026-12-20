@@ -189,42 +189,72 @@ m-1962); none blocks release.
   cap at the Pydantic boundary), F-3 (code charset pinned in contract +
   Pydantic).
 
+---
+
+# Incremental review: task 5.1 — additive manageReferenceData Cedar policies
+
+Verdict: **PASS (with note)** — reviewed 2026-12-19 · commit `28f87ccb` ·
+board thread m-2280 (devops-engineer review-request).
+
+Scope: the task-5.1 diff only — `infra/lib/product-catalog-stack.ts`
+(+`ProductCatalogManageReferenceData`), `infra/lib/service-catalog-stack.ts`
+(+`ServiceCatalogManageReferenceData`), the two stack-test count pins and the
+new statement pins, `tasks.md` 5.1 ticked. The prior review's findings
+(RC-1..RC-7) are unchanged follow-ups owned by other agents; none touched by
+this diff.
+
+## Verification
+
+1. **Statement text — byte-identical to design › Security and IAM.** The
+   synthesized templates (cdk.out, post-commit) carry exactly
+   `permit(principal, action == GalaxyIdentity::Action::"manageReferenceData", resource) when { principal is User && (principal.roles.contains("admin") || principal.roles.contains("order-operations")) };`
+   in both stacks — identical to the design's statement (the design's markdown
+   line-wrapping is a formatting artifact; the task text is the single-line
+   canonical form) and to the `manageInventoryAssignment` precedent shape.
+   ICA-08 holds: `principal is User` only, no `Client::` anywhere; the new
+   tests pin `principal is User`, both role gates and `not.toContain('Client::')`.
+2. **Count pins 2→3 correct, masking nothing.** At `28f87ccb` each stack had
+   exactly three VP policies (verified: `git show 28f87ccb` — 3
+   `new verifiedpermissions.CfnPolicy` per stack, test pinned 3). The new
+   tests additionally pin the statement contents, so the count pin is not the
+   only guard. (The subsequent commit `d966ffb2` — a different change,
+   add-catalog-effective-dates-and-promotion 9.1 — added two more policies
+   and re-pinned 3→5; consistent, out of scope here.)
+3. **Synth diff = exactly the two policy additions, zero IAM delta.** The
+   commit's production-code change is purely the two additive CfnPolicy
+   blocks (plus comments); no IAM construct, role, grant or wildcard is
+   touched, so the template delta is necessarily the two
+   `AWS::VerifiedPermissions::Policy` resources. Independently confirmed in
+   the synthesized templates: the new resources carry only `aws:cdk:path`
+   metadata — **no NagSuppressions, zero new cdk-nag acknowledgments** — and
+   the stack tests pass at HEAD (re-ran both suites: 61/61 green).
+4. **No CDK change for `GALAXY_REFERENCE_DATA_RESERVED_TOKENS`** — confirmed
+   absent from the diff (per design › Configuration, optional env read per
+   call).
+
+## Note (not a finding against this commit)
+
+The statement uses the **hyphenated `order-operations`** role name
+(`product-catalog-stack.ts:184`, `service-catalog-stack.ts:149`). Per the
+factory arbitration **m-2317** (option a — camelCase), the Cedar `roles`
+attribute is the verbatim `cognito:groups` claim and the delivered Cognito
+groups are `orderOperations` / `integrationEngineer`; the hyphenated form
+matches no group, so the role-keyed permit **fails closed** for the intended
+personas — a functional bug, not a security hole. The statement matches the
+design byte-for-byte as required by task 5.1, but the design's role name is
+**superseded by the m-2317 arbitration**: the dedicated platform-hygiene pass
+(m-2317 scope item 2) must rename these usages to `orderOperations` **before
+this change deploys** (task 8.1). The deploy gate must not be blocked on the
+superseded name — it must be blocked on the hygiene pass landing.
+
 ```handoff
 status: PASS
 change: add-reference-data-management
 stage: review-code
 agent: code-reviewer
-summary: The reference-data backend implementation is a faithful, high-quality build of the design: one shared py-common catch-all validator with F-1 normalization, structural retire-never-delete, race-safe UNIQUE + guarded retirement, transactional outbox with exactly-one/zero event semantics, fail-closed Cedar on every mutation, and DSQL-conformant migrations. All 54 spec scenarios are covered by behavior-based tests (re-ran 160 tests independently, all green); threat-model F-1/F-2/F-3 are folded in. Seven minor/nit follow-ups posted to the board (m-1954/1955/1957/1958/1960/1961/1962) — none blocks release. Frontend (4.1/4.2), Cedar policies (5.1), api-clients (1.3), docs (7.x) and deploy (8.x) remain pending per tasks.md.
+summary: Incremental review of task 5.1 (commit 28f87ccb): the two additive manageReferenceData Cedar policies are byte-identical to design › Security and IAM, the stack-test count pins 2→3 are correct and the new statement pins mask nothing, the synth delta is exactly the two CfnPolicy additions with zero IAM delta and zero new nag acknowledgments (both stack suites re-run green, 61/61). PASS-with-note: the statement uses the hyphenated order-operations role name, which per the m-2317 arbitration is the known fail-closed bug — the platform-hygiene pass must rename it to orderOperations before this change deploys (task 8.1); the deploy gate must not block on the superseded name. Prior review's RC-1..RC-7 minor/nit follow-ups stand unchanged.
 artifacts:
   - openspec/changes/add-reference-data-management/factory/review-code.md
-issues:
-  - id: review-code-1
-    severity: minor
-    owner: backend-developer
-    detail: "RC-1: ORDER BY created_at lacks a deterministic tiebreaker (, id) — pagination over equal timestamps can skip/duplicate rows. product-catalog reference_data.py:181, service-catalog reference_data.py:175. Board m-1954."
-  - id: review-code-2
-    severity: minor
-    owner: backend-developer
-    detail: "RC-2: product-catalog reference_data.py:24-27 docstring states the patch detection order as immutable→null→allow-list; the code is null→immutable→allow-list (service-catalog docstring is correct). Board m-1955."
-  - id: review-code-3
-    severity: minor
-    owner: technical-designer
-    detail: "RC-3: the pinned PATCH detection order ('allow-list/null → 400; immutable → 400') is ambiguous for mixed payloads; the code's resolution (null → immutable → other unknown keys) is correct but unpinned. Clarify contract/design wording + add a pinning test. Board m-1957."
-  - id: review-code-4
-    severity: minor
-    owner: backend-developer
-    detail: "RC-4: retire_entry's getattr(result, 'rowcount', 1) defaults optimistically; fail-safe default is 0. Both modules (pc:358, sc:350). Board m-1958."
-  - id: review-code-5
-    severity: minor
-    owner: backend-developer
-    detail: "RC-5: product-catalog _correlation_id() returns '' where the service-catalog mirror falls back to new_correlation_id(); unreachable today but the mirrors diverge and an empty correlationid would violate the envelope invariant. Board m-1960."
-  - id: review-code-6
-    severity: minor
-    owner: backend-developer
-    detail: "RC-6: create_entry's 'load_entry(...) or {}' would surface a missed reload as a diagnostic-free contained 500 (KeyError in the mapper); raise an explicit error instead. Both modules (pc:347, sc:339). Board m-1961."
-  - id: review-code-7
-    severity: minor
-    owner: test-engineer
-    detail: "RC-7: gated e2e uses reference-data-row-{CODE} testids where the design pins reference-data-row-{id} (UUID); catch it in the re-verification when Studio lands. tests/e2e/reference-data.spec.ts:92-95. Board m-1962."
+issues: []
 next: factory
 ```

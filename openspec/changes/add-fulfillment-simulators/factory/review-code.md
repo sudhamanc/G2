@@ -220,3 +220,41 @@ issues:
 questions:
 next: factory
 ```
+---
+
+# Docs-review addendum (tasks 10.1-10.3, commit 4830d75e)
+
+Verdict: **PASS** — reviewed 2026-12-19 · board thread m-2223 (tech-writer
+review-request). Verification pass on the docs diff against the delivered
+code; the build-stage verdict above stands.
+
+Checked the five risky spots the review-request named:
+
+1. **Accuracy against delivered code** — the 9-step accept gate order is
+   implemented as documented (`accept.py` gates 1-9, `IDEM#` replay before the
+   counter); the dispatcher's M-1 re-check is present (`callback.py` re-checks
+   `now >= callbackDueAtMs` and materializes a terminal status before POSTing);
+   the determinism pins exist (demo-seed-1 partial-failure 0.9856/0.8288/
+   0.0371 — pinned in `tests/test_rng.py`, cited values match the README and
+   `scenario.py` docstring); the control API + api-key auth match the contracts
+   (13 operationIds per simulator = 4 vendor + 9 control); config bounds match
+   (`fulfillment_core/config.py`: latency/hold 0-25000, failureRate 0-100,
+   `_ddb_safe_rate` normalization); reset semantics match (`history.py`:
+   callbackUrl preserved, only an explicit PUT null clears it).
+2. **Demo step order** — every scenario leg resets FIRST then PUTs the config
+   (verified in all 5 legs + the auth-failure demo); the reset-restores-
+   seeded-config-except-callbackUrl semantics make this order necessary.
+3. **Pending markers** — Part B is explicitly marked pending change-9 wiring
+   and the deploy is pending; nothing is claimed delivered-and-deployed that
+   is not.
+4. **Runbook §3r/§5** — the secret names match the stack exactly
+   (`galaxy/dev/<sys>-simulator/api-key` +
+   `galaxy/dev/integration-hub/registry/<sys>/callback-hmac`,
+   `fulfillment-simulator-stack.ts:107-108`); the split-secret grants table
+   matches the TM-IS-01 topology (router role reads api-key only, dispatcher
+   reads callback-hmac only, disjoint); the teardown entry is present.
+5. **Deferred findings** — RC-FS-1..4 / SEC-FS-1 are NOT documented as fixed
+   (grep confirms no mention in the READMEs/demo); the docs describe delivered
+   behavior only.
+
+Handoff: `stage: review-code`, `next: factory`.

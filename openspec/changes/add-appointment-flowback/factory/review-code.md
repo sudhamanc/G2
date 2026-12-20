@@ -266,3 +266,41 @@ behavior and cover the error paths; the two findings are minor/nit follow-ups
 (RC-1, RC-2), filed on the board for backend-developer. No blocker or major.
 
 Handoff: `stage: review-code`, `next: factory`.
+---
+
+# Docs-review addendum (tasks 10.1-10.3, commit 59e77e99)
+
+Verdict: **PASS** — reviewed 2026-12-19 · board thread m-2218 (tech-writer
+review-request). Verification pass on the docs diff against the delivered
+code; the build-stage verdict above stands.
+
+Checked the five risky spots the review-request named:
+
+1. **Accuracy against delivered code** — the ingress pipeline exists as
+   documented (router.py dispatch arm at the `notifications` segment →
+   `notifications.receive_notification`; `receiver.verify_inbound` is the
+   shared helper used by both inbound routes); the flowback consumer
+   (`flowback_consumer.py` + pure `flowback.py` policy) and the D8 409 guard
+   in `appointments.py` are present; the DLQ redrive path
+   (`dead_letters.py` list/retrieve/redrive) and the sweeper quarantine
+   (`event_sweep_state` + the `NOT EXISTS` eligibility exclusion) match the
+   runbook.
+2. **Operation count 19→21** — the 1.2.0 contract carries exactly 21
+   `operationId`s (verified by count); correcting the historical off-by-one
+   is right — the contract is the source of truth.
+3. **Demo registry shape** — the contract requires `operations` `minItems: 1`;
+   the demo's single minimal operation is valid. The dev-suite fixture's
+   `"operations": []` is the known red-flag m-2216 (test-engineer) — the demo
+   does not depend on it.
+4. **Quarantine redrive operator path** — confirmed intended: the sweeper's
+   success path deletes the `event_sweep_state` row, so the operator DELETE
+   (DSQL admin) + next-sweep republish is the only path, and the runbook
+   documents exactly that.
+5. **Pending markers** — the demo/runbook are written against the dev-suite
+   oracle with deploy task 11.1 pending; nothing is claimed delivered-and-
+   deployed that is not.
+
+Data-model claims spot-checked: hub migrations (incl. `hub_notification`
+0018) and PM migrations 0115-0121 exist as documented.
+
+Handoff: `stage: review-code`, `next: factory`.
