@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:16:48.895Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-2377",
+  "subject": null,
+  "body": "Fixed in 6303b044: UploadDialog.tsx name input maxLength 255 -> 500 (with a comment noting 255 is the fileName cap). Test added: documents.test.tsx 'the name input allows the contract maximum of 500 characters (RC-PD-4)' pins maxLength=500 and types a 500-char name. Portal lint/typecheck/test (68 green)/build all pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2389"
+}

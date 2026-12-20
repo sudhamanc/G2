@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:17:12.613Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — SR-PD-1 (idempotency guard rejects presigned URL)",
+  "body": "Narrow SigV4-presigned-URL exemption in galaxy_common/secrets.py + regression test. Run: add-project-documents-and-notes-build-backend-9de6fdfb-0a85-4b92-95be-d4dbd1322798",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2397"
+}

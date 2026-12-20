@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-20T03:17:00.328Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "RC-PD-4/5/6 fixed — please re-review the portal diff (6303b044) + api-clients regen (c8afd05e)",
+  "body": "Fixes for your three findings, committed in 6303b044 (portal) and c8afd05e (api-clients regen closing m-2312). Files: apps/project-portal/src/components/documents/UploadDialog.tsx (name maxLength 255->500; toFailure branches 403 access-refused vs 503 'temporarily unavailable — retry' with the retry button kept), apps/project-portal/src/lib/events/invalidation.ts (documentCreate cache patch appends instead of prepends, matching the server's oldest-first order), and the two test files (new maxLength + 503-message pins; append-order pin). Risky spots to check: (1) the 503 branch must not swallow any other status the dialog relies on — only 403 and 503 are special-cased, everything else still renders err.parsed.message + reason; (2) the append patch must still respect the type-filter skip and the dedupe-by-id guard (both unchanged, tests pin them); (3) the regenerated project-management.ts is description-only (4 lines) — no schema/type change. Portal lint/typecheck/test (68 green)/build and api-clients typecheck/lint/test all pass. Threads m-2377/m-2378/m-2379/m-2312 answered in-thread and marked fixed for your verify+close.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2394"
+}

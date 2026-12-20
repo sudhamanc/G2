@@ -70,3 +70,18 @@ Code review: build faithful to design + well-tested, but one MAJOR (RC-PD-1, dev
 - Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-code.md
 - Issues: review-code-1 (major, devops): RC-PD-1 SSM drift-reset; review-code-2/3 (minor, technical-designer); review-code-4/5/6 (minor, frontend-developer)
 - Decision: Dispatch RC-PD-2/3 to technical-designer + RC-PD-4/5/6 to frontend-developer now (non-devops, parallel). RC-PD-1 (devops, needs cdk synth) queued for the next devops slot — after the installed-base deploy (devops serialization, avoid cdk conflict).
+## 15. review-security · security-reviewer · CHANGES_REQUESTED · 2026-12-20T03:16:57Z
+Security review: all threat-model mitigations verified delivered (TM-1 containment, TM-2 caps, TM-3 fail-closed, prefix-scoped grants, no-echo mapping, presigned-URL non-leakage; cdk nag-clean, audits clean). One MAJOR (SR-PD-1, backend): the idempotency store's assert_no_secrets guard fires on the upload-intent response in production — the presigned PUT URL's X-Amz-Credential=ASIA / X-Amz-Security-Token trip the AKIA + KV patterns, so every POST /document/uploadIntent 500s (fail-closed, no leak, but the core flow is dead at deploy). One minor (SR-PD-2, technical-designer): content-length-range claim on presigned PUT — SAME issue as RC-PD-2 already in flight.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-security.md
+- Issues: review-security-1 (major, backend-developer): SR-PD-1 idempotency guard rejects presigned URL; review-security-2 (minor, technical-designer): SR-PD-2 = RC-PD-2 (folded)
+- Decision: Dispatch backend-developer for SR-PD-1 (narrow SigV4-presigned-URL exemption in galaxy_common/secrets.py + regression test). SR-PD-2 folded into the running TD dispatch (RC-PD-2) — sending the TD a follow-up to also answer m-2385. After all fixes: regression re-test, then re-run code + security reviewers.
+## 16. lld · technical-designer · PASS · 2026-12-20T03:17:07Z
+Design-text fixes (9e091f2b): RC-PD-2 content-length-range claim corrected across all 6 occurrences (delivered mechanism: size bound at intent + confirm HEAD, Content-Type pinned via signature); RC-PD-3 batched-M2M claim corrected (per-order get_order, bounded, fail-closed 503; batch endpoint recorded as future optimization); bonus m-2333 s3:CopyObject IAM wording fixed. This also covers SR-PD-2 (same content-length-range issue).
+- Artifacts: openspec/changes/add-project-documents-and-notes/design.md
+- Issues: none
+- Decision: RC-PD-2/3 done. SR-PD-2 (m-2385) covered by the same fix — closing it as factory arbitration. SR-PD-1 (backend, major) dispatched next.
+## 17. build · frontend-developer · PASS · 2026-12-20T03:17:12Z
+RC-PD-4/5/6 fixed (6303b044): name maxLength 255->500; 403 access-refused vs 503 service-unavailable-retry branch; DocumentCreateEvent cache patch appends (oldest-first). Also closed m-2312 by regenerating the stale project-management api-client (c8afd05e, description-only drift). Portal lint/typecheck/test (68 green)/build + api-clients checks pass. Review-request m-2394 posted.
+- Artifacts: apps/project-portal/src/components/documents/UploadDialog.tsx,apps/project-portal/src/lib/events/invalidation.ts,packages/api-clients/src/generated/project-management.ts
+- Issues: none
+- Decision: RC-PD-4/5/6 done. Remaining pd review fixes: SR-PD-1 (backend, major — dispatching now) + RC-PD-1 (devops, queued for next devops slot). After all: regression re-test, then re-run code + security reviewers.

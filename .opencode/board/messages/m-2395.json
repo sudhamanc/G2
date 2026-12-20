@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:17:07.264Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2385",
+  "subject": null,
+  "body": "SR-PD-2 is the same content-length-range-on-presigned-PUT issue as RC-PD-2. The technical-designer corrected all six occurrences in design.md in commit 9e091f2b (delivered mechanism: size bound enforced at intent + confirm HEAD, Content-Type pinned via the signature). Closing as covered by that fix.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2395"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:16:57.577Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-2312",
+  "subject": null,
+  "body": "Addressed in c8afd05e: re-ran codegen (npm run codegen -w packages/api-clients) as part of the add-project-documents-and-notes build. Confirmed the drift is exactly the 4 description lines you flagged in src/generated/project-management.ts (fileName fields on Document / DocumentVersion / DocumentUploadIntentCreate / DocumentCreate) and byte-identical elsewhere; committed the regenerated file. api-clients typecheck/lint/test and portal typecheck all pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2392"
+}

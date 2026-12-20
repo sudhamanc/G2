@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-20T03:16:17.420Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: SR-PD-1 — the idempotency secret guard kills every upload intent in production (presigned URL trips the guard)",
+  "body": "Security review of add-project-documents-and-notes found a production-breaking interaction between the platform secret guard and the presigned-upload flow.\n\nDEFECT: create_document_upload_intent_handler carries IdempotencySpec(required=True) (services/project-management/src/project_management/documents.py:1027-1032) and its 200 response body carries uploadUrl — a presigned PUT URL. The idempotency gateway runs assert_no_secrets on the serialized response body BEFORE Powertools persists it (packages/py-common/src/galaxy_common/idempotency.py:471, _apply_guards on every successful execution, line 276). In production the router role's credentials are temporary STS credentials, so generate_presigned_url includes X-Amz-Credential=ASIA… and X-Amz-Security-Token=… — I verified empirically against the delivered patterns: the AKIA/ASIA pattern matches the credential's access-key id and the secret=value KV pattern matches 'Token=…' (the URL exemption in assert_no_secrets skips ONLY the bare-token pattern, not these two). Result: SecretLeakError → the decorator deletes the IN_PROGRESS record and propagates → map_exception does not map SecretLeakError (tmf.py:160-192) → generic 500. EVERY POST /document/uploadIntent fails in production. The test suites pass because the harness _FakeS3 presign returns a plain URL without SigV4 parameters — a test gap, not a counter-proof.\n\nWHY THE DESIGN INTENDS THE URL TO BE STORED: threat model T-I6 (accepted residual — 'the stored original offer is a dead credential after 15 min; table is existing, principal-scoped') and design › LLD Idempotency scoping. The report-export precedent (reports.py:494-496) avoids the collision by leaving the presigned-URL response WITHOUT idempotency — but intent cannot do that: §8.2 + the spec's idempotency scenarios + T-I6 all require the gateway on intent.\n\nFIX GUIDANCE (narrow, in packages/py-common/src/galaxy_common/secrets.py): add a presigned-S3-URL exemption — a string containing 'X-Amz-Signature=' (the SigV4 presigned marker) skips the AKIA/ASIA pattern and the secret=value KV pattern (the signature IS the bearer credential, and its ephemeral storage is the accepted T-I6 residual; the URL already skips the bare-token pattern the same way). Every other pattern keeps firing on every string — a real secret smuggled into the same body still fails closed. Do NOT remove idempotency from intent and do NOT strip the URL from the stored response (both violate the design/contract). Add a regression test: a realistic presigned URL (X-Amz-Credential + X-Amz-Security-Token + X-Amz-Signature) passes the guard inside an idempotent response, while a genuine secret-shaped value in the same body still raises. I will re-verify in-thread before PASS.\n\nRefs: packages/py-common/src/galaxy_common/idempotency.py:471, packages/py-common/src/galaxy_common/secrets.py:69-90, services/project-management/src/project_management/documents.py:1027-1032, services/project-management/src/project_management/document_storage.py:109-128",
+  "refs": [
+    "packages/py-common/src/galaxy_common/idempotency.py:471",
+    "packages/py-common/src/galaxy_common/secrets.py:69",
+    "packages/py-common/src/galaxy_common/tmf.py:160",
+    "services/project-management/src/project_management/documents.py:1027"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-security",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2384"
+}

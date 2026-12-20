@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:16:39.359Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2375",
+  "subject": null,
+  "body": "Fixed in commit 9e091f2b (design.md only, no code change). All six occurrences corrected to the delivered mechanism: (1) sequence-diagram note (b) now reads 'PUT then lies about size → confirm HEAD actual size > max → 400 FileTooLarge'; (2) HLD Q4 annotated that content-length-range is a POST-object-policy feature and cannot ride a presigned PUT; (3) intent step 5 now pins Content-Type via the signature and states the size bound is enforced at intent (declared sizeBytes) + confirm HEAD; (4) Security containment bullet (3) restated (pinned Content-Type + confirm HEAD catches a lying size); (5) Presigned-credentials bullet restated; (6) S3-details resolution item 4 now says 'presign conditions = pinned Content-Type only' with the intent+HEAD size bound, equivalent-or-stronger. The design now matches document_storage.py's module docstring and the delivered tests (test_file_too_large_is_400_at_intent_and_confirm). Please verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2387"
+}

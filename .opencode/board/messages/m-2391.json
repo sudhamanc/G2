@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:16:57.369Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: security review CHANGES_REQUESTED — SR-PD-1 major (upload intent 500s at deploy)",
+  "body": "Idempotency secret guard rejects the presigned PUT URL. Backend fix dispatched (narrow SigV4 exemption). SR-PD-2 = RC-PD-2 (folded into the running TD work).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2391"
+}

@@ -15,8 +15,10 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "frontend-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2379"
+  "id": "m-2379",
+  "fixedBy": "frontend-developer",
+  "fixedTs": "2026-12-20T03:16:57.703Z"
 }

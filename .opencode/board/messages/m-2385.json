@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T03:16:21.346Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: SR-PD-2 — design claims a content-length-range condition on the presigned PUT; that condition does not exist for presigned PUTs — the delivered mechanism (HEAD re-check at confirm) is safe, the wording needs the TM-1-style correction",
+  "body": "Security review of add-project-documents-and-notes (minor, wording-only — the delivered code is safe).\n\nThe design states in four places that the presigned PUT carries a content-length-range S3 condition: design.md:439 ('PUT then lies about size → S3 content-length-range rejects'), design.md:943 (intent step 5: 'content-length-range: 0..maxFileSizeBytes S3 conditions'), design.md:1270 (Security and IAM: 'content-length-range: 0..max S3 conditions (S3 itself rejects deviation)') and design.md:1538. The TM-1 resolution wording (design.md:1261-1262) likewise says 'the presigned PUT's pinned Content-Type/size conditions cannot be altered'.\n\nThe implementation correctly documents that a presigned PUT URL CANNOT carry content-length-range (that is an S3 POST-object-policy feature; see services/project-management/src/project_management/document_storage.py:19-23 module docstring) and enforces the size bound at confirm by re-HEADing the stored object (documents.py:482-483, FileTooLarge). The SECURITY PROPERTY HOLDS: an oversized or lying-size upload never becomes a document (confirm rejects it, nothing stored, no row, no outbox row, no event), and oversized staging garbage is GC'd by the 1-day lifecycle rule. The declared-size check at intent (documents.py:423) bounds the honest case. Residual delta vs the design's claim: a lying client can place an oversized object in STAGING (bounded by the 1-day lifecycle + platform throttling — the T-D2/TM-4 class, already accepted), whereas the design's wording implies S3 would reject it at PUT time.\n\nThis is exactly the TM-1 principle ('the claim must match the mechanism'): the design wording should state the delivered mechanism — Content-Type pinned via the signature; size enforced at confirm by HEAD re-check (stored size wins), with the staging-lifecycle backstop — in the four locations above and the TM-1 resolution sentence. No code change needed. Refs: openspec/changes/add-project-documents-and-notes/design.md:439,943,1261-1262,1270,1538; services/project-management/src/project_management/document_storage.py:19-23.",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md:943",
+    "services/project-management/src/project_management/document_storage.py:19"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-2385",
+  "closedTs": "2026-12-20T03:17:07.375Z"
+}

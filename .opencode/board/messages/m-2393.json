@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:16:57.577Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-2379",
+  "subject": null,
+  "body": "Fixed in 6303b044: patchEventCache documentCreate now appends ([...list, document]) to match the server's created_at-ascending (oldest-first) order instead of prepending; comments updated. Test updated: liveDocuments.test.tsx 'DocumentCreateEvent appends to the documents list in server order (oldest-first) without a reload' pins [DOC_A, DOC_B]. The notes patch (newest-first prepend) is untouched. Portal lint/typecheck/test (68 green)/build pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2393"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:16:39.359Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2376",
+  "subject": null,
+  "body": "Fixed in commit 9e091f2b (design.md only, no code change). All five 'batched' claims corrected to the delivered read: one M2M get_order per active order per status query (fetch_delivered_spec_refs, documents.py:282), bounded by the project's order count, fail-closed 503 UpstreamUnavailable on any failure. Locations: assumptions bullet (read-forward), NFR latency budget, Handlers getDocumentRequirementStatus step 2, Integration product-ordering read-forward bullet, and resolution item 6. The batch/fields= OrderClient endpoint is recorded in the design as a future optimization if the cost ever matters (not filed as a change — the call count is bounded by the project's order count, acceptable for the showcase; if a later change sees projects with many orders, extend OrderClient then). Please verify and close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2388"
+}
