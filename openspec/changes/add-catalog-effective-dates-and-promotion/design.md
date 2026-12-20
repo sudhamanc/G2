@@ -1022,9 +1022,14 @@ pinned as ordered **named steps** so tests and the build have one vocabulary.
 
    ```sql
    UPDATE product_specification
-   SET lifecycle_status = 'retired', updated_at = now(), row_version = row_version + 1
+   SET lifecycle_status = 'retired', updated_at = now()
    WHERE id = $1 AND lifecycle_status = 'active';
    ```
+
+   (`product_specification` carries **no** `row_version` column — the
+   conditional `lifecycle_status = 'active'` guard **is** the concurrency
+   control here. The service-catalog variant against `service_catalog_spec`
+   keeps `row_version = row_version + 1`, where that column exists.)
 
    - 0 rows updated → **skip** (a re-run, an overlapping run, or a manual
      retirement in between is a no-op: *exactly one retirement, exactly one
@@ -1100,7 +1105,10 @@ write nothing at all — "rejected operations write nothing" is structural).
    `family_name`, `name`, `description`; `environment` = target;
    `lifecycle_status = 'active'` **directly** (safe because step 1 enforced
    the `validFrom` gate — the copy lands consistent, D6); `valid_from` /
-   `valid_to` copied (they are content); `row_version = 0`.
+   `valid_to` copied (they are content). `product_specification` carries no
+   `row_version` column, so the INSERT sets none (the conditional guards are
+   the concurrency control); the service-catalog variant sets
+   `row_version = 0` on `service_catalog_spec`, where the column exists.
 5. **`copy-children`** — child rows with **new UUID PKs**, payloads verbatim:
    - product-catalog: `product_characteristic` rows (`name`, `value_type`,
      `required`, `min_cardinality`, `max_cardinality`, `value_constraints` —
@@ -1134,7 +1142,10 @@ write nothing at all — "rejected operations write nothing" is structural).
      environment)`).
 6. **`retire-predecessor`** — `SELECT` the `active` version(s) of
    `(family_key, target_environment)` (`FOR UPDATE`); if any, conditional
-   UPDATE each to `retired` (`row_version + 1`); record the **most recently
+   UPDATE each to `retired` (state-guarded `lifecycle_status = 'active'`;
+   `product_specification` carries no `row_version` column — the guard **is**
+   the concurrency control, per Workflows A `retire-one`); record the **most
+   recently
    created** (`created_at DESC, id DESC` tiebreak) as
    `rollback_point_version_id`. Edge (documented): the delivered model does
    not forbid several `active` versions per family — if that state exists,
@@ -1173,8 +1184,11 @@ write nothing at all — "rejected operations write nothing" is structural).
    scenario: out-of-order rollback changes nothing).
 4. **`guard`** — family-guard upsert (as B step 2; serializes against a
    racing newer promotion — the loser retries and re-validates step 3).
-5. **`swap-states`** — conditional, state-guarded UPDATEs with `row_version +
-   1`: if `rollback_point_version_id` is set → rollback point
+5. **`swap-states`** — conditional, state-guarded UPDATEs (the state guard
+   **is** the concurrency control — `product_specification` carries no
+   `row_version` column; the service-catalog variant bumps `row_version` on
+   `service_catalog_spec`, where the column exists): if
+   `rollback_point_version_id` is set → rollback point
    `retired → active` (0 rows → 409 `StateConflict`; an internal invariant
    break that is never expected) **and** the applied version
    `active → retired`; if null → the applied version `active → retired` only,
@@ -1535,7 +1549,9 @@ before any response is committed, so no partial state ever maps to an error.
 4. **Child-row copy mechanics** — › Workflows B step 5: new UUID PKs with
    parent re-point (child UNIQUE constraints hold), payloads verbatim,
    target `position`/order preserved, `row_version` 0 on new rows / `+1` on
-   touched rows, `max+1` SQL under the widened unique index with the family
+   touched rows (only for tables that carry the column — `product_specification`
+   has none and its state guards are the control), `max+1` SQL under the
+   widened unique index with the family
    guard as serializer.
 5. **One-pending and most-recent guards** — the per-component
    `*_promotion_family_guard` table + upsert in every same-family write
