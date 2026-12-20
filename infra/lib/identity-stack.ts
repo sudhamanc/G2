@@ -1003,6 +1003,38 @@ function buildCedarSchema(): Record<string, unknown> {
         viewProductOrderData: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrderAudit'] },
         },
+        // add-installed-base-read-and-adopt (task 7.1; design › Security and
+        // IAM): the four installed-base / adoption actions. `readInstalledBase`
+        // gates the live installed-base reads (both principal kinds — the
+        // product-ordering M2M client is pinned by the InventorySync stack's
+        // `inventoryReadInstalledBase` named-Client permit, D12; users via the
+        // role-keyed permit). `submitAdoptionBatch` gates the sync adoption
+        // create (both principal kinds apply, but the seeded policy pins only
+        // the order-operations role — the demo submitter is a user role; an
+        // unlisted system client is denied, the publish-binding precedent).
+        // `manageAdoptionBatch` (cancel/retry) and `viewAdoptionBatch` (the
+        // SR-TM-1 read gate) are User-only — system clients are deliberately
+        // excluded (a machine never drives fallout recovery or enumerates
+        // cross-customer adoption payloads). The resource types match the
+        // delivered service's authorize() `resource=` strings (installed_base.py
+        // `READ_RESOURCE="InstalledBase"`; adoption.py `BATCH_RESOURCE=
+        // "AdoptionBatch"` / `ENTRY_RESOURCE="AdoptionEntry"`). Reference-only
+        // (validation is OFF).
+        readInstalledBase: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['InstalledBase'] },
+        },
+        submitAdoptionBatch: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['AdoptionBatch'] },
+        },
+        manageAdoptionBatch: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['AdoptionBatch'] },
+        },
+        viewAdoptionBatch: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['AdoptionBatch', 'AdoptionEntry'],
+          },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -1082,6 +1114,14 @@ function buildCedarSchema(): Record<string, unknown> {
         // service passes `resource="ProductOrderAudit"` — orders.py
         // `_AUDIT_VIEW_RESOURCE`; the reference schema matches the code).
         ProductOrderAudit: entityType(),
+        // add-installed-base-read-and-adopt (task 7.1; design › Security and
+        // IAM): the installed-base / adoption decision resources (the delivered
+        // service passes `resource="InstalledBase"` / `"AdoptionBatch"` /
+        // `"AdoptionEntry"` — installed_base.py / adoption.py authorize()
+        // calls; the reference schema matches the code).
+        InstalledBase: entityType(),
+        AdoptionBatch: entityType(),
+        AdoptionEntry: entityType(),
       },
     },
   };

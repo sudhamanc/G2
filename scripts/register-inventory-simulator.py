@@ -167,12 +167,84 @@ def entry_for(system_id: str, base_url: str, region: str) -> dict[str, object] |
     }
 
 
-def hub_call(url: str, token: str, method: str, body: dict | None) -> tuple[int, object]:
-    """One authenticated call to the hub management API → (status, parsed body)."""
+#: The TMF637/638/639 v4 collection base paths the simulator carries verbatim
+#: (the registry entry's read-operation paths — design › Integration). A future
+#: live TMF-conformant system re-declares the same operations with its own
+#: ``queryParams`` names (config only, no deploy — AGENTS.md §2.3).
+_TMF_INVENTORY_BASES = {
+    "product": "/tmf-api/productInventory/v4/product",
+    "service": "/tmf-api/serviceInventory/v4/service",
+    "resource": "/tmf-api/resourceInventoryManagement/v4/resource",
+}
+
+#: The collection read's ``queryParams`` mapping (ADR-0025 — identity: each
+#: query-parameter name maps to the same-named payload field). ``offset`` /
+#: ``limit`` are always present in the invoke payload (defaults 0/50) so paging
+#: is always expressed; filters are omitted when the caller did not filter (the
+#: ADR-0025 omission rule — the integer 0 counts as present, the falsy-zero
+#: trap, SR-TM-2). The names match the save-time charset
+#: ``^[A-Za-z0-9._-]{1,64}$``.
+_READ_QUERY_PARAMS = {
+    "customerId": "customerId",
+    "siteId": "siteId",
+    "specificationId": "specificationId",
+    "state": "state",
+    "offset": "offset",
+    "limit": "limit",
+}
+
+
+def _read_operations() -> list[dict[str, object]]:
+    """The six declared installed-base read operations (by-id + collection per
+    inventory type — add-installed-base-read-and-adopt task 7.4; design ›
+    Integration).
+
+    All six: ``transport: rest``, ``method: GET``, ``completion: sync``, **no**
+    request/response mappings (identity — the sources of truth are
+    TMF-conformant by assumption; the seam sends the payload fields as query
+    parameters and returns the target's body verbatim as ``data``) and
+    ``externalRefPath`` unset (sync reads have no external ref). The by-id reads
+    carry ``pathParams: {id: id}`` (ADR-0018); the collection reads carry the
+    ``queryParams`` mapping (ADR-0025). The names match the backend's
+    ``installed_base.READ_OPERATION_BY_ID`` / ``READ_OPERATION_LIST``.
+    """
+    ops: list[dict[str, object]] = []
+    for inv_type, base in _TMF_INVENTORY_BASES.items():
+        cap = inv_type.capitalize()  # product -> Product, service -> Service, ...
+        ops.append(
+            {
+                "name": f"get{cap}InventoryById",
+                "transport": "rest",
+                "method": "GET",
+                "path": f"{base}/{{id}}",
+                "pathParams": {"id": "id"},
+                "completion": "sync",
+            }
+        )
+        ops.append(
+            {
+                "name": f"list{cap}Inventory",
+                "transport": "rest",
+                "method": "GET",
+                "path": base,
+                "queryParams": dict(_READ_QUERY_PARAMS),
+                "completion": "sync",
+            }
+        )
+    return ops
+
+
+def hub_call(url: str, token: str, method: str, body: dict | None,
+             content_type: str = "application/json") -> tuple[int, object]:
+    """One authenticated call to the hub management API → (status, parsed body).
+
+    ``content_type`` defaults to ``application/json``; the registry PATCH uses
+    ``application/merge-patch+json`` (the contract's PATCH request media type).
+    """
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", "application/json")
+    req.add_header("Content-Type", content_type)
     req.add_header("Idempotency-Key", f"reg-invsim-{uuid.uuid4().hex[:10]}")
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - https
@@ -184,6 +256,44 @@ def hub_call(url: str, token: str, method: str, body: dict | None) -> tuple[int,
             return exc.code, json.loads(raw)
         except json.JSONDecodeError:
             return exc.code, raw
+
+
+def _ensure_read_operations(sid: str, token: str, mgmt: str, existing: dict) -> int:
+    """Declare the six installed-base read operations on an existing entry.
+
+    add-installed-base-read-and-adopt task 7.4 (design › Integration): the
+    delivered entry (created by an earlier run of this script) carries only
+    ``applyInventoryUpdate``. The management API's PATCH replaces the
+    ``operations`` array wholesale against a closed mutable-field allow-list, so
+    the patch carries the entry's existing operations (``applyInventoryUpdate``
+    preserved verbatim) plus the six read operations. Idempotent: skips when all
+    six are already declared. **No new ``hub_caller`` row** — inventory-sync's
+    existing caller row covers the new operations on the same registry entries
+    (D12). Returns the process exit-code contribution (0 on success).
+    """
+    current_ops = existing.get("operations") or []
+    current_names = {op.get("name") for op in current_ops if isinstance(op, dict)}
+    read_ops = _read_operations()
+    read_names = {op["name"] for op in read_ops}
+    if read_names.issubset(current_names):
+        print(f"[skip] {sid}: the six read operations are already declared")
+        return 0
+    # Preserve the existing operations and append the missing read operations
+    # (PATCH replaces the array wholesale — application/merge-patch+json).
+    merged = list(current_ops)
+    merged.extend(op for op in read_ops if op["name"] not in current_names)
+    status, result = hub_call(
+        f"{mgmt}/integrationSystem/{sid}",
+        token,
+        "PATCH",
+        {"operations": merged},
+        content_type="application/merge-patch+json",
+    )
+    if status == 200:
+        print(f"[patch] {sid}: declared the six read operations (HTTP 200)")
+        return 0
+    print(f"[fail] PATCH {sid} returned HTTP {status}: {result}", file=sys.stderr)
+    return 1
 
 
 def main() -> int:
@@ -224,7 +334,10 @@ def main() -> int:
     for sid in SYSTEMS:
         status, existing = hub_call(f"{mgmt}/integrationSystem/{sid}", token, "GET", None)
         if status == 200 and isinstance(existing, dict):
-            print(f"[skip] {sid}: already registered (mode={existing.get('mode')})")
+            # add-installed-base-read-and-adopt task 7.4: the entry already
+            # exists — ensure the six installed-base read operations are
+            # declared on it (idempotent PATCH; no new hub_caller row — D12).
+            rc |= _ensure_read_operations(sid, token, mgmt, existing)
             continue
         if status != 404:
             print(f"[fail] GET {sid} returned HTTP {status}: {existing}", file=sys.stderr)

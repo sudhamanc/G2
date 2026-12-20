@@ -113,6 +113,19 @@ export interface InventorySyncStackProps extends cdk.StackProps {
    * so this edge cannot close a CFN cycle.
    */
   readonly hubApiUrl: string;
+  /**
+   * The product-ordering M2M client id (ComponentIdentities
+   * PUBLISHER_REGISTRY, ADR-0004) — add-installed-base-read-and-adopt task
+   * 7.1 (design › Security and IAM, D12). Two additive uses, both the
+   * m-1252 per-caller-prop pattern (a CDK-interpolated token, never a
+   * literal): (1) appended to the API function's `GALAXY_AUTH_AUDIENCE` so the
+   * product-ordering lifecycle-intake read's bearer passes audience
+   * validation; (2) pinned by the `inventoryReadInstalledBase` Cedar policy
+   * (`principal == Client::"<this id>"`) — the lifecycle-intake read must pass
+   * the fail-closed `readInstalledBase` gate. The product-ordering side needs
+   * no change (it is the caller; its own client id + secret are delivered).
+   */
+  readonly productOrderingM2mClientId: string;
 }
 
 /** The deployed API base path (contract › servers; TMF637/638/639 v5). */
@@ -125,6 +138,12 @@ const M2M_SECRET_NAME = 'galaxy/dev/inventory-sync/m2m-client-secret';
 const CALLBACK_HMAC_SECRET_NAME = 'galaxy/dev/inventory-sync/callback-hmac';
 /** The async intake queue + DLQ naming (design › §6). */
 const INTAKE_QUEUE_NAME = 'galaxy-dev-inventory-sync-intake';
+/** The adoption async-intake queue + DLQ naming (add-installed-base-read-and-
+ * adopt task 7.2; design › Security and IAM — the dedicated adoption channel,
+ * D8). IAM-only: the queue policy grants `sqs:SendMessage` ONLY to the
+ * submitters' execution roles (TM-9/AR-1); messages carry no caller token, so
+ * the queue is the authorization boundary for the async adoption entry. */
+const ADOPTION_QUEUE_NAME = 'galaxy-dev-inventory-adoption-intake';
 /** The dedicated submitter execution role (the async channel's sender
  * identity; AR-1 — the queue policy grants it `sqs:SendMessage` only). */
 const SUBMITTER_ROLE_NAME = 'galaxy-dev-inventory-sync-submitter';
@@ -217,6 +236,114 @@ export class InventorySyncStack extends cdk.Stack {
       policyStoreId: props.policyStoreId,
       name: 'name/inventorySyncPublishBinding',
       definition: { static: { statement: publishBindingStatement } },
+    });
+
+    // ---- add-installed-base-read-and-adopt (task 7.1; design › Security and
+    // IAM). Four additive policies for the installed-base reads + the adoption
+    // lifecycle. The role grants use the delivered ICA-08 pattern
+    // (`principal is User && principal.roles.contains(...)`). The
+    // product-ordering M2M client id is CDK-interpolated from the
+    // ComponentIdentities token (never a literal — the m-1252 pattern).
+    //
+    // ROLE-NAME NOTE (board red-flag, raised with this task): the design's
+    // policy text names the roles `order-operations` / `integration` / `admin`
+    // (hyphenated), which is the convention the delivered inventory-sync
+    // `inventorySubmitUpdate` and the recent add-reference-data-management
+    // policies follow. The delivered Cognito groups are `orderOperations` /
+    // `integrationEngineer` / `admin` (camelCase), and the Cedar `roles`
+    // attribute is the verbatim `cognito:groups` claim (no normalization in
+    // py-common policy.py) — so the hyphenated names match no group today and
+    // the role-keyed permits fail closed (deny) for those personas. The
+    // security-critical requirement (SR-TM-1: exclude customerProjectManager +
+    // system clients) holds either way. Reconcile the role names with the
+    // factory before the deploy smoke's "order-operations + integration
+    // accepted" leg is exercised with real demo users.
+    //
+    // BUILD-STAGE CEDAR VERIFICATION (the m-0015 lesson — moto cannot prove
+    // this): at deploy smoke the order-operations role is ACCEPTED on the
+    // adoption commands, `customerProjectManager` is DENIED 403 on
+    // `viewAdoptionBatch` (the SR-TM-1 PM-enumeration regression pin), the
+    // product-ordering M2M client is DENIED on the adoption reads/commands and
+    // ACCEPTED on `readInstalledBase` (the new edge), and a system client is
+    // denied on `manageAdoptionBatch`.
+
+    // name/inventoryReadInstalledBase — the live installed-base reads. The
+    // order-operations + integration + admin roles AND the pinned
+    // product-ordering M2M client (the lifecycle-intake read must pass the
+    // 403 gate — D12). Admin is additionally covered by the delivered
+    // `adminFullAccess` blanket permit; naming the role documents intent.
+    // `customerProjectManager` is deliberately NOT granted (TM-2: a PM must not
+    // enumerate other customers' installed-base entries).
+    //
+    // PAREN BALANCE FIX: the design's policy text (design › Security and IAM)
+    // opens an outer `(` after `when {` but never closes it — the balanced-
+    // parens guard (the m-0015 deploy-failure lesson) caught it at test time.
+    // The closing `)` is added before the `}` so the condition reads
+    // `(principal is User && (roles) || principal == Client::"<id>")` — Cedar's
+    // `&&` binds tighter than `||`, so this is `(User with a role) OR (the
+    // pinned PO client)`, exactly the design's intent.
+    const readInstalledBaseStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"readInstalledBase", resource) ' +
+      'when { (principal is User && (principal.roles.contains("order-operations") ' +
+      '|| principal.roles.contains("integration") ' +
+      '|| principal.roles.contains("admin")) ' +
+      `|| principal == Client::"${props.productOrderingM2mClientId}") };`;
+
+    // name/inventorySubmitAdoptionBatch — the sync adoption create. The
+    // order-operations role (the demo submitter is a user role); system clients
+    // are pinned ONLY if explicitly listed (the publish-binding precedent — an
+    // unlisted system client is denied; none is listed for this change, so no
+    // Client:: pin appears). Admin rides the delivered blanket permit.
+    const submitAdoptionBatchStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"submitAdoptionBatch", resource) ' +
+      'when { principal is User && principal.roles.contains("order-operations") };';
+
+    // name/inventoryManageAdoptionBatch — cancel/retry. Admin + order-operations
+    // ONLY; system clients are DELIBERATELY EXCLUDED (the
+    // `manageInventoryAssignment` precedent: a machine never drives fallout
+    // recovery). Admin is additionally covered by the blanket permit; naming it
+    // documents intent.
+    const manageAdoptionBatchStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageAdoptionBatch", resource) ' +
+      'when { principal is User && (principal.roles.contains("admin") ' +
+      '|| principal.roles.contains("order-operations")) };';
+
+    // name/inventoryViewAdoptionBatch — the SR-TM-1 read gate. Batches/entries
+    // carry cross-customer inventory payloads and inventory-sync's audience is
+    // the shared PKCE web client serving both Studio and Project Portal, so an
+    // auth-only read would let any pool user — including customerProjectManager
+    // — enumerate other customers' estates (§8.6). This mirrors the delivered
+    // `viewOrchestrationData` precedent (reads gated, deliberately NOT granted
+    // to customerProjectManager) and closes the asymmetry with
+    // `readInstalledBase`. `customerProjectManager` and system clients are
+    // excluded (`['User']` principal types — fail closed); the pinned
+    // product-ordering M2M client is NOT granted (the lifecycle-intake reads go
+    // through `readInstalledBase`, not batch reads).
+    const viewAdoptionBatchStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"viewAdoptionBatch", resource) ' +
+      'when { principal is User && (principal.roles.contains("order-operations") ' +
+      '|| principal.roles.contains("integration") ' +
+      '|| principal.roles.contains("admin")) };';
+
+    new verifiedpermissions.CfnPolicy(this, 'InventoryReadInstalledBase', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/inventoryReadInstalledBase',
+      definition: { static: { statement: readInstalledBaseStatement } },
+    });
+    new verifiedpermissions.CfnPolicy(this, 'InventorySubmitAdoptionBatch', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/inventorySubmitAdoptionBatch',
+      definition: { static: { statement: submitAdoptionBatchStatement } },
+    });
+    new verifiedpermissions.CfnPolicy(this, 'InventoryManageAdoptionBatch', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/inventoryManageAdoptionBatch',
+      definition: { static: { statement: manageAdoptionBatchStatement } },
+    });
+    new verifiedpermissions.CfnPolicy(this, 'InventoryViewAdoptionBatch', {
+      policyStoreId: props.policyStoreId,
+      name: 'name/inventoryViewAdoptionBatch',
+      definition: { static: { statement: viewAdoptionBatchStatement } },
     });
 
     // ------------------------------------------------- receiver callback secret
@@ -313,6 +440,20 @@ export class InventorySyncStack extends cdk.Stack {
       GALAXY_INVENTORY_DISPATCH_GRACE: '30',
     };
 
+    // add-installed-base-read-and-adopt (task 7.1; design › Configuration). The
+    // adoption batch-size ceiling + the inline dispatch chunk size. The
+    // Configuration table sets MAX_ENTRIES on the API + adoption consumer and
+    // CHUNK on the API + adoption consumer + sweeper; the task's exit criterion
+    // names BOTH vars on "API + consumer + sweeper", so both are set on all
+    // three (the sweeper never accepts a batch, so reading MAX_ENTRIES there is
+    // a harmless no-op — the config module defaults it regardless). The
+    // delivered instruction consumer (consumer.py) runs the inventory-update
+    // accept module and reads neither var, so it is NOT wired here.
+    const adoptionEnv = {
+      GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES: '200',
+      GALAXY_INVENTORY_ADOPTION_CHUNK: '10',
+    };
+
     // The router Lambda (design › §5 — `inventory_sync.router.handler`
     // dispatches by path to the per-route tmf_handler handlers; every command
     // traverses `submitInventoryUpdate` / `manageInventoryAssignment` fail
@@ -332,8 +473,11 @@ export class InventorySyncStack extends cdk.Stack {
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
         // Allowed aud/client_id: the PKCE web client id + the submitter system
         // client id (design › §5 — the two accepted caller kinds; both are
-        // Identity/ComponentIdentities tokens resolved at deploy).
-        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.submitterClientId}`,
+        // Identity/ComponentIdentities tokens resolved at deploy) + the
+        // product-ordering M2M client id (add-installed-base-read-and-adopt
+        // task 7.1; D12 — the lifecycle-intake installed-base read's bearer,
+        // the m-1252 per-caller-prop pattern, never a literal).
+        GALAXY_AUTH_AUDIENCE: `${props.webClientClientId},${props.submitterClientId},${props.productOrderingM2mClientId}`,
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
@@ -352,6 +496,9 @@ export class InventorySyncStack extends cdk.Stack {
         // (the consumer and sweeper never verify a callback).
         GALAXY_CALLBACK_HMAC_SECRET_ARN: callbackHmacSecret.secretArn,
         ...retryPolicyEnv,
+        // add-installed-base-read-and-adopt (task 7.1): the adoption batch-size
+        // ceiling + inline dispatch chunk size (design › Configuration).
+        ...adoptionEnv,
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -538,6 +685,128 @@ export class InventorySyncStack extends cdk.Stack {
       reportBatchItemFailures: true,
     });
 
+    // ----------------------- adoption intake queue + DLQ + consumer (7.2) ----
+    // add-installed-base-read-and-adopt task 7.2 (design › Security and IAM —
+    // the dedicated adoption channel, D8; threat-model TM-9/AR-1). The async
+    // adoption entry: a standard SQS queue (+ DLQ, maxReceiveCount 5 —
+    // AGENTS.md §2.4) and the adoption consumer Lambda (SQS event source)
+    // running the SAME adoption accept module as the sync endpoint
+    // (`inventory_sync.adoption_consumer.handler` → `accept_adoption_async` —
+    // no idempotency gateway, no Cedar: the queue policy is the authorization
+    // boundary). The required `Idempotency-Key` message attribute makes
+    // redelivery safety universal (UNIQUE(idempotency_key) is the complete
+    // cross-entry guard).
+    const adoptionDlq = new sqs.Queue(this, 'AdoptionIntakeDlq', {
+      queueName: `${ADOPTION_QUEUE_NAME}-dlq`,
+      retentionPeriod: Duration.days(14),
+    });
+    const adoptionQueue = new sqs.Queue(this, 'AdoptionIntakeQueue', {
+      queueName: ADOPTION_QUEUE_NAME,
+      retentionPeriod: Duration.days(4),
+      // The ESM's visibility timeout must exceed the worst-case batch
+      // invocation: batch 10 × the consumer's 60 s timeout = 600 s ceiling;
+      // 300 s covers the realistic case and a redelivered in-flight message is
+      // safe — UNIQUE(idempotency_key) is the complete redelivery guard.
+      visibilityTimeout: Duration.seconds(300),
+      deadLetterQueue: { queue: adoptionDlq, maxReceiveCount: 5 },
+    });
+
+    // SSL-only enforcement (AwsSolutions-SQS4): deny any non-TLS request. The
+    // submitter's SendMessage and the ESM both use HTTPS, so this never blocks
+    // a legitimate caller.
+    adoptionQueue.addToResourcePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        principals: [new iam.AnyPrincipal()],
+        actions: ['sqs:*'],
+        resources: [adoptionQueue.queueArn],
+        conditions: { Bool: { 'aws:SecureTransport': 'false' } },
+      }),
+    );
+
+    // TM-9/AR-1 (the scoped cross-stack grant): `sqs:SendMessage` on the
+    // adoption queue ONLY, to the dedicated submitter execution role created
+    // above (never a wildcard). The queue policy admits NO broader principal
+    // than the delivered intake queue (the infra test asserts this): the
+    // submitter role is the single sender identity for both async channels.
+    adoptionQueue.grantSendMessages(submitterRole);
+
+    // The adoption consumer Lambda (design › Security and IAM least-privilege
+    // table). Env: the delivered consumer's env (which already drops the
+    // JWT/Cedar/idempotency vars AND `GALAXY_CALLBACK_HMAC_SECRET_ARN` —
+    // TM-IS-04) PLUS the adoption batch-size ceiling + inline dispatch chunk
+    // (task 7.1). It RETAINS GALAXY_M2M_CLIENT_ID, GALAXY_AUTH_TOKEN_ENDPOINT,
+    // GALAXY_HUB_PUBLISH_URL and GALAXY_HUB_SEAM/GALAXY_HUB_URL, because the
+    // shared adoption accept module dispatches through the hub seam and
+    // publishes via the boundary on the queue path too. No JWT/Cedar step on
+    // the queue path — the queue policy is the authorization boundary (AR-1).
+    const adoptionConsumerFunction = new GalaxyPythonFunction(this, 'InventoryAdoptionConsumerFunction', {
+      component: 'inventory-sync',
+      entry: path.join(__dirname, '..', '..', 'services', 'inventory-sync'),
+      handler: 'inventory_sync.adoption_consumer.handler',
+      description: 'Galaxy inventory-sync adoption async consumer (add-installed-base-read-and-adopt)',
+      // Batch 10 × per-message work (DSQL transactions + inline dispatch):
+      // 60 s gives the batch headroom inside one invocation.
+      timeout: Duration.seconds(60),
+      environment: {
+        GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
+        GALAXY_DSQL_REGION: region,
+        GALAXY_DSQL_USER: 'admin',
+        // RETAINED (the shared accept module's dispatch + post-commit publish
+        // need the M2M identity on the queue path too).
+        GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        GALAXY_M2M_CLIENT_ID: props.m2mClientId,
+        GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
+        // The http seam — the shared accept module dispatches on the queue path.
+        GALAXY_HUB_SEAM: 'http',
+        GALAXY_HUB_URL: props.hubApiUrl,
+        ...retryPolicyEnv,
+        // add-installed-base-read-and-adopt (task 7.1): the adoption batch-size
+        // ceiling + inline dispatch chunk size (design › Configuration).
+        ...adoptionEnv,
+        // DROPPED (the queue path has no JWT/Cedar/idempotency step):
+        // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
+        // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME.
+        // DROPPED (TM-IS-04 — the consumer never verifies a callback):
+        // GALAXY_CALLBACK_HMAC_SECRET_ARN.
+        // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
+      },
+      policyStatements: [
+        // DSQL: the same cluster grants as the API function (the consumer runs
+        // the same adoption accept module — design › Security and IAM).
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnect', 'dsql:DbConnectAdmin'],
+          resources: [props.dsqlClusterArn],
+        }),
+        // The dedicated M2M client secret — scoped to the m2m path ONLY
+        // (TM-IS-04: NO callback-secret scope; the consumer never verifies a
+        // callback). NO lambda:InvokeFunction (no durable execution), NO
+        // events:PutEvents (publishes via the boundary), NO VP, NO DynamoDB.
+        new iam.PolicyStatement({
+          actions: ['secretsmanager:GetSecretValue'],
+          resources: [
+            `arn:aws:secretsmanager:${region}:${account}:secret:${M2M_SECRET_NAME}*`,
+          ],
+        }),
+        // SQS consume is granted below via grantConsumeMessages (queue + DLQ).
+      ],
+    });
+
+    // The adoption consumer's ESM grants: ReceiveMessage/DeleteMessage on the
+    // adoption queue + DLQ ONLY. grantConsumeMessages grants exactly those two
+    // verbs per queue.
+    adoptionQueue.grantConsumeMessages(adoptionConsumerFunction);
+    adoptionDlq.grantConsumeMessages(adoptionConsumerFunction);
+
+    // The event source mapping (batch size 10, ReportBatchItemFailures — one
+    // bad message must not redeliver the whole batch).
+    new lambda.EventSourceMapping(this, 'InventoryAdoptionConsumerEsm', {
+      eventSourceArn: adoptionQueue.queueArn,
+      target: adoptionConsumerFunction,
+      batchSize: 10,
+      reportBatchItemFailures: true,
+    });
+
     // --------------------------------------------- reconciliation sweeper (§7)
     // The ADR-0012 lifecycle driver: a PLAIN Lambda (not a durable execution),
     // invoked by EventBridge Scheduler rate(1 minute). Env: the consumer's env
@@ -563,6 +832,12 @@ export class InventorySyncStack extends cdk.Stack {
         GALAXY_HUB_SEAM: 'http',
         GALAXY_HUB_URL: props.hubApiUrl,
         ...retryPolicyEnv,
+        // add-installed-base-read-and-adopt (task 7.1; design › Configuration):
+        // the inline dispatch chunk size the sweeper's re-dispatch reads; the
+        // ceiling is set too (the task's exit criterion names both on API +
+        // consumer + sweeper — the sweeper never accepts a batch, so reading it
+        // is a harmless no-op).
+        ...adoptionEnv,
         // DROPPED (TM-IS-04 — the sweeper never verifies a callback):
         // GALAXY_CALLBACK_HMAC_SECRET_ARN.
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
@@ -635,6 +910,23 @@ export class InventorySyncStack extends cdk.Stack {
         'Inventory-sync async submitter role ARN (the queue policy grants it sqs:SendMessage only — AR-1; ' +
         'the dev test harness assumes it, change 6 imports it)',
     });
+    // add-installed-base-read-and-adopt task 7.2 (design › Configuration —
+    // "the adoption queue name/ARN ... follow the delivered intake-queue
+    // wiring"). The adoption queue name/ARN + the adoption consumer's role ARN.
+    new CfnOutput(this, 'AdoptionIntakeQueueUrl', {
+      value: adoptionQueue.queueUrl,
+      description: 'Inventory-sync adoption async intake queue URL (the submitter sends here)',
+    });
+    new CfnOutput(this, 'AdoptionIntakeQueueArn', {
+      value: adoptionQueue.queueArn,
+      description: 'Inventory-sync adoption async intake queue ARN',
+    });
+    new CfnOutput(this, 'AdoptionConsumerRoleArn', {
+      value: adoptionConsumerFunction.role!.roleArn,
+      description:
+        'Inventory-sync adoption consumer execution role ARN (SQS consume on the adoption queue + DLQ, ' +
+        'DSQL, scoped M2M secret — no VP, no idempotency, no callback secret)',
+    });
 
     // ---------------------------------------------------------- acknowledgments
     // Documented cdk-nag suppressions (written reasons), matching the
@@ -664,6 +956,19 @@ export class InventorySyncStack extends cdk.Stack {
         'The DLQ is internal (only SQS redrive writes to it; no external principal can ' +
         'reach it); SSL-only enforcement (aws:SecureTransport) is applied to the intake ' +
         'queue, the surface the submitter writes to (design › §6/§10).',
+    });
+
+    // SQS4 — the adoption DLQ is internal for the same reason (only SQS
+    // redrive writes to it; only the adoption consumer's ESM reads from it);
+    // SSL-only enforcement is applied to the adoption intake queue (the surface
+    // the submitter writes to) — add-installed-base-read-and-adopt task 7.2.
+    Validations.of(adoptionDlq).acknowledge({
+      id: 'AwsSolutions-SQS4',
+      reason:
+        'The adoption DLQ is internal (only SQS redrive writes to it; no external ' +
+        'principal can reach it); SSL-only enforcement (aws:SecureTransport) is applied ' +
+        'to the adoption intake queue, the surface the submitter writes to ' +
+        '(add-installed-base-read-and-adopt task 7.2; design › Security and IAM).',
     });
 
     // SMG4 — the receiver callback HMAC secret is a static placeholder (no
@@ -699,15 +1004,21 @@ export class InventorySyncStack extends cdk.Stack {
       'use a trailing wildcard; the wildcard is confined to the galaxy/dev/inventory-sync ' +
       'secret path (design › §10; TM-IS-01/04).';
 
-    for (const fn of [migrationFunction, apiFunction, consumerFunction, sweeperFunction]) {
+    for (const fn of [
+      migrationFunction,
+      apiFunction,
+      consumerFunction,
+      adoptionConsumerFunction,
+      sweeperFunction,
+    ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM4', reason: iam4Reason });
       }
     }
-    // IAM5 only where a wildcard grant exists (the API + consumer + sweeper
-    // secret grants).
-    for (const fn of [apiFunction, consumerFunction, sweeperFunction]) {
+    // IAM5 only where a wildcard grant exists (the API + consumer + adoption
+    // consumer + sweeper secret grants).
+    for (const fn of [apiFunction, consumerFunction, adoptionConsumerFunction, sweeperFunction]) {
       if (fn.role) {
         Validations.of(fn.role).acknowledge({ id: 'AwsSolutions-IAM5', reason: iam5Reason });
       }

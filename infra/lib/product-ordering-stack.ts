@@ -165,6 +165,19 @@ export interface ProductOrderingStackProps extends cdk.StackProps {
    * Additive.
    */
   readonly notificationsM2mClientId: string;
+  /**
+   * The inventory-sync HTTP API endpoint (add-installed-base-read-and-adopt
+   * task 7.3; design › Configuration) — `GALAXY_INVENTORY_SYNC_API_URL` on BOTH
+   * the API and the consumer functions: the lifecycle-intake installed-base
+   * read client's fixed base URL (the client appends
+   * `/tmf-api/inventorySyncManagement/v5/installedBase/{type}Inventory/{id}`;
+   * a missing value fails the validation with a clean 503 — the
+   * `GALAXY_HUB_URL` precedent). One-way cross-stack reference
+   * (ProductOrdering → InventorySync; InventorySync references no
+   * ProductOrdering output), consistent with the design's deploy order
+   * (InventorySync before ProductOrdering) — it cannot close a CFN cycle.
+   */
+  readonly inventorySyncApiUrl: string;
 }
 
 /** The deployed API base path (contract › servers; TMF622 v5). */
@@ -484,6 +497,15 @@ export class ProductOrderingStack extends cdk.Stack {
         // scripts/register-agreement-simulator.py, not CDK).
         GALAXY_HUB_URL: props.hubApiUrl,
         GALAXY_AGREEMENT_SYSTEM_ID: AGREEMENT_SYSTEM_ID,
+        // add-installed-base-read-and-adopt task 7.3 (design › Configuration):
+        // the installed-base read client's fixed base URL (the inventory-sync
+        // ApiEndpoint output; the client appends the installedBase path) + the
+        // read timeout (sits below the 30 s API function budget — REV-IS-4). A
+        // missing URL fails the validation with a clean 503 (the GALAXY_HUB_URL
+        // precedent). Both the API and the consumer carry them (the shared
+        // accept core runs the lifecycle validation on both paths).
+        GALAXY_INVENTORY_SYNC_API_URL: props.inventorySyncApiUrl,
+        GALAXY_INVENTORY_READ_TIMEOUT_S: '10',
         // GALAXY_POLICY_FORCE_FAIL is NEVER set here (test-only toggle).
       },
       policyStatements: [
@@ -618,6 +640,13 @@ export class ProductOrderingStack extends cdk.Stack {
         // anonymous). Consumer function ONLY — the sync path resolves the
         // actor from the verified caller.
         GALAXY_ASYNC_INTAKE_SYSTEM_ID: ASYNC_INTAKE_SYSTEM_ID,
+        // add-installed-base-read-and-adopt task 7.3 (design › Configuration):
+        // the installed-base read client's fixed base URL + the read timeout —
+        // the shared accept core runs the lifecycle validation on the queue
+        // path too (one idempotent handler), so the consumer carries the SAME
+        // two vars as the API function.
+        GALAXY_INVENTORY_SYNC_API_URL: props.inventorySyncApiUrl,
+        GALAXY_INVENTORY_READ_TIMEOUT_S: '10',
         // DROPPED (the queue path has no JWT/Cedar/idempotency step):
         // GALAXY_AUTH_ISSUER, GALAXY_AUTH_JWKS_URL, GALAXY_AUTH_AUDIENCE,
         // GALAXY_VP_POLICY_STORE_ID, IDEMPOTENCY_TABLE_NAME.

@@ -72,6 +72,11 @@ function synthInventorySync(): Template {
     // D16 seam flip (add-integration-hub task 10.3): the IntegrationHub
     // stack's ApiUrl output — GALAXY_HUB_URL for the http seam.
     hubApiUrl: HUB_API_URL,
+    // add-installed-base-read-and-adopt task 7.1 (D12): the product-ordering
+    // M2M client id joins the audience + is pinned by the
+    // inventoryReadInstalledBase Cedar policy (a deploy-time token in
+    // production; a literal here for the template test).
+    productOrderingM2mClientId: 'product-ordering-m2m-id-1234',
   });
   cachedStack = stack;
   cachedTemplate = Template.fromStack(stack);
@@ -191,9 +196,73 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('all three policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  // ---- add-installed-base-read-and-adopt (task 7.1; design › Security and
+  // IAM). The four installed-base / adoption policies. The role grants follow
+  // the design's policy text (order-operations / integration / admin — the
+  // hyphenated convention the delivered inventorySubmitUpdate follows; the
+  // board red-flag tracks the role-name reconciliation with the delivered
+  // camelCase Cognito groups).
+
+  test('inventoryReadInstalledBase grants the roles AND pins the product-ordering M2M client', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/inventoryReadInstalledBase');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('readInstalledBase');
+    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('integration');
+    expect(policy!.statementJson).toContain('admin');
+    // The product-ordering M2M client is pinned (the lifecycle-intake read must
+    // pass the 403 gate — D12); CDK-interpolated, never a literal.
+    expect(policy!.statementJson).toContain('product-ordering-m2m-id-1234');
+    // customerProjectManager is deliberately NOT granted (TM-2).
+    expect(policy!.statementJson).not.toContain('customerProjectManager');
+  });
+
+  test('inventorySubmitAdoptionBatch grants the order-operations role only (no system client pinned)', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/inventorySubmitAdoptionBatch');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('submitAdoptionBatch');
+    expect(policy!.statementJson).toContain('order-operations');
+    // No system client is explicitly listed for this change (the demo submitter
+    // is a user role), so no Client:: pin appears — an unlisted client denies.
+    expect(policy!.statementJson).not.toContain('Client::');
+    expect(policy!.statementJson).not.toContain('customerProjectManager');
+  });
+
+  test('inventoryManageAdoptionBatch is admin/order-operations ONLY (system clients excluded)', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/inventoryManageAdoptionBatch');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('manageAdoptionBatch');
+    expect(policy!.statementJson).toContain('admin');
+    expect(policy!.statementJson).toContain('order-operations');
+    // System clients are DELIBERATELY EXCLUDED (a machine never drives fallout
+    // recovery — the manageInventoryAssignment precedent).
+    expect(policy!.statementJson).not.toContain('Client::');
+    expect(policy!.statementJson).not.toContain('customerProjectManager');
+  });
+
+  test('inventoryViewAdoptionBatch is User-only: roles granted, customerProjectManager + system clients excluded (SR-TM-1)', () => {
+    const policy = cedarPolicies().find((p) => p.name === 'name/inventoryViewAdoptionBatch');
+    expect(policy).toBeDefined();
+    expect(policy!.statementJson).toContain('viewAdoptionBatch');
+    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('integration');
+    expect(policy!.statementJson).toContain('admin');
+    // SR-TM-1: customerProjectManager is DELIBERATELY ABSENT (the PM
+    // enumeration path is the pinned regression), and system clients are
+    // excluded (['User'] principal types — fail closed). The pinned
+    // product-ordering M2M client is NOT granted (lifecycle reads ride
+    // readInstalledBase, not batch reads).
+    expect(policy!.statementJson).not.toContain('customerProjectManager');
+    expect(policy!.statementJson).not.toContain('Client::');
+    expect(policy!.statementJson).not.toContain('product-ordering-m2m-id-1234');
+  });
+
+  test('all seven policy names carry the name/ prefix (the delivered ICA fix)', () => {
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(3);
+    // The three delivered policies + the four add-installed-base-read-and-adopt
+    // policies (readInstalledBase / submitAdoptionBatch / manageAdoptionBatch /
+    // viewAdoptionBatch).
+    expect(names).toHaveLength(7);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
@@ -206,7 +275,7 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
     // inventorySubmitUpdate (2026-12-08). Guard the balance here so a syntax
     // slip is caught at test time, not at deploy.
     const policies = cedarPolicies();
-    expect(policies).toHaveLength(3);
+    expect(policies).toHaveLength(7);
     for (const { name, statementJson } of policies) {
       let depth = 0;
       for (const ch of statementJson) {
@@ -229,9 +298,12 @@ describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBe('policy-store-id-1234');
     expect(String(env.GALAXY_AUTH_ISSUER)).toContain('user-pool-id-1234');
     expect(String(env.GALAXY_AUTH_JWKS_URL)).toContain('.well-known/jwks.json');
-    // Audience: the PKCE web client id + the submitter client id.
+    // Audience: the PKCE web client id + the submitter client id + the
+    // product-ordering M2M client id (add-installed-base-read-and-adopt 7.1,
+    // D12 — the lifecycle-intake installed-base read's bearer).
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('web-client-id-1234');
     expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('inventory-sync-m2m-id-1234');
+    expect(String(env.GALAXY_AUTH_AUDIENCE)).toContain('product-ordering-m2m-id-1234');
     expect(env.IDEMPOTENCY_TABLE_NAME).toBe('galaxy-idempotency');
     expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
     expect(env.GALAXY_M2M_CLIENT_ID).toBe('inventory-sync-m2m-id-1234');
@@ -245,6 +317,10 @@ describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
     // The retry-policy vars (design §3.3).
     expect(env.GALAXY_INVENTORY_MAX_ATTEMPTS).toBe('3');
+    // add-installed-base-read-and-adopt (task 7.1): the adoption batch-size
+    // ceiling + inline dispatch chunk size (design › Configuration).
+    expect(env.GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES).toBe('200');
+    expect(env.GALAXY_INVENTORY_ADOPTION_CHUNK).toBe('10');
   });
 
   test('the consumer RETAINS the M2M/token/hub vars and DROPS the JWT/Cedar/idempotency vars', () => {
@@ -285,6 +361,35 @@ describe('InventorySyncStack — env split (8.2, TM-IS-04)', () => {
     expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
     expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
     expect(env.IDEMPOTENCY_TABLE_NAME).toBeUndefined();
+    expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
+    // add-installed-base-read-and-adopt (task 7.1): the sweeper carries the
+    // adoption chunk size (its re-dispatch) + the ceiling (harmless no-op).
+    expect(env.GALAXY_INVENTORY_ADOPTION_CHUNK).toBe('10');
+    expect(env.GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES).toBe('200');
+  });
+
+  test('the adoption consumer RETAINS the M2M/token/hub vars + adoption env and DROPS the JWT/Cedar/idempotency/callback-secret vars', () => {
+    const env = envOfHandler('inventory_sync.adoption_consumer.handler');
+    expect(env.GALAXY_DSQL_HOST).toBe('cluster-endpoint.example');
+    expect(env.GALAXY_DSQL_USER).toBe('admin');
+    // RETAINED: the shared accept module's dispatch + post-commit publish need
+    // the M2M identity on the queue path too.
+    expect(env.GALAXY_M2M_CLIENT_ID).toBe('inventory-sync-m2m-id-1234');
+    expect(env.GALAXY_AUTH_TOKEN_ENDPOINT).toBe(AUTH_TOKEN_ENDPOINT);
+    expect(env.GALAXY_HUB_PUBLISH_URL).toBe(HUB_PUBLISH_URL);
+    expect(env.GALAXY_HUB_SEAM).toBe('http');
+    expect(env.GALAXY_HUB_URL).toBe(HUB_API_URL);
+    // add-installed-base-read-and-adopt (task 7.1): the adoption env.
+    expect(env.GALAXY_INVENTORY_ADOPTION_MAX_ENTRIES).toBe('200');
+    expect(env.GALAXY_INVENTORY_ADOPTION_CHUNK).toBe('10');
+    // DROPPED: the queue path has no JWT/Cedar/idempotency step.
+    expect(env.GALAXY_AUTH_ISSUER).toBeUndefined();
+    expect(env.GALAXY_AUTH_JWKS_URL).toBeUndefined();
+    expect(env.GALAXY_AUTH_AUDIENCE).toBeUndefined();
+    expect(env.GALAXY_VP_POLICY_STORE_ID).toBeUndefined();
+    expect(env.IDEMPOTENCY_TABLE_NAME).toBeUndefined();
+    // TM-IS-04: the consumer never verifies a callback — no receiver-secret var.
+    expect(env.GALAXY_CALLBACK_HMAC_SECRET_ARN).toBeUndefined();
     expect(env.GALAXY_POLICY_FORCE_FAIL).toBeUndefined();
   });
 
@@ -338,15 +443,16 @@ describe('InventorySyncStack — IAM grants (8.2, design §10, m-0015 lesson)', 
       );
       expect(policies).not.toContain('callback-hmac');
     }
-    // Exactly THREE roles carry a GetSecretValue grant (API + consumer +
-    // sweeper); the migration role carries none (asserted below).
+    // Exactly FOUR roles carry a GetSecretValue grant (API + consumer +
+    // adoption consumer + sweeper); the migration role carries none (asserted
+    // below).
     const secretPolicies = Object.entries(synthInventorySync().findResources('AWS::IAM::Policy'))
       .filter(([, p]) =>
         JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
           'secretsmanager:GetSecretValue',
         ),
       );
-    expect(secretPolicies).toHaveLength(3);
+    expect(secretPolicies).toHaveLength(4);
   });
 
   test('the API role grants DSQL connect and NO SQS (design §10)', () => {
@@ -377,6 +483,25 @@ describe('InventorySyncStack — IAM grants (8.2, design §10, m-0015 lesson)', 
       'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/inventory-sync/m2m-client-secret',
     );
     expect(policies).not.toContain('sqs:');
+    expect(policies).not.toContain('verifiedpermissions:');
+    expect(policies).not.toContain('dynamodb:');
+    expect(policies).not.toContain('callback-hmac');
+  });
+
+  test('the adoption consumer role grants SQS consume on queue + DLQ, DSQL and the scoped M2M secret — no VP, no DynamoDB, no callback secret, no lambda:InvokeFunction, no events:PutEvents', () => {
+    const policies = rolePoliciesJson('InventoryAdoptionConsumerFunctionExecutionRole');
+    expect(policies).toContain('sqs:ReceiveMessage');
+    expect(policies).toContain('sqs:DeleteMessage');
+    expect(policies).toContain('dsql:DbConnect');
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain(
+      'arn:aws:secretsmanager:us-east-2:123456789012:secret:galaxy/dev/inventory-sync/m2m-client-secret',
+    );
+    // No durable execution (no lambda:InvokeFunction), no direct bus write
+    // (publishes via the boundary), no Cedar, no idempotency gateway, no
+    // callback secret (TM-IS-04).
+    expect(policies).not.toContain('lambda:InvokeFunction');
+    expect(policies).not.toContain('events:PutEvents');
     expect(policies).not.toContain('verifiedpermissions:');
     expect(policies).not.toContain('dynamodb:');
     expect(policies).not.toContain('callback-hmac');
@@ -436,30 +561,38 @@ describe('InventorySyncStack — intake queue + DLQ + ESM (8.2, §6)', () => {
     expect(JSON.stringify(esm.EventSourceArn)).toContain('Fn::GetAtt');
   });
 
-  test('the submitter role is granted sqs:SendMessage on the intake queue ONLY (AR-1)', () => {
-    // The submitter role is created by this stack; the grant attaches an IAM
-    // policy scoped to the intake queue's ARN (via Fn::GetAtt) — never a
-    // wildcard.
+  test('the submitter role is granted sqs:SendMessage on the intake + adoption queues ONLY (AR-1/TM-9)', () => {
+    // The submitter role is created by this stack; each grant attaches an IAM
+    // policy scoped to the queue's ARN (via Fn::GetAtt) — never a wildcard.
+    // add-installed-base-read-and-adopt (task 7.2) adds the adoption queue as a
+    // second scoped grant to the SAME submitter role, so the queue policies
+    // admit no broader principal than the delivered intake queue (TM-9).
     const queues = synthInventorySync().findResources('AWS::SQS::Queue');
-    const [queueId] = Object.entries(queues).find(
+    const intakeId = Object.entries(queues).find(
       ([, q]) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-dev-inventory-sync-intake',
-    )!;
+    )![0];
+    const adoptionId = Object.entries(queues).find(
+      ([, q]) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-dev-inventory-adoption-intake',
+    )![0];
 
+    // Collect EVERY policy carrying a sqs:SendMessage grant.
     const policies = synthInventorySync().findResources('AWS::IAM::Policy');
-    const grant = Object.values(policies).find((p) => {
+    const sendPolicies = Object.values(policies).filter((p) => {
       const doc = JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument);
       return doc.includes('sqs:SendMessage');
     });
-    expect(grant).toBeDefined();
+    expect(sendPolicies.length).toBeGreaterThan(0);
 
-    const doc = JSON.stringify((grant!.Properties as { PolicyDocument?: unknown }).PolicyDocument);
-    // The grant targets the intake queue's ARN (Fn::GetAtt to the queue), not a
-    // wildcard.
-    expect(doc).toContain(`"${queueId}"`);
-    expect(doc).toContain('Fn::GetAtt');
-    expect(doc).not.toContain('"*"');
+    const combined = sendPolicies
+      .map((p) => JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument))
+      .join('');
+    // Both grants target their queue's ARN (Fn::GetAtt), not a wildcard.
+    expect(combined).toContain(`"${intakeId}"`);
+    expect(combined).toContain(`"${adoptionId}"`);
+    expect(combined).toContain('Fn::GetAtt');
+    expect(combined).not.toContain('"*"');
 
-    // The grant is attached to the submitter role (created by this stack).
+    // The grants are attached to the submitter role (created by this stack).
     const roles = synthInventorySync().findResources('AWS::IAM::Role');
     const submitter = Object.values(roles).find((r) =>
       JSON.stringify((r.Properties as { RoleName?: unknown }).RoleName ?? '').includes(
@@ -467,6 +600,48 @@ describe('InventorySyncStack — intake queue + DLQ + ESM (8.2, §6)', () => {
       ),
     );
     expect(submitter).toBeDefined();
+  });
+
+  test('the adoption queue and DLQ exist with maxReceiveCount 5 (task 7.2)', () => {
+    const queues = synthInventorySync().findResources('AWS::SQS::Queue');
+    const adoption = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-dev-inventory-adoption-intake',
+    );
+    expect(adoption).toBeDefined();
+    const redrive = (adoption!.Properties as { RedrivePolicy?: { maxReceiveCount: number } })
+      .RedrivePolicy;
+    expect(redrive).toBeDefined();
+    expect(redrive!.maxReceiveCount).toBe(5);
+    const dlq = Object.values(queues).find(
+      (q) => (q.Properties as { QueueName?: string }).QueueName === 'galaxy-dev-inventory-adoption-intake-dlq',
+    );
+    expect(dlq).toBeDefined();
+  });
+
+  test('the adoption queue enforces SSL-only (AwsSolutions-SQS4 remediated)', () => {
+    const queuePolicies = synthInventorySync().findResources('AWS::SQS::QueuePolicy');
+    const docs = Object.values(queuePolicies).map((p) =>
+      JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument),
+    );
+    // Two queues (intake + adoption), each with an SSL-only DENY.
+    expect(docs.filter((d) => d.includes('"Deny"') && d.includes('aws:SecureTransport')).length).toBe(2);
+  });
+
+  test('the adoption ESM consumes the adoption queue with batch 10 and ReportBatchItemFailures', () => {
+    const esms = synthInventorySync().findResources('AWS::Lambda::EventSourceMapping');
+    // Both ESMs (instruction + adoption consumer) use batch 10 +
+    // ReportBatchItemFailures.
+    expect(Object.keys(esms)).toHaveLength(2);
+    for (const esm of Object.values(esms)) {
+      const props = esm.Properties as {
+        EventSourceArn?: unknown;
+        BatchSize?: number;
+        FunctionResponseTypes?: string[];
+      };
+      expect(props.BatchSize).toBe(10);
+      expect(props.FunctionResponseTypes).toContain('ReportBatchItemFailures');
+      expect(JSON.stringify(props.EventSourceArn)).toContain('Fn::GetAtt');
+    }
   });
 });
 
@@ -489,15 +664,20 @@ describe('InventorySyncStack — sweeper schedule + custom resources + outputs (
     });
   });
 
-  test('the outputs are ApiEndpoint, IntakeQueueUrl, IntakeQueueArn and SubmitterRoleArn', () => {
+  test('the outputs are ApiEndpoint, the intake queue + submitter, and the adoption queue + consumer role', () => {
     const template = synthInventorySync().toJSON();
     const outputs = (template.Outputs ?? {}) as Record<string, { Value?: unknown }>;
     const keys = Object.keys(outputs);
-    expect(keys).toHaveLength(4);
+    // The four delivered outputs + the three add-installed-base-read-and-adopt
+    // outputs (task 7.2: the adoption queue name/ARN + the consumer role ARN).
+    expect(keys).toHaveLength(7);
     expect(keys).toContain('ApiEndpoint');
     expect(keys).toContain('IntakeQueueUrl');
     expect(keys).toContain('IntakeQueueArn');
     expect(keys).toContain('SubmitterRoleArn');
+    expect(keys).toContain('AdoptionIntakeQueueUrl');
+    expect(keys).toContain('AdoptionIntakeQueueArn');
+    expect(keys).toContain('AdoptionConsumerRoleArn');
   });
 
   test('the stack exposes the hub_caller seed inputs (add-integration-hub D16)', () => {

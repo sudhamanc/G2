@@ -847,4 +847,37 @@ describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-tra
     }
     expect(Object.keys(statements)).toContain('name/productOrderAuditReadAccess');
   });
+
+  test('registers the four installed-base / adoption actions (add-installed-base-read-and-adopt 7.1)', () => {
+    // design › Security and IAM: readInstalledBase (User + Client — the
+    // product-ordering M2M client is pinned by the InventorySync stack's
+    // named-Client permit), submitAdoptionBatch (User + Client apply, but the
+    // seeded policy pins only the order-operations role), manageAdoptionBatch
+    // + viewAdoptionBatch (User-only — system clients deliberately excluded).
+    // The resource types match the delivered service's authorize() resource=
+    // strings (installed_base.py / adoption.py).
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    const schema = JSON.parse(store.Schema?.CedarJson ?? '{}') as {
+      GalaxyIdentity: {
+        actions: Record<string, { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }>;
+        entityTypes: Record<string, unknown>;
+      };
+    };
+    const expected: Array<[string, string[], string[]]> = [
+      ['readInstalledBase', ['User', 'Client'], ['InstalledBase']],
+      ['submitAdoptionBatch', ['User', 'Client'], ['AdoptionBatch']],
+      ['manageAdoptionBatch', ['User'], ['AdoptionBatch']],
+      ['viewAdoptionBatch', ['User'], ['AdoptionBatch', 'AdoptionEntry']],
+    ];
+    for (const [name, principalTypes, resourceTypes] of expected) {
+      const action = schema.GalaxyIdentity.actions[name];
+      expect(action).toBeDefined();
+      expect(action.appliesTo.principalTypes).toEqual(principalTypes);
+      expect(action.appliesTo.resourceTypes).toEqual(resourceTypes);
+      for (const r of resourceTypes) {
+        expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
+      }
+    }
+  });
 });

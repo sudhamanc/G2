@@ -344,6 +344,60 @@ new OrderIntakeStubStack(app, 'Galaxy-dev-OrderIntakeStub', {
   cpqSimulatorApiFunctionRoleArn: cpqSimulator.apiFunctionRoleArn,
 });
 
+// 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
+// the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
+// intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
+// (Scheduler rate(1 minute), ADR-0015 plain Lambda), the DSQL-migration +
+// assignment-seed custom resource and its three additive Cedar policies. The
+// dedicated M2M publisher client is CONSUMED from ComponentIdentities
+// (ADR-0004); the submitter client id is the same ComponentIdentities
+// `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
+// The standalone HubSeed stack's `hub_caller` seed consumes this stack's API
+// endpoint (the caller callback URL) + receiver-secret ARN as cross-stack
+// references (add-integration-hub D16; design › §8.1/§8.2) — CFN orders
+// InventorySync → HubSeed accordingly. IntegrationHub no longer references
+// this stack at all (board m-0749 RR-01 → m-0751: its receiver-secret grants
+// are deterministic ARNs), so task 10.3's seam flip (InventorySync
+// GALAXY_HUB_URL from IntegrationHub's apiUrl output) stays one-way.
+// Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
+// IntegrationHub → InventorySync → HubSeed.
+const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
+  dsqlClusterArn: foundation.cluster.attrResourceArn,
+  idempotencyTableName: foundation.idempotencyTable.tableName,
+  policyStoreId: identity.policyStoreId,
+  policyStoreArn: identity.policyStoreArn,
+  userPoolId: identity.userPoolId,
+  userPoolArn: identity.userPoolArn,
+  webClientClientId: identity.webClientClientId,
+  // ADR-0001: the hub publish boundary is the only write path to the bus.
+  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
+  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
+  // (the delivered derivation — same shape as the product-ordering stack).
+  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
+  // ADR-0004: the dedicated inventory-sync M2M publisher client id, consumed
+  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
+  // inventorySyncPublishBinding interpolation).
+  m2mClientId: componentIdentities.inventorySyncClientId,
+  // The submitter system client id (audience + inventorySubmitUpdate pin) — the
+  // same ComponentIdentities `inventory-sync` entry for this change (the future
+  // orchestration M2M client arrives with change 6; board m-0329).
+  submitterClientId: componentIdentities.inventorySyncClientId,
+  // D16 seam flip (add-integration-hub task 10.3; resolves board red-flag
+  // m-0345): GALAXY_HUB_SEAM='http' + GALAXY_HUB_URL = this app's
+  // IntegrationHub ApiUrl output — the dispatch adapter's fixed outbound
+  // target (one-way edge; the hub's grants are deterministic ARNs, m-0751).
+  hubApiUrl: integrationHub.apiEndpoint,
+  // add-installed-base-read-and-adopt task 7.1 (design › Security and IAM,
+  // D12): the product-ordering M2M client id joins the audience + is pinned by
+  // the inventoryReadInstalledBase Cedar policy — the lifecycle-intake
+  // installed-base read's bearer (the m-1252 per-caller-prop pattern). One-way
+  // edge (InventorySync → ComponentIdentities; the registry references no
+  // InventorySync output), so it cannot close a CFN cycle.
+  productOrderingM2mClientId: componentIdentities.productOrderingClientId,
+});
+
 // 4i. The product-ordering stack (add-product-ordering task 7.2; design › §8):
 // the TMF622 intake edge — HTTP API + router Lambda, SQS intake queue + DLQ +
 // consumer Lambda (one idempotent accept module on both entries), the DSQL
@@ -401,6 +455,13 @@ const productOrdering = new ProductOrderingStack(app, 'Galaxy-dev-ProductOrderin
   // audience validation. The product-order read is auth-only (no Cedar — D12).
   // Additive.
   notificationsM2mClientId: componentIdentities.notificationsClientId,
+  // add-installed-base-read-and-adopt task 7.3 (design › Configuration):
+  // GALAXY_INVENTORY_SYNC_API_URL — the InventorySync ApiEndpoint output (the
+  // lifecycle-intake installed-base read client's fixed base URL; one-way edge
+  // ProductOrdering → InventorySync, consistent with the design's deploy order
+  // InventorySync → ProductOrdering). The InventorySync stack is constructed
+  // above (before this stack) so this reference is declaration-order-safe.
+  inventorySyncApiUrl: inventorySync.apiEndpoint,
 });
 // add-intake-routing-and-agreement task 7.2 (board m-1333): the product-ordering
 // `hub_caller` seed (in this stack, the billing-bridge pattern) inserts into the
@@ -592,53 +653,6 @@ new ModelRegistryStack(app, 'Galaxy-dev-ModelRegistry', {
   // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
   // (the delivered derivation — same shape as the party-account stack).
   authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
-});
-
-// 4j-pre. The inventory-sync stack (add-inventory-sync task 8.2; design › §10):
-// the TMF637/638/639 inventory-update edge — HTTP API + router Lambda, SQS
-// intake queue + DLQ + consumer Lambda + reconciliation-sweeper Lambda
-// (Scheduler rate(1 minute), ADR-0015 plain Lambda), the DSQL-migration +
-// assignment-seed custom resource and its three additive Cedar policies. The
-// dedicated M2M publisher client is CONSUMED from ComponentIdentities
-// (ADR-0004); the submitter client id is the same ComponentIdentities
-// `inventory-sync` entry (board m-0329). Independent of InventorySimulator.
-// The standalone HubSeed stack's `hub_caller` seed consumes this stack's API
-// endpoint (the caller callback URL) + receiver-secret ARN as cross-stack
-// references (add-integration-hub D16; design › §8.1/§8.2) — CFN orders
-// InventorySync → HubSeed accordingly. IntegrationHub no longer references
-// this stack at all (board m-0749 RR-01 → m-0751: its receiver-secret grants
-// are deterministic ARNs), so task 10.3's seam flip (InventorySync
-// GALAXY_HUB_URL from IntegrationHub's apiUrl output) stays one-way.
-// Deploy order: Foundation → Identity → ComponentIdentities → EventHub → … →
-// IntegrationHub → InventorySync → HubSeed.
-const inventorySync = new InventorySyncStack(app, 'Galaxy-dev-InventorySync', {
-  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
-  dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
-  dsqlClusterArn: foundation.cluster.attrResourceArn,
-  idempotencyTableName: foundation.idempotencyTable.tableName,
-  policyStoreId: identity.policyStoreId,
-  policyStoreArn: identity.policyStoreArn,
-  userPoolId: identity.userPoolId,
-  userPoolArn: identity.userPoolArn,
-  webClientClientId: identity.webClientClientId,
-  // ADR-0001: the hub publish boundary is the only write path to the bus.
-  hubPublishUrl: `${eventHub.apiEndpoint}/tmf-api/event/v4/publish`,
-  // The Cognito OAuth2 token endpoint lives on the user-pool **domain** host
-  // (the delivered derivation — same shape as the product-ordering stack).
-  authTokenEndpoint: `https://${USER_POOL_DOMAIN}.auth.us-east-2.amazoncognito.com/oauth2/token`,
-  // ADR-0004: the dedicated inventory-sync M2M publisher client id, consumed
-  // from the ComponentIdentities registry (GALAXY_M2M_CLIENT_ID + the
-  // inventorySyncPublishBinding interpolation).
-  m2mClientId: componentIdentities.inventorySyncClientId,
-  // The submitter system client id (audience + inventorySubmitUpdate pin) — the
-  // same ComponentIdentities `inventory-sync` entry for this change (the future
-  // orchestration M2M client arrives with change 6; board m-0329).
-  submitterClientId: componentIdentities.inventorySyncClientId,
-  // D16 seam flip (add-integration-hub task 10.3; resolves board red-flag
-  // m-0345): GALAXY_HUB_SEAM='http' + GALAXY_HUB_URL = this app's
-  // IntegrationHub ApiUrl output — the dispatch adapter's fixed outbound
-  // target (one-way edge; the hub's grants are deterministic ARNs, m-0751).
-  hubApiUrl: integrationHub.apiEndpoint,
 });
 
 // 4j-ter. The hub seed stack (add-integration-hub task 7.2 remainder, D16;

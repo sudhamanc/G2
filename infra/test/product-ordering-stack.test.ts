@@ -84,6 +84,10 @@ function synthProductOrdering(): Template {
     // add-intake-routing-and-agreement task 7.1: the IntegrationHub ApiUrl
     // output (GALAXY_HUB_URL — the agreement client's hub /invoke seam).
     hubApiUrl: 'https://hub-api.example.com',
+    // add-installed-base-read-and-adopt task 7.3: the InventorySync ApiEndpoint
+    // output (GALAXY_INVENTORY_SYNC_API_URL — the lifecycle-intake
+    // installed-base read client's fixed base URL).
+    inventorySyncApiUrl: 'https://inventory-sync-api.example.com',
   });
   cachedTemplate = Template.fromStack(stack);
   return cachedTemplate;
@@ -239,6 +243,11 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     // constant; the entry is seeded by scripts/register-agreement-simulator.py).
     expect(env.GALAXY_HUB_URL).toBe('https://hub-api.example.com');
     expect(env.GALAXY_AGREEMENT_SYSTEM_ID).toBe('agreement-system');
+    // add-installed-base-read-and-adopt task 7.3 (design › Configuration): the
+    // installed-base read client's fixed base URL + the read timeout (the
+    // shared accept core runs the lifecycle validation on the queue path too).
+    expect(env.GALAXY_INVENTORY_SYNC_API_URL).toBe('https://inventory-sync-api.example.com');
+    expect(env.GALAXY_INVENTORY_READ_TIMEOUT_S).toBe('10');
   });
 
   test('the consumer DROPS only the JWT/Cedar/idempotency vars', () => {
@@ -301,6 +310,11 @@ describe('ProductOrderingStack — consumer env split (7.2, TM-PO-01)', () => {
     // hub /invoke seam base + the agreement registry-entry id.
     expect(env.GALAXY_HUB_URL).toBe('https://hub-api.example.com');
     expect(env.GALAXY_AGREEMENT_SYSTEM_ID).toBe('agreement-system');
+    // add-installed-base-read-and-adopt task 7.3 (design › Configuration): the
+    // installed-base read client's fixed base URL + the read timeout (sits
+    // below the 30 s API function budget — REV-IS-4).
+    expect(env.GALAXY_INVENTORY_SYNC_API_URL).toBe('https://inventory-sync-api.example.com');
+    expect(env.GALAXY_INVENTORY_READ_TIMEOUT_S).toBe('10');
     // The client SECRET is never an env var.
     expect(env.GALAXY_M2M_CLIENT_SECRET).toBeUndefined();
   });
