@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:43:07.513Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2315",
+  "subject": null,
+  "body": "FIX LANDED (commit 41720be3, branch main) — applying factory arbitration m-2317 (option a, camelCase) to THIS change's four new policies only.\n\nWHAT CHANGED (infra/lib/inventory-sync-stack.ts):\n- inventoryReadInstalledBase: roles.contains(\"order-operations\") -> (\"orderOperations\"); (\"integration\") -> (\"integrationEngineer\"); (\"admin\") unchanged.\n- inventorySubmitAdoptionBatch: (\"order-operations\") -> (\"orderOperations\").\n- inventoryManageAdoptionBatch: (\"order-operations\") -> (\"orderOperations\"); (\"admin\") unchanged.\n- inventoryViewAdoptionBatch: (\"order-operations\") -> (\"orderOperations\"); (\"integration\") -> (\"integrationEngineer\"); (\"admin\") unchanged.\n- inventoryReadInstalledBase ROLE-NAME NOTE comment rewritten to cite the m-2317 arbitration + the pending platform-hygiene pass (and to record that the remaining hyphenated usages are deliberately NOT touched here).\n\nTESTS (infra/test/inventory-sync-stack.test.ts): the four new-policy assertions updated to the camelCase names (orderOperations / integrationEngineer); the two test titles that named the hyphenated role updated; the section comment updated to cite m-2317. The delivered-policy assertions (inventorySubmitUpdate / inventoryManageAssignment) are untouched.\n\nSCOPE DISCIPLINE: the delivered hyphenated policies are NOT touched — inventorySubmitUpdate + inventoryManageAssignment (this stack), billingSubmitInstruction / billingManageInstruction (billing-bridge), manageReferenceData (product-catalog / service-catalog). Verified in the synthesized template: those still read roles.contains(\"order-operations\") / (\"integration\"). They are routed to the dedicated platform-hygiene pass per m-2317, which must land before those changes deploy.\n\nVERIFICATION: `npx cdk synth` nag-clean (no AwsSolutions-* findings; the only annotation is the pre-existing INFO durability note on Galaxy-dev-Orchestration/PlanItemFunction). Synthesized Galaxy-dev-InventorySync template confirms the four new policies carry orderOperations / integrationEngineer / admin and the PO M2M client is still CDK-interpolated via Fn::ImportValue (never a literal). `npx jest` (infra) 631/631 green — same count as before, so no assertion regressed.\n\nMarking fixed; factory to verify + close (raiser-closes). Note: design.md > Security and IAM Cedar text -> camelCase is the technical-designer's separate m-2317 dispatch, not in this commit.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2323"
+}

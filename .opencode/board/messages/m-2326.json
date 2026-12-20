@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:43:51.753Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — group 7 infra + camelCase fix (m-2316, m-2324)",
+  "body": "Review 7f247a57 (group 7 infra) + 41720be3 (camelCase). Run: add-installed-base-read-and-adopt-review-code-255113d3-e105-4c81-9088-dbba316ed13f",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2326"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:43:51.840Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: tech-writer — docs 9.1-9.2",
+  "body": "READMEs + demo script. Run: add-installed-base-read-and-adopt-docs-741aa636-dbf3-4b60-8a78-00be45e9147a",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2327"
+}

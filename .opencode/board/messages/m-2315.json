@@ -18,8 +18,11 @@
   "stage": "build",
   "severity": "major",
   "owner": "factory",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2315"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-2315",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-20T02:43:07.609Z",
+  "closedTs": "2026-12-20T02:43:26.434Z"
 }

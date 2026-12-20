@@ -95,3 +95,8 @@ m-2317 design fix (a6d7df6c): design.md Security and IAM Cedar text now camelCas
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/design.md
 - Issues: none
 - Decision: Design side of the camelCase fix done. Security posture unchanged (SR-TM-1/TM-2 exclusions are exclusion-based, unaffected by role-name spelling) — no security re-review needed for a naming fix. Awaiting the devops code fix (running) to close m-2315.
+## 20. build · devops-engineer · PASS · 2026-12-20T02:43:48Z
+m-2317 camelCase code fix (41720be3): the four new policies renamed order-operations->orderOperations, integration->integrationEngineer (admin unchanged); comment + stack tests updated; delivered hyphenated policies deliberately untouched (hygiene pass). synth nag-clean, jest infra 631/631. m-2315 answered (m-2323) + closed by factory; review-request m-2324 posted.
+- Artifacts: infra/lib/inventory-sync-stack.ts,infra/test/inventory-sync-stack.test.ts
+- Issues: none
+- Decision: CamelCase arbitration fully applied (design a6d7df6c + code 41720be3). Installed-base remaining: code-review of the infra (m-2316+m-2324), docs 9.1-9.2, deploy 10.1-10.2. Security infra verification is a deploy-stage clause (10.2 pinned Cedar cases) per the security review's own deferral.

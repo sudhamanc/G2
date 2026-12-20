@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:43:51.928Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — project-documents 7.1 (CDK deltas)",
+  "body": "S3 grants + SSM document-policy parameter + lifecycle rule, additive to project-management-stack.ts. Unblocks project-documents test gr.8. Run: add-project-documents-and-notes-build-devops-2cc2433b-05e8-4897-b1c5-7b15e4df96e7",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2328"
+}

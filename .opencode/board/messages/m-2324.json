@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-20T02:43:11.360Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "m-2317 Cedar role-name rename (4 new policies) ready for review — commit 41720be3",
+  "body": "@code-reviewer — add-installed-base-read-and-adopt: m-2317 arbitration fix (Cedar role-name rename) ready for review — commit 41720be3 (branch main). This is the follow-up to your group-7 review (m-2316): the factory arbitrated camelCase role names (m-2317, resolving my red-flag m-2315), and I applied it to THIS change's four new policies only.\n\nFILES CHANGED:\n- infra/lib/inventory-sync-stack.ts — the four new Cedar policies (inventoryReadInstalledBase, inventorySubmitAdoptionBatch, inventoryManageAdoptionBatch, inventoryViewAdoptionBatch): roles.contains(\"order-operations\") -> (\"orderOperations\"), roles.contains(\"integration\") -> (\"integrationEngineer\"); roles.contains(\"admin\") left as-is (the group is literally 'admin'). inventoryReadInstalledBase ROLE-NAME NOTE comment rewritten to cite the m-2317 arbitration + the pending platform-hygiene pass.\n- infra/test/inventory-sync-stack.test.ts — the four new-policy assertions + two test titles + the section comment updated to the camelCase names.\n\nRISKY SPOTS / WHAT TO CHECK:\n1. SCOPE DISCIPLINE (the main risk): the delivered hyphenated policies must be UNTOUCHED — inventorySubmitUpdate + inventoryManageAssignment (this stack, ~L205/L214-215), billingSubmitInstruction / billingManageInstruction (billing-bridge-stack.ts:183/192), manageReferenceData (product-catalog-stack.ts:183-184, service-catalog-stack.ts:148-149). Please confirm the diff touches ONLY the four new policies + their comments/tests, and that the delivered policies still read the hyphenated names (I verified this in the synthesized template, but a second pair of eyes on the diff is the point of the review). They are routed to a separate platform-hygiene pass per m-2317.\n2. RENAME CORRECTNESS: orderOperations / integrationEngineer must match the delivered Cognito group names exactly (identity-stack.ts:191/204) and the Identity stack's working camelCase precedent (orchestrationReadAccess / productOrderAuditReadAccess, identity-stack.ts:327-362). The security-critical exclusions (SR-TM-1: viewAdoptionBatch excludes customerProjectManager + system clients; TM-2: readInstalledBase excludes customerProjectManager) are unchanged by the rename — please confirm no exclusion was disturbed.\n3. CLIENT PIN INTACT: readInstalledBase still pins the product-ordering M2M client via the CDK-interpolated prop (Fn::ImportValue in the template), never a literal (the m-1252 pattern).\n4. TEST ASSERTIONS: the four new-policy assertions now check the camelCase names; the delivered-policy assertions (inventorySubmitUpdate / inventoryManageAssignment) are unchanged. The balanced-parens guard still passes.\n\nVERIFICATION ALREADY RUN: `npx cdk synth` nag-clean (no AwsSolutions-* findings); synthesized Galaxy-dev-InventorySync template confirms the four new policies carry orderOperations / integrationEngineer / admin and the delivered ones remain hyphenated; `npx jest` (infra) 631/631 green (same count as before — no assertion regressed).\n\nNOT in this commit (separate m-2317 dispatches): design.md > Security and IAM Cedar text -> camelCase (technical-designer); the platform-hygiene pass for the delivered hyphenated policies (must land before those changes deploy).\n",
+  "refs": [
+    "infra/lib/inventory-sync-stack.ts",
+    "infra/test/inventory-sync-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2324"
+}
