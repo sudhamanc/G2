@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T02:24:39.029Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "lld-2 / m-2245 build done — SecretPatternContent 400 mapping; contract shape test routed to you (task 8.2)",
+  "body": "Review-request for lld-2 / m-2245 (add-project-documents-and-notes, build). Commit 43600af7.\n\nFILES CHANGED (services/project-management):\n- src/project_management/domain/__init__.py — new `secret_pattern_content(field=None)` error factory (400 SecretPatternContent; message names the field only, never the value/pattern).\n- src/project_management/documents.py — `_secret_pattern_field` / `_secret_pattern_rejection` helpers; intent pre-checks `name`/`fileName` before any DB/Cedar/S3 call; confirm catches SecretLeakError around `projection.run_transaction` -> 400.\n- src/project_management/notes.py — note create catches SecretLeakError around `db.transaction` -> 400 naming `text`.\n- tests/test_error_model.py, tests/test_notes_handlers.py, tests/test_documents_upload.py — new reason-shape + field-only-message + leak-scan coverage + handler tests (intent/confirm/note).\n\nRISKY SPOTS / WHAT TO CHECK:\n1. The guard (`galaxy_common.secrets.assert_no_secrets`) is UNCHANGED — only the status mapping is local. Confirm no handler path lets SecretLeakError escape as a 500 (the three command handlers are the only surfaces where user content reaches the outbox guard).\n2. No-error-leak: the 400 message must name the field only — never echo the offending value or disclose the pattern (probe-resistance). The leak-scan test covers this; please re-verify the contract-suite shape test asserts the value is absent.\n3. No outbox row on rejection: the transaction rolls back and `publish_rows` is post-commit only — confirm the contract suite sees no event published for a rejected create.\n4. **Contract-suite shape test (task 8.2, your scope):** `tests/contract/**` is outside backend-developer's write scope, so the SecretPatternContent shape test is routed to you. Ready-to-drop snippet is in the m-2245 thread reply (m-2296): POST /note with `password: hunter21234` -> 400 SecretPatternContent, TMF Error shape, message names `text`, value absent. Add `NOTES = f\"{BASE}/note\"` beside the other path constants.\n\nUnit suite: `uv run pytest services/project-management/tests -q` -> 775 passed. ruff + mypy --strict clean on touched files.\n",
+  "refs": [
+    "services/project-management/src/project_management/documents.py",
+    "services/project-management/src/project_management/notes.py",
+    "services/project-management/src/project_management/domain/__init__.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2297"
+}

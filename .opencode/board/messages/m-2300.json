@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:27:28.836Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: devops group 9 PASS + m-2279 fixed (0ff4699d, d966ffb2)",
+  "body": "Bundle parity fixed for BOTH catalogs (product-catalog staleness was an equal deploy blocker). Next: task 1.2 queued for next devops slot; test group 10 + infra review dispatched.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2300"
+}

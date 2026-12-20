@@ -50,3 +50,8 @@ lld-1 closed: TM-3 SSM-outage tightening caveat added to ADR-0023 Consequences (
 - Artifacts: docs/adr/0023-document-content-presigned-s3-upload.md
 - Issues: none
 - Decision: Both lld minors now resolved except lld-2 (backend, running). When lld-2 lands, threat-resolution gate closes -> devops 7.1 + test group 8.
+## 11. build · backend-developer · PASS · 2026-12-20T02:27:33Z
+lld-2 implemented (43600af7): SecretLeakError -> 400 SecretPatternContent (field-only message) in document intent/confirm + note create; guard unchanged; 775 tests green; contract shape test routed to test-engineer task 8.2 with snippet (m-2296/m-2297). Threat-resolution gate now FULLY CLOSED (lld-1 + lld-2).
+- Artifacts: services/project-management/src/project_management/documents.py,services/project-management/src/project_management/notes.py
+- Issues: build-1 (minor, test-engineer): SecretPatternContent contract shape test pending in task 8.2
+- Decision: Next: devops 7.1 (queued behind installed-base group 7 — devops serialization), then test group 8 (incl. build-1 snippet), docs, deploy.

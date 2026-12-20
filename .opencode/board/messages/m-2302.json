@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:27:36.618Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops group 7 (7.1-7.4 infra) — critical path",
+  "body": "Cedar actions, adoption queue+consumer, product-ordering/simulator wiring, registry seeding. Run: add-installed-base-read-and-adopt-build-devops-e4ed88a4-26c4-49c9-ae25-76af8b2e1574",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2302"
+}

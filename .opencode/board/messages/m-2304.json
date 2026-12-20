@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:27:36.817Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer early infra review (m-2299)",
+  "body": "Review group-9 infra commits 0ff4699d + d966ffb2 per review-request m-2299 (TM-05 sweep-role grant, Cedar text, approve-permit absence, bundle parity, ack reading). Run: add-catalog-effective-dates-and-promotion-review-code-b7508f9a-137f-4984-a4bf-cf3ea9b39021",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2304"
+}

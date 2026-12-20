@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:27:36.722Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer group 10 (10.1-10.6)",
+  "body": "Build complete (backend + group 9). Task 1.2 (devops VALIDATE-job check) queued for next devops slot — 10.5 cloud check records current runner behavior. Run: add-catalog-effective-dates-and-promotion-test-70286b3c-3e0e-41a7-be3c-82a613fe3ebe",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2303"
+}

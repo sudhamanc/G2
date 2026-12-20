@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:27:33.466Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: lld-2 PASS (43600af7) — threat-resolution gate closed",
+  "body": "SecretLeakError->400 mapping landed; contract shape test routed to test-engineer (task 8.2, snippet in m-2296). Next: devops 7.1 (queued), then test group 8.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2301"
+}
