@@ -1,14 +1,17 @@
 # Test report: add-catalog-effective-dates-and-promotion
 
-Verdict: **FAIL** (exit criteria not met — 5 open defects owned by backend-developer, 2 spec scenarios blocked, cloud check blocked on `aws login`; see Defects and §Cloud)
-Run: 2026-12-20T12:31Z · git `6d566f05` · agent: test-engineer (group 10, tasks 10.1–10.6)
+Verdict: **PASS (local portion)** — all five TEST-CAT defects + the m-2423 env-context fix are
+verified fixed, both contract suites green, per-package suites green, coverage ≥ 80%, 82/82
+scenarios traced. **Task 10.5 (cloud DSQL check) remains BLOCKED-on-credentials** (recorded
+below, not attempted per the re-test dispatch — the human must run `aws login --profile aws-toolkit`).
+Run: 2026-12-20T08:00Z (re-test) · git `c6e1c136` · agent: test-engineer (group 10 re-test)
 
-This stage completed the catalog test hardening. The previous attempt errored (output token
-limit) and left uncommitted work; that work was assessed (it is sound and green), completed
-(gaps below), and is committed by this report. **The contract suites are RED at HEAD** — two
-pre-existing defects (verified by stashing the uncommitted test work: the failures reproduce
-without it) — plus three further defects found while writing the group-10 tests. All five are
-reported to backend-developer on the board; none are worked around.
+**Re-test of the local regression.** The five defects raised in the first pass (TEST-CAT-1…5)
+were fixed by backend-developer (c6e54be0, b3992656, cac86039) and the env-context gap (m-2423)
+in 8c49ca53; both xfail-strict pins were lifted (cac86039). This re-run verifies the fixes are
+green and the lifted pins hold. The first-pass report (verdict FAIL, git `6d566f05`) is
+superseded by this one; its defect detail is retained in §Defects (now marked FIXED) for the
+audit trail.
 
 ## Traceability (82 scenarios: 45 product-catalog + 37 service-catalog)
 
@@ -78,8 +81,8 @@ Result key: ✅ passing test · ⛔ blocked by a defect (no passing test until f
 | 7 | An expired specification used by an active rule is not retired | test_sc_sweep.py::test_expired_spec_used_by_active_rule_is_not_retired | ✅ |
 | 8 | Decomposition of an in-flight order is unaffected by expiry | test_sc_sweep.py::test_retirement_never_alters_content | ✅ |
 | 9 | A created rule defaults to dev | test_sc_environment_hardening.py::test_sc_created_rule_defaults_to_dev | ✅ |
-| 10 | Direct authoring in test is forbidden | ⛔ TEST-CAT-4 (m-2410): SC create path omits the TM-01 environment context. Forbid policy TEXT pinned at infra/test/service-catalog-stack.test.ts; product-catalog mirror test_effective_dates_environments.py::test_direct_authoring_in_prod_is_forbidden_403 | ⛔ |
-| 11 | The collection is filterable by environment | ⛔ TEST-CAT-5 (m-2411): SC spec handler drops the environment filter. xfail-strict test_sc_environment_hardening.py::test_sc_collection_filterable_by_environment | ⛔ |
+| 10 | Direct authoring in test is forbidden | test_sc_environment_hardening.py::test_sc_direct_authoring_in_test_is_forbidden_403 (TEST-CAT-4 fixed b3992656: create attaches the environment; forbid fires → 403) | ✅ |
+| 11 | The collection is filterable by environment | test_sc_environment_hardening.py::test_sc_collection_filterable_by_environment (TEST-CAT-5 fixed b3992656: handler wires the filter; xfail lifted cac86039) | ✅ |
 | 12 | A promotion request is created and pending | test_sc_promotions.py::test_create_promotion_request_succeeds | ✅ |
 | 13 | A decomposition rule can be promoted | test_sc_promotions.py::test_create_rule_promotion_succeeds | ✅ |
 | 14 | Skipping an environment is rejected | test_sc_promotions.py::test_create_skip_environment_returns_400 | ✅ |
@@ -107,45 +110,58 @@ Result key: ✅ passing test · ⛔ blocked by a defect (no passing test until f
 | 36 | Audit records cannot be modified | test_audit_records.py::test_collection_write_methods_are_refused_with_405 · contract::test_service_catalog__audit_record__write_methods_refused_405 | ✅ |
 | 37 | Unauthenticated audit reads are rejected | test_audit_records.py::test_unauthenticated_audit_reads_are_rejected · contract::test_service_catalog__promotion_and_audit__unauthenticated_401 | ✅ |
 
-**Coverage: 80/82 scenarios have a passing test.** 2 blocked by defects (sc-10, sc-11).
-2 unit-pinned with the deployed-listener leg pending the task-12 deploy (pc-30, sc-21).
+**Coverage: 82/82 scenarios have a passing test.** (sc-10 + sc-11 now pass after the
+TEST-CAT-4/5 fixes; the two xfail-strict pins were lifted and hold.) 2 unit-pinned with the
+deployed-listener leg pending the task-12 deploy (pc-30, sc-21) — the unit leg is the passing
+test; the deployed listener is a deploy-stage smoke concern.
 
 ## Suites
 
 | Suite | Command | Passed | Failed | Skipped/Xfailed | Duration |
 |---|---|---|---|---|---|
-| product-catalog (unit+integration) | `uv run pytest services/product-catalog/tests --cov=product_catalog` | 347 | 0 | 0 | ~4 s |
-| service-catalog (unit+integration) | `uv run pytest services/service-catalog/tests --cov=service_catalog` | 673 | 0 | 2 xfailed (TEST-CAT-3, TEST-CAT-5) | ~14 s |
-| product-catalog contract (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py` | 98 | **2** (TEST-CAT-1 ST108, TEST-CAT-2 ST201) | 0 | ~24 s |
-| service-catalog contract (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_service_catalog_contract.py` | 142 | 0 | 0 | ~32 s |
-| DSQL-subset cloud (task 10.5) | `GALAXY_RUN_CLOUD_TESTS=1 … pytest tests/integration/test_catalog_dsql_subset_dev.py` | — | — | 3 skipped by default; **blocked on `aws login`** | — |
+| product-catalog (unit+integration) | `uv run pytest services/product-catalog/tests --cov=product_catalog` | 347 | 0 | 0 | ~5 s |
+| service-catalog (unit+integration) | `uv run pytest services/service-catalog/tests --cov=service_catalog` | 686 | 0 | **0 xfailed** (TEST-CAT-3/5 pins lifted, now passing) | ~16 s |
+| contract suites, both catalogs (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py` | **242** | **0** (TEST-CAT-1 ST108 + TEST-CAT-2 ST201 fixed) | 0 | ~54 s |
+| hardening / environment / concurrency / preread | the five group-10 files + `test_sc_environment_preread.py` | 46 | 0 | 0 | <1 s |
+| DSQL-subset cloud (task 10.5) | `GALAXY_RUN_CLOUD_TESTS=1 … pytest tests/integration/test_catalog_dsql_subset_dev.py` | — | — | 3 skipped by default; **BLOCKED-on-credentials, not attempted** | — |
 
-The 2 contract failures are **pre-existing at HEAD** (reproduced with the uncommitted test work
-stashed) — they are the TEST-CAT-1 / TEST-CAT-2 defects, not regressions from this stage.
+The first pass's 2 contract failures (TEST-CAT-1 / TEST-CAT-2) are **fixed** — the contract
+suites are green (242 passed, 0 failed). The service-catalog suite's 2 xfailed (TEST-CAT-3/5)
+are **lifted and passing** (0 xfailed).
 
 ## Coverage (changed packages; threshold 80% lines)
 
 | Package | Lines % | Notes |
 |---|---|---|
-| product_catalog | **93%** (1850 stmts, 131 miss) | every module ≥ 87%; promotions.py 88%, audit.py 88% |
-| service_catalog | **94%** (3003 stmts, 168 miss) | every module ≥ 81%; events.py 81% (the TEST-CAT-3 stale-event path), promotions.py 89% |
+| product_catalog | **93%** (1854 stmts, 132 miss) | every module ≥ 87%; promotions.py 88%, audit.py 88% |
+| service_catalog | **95%** (3027 stmts, 160 miss) | every module ≥ 81%; the TEST-CAT-3 stale-event path + the m-2423 pre-read paths are now covered |
 
-Both changed packages clear the 80% gate. (py-common was not changed by this change — the
-shared `AuditWriter` is reused, design D8.)
+Both changed packages clear the 80% gate (service-catalog rose 94% → 95% on the fixes + the
+preread pins). (py-common was not changed by this change — the shared `AuditWriter` is reused,
+design D8.)
 
 ## Defects
 
-| Id | Severity | Scenario / suite | Repro | Expected | Observed | Suspected file | Owner | Board |
-|---|---|---|---|---|---|---|---|---|
-| TEST-CAT-1 | major | promotionRequest responses (contract ST108, both catalogs) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k promotionRequest` | responses conform — omit unset fields (`exclude_none`, the repo/TMF convention) | `null` for approverId/appliedVersionId/rollbackPointVersionId/rejectionReason/decidedAt/rolledBackAt/createdAt/updatedAt (non-nullable `type: string`) | services/{product,service}-catalog/src/…/promotions.py `promotion_to_resource` | backend-developer | m-2406 |
-| TEST-CAT-2 | major | POST /productSpecification (contract ST201) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k productSpecification` | 400 — `ServiceSpecificationRef.id` minLength 1 enforced | 201 — empty `serviceLinks[].serviceSpecification.id` accepted | services/product-catalog/src/product_catalog/domain.py `validate_service_links` | backend-developer | m-2407 |
-| TEST-CAT-3 | major | SC apply predecessor event (10.4) | `uv run pytest services/service-catalog/tests/test_sc_promotion_hardening.py::test_event_spec_apply_emits_applied_active_and_predecessor_retired` (xfail-strict) | predecessor event reports `retired` | predecessor event reports stale `active` (dict loaded pre-retire; pc passes `new_status` explicitly) | services/service-catalog/src/service_catalog/promotions.py `_apply_spec_promotion` / events.py `write_spec_state_change_event` | backend-developer | m-2409 |
-| TEST-CAT-4 | major | SC direct-authoring 403 (10.2, sc-10) | SC spec/rule create naming a non-dev environment through the router with a has-guarded-forbid policy client | 403 (forbid fires) | create path calls `web.authorize_manage()` with no `extra_context`/`require_environment` — forbid never sees the environment key (pc passes it) | services/service-catalog/src/service_catalog/spec_handlers.py + web.py | backend-developer | m-2410 |
-| TEST-CAT-5 | major | SC collection filterable by environment (10.2, sc-11) | `uv run pytest services/service-catalog/tests/test_sc_environment_hardening.py::test_sc_collection_filterable_by_environment` (xfail-strict) | `?environment=` filters the spec collection | `_list_filters` drops `environment` (service-level filter is dead code) | services/service-catalog/src/service_catalog/spec_handlers.py `_list_filters` | backend-developer | m-2411 |
+**All five are FIXED and verified green in this re-test** (backend-developer: c6e54be0,
+b3992656, cac86039; the m-2423 env-context gap in 8c49ca53). The table is retained for the
+audit trail; the "Status" column records the fixing commit.
 
-TEST-CAT-4 may be a **blocker** if the deployed has-guarded forbid fails closed on the missing
-context key (every SC create denied) — the owner should verify against the deployed policy; the
-dev smoke (task 12.2, "create naming prod → 403") will confirm.
+| Id | Severity | Status | Scenario / suite | Repro | Expected | Observed | Suspected file | Owner | Board |
+|---|---|---|---|---|---|---|---|---|---|
+| TEST-CAT-1 | major | **FIXED** c6e54be0 (exclude_none) | promotionRequest responses (contract ST108, both catalogs) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k promotionRequest` | responses conform — omit unset fields (`exclude_none`, the repo/TMF convention) | `null` for approverId/appliedVersionId/rollbackPointVersionId/rejectionReason/decidedAt/rolledBackAt/createdAt/updatedAt (non-nullable `type: string`) | services/{product,service}-catalog/src/…/promotions.py `promotion_to_resource` | backend-developer | m-2406 |
+| TEST-CAT-2 | major | **FIXED** c6e54be0 (minLength 1) | POST /productSpecification (contract ST201) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k productSpecification` | 400 — `ServiceSpecificationRef.id` minLength 1 enforced | 201 — empty `serviceLinks[].serviceSpecification.id` accepted | services/product-catalog/src/product_catalog/domain.py `validate_service_links` | backend-developer | m-2407 |
+| TEST-CAT-3 | major | **FIXED** b3992656 (explicit 'retired') | SC apply predecessor event (10.4) | `uv run pytest services/service-catalog/tests/test_sc_promotion_hardening.py::test_event_spec_apply_emits_applied_active_and_predecessor_retired` (xfail-strict) | predecessor event reports `retired` | predecessor event reports stale `active` (dict loaded pre-retire; pc passes `new_status` explicitly) | services/service-catalog/src/service_catalog/promotions.py `_apply_spec_promotion` / events.py `write_spec_state_change_event` | backend-developer | m-2409 |
+| TEST-CAT-4 | major | **FIXED** b3992656 (env on create authorize) | SC direct-authoring 403 (10.2, sc-10) | SC spec/rule create naming a non-dev environment through the router with a has-guarded-forbid policy client | 403 (forbid fires) | create path calls `web.authorize_manage()` with no `extra_context`/`require_environment` — forbid never sees the environment key (pc passes it) | services/service-catalog/src/service_catalog/spec_handlers.py + web.py | backend-developer | m-2410 |
+| TEST-CAT-5 | major | **FIXED** b3992656 (filter wired) | SC collection filterable by environment (10.2, sc-11) | `uv run pytest services/service-catalog/tests/test_sc_environment_hardening.py::test_sc_collection_filterable_by_environment` (xfail-strict) | `?environment=` filters the spec collection | `_list_filters` drops `environment` (service-level filter is dead code) | services/service-catalog/src/service_catalog/spec_handlers.py `_list_filters` | backend-developer | m-2411 |
+
+TEST-CAT-4 was the highest-risk of the five (if the deployed has-guarded forbid fails closed on
+the missing context key, every SC create would be denied). It is fixed (b3992656: the create path
+attaches the payload's environment) and verified at the unit level by
+`test_sc_environment_hardening.py::test_sc_direct_authoring_in_test_is_forbidden_403` (a create
+naming `test` is 403 with `context.environment == "test"` attached). The deployed-policy
+confirmation is the dev smoke (task 12.2, "create naming prod → 403"). The m-2423 env-context
+gap (patch/delete/link + pattern mutations) is fixed in 8c49ca53 and pinned by the 10 tests in
+`test_sc_environment_preread.py` (verified against the four risky spots in board m-2436).
 
 ## Cloud check (task 10.5) — BLOCKED on credentials
 
@@ -182,10 +198,16 @@ those groups are intentionally absent).
 - `npm audit --omit=dev` → **0 vulnerabilities**.
 - `uvx pip-audit` → **No known vulnerabilities found**.
 
-## Re-test plan
+## Re-test result (this run)
 
-After backend-developer fixes TEST-CAT-1…5: re-run the two contract suites (TEST-CAT-1/2 clear),
-the two xfail-strict tests (TEST-CAT-3/5 will XPASS → remove the markers), add the SC
-create-context 403 test (TEST-CAT-4), then the full per-package suites + coverage (regression)
-and the cloud check once `aws login` is available. Verdict flips to PASS when every scenario has
-a passing test, suites are green, coverage ≥ 80%, and no open blocker/major defects.
+The local regression is **green**: contract suites 242 passed / 0 failed (TEST-CAT-1/2 cleared),
+service-catalog 686 passed / 0 xfailed (TEST-CAT-3/5 pins lifted and passing), product-catalog
+347 passed, coverage 93% / 95%, audits clean (re-confirmed: `npm audit --omit=dev` 0,
+`uvx pip-audit` none). TEST-CAT-4 is verified by the new create-403 pin; the m-2423 env-context
+fix is verified by the 10 preread pins (board m-2436 answered). **82/82 scenarios traced.**
+
+**Remaining:** task 10.5 (cloud DSQL-subset check) — BLOCKED-on-credentials, not attempted per
+the re-test dispatch. Once the human runs `aws login --profile aws-toolkit`, run
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2 uv run pytest
+tests/integration/test_catalog_dsql_subset_dev.py -q` and record the result here. The change's
+local test criteria are met; the cloud leg is the only open test-stage item.

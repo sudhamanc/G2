@@ -9,17 +9,16 @@ independently:
 
 - S1 "A created rule defaults to dev" — a rule created without naming an
   environment reports ``environment: dev``.
+- S2 "Direct authoring in test is forbidden" — a spec creation naming a
+  non-dev environment is a 403 (the ``has``-guarded dev-only forbid fires;
+  TM-01 / TEST-CAT-4, fixed in b3992656: the create path now attaches the
+  payload's environment via ``web.authorize_manage(environment=...)``).
 - S3 "The collection is filterable by environment" — the spec collection
-  filters by ``environment``.
+  filters by ``environment`` (TEST-CAT-5, fixed in b3992656).
 
-S2 "Direct authoring in test is forbidden" is NOT pinned here: the service-
-catalog create path calls ``web.authorize_manage()`` WITHOUT attaching the
-payload's ``environment`` to the Cedar context (product-catalog passes
-``extra_context={"environment": ...}, require_environment=True``), so the
-TM-01 dev-only forbid cannot fire on an SC create — reported as TEST-CAT-4
-(board m-2410) to backend-developer. The forbid's policy TEXT is pinned at the
-infra level (``infra/test/service-catalog-stack.test.ts``) and the product-
-catalog mirror is pinned by ``test_effective_dates_environments.py``.
+The forbid's policy TEXT is pinned at the infra level
+(``infra/test/service-catalog-stack.test.ts``) and the product-catalog mirror
+by ``test_effective_dates_environments.py``.
 
 Run: ``uv run pytest services/service-catalog/tests/test_sc_environment_hardening.py``
 (unique basename — the repo-wide pytest basename-collision guard, board m-0066).
@@ -32,12 +31,48 @@ from typing import Any
 
 import pytest
 from conftest import Api
+from galaxy_common.policy import IsAuthorizedResult
 
 from service_catalog import deps
 
 RULES = "decompositionRule"
 SPECS = "serviceSpecification"
 PSV = str(uuid.uuid4())
+
+
+class DevOnlyForbidPolicyClient:
+    """The ``has``-guarded dev-only forbid, modelled at the unit level: an
+    authoring evaluation whose ``context.environment`` is a non-dev value DENIES
+    (the forbid matches); ``dev`` proceeds. Mirrors the product-catalog suite's
+    fixture of the same name (test_effective_dates_environments.py)."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def is_authorized(
+        self,
+        *,
+        policy_store_id: str,
+        principal: dict[str, Any],
+        action: dict[str, Any],
+        resource: dict[str, Any],
+        context: dict[str, Any],
+        entities: list[dict[str, Any]] | None,
+    ) -> IsAuthorizedResult:
+        self.calls.append({"action": action, "context": context})
+        env = context.get("environment")
+        env_value = env.get("string") if isinstance(env, dict) else env
+        if env_value is not None and env_value != "dev":
+            return IsAuthorizedResult(decision="EXPLICIT_DENY")
+        return IsAuthorizedResult(decision="ALLOW")
+
+
+@pytest.fixture
+def forbid_vp(api: Api) -> DevOnlyForbidPolicyClient:
+    client = DevOnlyForbidPolicyClient()
+    deps.set_vp_client(client)
+    api.vp = client  # type: ignore[assignment]
+    return client
 
 
 @pytest.fixture
@@ -93,6 +128,36 @@ def test_sc_created_rule_defaults_to_dev(api: Api, catalog: Any) -> None:
     read_status, read, _ = api.call("GET", f"{RULES}/{body['id']}")
     assert read_status == 200
     assert read["environment"] == "dev"
+
+
+def test_sc_direct_authoring_in_test_is_forbidden_403(
+    api: Api, forbid_vp: DevOnlyForbidPolicyClient
+) -> None:
+    """S2 / TM-01 (TEST-CAT-4, fixed b3992656): a spec creation naming
+    environment ``test`` is refused with a 403 — the create path attaches the
+    payload's environment to the Cedar context, so the has-guarded dev-only
+    forbid fires; the TMF body states test/prod accept configuration only
+    through promotion and no version is created."""
+    status, body, _ = api.call(
+        "POST",
+        SPECS,
+        {"name": "env-test-forbidden", "serviceRole": "CFS", "environment": "test"},
+        headers={"Idempotency-Key": "env-test-forbidden"},
+    )
+    assert status == 403, body
+    assert body.get("reason") == "Forbidden", body
+    # The create evaluation carried context.environment == "test" (the
+    # has-guarded forbid needs the key to fire — TM-01). The "test and prod
+    # accept configuration only through promotion" wording is the deployed
+    # Cedar forbid statement's message (verified at the infra level + the dev
+    # smoke), not reproducible by a unit-level policy fake.
+    assert forbid_vp.calls
+    env = forbid_vp.calls[0]["context"].get("environment")
+    env_value = env.get("string") if isinstance(env, dict) else env
+    assert env_value == "test"
+    # No version was created.
+    _, listed, _ = api.call("GET", SPECS, query="environment=test")
+    assert listed == []
 
 
 def test_sc_collection_filterable_by_environment(api: Api) -> None:
