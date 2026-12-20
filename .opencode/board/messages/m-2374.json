@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T03:15:11.247Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: RC-PD-1 (major) — CDK-managed document-policy SSM param is drift-reset on every redeploy",
+  "body": "The upload policy is seeded as a CDK-managed ssm.StringParameter with a fixed stringValue (infra/lib/project-management-stack.ts:495). CDK corrects drift on every cdk deploy, so the next redeploy of the project-management stack silently reverts any policy operations edited in place back to the declared defaults — contradicting design › Configuration (D4/ADR-0023) and the spec's change-without-deployment scenario, and invisibly rolling back a restriction rollout (e.g. a removed MIME type after an incident). Fix: give the parameter seed-once semantics (create-only custom resource / bootstrap put-parameter without overwrite, or drop the value from the template and seed from the deploy runbook); if the team instead accepts reset-on-deploy, record the caveat in design + runbook and pin the accepted behavior with an infra test. Details: openspec/changes/add-project-documents-and-notes/factory/review-code.md (RC-PD-1).",
+  "refs": [
+    "infra/lib/project-management-stack.ts:495"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2374"
+}

@@ -16,12 +16,15 @@
   "stage": "review-security",
   "severity": "minor",
   "owner": "devops-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
   "id": "m-2356",
   "ackedBy": "devops-engineer",
   "ackedTs": "2026-12-20T02:57:22.501Z",
   "fixedBy": "devops-engineer",
-  "fixedTs": "2026-12-20T03:02:18.882Z"
+  "fixedTs": "2026-12-20T03:02:18.882Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-20T03:13:48.400Z",
+  "closedTs": "2026-12-20T03:13:48.494Z"
 }

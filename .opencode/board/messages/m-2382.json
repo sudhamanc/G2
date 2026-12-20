@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:15:42.600Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: technical-designer — RC-PD-2/RC-PD-3 design text fixes",
+  "body": "Correct design.md: content-length-range can't exist on a presigned PUT (size bound enforced at intent + confirm HEAD); the 'one batched M2M call per status query' claim (delivered OrderClient has no batch endpoint). Run: add-project-documents-and-notes-lld-td-30e190c3-8ac8-49ee-bff1-e3e1740b4f3e",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2382"
+}

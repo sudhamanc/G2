@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-20T03:15:14.094Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: RC-PD-3 (minor) — design's 'one batched M2M call per status query' read-forward is not what was delivered",
+  "body": "design › D6 (Read-forward) claims 'one batched M2M call per status query (fields=-limited)'. The delivered OrderClient has no batch endpoint, so fetch_delivered_spec_refs (documents.py:282) makes one get_order call per active order (the docstring acknowledges this). The call count is bounded by the project's order count (acceptable for the showcase), but the design overstates the delivery and the deviation should be recorded, not silently absorbed. Please correct design › D6 to the delivered per-order read (bounded, fail-closed 503 on any failure), or file a follow-up to extend OrderClient with a batch/fields= query if the cost ever matters. No code change required now. Details: factory/review-code.md (RC-PD-3).",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md",
+    "services/project-management/src/project_management/documents.py:282"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2376"
+}

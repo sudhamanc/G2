@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T03:15:17.128Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: RC-PD-5 (minor) — a 503 service failure renders as 'Access refused' in the upload dialog",
+  "body": "UploadDialog.tsx:166 (toFailure) maps every 503 to 'Access refused — you may not upload documents here.' But the fail-closed 503s on this path are PolicyUnavailable / PolicyServiceUnavailable / UpstreamUnavailable — transient server-side failures, not access denials. Only the 403 (Cedar deny) is an access refusal. A transient policy/Cedar outage tells the user they lack permission (misleading, and it suppresses the retry affordance), which will generate avoidable support noise during an outage. Fix: branch on status — 403 → access-refused; 503 → a 'service temporarily unavailable — retry' message that keeps the retry button. Details: factory/review-code.md (RC-PD-5).",
+  "refs": [
+    "apps/project-portal/src/components/documents/UploadDialog.tsx:166"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2378"
+}

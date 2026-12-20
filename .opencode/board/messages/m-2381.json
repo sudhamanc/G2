@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:15:39.307Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code review CHANGES_REQUESTED — RC-PD-1 major (SSM drift-reset) + 5 minors",
+  "body": "Design fixes (RC-PD-2/3) + frontend fixes (RC-PD-4/5/6) dispatched now. RC-PD-1 (devops) queued for the next devops slot (installed-base deploy running).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2381"
+}

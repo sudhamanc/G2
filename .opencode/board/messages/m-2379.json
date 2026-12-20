@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T03:15:17.243Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: RC-PD-6 (nit) — live DocumentCreateEvent cache patch prepends, but the list is oldest-first",
+  "body": "invalidation.ts:184 (patchEventCache documentCreate) prepends the new document to the top ([document, ...list]), but the documents list is served created_at ascending (oldest first, repository.list_documents order_by). Until the ≤30 s fallback poll reorders it, the freshly-patched row sits out of order. Cosmetic only (the notes patch is correct — notes are newest-first). Fix: append ([...list, document]) for the documents list to match the server order, or sort the rows client-side. Details: factory/review-code.md (RC-PD-6).",
+  "refs": [
+    "apps/project-portal/src/lib/events/invalidation.ts:184"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2379"
+}

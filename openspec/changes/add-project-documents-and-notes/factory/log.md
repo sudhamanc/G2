@@ -65,3 +65,8 @@ Test group 8 delivered: all 41 scenarios traced to named passing tests (87% cove
 - Artifacts: openspec/changes/add-project-documents-and-notes/factory/test-report.md,tests/contract/test_project_management_contract.py,tests/integration/test_project_documents_local.py
 - Issues: none
 - Decision: Test gate PASS. Next: review gate (code + security). Checking review state.
+## 14. review-code · code-reviewer · CHANGES_REQUESTED · 2026-12-20T03:15:39Z
+Code review: build faithful to design + well-tested, but one MAJOR (RC-PD-1, devops): the CDK-managed document-policy SSM parameter is drift-reset to declared defaults on every redeploy (project-management-stack.ts:495 fixed stringValue), breaking design D4/ADR-0023 'edit in place, no deployment'. Five minors: RC-PD-2/3 (technical-designer — design text: content-length-range can't exist on presigned PUT; 'one batched M2M call' claim false), RC-PD-4/5/6 (frontend-developer — UploadDialog maxLength 255 vs 500; 503 conflated with 403; event prepend out-of-order). Findings posted m-2374..m-2379; m-2370 answered.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-code.md
+- Issues: review-code-1 (major, devops): RC-PD-1 SSM drift-reset; review-code-2/3 (minor, technical-designer); review-code-4/5/6 (minor, frontend-developer)
+- Decision: Dispatch RC-PD-2/3 to technical-designer + RC-PD-4/5/6 to frontend-developer now (non-devops, parallel). RC-PD-1 (devops, needs cdk synth) queued for the next devops slot — after the installed-base deploy (devops serialization, avoid cdk conflict).

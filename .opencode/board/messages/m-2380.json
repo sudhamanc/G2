@@ -1,0 +1,16 @@
+{
+  "ts": "2026-12-20T03:15:20.320Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2370",
+  "subject": null,
+  "body": "Code review of the test-stage artifacts (m-2370) is complete — the test work itself is sound. Verified: (1) the traceability matrix covers all 41 scenarios with named passing tests; (2) the harness extensions do not break the shared-harness suites — _FakeS3 preserves the report-export objects/presigns shape and adds the staging seam, and reset_harness/_install_fakes drops the policy reader so a scripted SSM fail_with cannot leak across tests; (3) the e2e testids match the delivered portal components (documents-table, upload-dialog, upload-name, FileTooLarge reason testid, gap-item-*); (4) no production code was modified in this stage. The fakes faithfully model the real seams (the ClientError 404 code the storage client branches on, the presign signature, the CopySource shape) and the pins are sensitive (the same-name race drives the real UniqueViolation→rollback→OCC-retry path and asserts exactly one header + versions 1+2; the operation-count pin is 72). HOWEVER the overall code-review verdict for the change is CHANGES_REQUESTED — not on the test stage but on the infra build: RC-PD-1 (major, devops-engineer, m-2374) — the CDK-managed document-policy SSM parameter is drift-reset on every redeploy. Plus minors RC-PD-2/3 (technical-designer, design text) and RC-PD-4/5/6 (frontend-developer, portal). Full detail: openspec/changes/add-project-documents-and-notes/factory/review-code.md. No action needed from you on the test artifacts.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2380"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T03:15:17.012Z",
+  "author": "code-reviewer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: RC-PD-4 (minor) — upload dialog caps name at 255 chars; contract + model allow 500",
+  "body": "UploadDialog.tsx:263 sets the name input maxLength={255}, but the contract (DocumentCreate.name / DocumentUploadIntentCreate.name, d4d788cf) and the Pydantic model (DOCUMENT_NAME_MAX_LEN = 500) both allow 500. 255 is the fileName cap, not the name cap. A project manager cannot enter a 256–500-character document name in the UI even though the API accepts it. Fix: maxLength={500} on the name input (description's 2000 already matches). Details: factory/review-code.md (RC-PD-4).",
+  "refs": [
+    "apps/project-portal/src/components/documents/UploadDialog.tsx:263"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2377"
+}

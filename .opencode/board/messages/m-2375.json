@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-20T03:15:13.980Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: RC-PD-2 (minor) — design claims a content-length-range presigned-PUT condition that cannot exist",
+  "body": "design › S3 details (D4 item 4) says 'presign conditions = pinned Content-Type + content-length-range: 0..max', and the sequence note says 'PUT then lies about size → S3 content-length-range rejects'. A presigned PUT URL cannot carry content-length-range (that is a POST-object-policy feature). The delivered code documents this accurately (document_storage.py module docstring) and enforces the size bound instead at intent (declared sizeBytes) and at confirm (S3-HEAD of the stored object → FileTooLarge) — equivalent-or-stronger and fully tested. The code is right; the design text describes an impossible mechanism. Please correct design › S3 details + the diagram note to the delivered mechanism. No code change. Details: factory/review-code.md (RC-PD-2).",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2375"
+}

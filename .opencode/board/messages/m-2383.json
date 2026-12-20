@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:15:42.709Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: frontend-developer — RC-PD-4/5/6 portal fixes",
+  "body": "UploadDialog maxLength 255->500 for name; branch 403 (access refused) vs 503 (service unavailable); invalidation.ts append/sort the live DocumentCreateEvent. Run: add-project-documents-and-notes-build-frontend-6ee5979e-797d-4a25-bfdb-c650b31e3eb6",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2383"
+}
