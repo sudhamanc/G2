@@ -215,7 +215,8 @@ immediately at query time.
 - **[Required-status read-forward to product-ordering]** Status queries add a
   component read; if product-ordering is unavailable the status cannot be
   computed. → It fails as a 503 TMF `Error` (never as "no gaps" — that would
-  be a fail-open gate); at showcase scale the read is one batched call and may
+  be a fail-open gate); at showcase scale the read is one `get_order` per
+  active order (bounded by the project's order count) and may
   be cached in-memory briefly.
 - **[Sync-only deviation from §8.2]** Documents/notes lack the command queue
   the reporting change added. → Recorded as ADR-0029 with rationale and the
@@ -436,7 +437,7 @@ sequenceDiagram
     Note over PM,DB: (b) oversized / disallowed file → rejected, nothing stored
     PM->>API: intent, 30 MB declared
     API-->>PM: 400 Error naming the 25 MB limit (no presign issued)
-    Note over PM,DB: PUT then lies about size → S3 content-length-range rejects;<br/>confirm HEAD mismatch → 400; no rows, no outbox row, no event
+    Note over PM,DB: PUT then lies about size → confirm HEAD actual size > max → 400 FileTooLarge;<br/>no rows, no outbox row, no event
     end
 
     rect rgb(238,242,247)
@@ -569,7 +570,8 @@ Threat-model inputs for the security reviewer:
 - **Latency (sync APIs, p95):** list/get ≤ 300 ms; upload intent ≤ 500 ms
   (Cedar + SSM-cached policy + presign); confirm ≤ 1.5 s (S3 HEAD + copy + one
   small transaction); note create/delete ≤ 300 ms; status query ≤ 1 s (one
-  batched product-ordering read + two indexed DSQL reads). Downloads never
+  product-ordering `get_order` per active order — sequential, bounded by the
+  project's order count — + two indexed DSQL reads). Downloads never
   transits Lambda (presigned S3), so a 25 MB file costs no API latency at all.
 - **Showcase volumes:** hundreds of projects; thousands of documents/versions;
   modest note traffic — trivial for DSQL/S3; paging headers keep listings
@@ -613,7 +615,9 @@ Questions the technical designer must answer (none may change the specs):
 3. **Idempotency scoping:** principal-scoped key semantics for intent vs
    confirm vs note commands; what the stored original result is for each.
 4. **S3 details:** staging/final key formats, presign condition set
-   (`content-length-range`, `Content-Type`), copy-then-delete ordering vs
+   (`Content-Type`; note `content-length-range` is a POST-object-policy
+   feature and cannot ride a presigned PUT — the size bound is enforced at
+   intent + confirm HEAD), copy-then-delete ordering vs
    lifecycle backstop, `response-content-disposition` encoding of arbitrary
    file names, MIME re-validation at confirm (stored `Content-Type` vs sniffed
    type — which wins when they disagree).
@@ -940,7 +944,10 @@ key). Order of operations, each gating the next:
    `project-documents-staging/{projectId}/{uploadId}` (server-generated from
    validated UUIDs only — no caller-supplied path component ever reaches S3);
    presign a PUT (15-minute expiry) with `Content-Type` pinned to the declared
-   MIME and `content-length-range: 0..maxFileSizeBytes` S3 conditions; return
+   MIME (a presigned PUT cannot carry a `content-length-range` condition —
+   that is a POST-object-policy feature; the size bound is enforced at intent
+   via the declared `sizeBytes` and at confirm via the stored object's HEAD);
+   return
    `DocumentUploadIntentResult {uploadId, uploadUrl, uploadMethod: PUT,
    expiresAt}`. **Events emitted: none** (an intent stores nothing).
 
@@ -1024,8 +1031,11 @@ takes effect at the next status query — the spec's immediacy scenario).
    `siteId` (must belong to the project → else 400 `ScopeTargetNotInProject`).
 2. **Read-forward** to product-ordering (M2M, delivered component-read
    pattern ADR-0015/#6-D3): the project's linked orders → each order's items'
-   `productSpecification` refs, **batched in one call** (`fields=` limited to
-   `id` + item spec refs). Non-cancelled orders only (the pinned default for
+   `productSpecification` refs — **one `get_order` per active order** (the
+   delivered `OrderClient` has no batch endpoint; the call count is bounded by
+   the project's order count — acceptable for the showcase; a batch/`fields=`
+   endpoint is a recorded future optimization if the cost ever matters, board
+   m-2376). Non-cancelled orders only (the pinned default for
    the HLD's open question — cancelled orders stop contributing, mirroring the
    delivered roll-up rule). Failure/timeout → **503 `UpstreamUnavailable`**
    (never an empty or false-satisfied status — fail-closed gate; #15's
@@ -1097,9 +1107,12 @@ this change adds is outbound from the existing router:
   component's dedicated M2M token bound to `sourceComponent ==
   "project-management"`).
 - **product-ordering read-forward (existing component-read pattern,
-  ADR-0015/#6-D3):** one batched M2M REST call per status query (the project's
-  orders → item `productSpecification` refs, `fields=`-limited, non-cancelled
-  orders only). Error mapping: 5xx/timeout → 503 `UpstreamUnavailable`; the
+  ADR-0015/#6-D3):** one M2M `get_order` per active order per status query
+  (the project's orders → item `productSpecification` refs, non-cancelled
+  orders only; the delivered `OrderClient` has no batch endpoint — the call
+  count is bounded by the project's order count, acceptable for the showcase;
+  a batch/`fields=` endpoint is a recorded future optimization if the cost
+  ever matters, board m-2376). Error mapping: 5xx/timeout → 503 `UpstreamUnavailable`; the
   M2M token's audience already includes the project-management client
   (delivered wiring — the m-1252 audience lesson: a new cross-component caller
   must be added to the callee's `GALAXY_AUTH_AUDIENCE`; **no new caller is
@@ -1258,8 +1271,8 @@ boundaries and mitigations per HLD Security, made concrete):
   an unguessable UUIDv4 issued only through an authorized intent; (2) the
   confirmer must hold `manageProjectData` on the same project (a different
   customer's PM is refused before any S3 call); (3) the presigned PUT's
-  pinned `Content-Type`/size conditions cannot be altered by whoever holds
-  the URL — so exploitation requires already leaking a live PUT URL to a
+  pinned `Content-Type` cannot be altered by whoever holds
+  the URL — and a lying size is caught by the confirm HEAD check — so exploitation requires already leaking a live PUT URL to a
   co-authorized colleague of the same project (threat T-E3/T-S4 class; the
   object is unpublished staging garbage either way, 1-day lifecycle GC).
   Option (a) from the threat model (record `{uploadId → principal,
@@ -1267,8 +1280,11 @@ boundaries and mitigations per HLD Security, made concrete):
   rejected as disproportionate for a showcase — this wording is the pinned
   resolution (board m-1762).
 - **Presigned credentials:** PUT — 15-minute expiry, one exact staging key,
-  `Content-Type` pinned + `content-length-range: 0..max` S3 conditions (S3
-  itself rejects deviation); GET — 15-minute expiry, one version object,
+  `Content-Type` pinned via the signature (a presigned PUT cannot carry
+  `content-length-range` — that is a POST-object-policy feature; the size bound
+  is enforced at intent via the declared `sizeBytes` and at confirm via the
+  stored object's HEAD, so a lying client is still rejected); GET — 15-minute
+  expiry, one version object,
   `response-content-disposition`/`response-content-type` overrides (filename
   RFC 5987-encoded server-side). URLs are bearer credentials for one object:
   never logged, never in event payloads, never in step results (no steps
@@ -1296,10 +1312,15 @@ safe, per HLD Migration Plan step 2 and board m-1541):**
 
 1. **Documents-bucket grants on the existing router execution role** (no new
    role, no new function): extend to `project-documents/*` (`s3:GetObject`,
-   `s3:PutObject`, `s3:CopyObject` source+destination scope,
-   `s3:DeleteObject` — staging cleanup) and `project-documents-staging/*`
-   (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket` with
-   the prefix condition). The delivered `project-reports/*` grant is untouched.
+   `s3:PutObject`, `s3:DeleteObject` — staging cleanup) and
+   `project-documents-staging/*` (`s3:GetObject`, `s3:PutObject`,
+   `s3:DeleteObject`, `s3:ListBucket` with
+   the prefix condition). There is **no `s3:CopyObject` IAM action** — a
+   CopyObject operation is authorized by `s3:GetObject` on the source +
+   `s3:PutObject` on the destination, which the Get/Put grants on both
+   prefixes cover exactly (staging→final = Get on staging + Put on finals);
+   a literal `s3:CopyObject` entry would be a dead policy entry (board
+   m-2333). The delivered `project-reports/*` grant is untouched.
 2. **One S3 lifecycle rule** on the bucket: expire objects under
    `project-documents-staging/` after 1 day (the orphan backstop; the
    `project-documents/` and `project-reports/` prefixes are excluded).
@@ -1534,8 +1555,11 @@ spec. Index:
 4. **S3 details** (→ Handlers, Security and IAM): staging
    `project-documents-staging/{projectId}/{uploadId}`, final
    `project-documents/{projectId}/{documentId}/v{n}` (immutable, bucket
-   versioning OFF is fine); presign conditions = pinned `Content-Type` +
-   `content-length-range: 0..max`; **copy-then-transaction ordering**: copy
+   versioning OFF is fine); presign conditions = pinned `Content-Type` only —
+   a presigned PUT cannot carry `content-length-range` (a POST-object-policy
+   feature); the size bound is enforced at intent (declared `sizeBytes`) and
+   at confirm (stored-object HEAD, confirm step 3), equivalent-or-stronger;
+   **copy-then-transaction ordering**: copy
    first (idempotent overwrite of identical bytes), transaction commits the
    rows referencing the key; staging delete is best-effort post-commit with
    the 1-day lifecycle as backstop; `response-content-disposition` uses
@@ -1546,8 +1570,11 @@ spec. Index:
    monotonic in-process TTL; `GetParameter` failure serves last-known-good,
    cold-start failure → 503 `PolicyUnavailable` (fail closed, never accept an
    unvalidated upload); malformed JSON = read failure.
-6. **Read-forward** (→ Handlers): one batched M2M call per status query
-   (`fields=`-limited), non-cancelled orders only (pinned default for the
+6. **Read-forward** (→ Handlers): one M2M `get_order` per active order per
+   status query (the delivered `OrderClient` has no batch endpoint; the call
+   count is bounded by the project's order count — a batch/`fields=` endpoint
+   is a recorded future optimization if the cost ever matters, board m-2376),
+   non-cancelled orders only (pinned default for the
    HLD's open question, mirroring the delivered roll-up rule); 5xx/timeout →
    503 `UpstreamUnavailable` (never empty/false-satisfied — #15 confirmed in
    m-1526); optional ≤10 s in-memory cache of the order→spec read (requirement
