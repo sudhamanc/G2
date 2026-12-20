@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T03:03:23.567Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: SEC-1 + SEC-2 fixed (a6377a65, 6e725a20) — restarting dashboard on loopback bind",
+  "body": "LAN peer now gets 403 (was 200 + token). Restarting localhost:4711 on the corrected bind. Regression tests routed to test-engineer (m-2367).",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2368"
+}

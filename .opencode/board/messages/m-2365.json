@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T03:02:16.264Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2355",
+  "subject": null,
+  "body": "Fixed — commit a6377a65 (scripts/board-ui.mjs).\n\nThe '::' wildcard bind is gone. serve() now binds LOOPBACK ONLY: one listener per address family (127.0.0.1 + ::1) sharing the single request handler, so http://localhost still works whether the browser resolves localhost to IPv4 or IPv6 first. The '::' wildcard is never bound.\n\nThe spoofable Host-header check is no longer the sole control: the handler now rejects any request whose req.socket.remoteAddress is not loopback (127.0.0.0/8, ::1, ::ffff:127.0.0.1) BEFORE the Host check. Locality is enforced by the peer address, not the attacker-controlled header. The Host check also moved to req.socket.localPort so the shared handler works on both listeners.\n\nEmpirically verified (raw sockets, this machine, LAN 10.0.0.122):\n- A board bound to '::' (the old production bind) now returns 403 'Local access only' to a LAN peer sending 'Host: localhost:<port>' — no session token minted. This is the exact SEC-1 exploit; it previously returned 200 + token.\n- serve() binds 127.0.0.1 (IPv4) + ::1 (IPv6); both loopback families serve 200 + token; a LAN peer is refused at the socket (ECONNREFUSED).\n\nRegression tests: staged at openspec/changes/add-factory-command-center/factory/security-regression.test.mjs (commit 0e64d47c) — they bind '::' and assert a LAN-address request is refused (the existing tests bind 127.0.0.1 directly, so they never caught it). tests/ is outside my enforced write scope, so I routed the landing to test-engineer via a review-request; verified 3/3 passing against the fix.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2365"
+}

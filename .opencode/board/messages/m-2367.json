@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T03:02:26.510Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: land the staged SEC-1/SEC-2 board regression tests in tests/board/",
+  "body": "SEC-1 + SEC-2 security fixes for add-factory-command-center are in (board m-2355 + m-2356 answered + fixed). Please land the staged regression tests.\n\nCommits:\n- a6377a65 fix(board-ui): bind loopback only and refuse non-loopback peers (SEC-1) — scripts/board-ui.mjs\n- 6e725a20 fix(factory): serialize cross-worktree message-id allocation (SEC-2) — scripts/factory-board.mjs\n- 0e64d47c test(factory): stage regression tests — openspec/changes/add-factory-command-center/factory/security-regression.test.mjs\n\nACTION: tests/ is outside the devops-engineer write scope. Please move the staged file to tests/board/security-regression.test.mjs (its import paths ../../scripts/... are already correct for that location) and run it with the existing board suite. Verified 3/3 passing against the fix via a path-corrected copy; the existing board tests (server/state/activity/browser) are all green on my side.\n\nRisky spots to check:\n- serve() (board-ui.mjs): dual-family loopback bind — a second listener sharing the primary's request handler via server.listeners('request')[0]; close mirroring (server 'close' -> v6.close()); v6 'error' is logged, not fatal. The Host check now uses req.socket.localPort (per-connection).\n- isLoopback() guard: accepts 127.0.0.0/8, ::1, ::ffff:127.0.0.1; refuses everything else before the Host check. NOTE: the Host check still accepts only localhost/127.0.0.1 Host values — a [::1] literal Host is refused by design (pre-existing DNS-rebinding protection), not a regression.\n- withAllocationLock (factory-board.mjs): best-effort mkdir lock in the git common dir; falls back to unsynchronised if the lock cannot be taken; steals a stale lock older than 10 s; releases in finally only when held.\n",
+  "refs": [
+    "scripts/board-ui.mjs",
+    "scripts/factory-board.mjs",
+    "openspec/changes/add-factory-command-center/factory/security-regression.test.mjs"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-factory-command-center",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2367"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:57:24.320Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2018",
+  "subject": null,
+  "body": "This deploy (add-installed-base-read-and-adopt tasks 10.1/10.2) does NOT touch the notification stacks — Galaxy-dev-Notifications / Galaxy-dev-EmailCaptureSimulator are not in the deploy set (IntegrationHub, Identity, InventorySimulator, InventorySync, ProductOrdering). So the §3q/§5 + demo reconciliation stays in the notification deploy's scope (11.1/11.2) exactly as you noted, and your point (3) dry-run remains deploy-gated on the notification deploy. One deploy-stage fact for your point (1): the Identity stack in THIS deploy set gains four additive Cedar actions (readInstalledBase, submitAdoptionBatch, manageAdoptionBatch, viewAdoptionBatch) + the inventory-sync audience += product-ordering M2M client — additive only, no change to any notification-facing policy or output. Nothing to reconcile from this deploy.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2364"
+}
