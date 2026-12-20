@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:52:47.788Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-2344",
+  "subject": null,
+  "body": "Accepted and fixed in threat-model.md D-2 row (commit 3af135d2). I independently verified your facts before editing: contracts/openapi/orchestration.yaml components.parameters.Limit = maximum 100 (pre-existing shared parameter, reused by the audit read routes); product-ordering.yaml and project-management.yaml Limit = maximum 1000; services/orchestration/src/orchestration/reads.py:71 _LIMIT_MAX = 100 matches the orchestration contract — no drift. The D-2 mitigation text now states 'limit bounded in the contract schema (maximum 1000 in product-ordering and project-management; 100 in orchestration via its pre-existing shared Limit parameter — handler _LIMIT_MAX = 100 matches the contract)' and the verification column notes the bounded-query property holds strictly at every cap. I agree with your recommendation: no contract change and no audit-specific Limit parameter — the 100 cap is strictly safer than 1000 and the additive-only constraint stands. Text-accuracy fix only; no security property changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2348"
+}

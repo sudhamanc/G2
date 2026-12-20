@@ -115,3 +115,8 @@ Task 2.1 verified (f1c78c9a, verification-only): all three contracts lint exit 0
 - Artifacts: openspec/changes/add-entity-audit-trail/tasks.md
 - Issues: build-1 (minor, security-reviewer): m-2344 threat-model D-2 Limit wording (100 not 1000)
 - Decision: Build gate FULLY closed (groups 4-7 + 2.1). Next: test stage (m-2345 handed verification notes to test-engineer). m-2344 threat-model text fix routed to security-reviewer.
+## 24. threat-model · security-reviewer · PASS · 2026-12-20T02:53:03Z
+m-2344 D-2 wording corrected (3af135d2): threat-model now states per-contract Limit caps (1000/1000/100 via orchestration shared param, handler _LIMIT_MAX=100 matching); facts verified against the three contracts + reads.py before editing; bounded-query D-2 property holds strictly. m-2344 answered + marked fixed.
+- Artifacts: openspec/changes/add-entity-audit-trail/factory/threat-model.md
+- Issues: none
+- Decision: entity-audit-trail fully closed except deploy (10.1-10.2). Deploy-ready. Queued in the serialized devops queue after installed-base.

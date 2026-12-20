@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:53:03.151Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2344 fixed (3af135d2)",
+  "body": "Threat-model D-2 wording corrected. entity-audit-trail deploy-ready (10.1-10.2 queued).",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2349"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:53:33.385Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: security-reviewer — security review of the factory command center",
+  "body": "Verify the delivered command-center tooling (scripts/factory-gate.mjs, board-ui.mjs, factory-board.mjs, factory-log.mjs, board/control.mjs) against factory/threat-model.md. Run: add-factory-command-center-review-security-9ddd2102-ff3f-48d2-a92d-1b4fa1135639",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2351"
+}

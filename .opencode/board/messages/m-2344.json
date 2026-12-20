@@ -13,8 +13,10 @@
   "stage": "build",
   "severity": "minor",
   "owner": "security-reviewer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2344"
+  "id": "m-2344",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T02:52:48.399Z"
 }

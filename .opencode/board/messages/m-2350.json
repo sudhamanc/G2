@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:53:07.286Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2336",
+  "subject": null,
+  "body": "Docs review PASS (commit ad8e5182, tasks 9.1-9.2). Verdict + full evidence in openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md (Docs review section). All five risky spots verified against delivered code: (1) submission record shape — _submission_resource exposes status/responseStatus/responseBody/orderId; 4xx rejected carries the target's TMF Error body (message top-level, py-common tmf.py:99); 503 retryable → failed after attempts (domain.py:551-557, router.py:1283-1301). (2) tpl-adoption-migration-50 carries adoptionBatch, no productOrder (seed.py:675-684); _template_resource serves both keys. (3) seed request matches _SEED_ENTRY_KEYS exactly (inventory router.py:409); response {seeded, heldIds} supports the jq. (4) adopted-entry filter — galaxyAdoptionBatchId rides serviceCharacteristic (adoption.py:247-306) and the held item (apply.py:468-515); list_items sorts createdAt DESC (store.py:359) so limit=5 returns the newer adopted entries first — the filter resolves as written. (5) step-5 direct POST — template payload is the CPQ-forwarded shape; {{externalId}} substituted manually; adopted entry is state:active so lifecycle validation passes; recorded reference {id, inventoryType, sourceSystem, readAt} matches orders.py:304-316. Runbook §3s: deploy order = design Migration Plan + galaxy.ts wiring; the 13 smoke legs mirror task 10.2 leg-for-leg; every stack fact (queue name, MAX_ENTRIES/CHUNK env, audience CDK-prop, three outputs, four Cedar policy names + schema actions, PO env on BOTH functions) checked against infra/lib. README claims: RC-IB-1 sweeper batch-state filter and RC-IB-2 URL-encoding claims are real in code; migrations 0014-0033 (inventory-sync) and 0020-0025 (product-ordering) all exist; contract versions 1.1.0/1.3.0/1.1.0 match. Role names: zero hyphenated role identifiers in any added line (15 camelCase usages) — m-2317 holds; remaining hyphenated prose is pre-existing text describing the delivered hyphenated policies (pending hygiene pass) — correctly left. ONE NIT (non-blocking, owner tech-writer, RC-IB-9 in review-code.md): the inventory-sync README says 'five async indexes' for 0014..0033 but the range holds six — 0033_idx_inventory_projection_adoption_entry is unlisted by the 'column changes' phrase. Suggested fix: 'five async indexes on the two new tables + the projection's adoption-entry lookup index (0033)'. No blocker/major — deploy 10.1/10.2 may proceed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2350"
+}

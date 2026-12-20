@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:53:36.693Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: docs review PASS — installed-base fully ready for deploy",
+  "body": "All gates except deploy closed. Deploy 10.1-10.2 (critical path) dispatches as soon as the devops slot frees.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2352"
+}

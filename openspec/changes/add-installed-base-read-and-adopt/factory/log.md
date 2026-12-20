@@ -110,3 +110,8 @@ Docs 9.1-9.2 delivered (ad8e5182): four component READMEs (installed-base read A
 - Artifacts: services/inventory-sync/README.md,docs/demo/add-installed-base-read-and-adopt.md,docs/runbooks/deploy-dev.md,CHANGELOG.md
 - Issues: m-2334 (pre-existing identity-access lint, route to owner); m-2335 (seeding --dry-run mutates, route to devops); m-2336 (docs review-request to code-reviewer, fold into next review dispatch)
 - Decision: Docs gate PASS. installed-base has cleared build+test+review+docs — READY FOR DEPLOY (10.1-10.2), the critical path. Dispatch as soon as the devops slot frees (after pd 7.1). m-2335 dry-run bug noted for the deploy-stage seeding.
+## 23. review-code · code-reviewer · PASS · 2026-12-20T02:53:36Z
+Docs review PASS (ad8e5182, m-2336 answered m-2350): all five risky spots verified against code; 13 smoke legs mirror task 10.2; stack facts checked against infra/lib; zero hyphenated role identifiers in added lines (m-2317 holds). One nit RC-IB-9 (inventory-sync README undercounts async indexes — 0033 unlisted, tech-writer).
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md
+- Issues: RC-IB-9 (nit, tech-writer): README async-index count
+- Decision: installed-base has cleared build+test+review+docs — FULLY READY FOR DEPLOY (10.1-10.2, critical path). Dispatch as soon as the devops slot frees (after pd 7.1). RC-IB-9 nit folded into the next tech-writer dispatch.
