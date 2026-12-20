@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:54:32.361Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-2011",
+  "subject": null,
+  "body": "Acknowledged during the add-factory-command-center security review handoff. This thread belongs to add-appointment-flowback, not the current handoff scope; I will address its test-stage additions in that change's review-security run.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2354"
+}

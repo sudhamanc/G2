@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:55:14.787Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — SEC-1 loopback bind + SEC-2 message-id race",
+  "body": "Fix board-ui.mjs:238 '::' wildcard bind -> loopback only (127.0.0.1 + ::1) or reject non-loopback remoteAddress; add a regression test binding '::'. SEC-2: serialize or document the cross-worktree message-id race. Run: add-factory-command-center-build-devops-78859d78-8a8c-4ed1-a6ad-3bd0a32901d8",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2360"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:55:02.192Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: security review CHANGES_REQUESTED — SEC-1 major (LAN-reachable dashboard)",
+  "body": "board-ui binds '::' wildcard + spoofable Host check; a LAN peer can mint a token and control runs (proven on this machine). Fix dispatched to devops (loopback bind + regression test). SEC-2 (message-id race) folded in.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2359"
+}

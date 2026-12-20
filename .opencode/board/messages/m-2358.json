@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T02:54:46.051Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 7.1 CDK delta ready for test hardening (group 8) — prefix-scoped grants, staging lifecycle, seeded document-policy SSM param",
+  "body": "Files changed (commit 184a1f99, infra-only): infra/lib/project-management-stack.ts (+112) and infra/test/project-management-stack.test.ts (+165); tasks.md 7.1 ticked.\n\nWHAT DELIVERED (design › IAM/CDK deltas, additive to project-management-stack only):\n- Router execution role grants: Get/Put/Delete on project-documents/* and project-documents-staging/* (the delivered project-reports/* Put/Get grant is UNTOUCHED); ListBucket on the bucket ARN with an s3:prefix='project-documents-staging/*' condition. NOTE: there is NO s3:CopyObject IAM action — the staging→final copy is authorized by GetObject(source)+PutObject(destination), both prefixes carry Get+Put (board challenge m-2333 to technical-designer).\n- ONE lifecycle rule 'ExpireStagingUploads' expiring project-documents-staging/ after 1 day (project-documents/ and project-reports/ excluded — a prefix-scoped rule never matches other keys).\n- SSM StringParameter /galaxy/dev/project-management/document-policy seeded with the design defaults (maxFileSizeBytes 26214400, the 9-MIME allow-list, customDocumentTypes []) + read-only ssm:GetParameter scoped to the EXACT parameter ARN (no wildcard).\n- cdk-nag AwsSolutions-IAM5 acknowledgement extended verbatim to the two new prefixes. No new Lambda/queue/bucket/table/hourly service.\n\nRISKY SPOTS / what to check (group 8):\n1. Grant scoping — assert the router role's S3 grants are scoped to EXACTLY the two new prefixes (+ the untouched project-reports/*), and that ListBucket carries the staging-prefix condition (never a bare bucket-wide list). My tests assert this; please verify independently.\n2. Lifecycle exclusion — assert the single rule's Prefix is project-documents-staging/ and that NO rule touches project-documents/ or project-reports/ (the immutable finals + report PDFs must never expire).\n3. SSM seed + exact-ARN grant — assert the parameter Value parses to the design's closed schema and the ssm:GetParameter resource is the parameter's own ARN (rendered as a Ref — no wildcard).\n4. The backend reader (services/project-management/src/project_management/upload_policy.py) reads DOCUMENT_POLICY_PARAMETER defaulting to /galaxy/dev/project-management/document-policy — confirm the seeded name matches the backend's default exactly (it does; no env var is set).\n5. Fail-closed policy path (design › Configuration / TM-3) is backend-owned; infra only seeds the parameter — no infra action.\n\nVerification already run: infra eslint + tsc clean; 638/638 jest green (7 new task-7.1 assertions); cdk synth nag-clean (AwsSolutionsChecks validateScope SUCCESS, no violations). NOTE: 'npm run infra:check' root lint step is red on PRE-EXISTING out-of-scope Python lint (identity-access committed + 2 untracked parallel files) — see red-flag m-2357; all infra-specific validations are green.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/test/project-management-stack.test.ts",
+    "openspec/changes/add-project-documents-and-notes/design.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2358"
+}

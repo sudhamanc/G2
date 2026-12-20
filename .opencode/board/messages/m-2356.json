@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-20T02:54:36.029Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: SEC-2 message-id allocation still races across worktrees (wx only guards within one directory)",
+  "body": "factory-board.mjs globalNextId() (line 98) scans every worktree's message dir for max+1, then saveMessageUnique() (line 128) creates the file with 'wx' — but 'wx' only prevents collisions WITHIN one directory. Two concurrent posters in DIFFERENT worktrees can both compute the same max (neither sees the other's write yet) and each mint the same m-NNNN in their own worktree; the comment at lines 91-96 claims parallel worktrees 'can never mint the same m-NNNN', which overstates the guarantee. Impact is low: state.mjs groups conversations by content digest and keeps both sources, so a collision shows as two same-id messages rather than data loss. Options: allocate from a single serialization point (e.g. the shared git common dir or the gate ledger), or accept and document the residual race and soften the comment. Detail: openspec/changes/add-factory-command-center/factory/review-security.md SEC-2.",
+  "refs": [
+    "scripts/factory-board.mjs:98",
+    "scripts/factory-board.mjs:128"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-factory-command-center",
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2356"
+}

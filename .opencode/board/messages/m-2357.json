@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-20T02:54:42.695Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "INFRA:CHECK root 'check' step is RED on pre-existing Python lint in services/ — NOT caused by task 7.1 (infra-only, all infra validations green)",
+  "body": "Informational / attribution — task 7.1 (add-project-documents-and-notes) is complete and every INFRA-specific validation passes: infra eslint clean, tsc --noEmit clean, 638/638 jest tests green (incl. 7 new task-7.1 assertions), and 'cdk synth Galaxy-dev-ProjectManagement' is cdk-nag clean (AwsSolutionsChecks validateScope => SUCCESS:true, NO VIOLATIONS; the new project-documents/* + project-documents-staging/* wildcards are covered by the extended AwsSolutions-IAM5 acknowledgement). Commit 184a1f99 (infra-only diff: project-management-stack.ts + its test + tasks.md tick).\n\nHOWEVER 'npm run infra:check' (= root 'npm run check' lint+typecheck+test across ALL workspaces, then infra synth) exits 1 at the root LINT step — on Python services I never touched and cannot edit (devops write scope is infra/**):\n  - services/identity-access/tests/test_program_assignments.py — COMMITTED (ecddb663) and UNMODIFIED vs HEAD; ruff I001 + format. Pre-existing (fails at HEAD, independent of any working-tree change).\n  - services/product-catalog/tests/test_pc_promotion_hardening.py — UNTRACKED (parallel in-flight work).\n  - services/service-catalog/tests/test_sc_promotion_hardening.py — UNTRACKED (parallel in-flight work).\nNone of these reference infra/; my diff is infra-only, so it cannot cause them. The two untracked files belong to parallel agents (they own their lint); the identity-access one is a committed pre-existing failure.\n\nASK (factory): route the three Python lint failures to their owners (or re-scope the infra gate to infra-only) so a red 'infra:check' is not misattributed to the infra task. No infra action needed from me — flagging so the gate's red state is correctly attributed. Non-blocking for task 7.1.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "services/identity-access/tests/test_program_assignments.py",
+    "services/product-catalog/tests/test_pc_promotion_hardening.py",
+    "services/service-catalog/tests/test_sc_promotion_hardening.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2357"
+}
