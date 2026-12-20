@@ -111,6 +111,40 @@ def _is_aws_arn(text: str) -> bool:
     return bool(_ARN_RE.fullmatch(text.strip()))
 
 
+# SR-PD-1 (m-2384): a SigV4 **presigned** S3 URL embeds two ephemeral bearer
+# credential shapes that are not secret *leaks*: the access-key id inside
+# ``X-Amz-Credential=ASIA…`` (matches the AKIA/ASIA pattern) and the session
+# token inside ``X-Amz-Security-Token=…`` (matches the ``token=value`` KV
+# pattern). The marker ``X-Amz-Signature=`` gates the exemption: only a string
+# carrying the SigV4 presigned marker gets the exemption. For such strings the
+# three SigV4 parameter assignments are *scrubbed* before the patterns run —
+# the exemption applies to the SigV4 parameter values only, never to the rest
+# of the string, so a genuine secret smuggled into the same URL (e.g.
+# ``&password=hunter2``) or into any other payload field still fails closed.
+# The stored presigned URL is the accepted T-I6 residual (dead after 15 min,
+# principal-scoped); the URL already skips the bare-token pattern via the
+# ``://`` exemption.
+_SIGV4_PRESIGNED_MARKER = "X-Amz-Signature="
+
+_SIGV4_PARAM_RE = re.compile(
+    r"X-Amz-(?:Credential|Security-Token|Signature)=[^\s&\"']*",
+    re.IGNORECASE,
+)
+
+
+def _is_sigv4_presigned(text: str) -> bool:
+    """True when the string carries the SigV4 presigned-URL marker."""
+    return _SIGV4_PRESIGNED_MARKER in text
+
+
+def _scrub_sigv4_params(text: str) -> str:
+    """Remove the SigV4 presigned parameter assignments (credential, session
+    token, signature) so the credential-shape patterns cannot fire on the
+    ephemeral bearer values. Only these three exact parameter names are
+    removed; everything else in the string is checked unchanged."""
+    return _SIGV4_PARAM_RE.sub("", text)
+
+
 def _is_url_or_path(text: str) -> bool:
     """True when the string is a URL or an absolute path.
 
@@ -225,6 +259,15 @@ def assert_no_secrets(
     (a Secrets Manager ARN's ``secret:<name>`` segment is not a secret value),
     exactly as URLs are exempt from the bare-token pattern. The exemption is
     exact-string, so real secret values are still caught.
+
+    A string carrying the SigV4 presigned marker ``X-Amz-Signature=`` (SR-PD-1,
+    board m-2384) is checked with its ``X-Amz-Credential`` /
+    ``X-Amz-Security-Token`` / ``X-Amz-Signature`` parameter assignments
+    scrubbed: a presigned S3 URL's access-key id and session token are the
+    ephemeral bearer credential whose storage is the accepted T-I6 residual,
+    not a secret leak. The scrub is parameter-scoped — every other pattern
+    keeps firing on the rest of the string, so a genuine secret smuggled into
+    the same URL or into any other field still fails closed.
     """
     skip = skip_bare_token_for or frozenset()
     for text in _iter_strings(payload):
@@ -239,10 +282,16 @@ def assert_no_secrets(
         # secret=value pattern is skipped for ARN strings. Every other pattern
         # still applies, and the exemption is exact-string (see _ARN_RE).
         is_arn = _is_aws_arn(text)
+        # SR-PD-1: a SigV4-presigned string (marker-gated) is checked with its
+        # ephemeral SigV4 parameter assignments scrubbed — the credential id
+        # and session token are the accepted T-I6 bearer residual, not leaks.
+        # The scrub is parameter-scoped: a genuine secret elsewhere in the same
+        # string (or in any other field) still matches and fails closed.
+        check_text = _scrub_sigv4_params(text) if _is_sigv4_presigned(text) else text
         for pattern in SECRET_VALUE_PATTERNS:
             if skip_bare_token and pattern is _BARE_SECRET_TOKEN_RE:
                 continue
             if is_arn and pattern is _SECRET_KV_RE:
                 continue
-            if pattern.search(text):
+            if pattern.search(check_text):
                 raise SecretLeakError(context)

@@ -612,6 +612,55 @@ def test_secret_in_response_headers_not_persisted(moto_table: str) -> None:
     assert counter[0] == 2
 
 
+def test_presigned_upload_url_response_is_persisted_and_replayed(
+    moto_table: str,
+) -> None:
+    """SR-PD-1 (m-2384): a realistic SigV4-presigned upload-intent response
+    passes the guard, persists and replays — the production upload flow.
+
+    The harness suites missed this because their fake S3 presigns a plain URL;
+    this drives the real gateway with the SigV4 parameter shapes boto3 embeds
+    under temporary STS credentials (X-Amz-Credential=ASIA… +
+    X-Amz-Security-Token=…). Before the fix the guard rejected the response,
+    deleted the IN_PROGRESS record and every POST /document/uploadIntent 500'd.
+    """
+    presigned = (
+        "https://galaxy-dev-project-documents.s3.us-east-2.amazonaws.com/"
+        "project-documents-staging/proj-1/upload-1"
+        "?X-Amz-Algorithm=AWS4-HMAC-SHA256"
+        "&X-Amz-Credential=ASIAIOSFODNN7EXAMPLE%2F20261220%2Fus-east-2%2Fs3%2Faws4_request"
+        "&X-Amz-Date=20261220T120000Z&X-Amz-Expires=900"
+        "&X-Amz-Security-Token=IQoJb3JpZ2luX2VjEvv//%2F8wQEEAEIAWi8VVn4ZnQr"
+        "JgK8p7Vt2mWdEi0yZ1AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZz%3D"
+        "&X-Amz-SignedHeaders=host"
+        "&X-Amz-Signature=304e51f9eb8f4a9d5d5f5d0a1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f"
+    )
+    counter = [0]
+
+    def core(request: Any) -> dict[str, Any]:
+        counter[0] += 1
+        return {
+            "statusCode": 200,
+            "body": json.dumps(
+                {"id": "doc-1", "uploadUrl": presigned, "expiresIn": 900}
+            ),
+            "headers": {"content-type": "application/json"},
+        }
+
+    gateway = _gateway(core)
+    context = FakeLambdaContext()
+    event = _api_event(headers={"Idempotency-Key": "key-intent"}, body={})
+    request = _request({"Idempotency-Key": "key-intent"}, {})
+
+    first = gateway.execute(event, context, request)
+    second = gateway.execute(event, context, request)
+    # The intent ran once; the duplicate replayed the stored original offer
+    # (including the presigned URL — the design intends it to be stored).
+    assert counter[0] == 1
+    assert first == second
+    assert json.loads(str(first["body"]))["uploadUrl"] == presigned
+
+
 def test_clean_headers_pass_the_guard(moto_table: str) -> None:
     """The headers guard is a backstop, not a blanket rejection: ordinary
     response headers (content-type, correlation id) persist and replay."""
