@@ -21,15 +21,14 @@ from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access_fakedb import FakeDSQL
-from identity_access_principals import ADMIN, PM
-
 from identity_access.assignments import get_assignment, list_assignment
 from identity_access.audit_entries import get_audit_entry
 from identity_access.config import user_pool_id
 from identity_access.demo import get_demo_customer, list_demo_customer
 from identity_access.user_roles import get_user_role, list_user_role
 from identity_access.users import get_user, list_user
+from identity_access_fakedb import FakeDSQL
+from identity_access_principals import ADMIN, PM
 
 
 def _request(

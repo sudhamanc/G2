@@ -20,9 +20,6 @@ from galaxy_common.auth import use_caller
 from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access_fakedb import FakeDSQL
-from identity_access_principals import ADMIN
-
 from identity_access.audit_entries import list_audit_entry
 from identity_access.tmf_helpers import (
     apply_fields,
@@ -33,6 +30,8 @@ from identity_access.tmf_helpers import (
 )
 from identity_access.user_roles import list_user_role
 from identity_access.users import list_user
+from identity_access_fakedb import FakeDSQL
+from identity_access_principals import ADMIN
 
 
 def _request(query_string: str = "") -> TmfRequest:

@@ -20,14 +20,13 @@ from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access_fakedb import FakeDSQL
-from identity_access_principals import ADMIN, M2M, PM
-
 from identity_access import deps
 from identity_access.demo import (
     get_demo_customer_record,
     list_demo_customer_record,
 )
+from identity_access_fakedb import FakeDSQL
+from identity_access_principals import ADMIN, M2M, PM
 
 
 class CedarLikePolicyClient:
