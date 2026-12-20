@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:01:26.364Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — clear the pre-existing identity-access lint debt",
+  "body": "services/identity-access/tests/test_program_assignments.py fails ruff (committed ecddb663, pre-existing) — flagged 3x (m-2334, m-2357, catalog security review); it reddens npm run infra:check. Fix the lint debt. Run: add-pm-assignment-and-checklists-build-backend-1e38ccfe-8d6d-49ad-99a0-b93d3ea4a7df",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2446"
+}

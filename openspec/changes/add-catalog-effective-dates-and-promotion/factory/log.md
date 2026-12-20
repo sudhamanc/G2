@@ -95,3 +95,8 @@ Local regression re-test PASS (67782b26): all five TEST-CAT defects + the m-2423
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md,services/service-catalog/tests/test_sc_environment_hardening.py
 - Issues: none
 - Decision: Test gate PASS (full scenario coverage; 10.5 cloud is a credentials-blocked follow-up). Catalog ready for the review gate (code + security) — dispatching both reviewers in parallel (non-devops, independent of the parked deploy).
+## 20. review-security · security-reviewer · PASS · 2026-12-20T13:01:16Z
+Security review PASS — no findings. Every threat-model mitigation verified in code: TM-01 dev-only forbid is the has-guarded fail-closed form in both stacks (not the plain when form) + require_environment 503 wrapper; m-2423 env-context fix (8c49ca53) complete on EVERY authoring path; approval separation (no approveCatalogPromotion permit, jest-pinned absent; self-approval 409); TM-05/m-1802 sweep role least-privilege + Workflows-A-only; auditRecord writes structurally refused 405; TM-02/03/04 guards present. npm audit + pip-audit + cdk-nag clean. Non-blocking note: npm run infra:check fails on pre-existing identity-access lint debt (out of scope, synth clean).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-security.md
+- Issues: none
+- Decision: Security half PASS. Awaiting the code-reviewer (running). The persistent identity-access lint debt (m-2334/m-2357, 3rd flag) routed to backend-developer for a proper fix so the infra gate stops going red.

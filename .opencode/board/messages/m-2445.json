@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:01:16.370Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog security review PASS — no findings",
+  "body": "All threat-model mitigations verified (TM-01..04, TM-E1/E2, TM-S2, m-2423 complete). Awaiting the code-reviewer. identity-access lint debt routed for a fix.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2445"
+}
