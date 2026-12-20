@@ -104,11 +104,15 @@ def test_applies_all_bundled_migrations_in_order() -> None:
     applied = run_migrations(conn, BUNDLED_SQL_DIR)
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
+    # 31 files = 29 product-catalog migrations (0001-0029, incl. the
+    # add-catalog-effective-dates-and-promotion 0011-0029 set: environment
+    # columns, effective-date windows, promotion request + family guard,
+    # audit records and their async indexes) + the 2 outbox files.
     assert (
-        len(expected) == 12
+        len(expected) == 31
     )  # five tables (four product_* + product_reference_data) + six async
     # indexes (0005–0007, 0009–0010 + the outbox published_at index) + the
-    # outbox table
+    # outbox table + the 0011-0029 set
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -122,7 +126,10 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == 12
+    # 22 CREATE statements: the original 12 + 10 new CREATEs in 0011-0029
+    # (0019/0021/0022/0026-0029 indexes + 0023/0024/0025 tables).
+    # ALTER/UPDATE/DROP migrations run but are not CREATEs.
+    assert len(ddl_statements) == 22
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -165,10 +172,10 @@ def test_async_index_jobs_are_waited_on() -> None:
         for sql, params in zip(conn.statements, conn.params, strict=True)
         if sql.startswith("CALL sys.wait_for_job")
     ]
-    # The six async-index migrations (0005/0006/0007 + 0009/0010 + the
-    # outbox published_at index) each return a job id that is waited on
-    # before the version is recorded.
-    assert len(waits) == 6
+    # The thirteen async-index migrations (0005/0006/0007 + 0009/0010 +
+    # the outbox published_at index + 0019/0021/0022 + 0026-0029) each
+    # return a job id that is waited on before the version is recorded.
+    assert len(waits) == 13
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -280,7 +287,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 12}
+    assert response["Data"] == {"status": "migrated", "applied": 31}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 
