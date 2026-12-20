@@ -13,6 +13,14 @@ import { activityProvider } from './board/activity.mjs';
 const dir = join(import.meta.dirname, 'board');
 const assets = new Map(['app.mjs', 'plan.mjs', 'metrics.mjs', 'style.css'].map((f) => ['/' + f, f]));
 const problem = (status, message) => Object.assign(Error(message), { status });
+// SEC-1: loopback peer addresses as Node reports them — 127.0.0.0/8, ::1, and
+// the ::ffff:127.0.0.1 IPv4-mapped form a dual-stack socket reports for IPv4
+// peers. Anything else (LAN, link-local, public) is refused regardless of bind.
+const isLoopback = (addr) => {
+  if (typeof addr !== 'string' || !addr) return false;
+  const v4 = addr.startsWith('::ffff:') ? addr.slice(7) : addr;
+  return v4 === '::1' || /^127\.\d+\.\d+\.\d+$/.test(v4);
+};
 async function write(base, data, route, b) {
   const root = (await sources(base)).find((r) => r.key === b.source);
   if (!root) throw problem(409, 'Worktree changed. Refresh first.');
@@ -97,9 +105,13 @@ export function board(
       res.end(JSON.stringify(obj));
     };
     try {
+      // SEC-1: the peer itself must be loopback, whatever the bind says. The
+      // Host header below is attacker-controlled and proves nothing about
+      // locality, so this remoteAddress check — not the Host check — is the
+      // control that keeps off-machine callers out.
+      if (!isLoopback(req.socket.remoteAddress)) throw problem(403, 'Local access only');
       const host = req.headers.host;
-      const addr = server.address();
-      if (typeof addr === 'string' || !['localhost', '127.0.0.1'].some((h) => host === `${h}:${addr.port}`))
+      if (!['localhost', '127.0.0.1'].some((h) => host === `${h}:${req.socket.localPort}`))
         throw problem(403, 'Local access only');
       const origin = 'http://' + host,
         url = new URL(req.url, origin),
@@ -229,11 +241,29 @@ export function board(
   server.on('close', controls.close);
   return server;
 }
+
+/**
+ * SEC-1: production entry — binds LOOPBACK ONLY, one listener per address
+ * family sharing the single request handler, so http://localhost works whether
+ * the browser resolves localhost to 127.0.0.1 (IPv4) or ::1 (IPv6) first. The
+ * '::' wildcard is never bound: it accepts connections on every interface, LAN
+ * peers included (the old bind let a LAN peer mint a session token with a
+ * spoofed Host header). The handler additionally rejects any non-loopback
+ * remoteAddress, so locality is enforced even if a future change re-binds a
+ * wildcard. Returns the IPv4 server; the IPv6 listener is attached as `.v6`.
+ */
+export function serve(port = 4711, onListen, base) {
+  const server = board(base),
+    v6 = createServer(server.listeners('request')[0]);
+  server.v6 = v6;
+  server.on('close', () => v6.close());
+  v6.on('error', (e) => console.error(`board-ui: IPv6 loopback listener failed (${e.message})`));
+  v6.listen(port, '::1');
+  server.listen(port, '127.0.0.1', onListen);
+  return server;
+}
 if (import.meta.main) {
   const i = process.argv.indexOf('--port'),
     port = i < 0 ? 4711 : Number(process.argv[i + 1]);
-  // Bind the dual-stack wildcard so http://localhost works whether the browser
-  // resolves localhost to ::1 (IPv6) or 127.0.0.1 (IPv4) first. The host-header
-  // check above still rejects non-localhost Host values.
-  board().listen(port, '::', () => console.log(`Galaxy Factory · http://localhost:${port}`));
+  serve(port, () => console.log(`Galaxy Factory · http://localhost:${port}`));
 }
