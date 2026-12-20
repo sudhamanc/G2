@@ -170,6 +170,28 @@ def test_intent_site_of_another_project_is_400(
     assert s3.presigns == []
 
 
+def test_intent_secret_pattern_name_is_400(
+    as_caller, vp, dsql, seeded, s3, ssm, publisher
+) -> None:
+    """Board m-2245 (decision (b)): a secret-pattern document name is refused
+    at intent too — the same clean 400 ``SecretPatternContent``, before any
+    DB/Cedar/S3 call (no presigned URL is issued)."""
+    as_caller(PM)
+    resp = call_intent(
+        intent_body(seeded["proj1"], name="token: abcdef123456"), key="k-secret-i"
+    )
+    assert resp["statusCode"] == 400, resp
+    body = json.loads(resp["body"])
+    assert body["reason"] == "SecretPatternContent"
+    assert body["code"] == "400"
+    assert "name" in body["message"]
+    # The offending value never rides the error body.
+    assert "abcdef123456" not in resp["body"]
+    assert publisher.published == []
+    # No presigned URL was issued (the guard runs before any S3 call).
+    assert s3.presigns == []
+
+
 def test_intent_cedar_denial_issues_no_presign(
     as_caller, vp, dsql, seeded, s3, ssm
 ) -> None:
@@ -348,6 +370,42 @@ def test_confirm_declared_stored_mismatch_is_400(
     )
     assert resp["statusCode"] == 400
     assert json.loads(resp["body"])["reason"] == "InvalidInput"
+
+
+def test_confirm_secret_pattern_name_is_400(
+    as_caller, vp, dsql, seeded, s3, ssm, publisher
+) -> None:
+    """Board m-2245 (decision (b)): a secret-pattern document name at confirm
+    is a clean 400 ``SecretPatternContent`` — the outbox guard fires inside
+    the transaction (which rolls back: no header/version stored, no outbox
+    row), the message names the offending field only and never echoes the
+    value, and nothing is published."""
+    as_caller(PM)
+    offer = do_intent(as_caller, seeded, s3)
+    upload_id = offer["uploadId"]
+    stage(s3, seeded["proj1"], upload_id, body=b"%PDF-1.4", mime="application/pdf")
+    resp = call_confirm(
+        confirm_body(seeded["proj1"], upload_id, name="password: hunter21234"),
+        key="k-secret-c",
+    )
+    assert resp["statusCode"] == 400, resp
+    body = json.loads(resp["body"])
+    assert body["reason"] == "SecretPatternContent"
+    assert body["code"] == "400"
+    assert "name" in body["message"]
+    # The offending value never rides the error body.
+    assert "hunter21234" not in resp["body"]
+    # Nothing published, nothing stored (the transaction rolled back).
+    assert publisher.published == []
+    listed = documents.list_document_handler(
+        make_api_event(
+            method="GET",
+            path=f"{BASE_PATH}/document",
+            query_string=f"customerProjectId={seeded['proj1']}",
+        ),
+        None,
+    )
+    assert json.loads(listed["body"]) == []
 
 
 def test_confirm_cedar_denial_makes_no_s3_call(

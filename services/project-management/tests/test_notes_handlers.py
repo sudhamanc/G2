@@ -109,6 +109,31 @@ def test_create_note_empty_text_is_400(as_caller, vp, dsql, seeded, publisher) -
     assert publisher.published == []
 
 
+def test_create_note_secret_pattern_text_is_400(
+    as_caller, vp, dsql, seeded, publisher
+) -> None:
+    """Board m-2245 (decision (b)): note text matching the platform outbox
+    secret guard is a clean 400 ``SecretPatternContent`` — the transaction
+    rolls back (nothing stored, no event published), the message names the
+    offending field only and never echoes the value (design › Error model /
+    No error leaks)."""
+    as_caller(PM)
+    resp = call_create(
+        note_body(seeded["proj1"], text="password: hunter21234"), key="k-secret"
+    )
+    assert resp["statusCode"] == 400, resp
+    body = json.loads(resp["body"])
+    assert body["reason"] == "SecretPatternContent"
+    assert body["code"] == "400"
+    assert "text" in body["message"]
+    # The offending value never rides the error body.
+    assert "hunter21234" not in resp["body"]
+    # Nothing published, nothing stored.
+    assert publisher.published == []
+    listed = call_list(f"customerProjectId={seeded['proj1']}")
+    assert json.loads(listed["body"]) == []
+
+
 def test_create_note_site_of_another_project_is_400(
     as_caller, vp, dsql, seeded, publisher
 ) -> None:

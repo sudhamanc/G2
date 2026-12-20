@@ -29,11 +29,12 @@ from galaxy_common import (
 )
 from galaxy_common.auth import Caller, current_caller
 from galaxy_common.policy import authorize
+from galaxy_common.secrets import SecretLeakError
 from pydantic import ValidationError
 
 from project_management import deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
-from project_management.documents import load_project_and_scope
+from project_management.documents import _secret_pattern_field, load_project_and_scope
 from project_management.models import NoteCreate
 
 __all__ = [
@@ -106,7 +107,16 @@ def create_note(request: TmfRequest) -> TmfResponse:
         )
         return note_row, outbox
 
-    note_row, outbox = db.transaction(work, provider=deps.get_provider())
+    try:
+        note_row, outbox = db.transaction(work, provider=deps.get_provider())
+    except SecretLeakError:
+        # The outbox guard fired inside the transaction (the NoteCreateEvent
+        # envelope carries the note text): the transaction rolled back —
+        # nothing stored, no outbox row — and the rejection is the clean 400
+        # naming the offending field (board m-2245 — decision (b)).
+        raise domain.secret_pattern_content(
+            _secret_pattern_field(("text", body.text))
+        ) from None
     events.publish_rows([outbox], provider=deps.get_provider())
     resource = events.note_to_resource(note_row, BASE_PATH)
     return TmfResponse(

@@ -42,6 +42,7 @@ from project_management.config import BASE_PATH
             "ScopeTargetNotInProject",
         ),
         (domain.upload_not_found, (), 400, "UploadNotFound"),
+        (domain.secret_pattern_content, ("text",), 400, "SecretPatternContent"),
         (domain.upstream_unavailable, (), 503, "UpstreamUnavailable"),
         (domain.policy_unavailable, (), 503, "PolicyUnavailable"),
     ],
@@ -66,6 +67,21 @@ def test_unsupported_mime_message_names_the_type() -> None:
 
 def test_unknown_type_message_names_the_type() -> None:
     assert "invoice" in (domain.unknown_document_type("invoice").message or "")
+
+
+def test_secret_pattern_message_names_the_field_only() -> None:
+    """The no-error-leak guarantee extends to ``SecretPatternContent`` (design
+    › Error model / No error leaks): the message names the offending **field
+    only** — the factory only ever receives the field name, never the value,
+    and never discloses the guard's pattern match."""
+    exc = domain.secret_pattern_content("text")
+    assert "text" in (exc.message or "")
+    assert "hunter21234" not in (exc.message or "")
+    # The field-less fallback (the guard fired on a system-generated envelope
+    # field) is still a clean, leak-free message.
+    fallback = domain.secret_pattern_content()
+    assert fallback.message
+    assert "hunter21234" not in (fallback.message or "")
 
 
 def test_error_response_body_shape() -> None:
@@ -99,7 +115,7 @@ def _scan(body: str) -> list[str]:
 
 
 def test_rejection_bodies_leak_nothing(
-    as_caller, vp, dsql, seeded, s3, ssm, monkeypatch
+    as_caller, vp, dsql, seeded, s3, ssm, publisher
 ) -> None:
     """Trigger every rejection reason and scan each error body — none may carry
     a URL, S3 key, presigned URL, Cedar internal or stack trace."""
@@ -236,7 +252,26 @@ def test_rejection_bodies_leak_nothing(
     )
     ssm.fail_with = None
 
-    assert len(bodies) == 6
+    # SecretPatternContent (note create — secret-pattern text; board m-2245
+    # decision (b)): the offending value must never ride the error body.
+    from project_management import notes
+
+    capture(
+        notes.create_note_handler(
+            make_api_event(
+                method="POST",
+                path=f"{BASE_PATH}/note",
+                headers={"Idempotency-Key": "k-7"},
+                body={
+                    "text": "password: hunter21234",
+                    "customerProjectId": seeded["proj1"],
+                },
+            ),
+            None,
+        )
+    )
+
+    assert len(bodies) == 7
     for body in bodies:
         parsed = json.loads(body)
         # Every body is a well-formed TMF Error.
@@ -244,6 +279,8 @@ def test_rejection_bodies_leak_nothing(
         assert parsed["reason"]
         leaks = _scan(body)
         assert leaks == [], f"error body leaks: {leaks} in {body}"
+    # The offending value never appears in any error body.
+    assert all("hunter21234" not in body for body in bodies)
 
 
 def test_correlation_id_always_in_response_header(

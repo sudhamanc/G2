@@ -41,6 +41,7 @@ from galaxy_common import (
 )
 from galaxy_common.auth import current_caller
 from galaxy_common.policy import authorize
+from galaxy_common.secrets import SecretLeakError, assert_no_secrets
 from pydantic import ValidationError
 
 from project_management import (
@@ -209,6 +210,34 @@ def _storage() -> DocumentStorage:
     return DocumentStorage(s3=deps.get_s3(), bucket=documents_bucket_name())
 
 
+def _secret_pattern_field(*fields: tuple[str, str | None]) -> str | None:
+    """The first user-controlled field whose value matches the platform secret
+    guard (:func:`galaxy_common.secrets.assert_no_secrets`) — ``None`` when
+    none matches.
+
+    The outbox guard fires on the **full** event envelope, so it cannot say
+    which field offended; the envelope carries the user-controlled values
+    verbatim, so re-running the same guard field-by-field attributes the
+    rejection to the offending field (board m-2245 — decision (b): the 400
+    message names the field only, never the value or the pattern)."""
+    for name, value in fields:
+        if value is None:
+            continue
+        try:
+            assert_no_secrets({name: value}, context=name)
+        except SecretLeakError:
+            return name
+    return None
+
+
+def _secret_pattern_rejection(*fields: tuple[str, str | None]) -> TmfApiError:
+    """Map the guard's :class:`SecretLeakError` (raised inside the command
+    transaction, which has already rolled back — nothing stored, no outbox
+    row) to the clean 400 ``SecretPatternContent`` naming the offending field
+    (board m-2245 — decision (b); design › Error model)."""
+    return domain.secret_pattern_content(_secret_pattern_field(*fields))
+
+
 def load_project_and_scope(
     *, customer_project_id: str, site_id: str | None, order_id: str | None
 ) -> tuple[str, str, str | None, str | None, str]:
@@ -372,6 +401,14 @@ def create_document_upload_intent(request: TmfRequest) -> TmfResponse:
     if not body.name.strip():
         raise domain.invalid_input("name must not be empty")
 
+    # The same clean rejection as confirm (board m-2245 — decision (b)): a
+    # secret-pattern free-form field is refused at intent too — before any
+    # DB/Cedar/S3 call — so the caller gets the actionable 400 without
+    # burning an upload that confirm would reject anyway.
+    offending = _secret_pattern_field(("name", body.name), ("fileName", body.fileName))
+    if offending is not None:
+        raise domain.secret_pattern_content(offending)
+
     project_id, customer, _site, _order, _scope = load_project_and_scope(
         customer_project_id=body.customerProjectId,
         site_id=body.siteId,
@@ -532,9 +569,20 @@ def create_document(request: TmfRequest) -> TmfResponse:
         )
         return header_row, version_row, outbox
 
-    header_row, version_row, outbox = projection.run_transaction(
-        work, provider=deps.get_provider()
-    )
+    try:
+        header_row, version_row, outbox = projection.run_transaction(
+            work, provider=deps.get_provider()
+        )
+    except SecretLeakError:
+        # The outbox guard fired inside the transaction (the full envelope
+        # carries the user-controlled content): the transaction rolled back —
+        # nothing stored, no outbox row — and the rejection is the clean 400
+        # naming the offending field (board m-2245 — decision (b)).
+        raise _secret_pattern_rejection(
+            ("name", body.name),
+            ("description", body.description),
+            ("fileName", body.fileName),
+        ) from None
     # Best-effort staging cleanup post-commit (the 1-day lifecycle is the
     # backstop); then publish (the sweeper recovers a failed publish).
     storage.delete_staging(key=staged_key)

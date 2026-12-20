@@ -75,6 +75,7 @@ __all__ = [
     "ra_allowed_transitions",
     "rollup_site_status",
     "scope_target_not_in_project",
+    "secret_pattern_content",
     "state_conflict",
     "task_allowed_transitions",
     "transition_entry",
@@ -706,6 +707,36 @@ def upload_not_found() -> TmfApiError:
         reason="UploadNotFound",
         message="the staged upload was not found or has expired; re-request an "
         "upload intent",
+    )
+
+
+def secret_pattern_content(field: str | None = None) -> TmfApiError:
+    """400 ``SecretPatternContent`` — user-controlled content (note ``text``;
+    document ``name``/``description``/``fileName``) matched the platform
+    outbox secret guard (``galaxy_common.secrets.assert_no_secrets``,
+    fail-closed). The transaction rolls back: nothing is stored and no event
+    is published (board m-2245 — decision (b); the guard itself is unchanged,
+    only this status mapping is local to the handlers).
+
+    The no-error-leak guarantee extends to this reason: the message names the
+    offending **field only** — it never echoes the offending value and never
+    discloses the guard's pattern match, so the error cannot be used to probe
+    the secret-pattern list. ``field`` is ``None`` only for the (unreachable
+    in practice) case where the guard fired on a system-generated envelope
+    field rather than user content — then no user field can be named
+    honestly."""
+    if field is not None:
+        message = (
+            f"field '{field}' was rejected by the platform secret guard; "
+            "the content was not stored and no event was published"
+        )
+    else:
+        message = (
+            "the request content was rejected by the platform secret guard; "
+            "nothing was stored and no event was published"
+        )
+    return TmfApiError(
+        TmfErrorKind.VALIDATION, reason="SecretPatternContent", message=message
     )
 
 
