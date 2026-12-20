@@ -1,187 +1,192 @@
-# Code review — add-catalog-effective-dates-and-promotion (group-9 infra)
+# Code review: add-catalog-effective-dates-and-promotion
 
-- **Change:** add-catalog-effective-dates-and-promotion
-- **Stage:** review-code
-- **Reviewer:** code-reviewer
-- **Board:** m-2299 (devops-engineer review-request, group 9.1/9.2 + m-2279 bundle sync)
-- **Commits reviewed:** `0ff4699d` (migration-lambda bundle sync), `d966ffb2` (9.1 Cedar policies + 9.2 expiry-sweep Lambdas/Scheduler)
-- **Scope note:** the task-5.1 reference-data policies (`28f87ccb`) live in the same files but were already reviewed via m-2280; this review covers the group-9 commits on top.
+**Verdict: PASS** (3 minors + 1 nit, all non-blocking follow-ups; no blockers, no majors)
 
-## Verdict
-
-**PASS** — no blockers, no majors. Two follow-ups (one minor design-doc defect, one nit) are listed below; neither blocks the change (the shipped code is correct in both cases).
+- Stage: review-code (code half of the review gate; security half runs in parallel)
+- Agent: code-reviewer
+- Date: 2026-12-20
+- Reviewed against: `design.md` (HLD D1–D10 + LLD), AGENTS.md §8, the four bumped
+  contracts, `factory/test-report.md` (PASS, 82/82, coverage 93/95%), and the
+  files-changed list from the handoff.
+- Commits reviewed: backend build `e040c759`; group-9 infra `d966ffb2` + `0ff4699d`
+  (leaning on the prior early-infra PASS, m-2299/m-2307, re-verified below);
+  TEST-CAT fixes `c6e54be0` / `b3992656` / `cac86039`; m-2423 env-context fix
+  `8c49ca53`; RC-9-1 doc fix `c15d8853`.
+- Scope: `services/product-catalog/src`, `services/service-catalog/src`,
+  `packages/py-common/src/galaxy_common/{audit,policy}.py`, both `migrations/`
+  sets, `infra/lib/{product,service}-catalog-stack.ts`, the promotion/audit
+  contract surfaces, and the group-10 + fix test pins.
 
 ## Summary
 
-The group-9 infra work is strictly additive on top of the delivered catalog stacks and matches the design on every point the devops engineer flagged as risky. The two dev-only authoring forbids are the `has`-guarded fail-closed Cedar form (not the fail-open plain `when`), the rollback permits are role-correct, `approveCatalogPromotion` has no permit and the absence is pinned in stack comments, the sweep roles are least-privilege (DSQL cluster + the component M2M secret path only — no VP/Cognito/DynamoDB/SQS/S3), the scheduler role holds `lambda:InvokeFunction` on the sweep function only, and the sweep env carries no inbound-token/idempotency/VP config. The migration bundles are byte-identical mirrors of the service sources (both catalogs) and the lambda test counts were updated correctly. All five exit criteria from the handoff are met. I re-ran the verification myself: `npx jest` on both stack suites (61/61 green) and both migration-lambda pytest suites (12/12 each).
-
-## Exit-criteria verification
-
-1. **TM-05/m-1802 — sweep code path stays within › Workflows A.** ✅ The sweep (`services/{product,service}-catalog/src/*/sweep.py`) executes only the Workflows A statements, via the delivered repository/audit/outbox primitives:
-   - `query_expired_batch` → `_SELECT_EXPIRED_BATCH` (Workflows A step 1: `lifecycle_status='active' AND valid_to IS NOT NULL AND valid_to <= now() AND id > cursor ORDER BY id LIMIT 500`, keyset-paginated);
-   - `is_spec_guarded_by_active_rule` (service-catalog only) → `_SELECT_ACTIVE_RULE_GUARD` (step 2, exact match to the design SQL);
-   - `retire_version` / `retire_spec_version` → `_RETIRE_CONDITIONAL` / `_RETIRE_SPEC_CONDITIONAL` (step 3, conditional `active → retired` UPDATE);
-   - `audit.write` → the delivered parameterized audit `INSERT` (py-common `audit.py:390`) and `events.write_*_state_change_event` → the delivered `OutboxWriter` INSERT (step 3, same transaction);
-   - `publish_state_change` / `publish_outbox_row` → hub publish (step 4, HTTP, post-commit; failures absorbed).
-   No other statement is reachable from the sweep handler, so the cluster-wide `dsql:DbConnectAdmin` grant (ICA-12 accepted residual) is never exercised beyond the expired-retirement writes. **One design-doc defect surfaced during this check — see RC-9-1 (minor).**
-
-2. **Cedar texts match the design exactly (has-guarded fail-closed forbid form).** ✅ Both forbids are `forbid(principal, action == GalaxyIdentity::Action::"<manageProductSpecification|manageServiceCatalog>", resource) unless { context has environment && context.environment == "dev" };` — verbatim to design › Security and IAM policy 1. Both rollback permits are `permit(... "rollbackCatalogPromotion" ...) when { principal is User && principal.roles.contains("<catalogManager|serviceDesigner>") };` — verbatim to policy 2. The jest suites additionally pin the negative form (`not.toContain('when { context.environment != ')`), so a future "simplification" to the fail-open `when` form fails the test.
-
-3. **Deliberate absence of an `approveCatalogPromotion` permit is documented.** ✅ Both stacks carry a comment block ("NO permit policy is added — deliberately … A future edit MUST NOT 'fix' the absence", TM-E1). `grep` confirms the only occurrences of `approveCatalogPromotion` in `infra/lib/` are comments; the jest suites assert no policy statement contains it.
-
-4. **Migration bundles byte-identical with the service source (both catalogs).** ✅ `diff -r services/<catalog>/migrations` against the lambda bundle `sql/` dirs reports no differing or service-only files; the bundles carry exactly the service set plus the two pre-existing outbox files per catalog (the delivered 6.1 pattern, `e70859fd`/`4adda49c`). Every copied file is a single DDL statement (DSQL rule 9) with text+CHECK enums. The lambda test counts were updated correctly (product-catalog 12→31 files / 22 CREATEs / 13 async-index waits; service-catalog 26→56 files / 39 CREATEs) and both pytest suites pass 12/12.
-
-5. **"Zero new acknowledgments" reading holds (acks reuse delivered reasons only).** ✅ The `l1Reason`/`iam4Reason`/`iam5Reason` variables are unchanged in the diff (the loops merely gain `sweepFunction`), so the L1/IAM4/IAM5 acks reuse the delivered reasons. The `SchedulerRoleForTarget` IAM5 ack reuses the delivered event-hub precedent's rule/pattern/justification. The dev's reading — "no new suppression reasons" — is the only coherent one: a literal zero-ack outcome is impossible because adding the sweep Lambda necessarily triggers the L1/IAM4 rules and the Scheduler target role triggers IAM5. **One accuracy nit — see RC-9-2.**
+The delivered build is a faithful, high-quality implementation of the design. All
+six behaviours in the handoff scope are present and correct: the effective-dates
+model (typed `valid_from`/`valid_to`, activation gate, expiry sweep), environments
+(dev-only authoring via a fail-closed `has`-guarded Cedar forbid; `test`/`prod`
+written exclusively by promotion), the `promotionRequest` family (state machine,
+Cedar approval separation, atomic apply, one-step most-recent-only rollback with a
+recorded rollback point), the read-only `auditRecord` collection (structural 405,
+auth-only reads), the five TEST-CAT fixes, and the m-2423 environment-context
+pre-read. The threat-model fixes TM-01…TM-05 are all wired. DSQL discipline is
+clean (typed columns for every filtered field, `text`+`CHECK` enums,
+`CREATE INDEX ASYNC`, parameterized SQL only, family-guard write-skew serializer,
+copy-swap rule-head re-key, same-transaction audit + outbox). No blockers or
+majors were found; the four findings below are all minors/nits and are listed for
+follow-up.
 
 ## Findings
 
-### RC-9-1 — minor — design › Workflows A retire-one SQL references a column that does not exist on `product_specification`
+### RC-CAT-1 — minor — first rule-promotion rollback leaves a stale rule-head pointer
 
-- **File:** `openspec/changes/add-catalog-effective-dates-and-promotion/design.md:1024-1027`
-- **Problem:** the Workflows A `retire-one` SQL is written as `UPDATE product_specification SET lifecycle_status = 'retired', updated_at = now(), row_version = row_version + 1 WHERE …`, but `product_specification` has **no** `row_version` column (delivered `0001_product_specification.sql`; this change's `0011-0029` set adds `environment`/`valid_from`/`valid_to`/checks but never `row_version`). The column exists only on `service_catalog_spec`, `product_promotion_request`, `product_promotion_family_guard` and `service_catalog_rule_head_v2`.
-- **Why it matters:** the **shipped code is correct** — `product_catalog` `_RETIRE_CONDITIONAL` omits `row_version` (repository.py:181-184) and `service_catalog` `_RETIRE_SPEC_CONDITIONAL` includes it (repository.py:1369-1373), which is right for each schema. But the design doc is internally inconsistent (the `row_version` bump was copy-carried from the service-catalog pattern onto the product-catalog statement). A future implementer following the design literally would produce SQL that fails at runtime (unknown column), and the doc misstates the product-catalog OCC story.
-- **Suggested fix:** drop `row_version = row_version + 1` from the design's Workflows A `retire-one` statement for `product_specification` (or add a note that `product_specification` carries no `row_version` and the conditional `lifecycle_status='active'` guard is the concurrency control). No code change required.
-- **Owner:** technical-designer (design.md is the LLD artifact).
+- **file:line** `services/service-catalog/src/service_catalog/promotions.py:1487-1491`
+- **Problem** In the rollback transaction, the rule-head is pointed back at the
+  rollback point only when `rollback_point_id is not None`:
+  ```python
+  if source_type == "decompositionRule" and rollback_point_id is not None:
+      repository.set_rule_head(conn, family_key, target_environment, str(rollback_point_id))
+  ```
+  For a **first** promotion into the target environment (`rollback_point_id is
+  None`), the applied rule is retired but the head is left pointing at that now-
+  retired rule — an inconsistent guard row. The apply path always upserts the head
+  (`_apply_rule_promotion`, line 1077), so the None branch is the only one that
+  leaves the head dangling.
+- **Why it matters** Low impact, but it is a genuine asymmetry (the restoration
+  branch exists, the clear branch does not) and it leaves a guard row pointing at a
+  retired rule. **Confirmed functionally harmless today:** decomposition/evaluate
+  resolution (`_ACTIVE_RULE_FOR`) and promotion predecessor lookup
+  (`find_active_rule_in_environment`) read the **rule table**, not the head; the
+  only head-value reader, G1 `activate_rule` (repository.py:1206-1227), tolerates a
+  stale head via the `predecessor = None` fallback and self-heals on the next
+  activation; and a retired rule can never reach `activate_rule` (retired is
+  terminal for clients). So the "one active rule per (product_spec_id,
+  environment)" invariant is never violated.
+- **Suggested fix** On a rule rollback, always set the head: to the rollback point
+  when present, otherwise clear it (mirror `retire_rule`'s `_SET_HEAD(None, …)`,
+  repository.py:1238). A one-line addition in the `rollback_point_id is None`
+  branch.
+- **Owner** backend-developer. Non-blocking (nit-grade impact, minor-grade
+  cleanliness); fix at the next service-catalog touch or fold into a follow-up.
 
-### RC-9-2 — nit — m-2299 says the scheduler-role IAM5 ack "reuses the event-hub precedent verbatim"; it is adapted, not verbatim
+### RC-CAT-2 — minor — migration VALIDATE-job comments overstate the runner
 
-- **File:** `infra/lib/product-catalog-stack.ts` / `infra/lib/service-catalog-stack.ts` (SchedulerRoleForTarget ack) vs `infra/lib/event-hub-stack.ts:603-613`
-- **Problem:** the new ack reason reads "EventBridge Scheduler invokes **the expiry sweep** via lambda:InvokeFunction…", whereas the event-hub precedent reads "…invokes **the sweeper**…". Same rule id, same pattern, same justification — but the string is adapted (one phrase), not byte-identical.
-- **Why it matters:** accuracy of the review-request's claim only. The substance — "no new suppression reasons" — holds: this is the delivered event-hub IAM5 reason applied to the new function, not an invented reason papering over a new problem.
-- **Suggested fix:** none required; noted so the board record is precise.
-- **Owner:** devops-engineer (informational).
+- **file:line** `services/product-catalog/migrations/0014_product_spec_environment_validate.sql:1-2`
+  (and `0018_product_spec_valid_window_validate.sql`; service-catalog counterparts
+  `0028`/`0032`/`0040`)
+- **Problem** The migration comments assert "the migration runner waits for VALIDATE
+  jobs, design › Data model › Migration-runner note." The design's note
+  (design.md:980-984) says the opposite: "The delivered runner waits for async
+  **index** jobs; the build must confirm it also waits for VALIDATE jobs (or poll
+  `sys.jobs`)." And the runner does not: `galaxy_common.db._is_async_index_ddl`
+  (db.py:517-521) matches only `create index async` / `create unique index async`,
+  so `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` jobs are **not** awaited (recorded
+  in test-report.md › Migration-runner behaviour). The comment misquotes the design
+  and claims behaviour the code does not have.
+- **Why it matters** Comment-only, and **no functional break today** — the
+  constraint-swap migrations (0019→0020, 0041→0042) depend on
+  `CREATE UNIQUE INDEX ASYNC`, which the runner **does** wait for, and the VALIDATE
+  files validate CHECK constraints that no later migration depends on. But a
+  misleading comment in shipped code can cause a future maintainer to add a
+  migration that depends on a validated constraint, trusting the comment.
+- **Suggested fix** The durable fix is task 1.2 (devops, already queued): make the
+  runner await VALIDATE jobs (or poll `sys.jobs`), which makes the comments true.
+  Until 1.2 lands, soften the comments to match the delivered runner. Either way the
+  comment and the runner must agree.
+- **Owner** devops-engineer (task 1.2); backend-developer may soften the comments
+  now if 1.2 slips. Non-blocking — 1.2 is already tracked.
+
+### RC-CAT-3 — minor — test report says py-common was unchanged; it was
+
+- **file:line** `openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md:140-141`
+- **Problem** The coverage note states "(py-common was not changed by this change —
+  the shared `AuditWriter` is reused, design D8.)" But backend build `e040c759`
+  **does** change py-common: `galaxy_common/audit.py` (+145 — the catalog column
+  shape, `CATALOG_ACTIONS`/`CATALOG_ENVIRONMENTS` vocabularies, `environment`
+  field) and `galaxy_common/policy.py` (+23 — the `require_environment`
+  TM-01 defense-in-depth). Per AGENTS.md §8.7 the 80% line-coverage gate applies to
+  **changed packages**, and the report's coverage table omits py-common.
+- **Why it matters** Report accuracy only — I re-ran the py-common suite to check:
+  **429 passed, 94% line coverage** (`audit.py` 98%, `policy.py` 88%), comfortably
+  above the 80% gate. So there is **no coverage gap**; the note is simply
+  inaccurate. Backward compatibility is preserved (order components construct
+  `AuditWriter` without `environments` → the delivered order shape; the catalog
+  shape is opt-in).
+- **Suggested fix** Correct the note to record that py-common was changed
+  (additively) and report its coverage (94%). No code change.
+- **Owner** test-engineer. Non-blocking.
+
+### RC-CAT-4 — nit — TMF paging/fields helpers duplicated across modules
+
+- **file:line** `services/product-catalog/src/product_catalog/promotions.py:597-643`
+  and `audit.py:170-246`; `services/service-catalog/src/service_catalog/promotions.py:634`
+- **Problem** The TMF630 paging/selection helpers (`_parse_paging`, `_parse_fields`,
+  `_apply_fields`, `_page_headers`, `_path_id`, `_uuid_or_404`) are near-identically
+  duplicated in product-catalog `promotions.py` and `audit.py`, and in
+  service-catalog `promotions.py` (which also has `web.parse_paging`). ~60 lines
+  repeated per module.
+- **Why it matters** Maintainability only — the duplication is small, self-contained
+  and consistent, so there is no behavioural risk. Consolidating would reduce the
+  surface for drift (e.g. the limit cap or the `fields=` allow-list logic changing
+  in one copy but not the other).
+- **Suggested fix** Optional cleanup: factor the helpers into a shared module
+  (service-catalog already has `web.py`; product-catalog has no `web.py` — one could
+  be added, or the helpers lifted into the existing `domain`/`common` module).
+- **Owner** backend-developer. Non-blocking, optional.
 
 ## What was done well
 
-- **Fail-closed Cedar done right, and pinned.** The `has`-guarded forbid is the correct TM-01/TM-E2 form, and the jest suites assert the *absence* of the fail-open `when` form — the invariant is test-enforced, not just commented.
-- **The TM-E1 absence is defended three ways:** a stack comment, a grep-clean `infra/lib`, and a test that fails if any policy mentions `approveCatalogPromotion`.
-- **Least-privilege sweep role is genuinely least-privilege** and the tests assert the negatives (no VP, no DynamoDB, no SQS/S3, no inbound-token env), not just the positives.
-- **Bundle parity is proven, not asserted:** `diff -r` clean + both lambda pytest suites green + corrected hardcoded counts.
-- **Layered retry ownership respected:** publish failures are absorbed and left to the hub outbox sweeper; the sweep's correctness rests on the conditional UPDATE, not schedule timing.
-- **Verification is reproducible:** I independently re-ran the jest stack suites (61/61) and both lambda pytest suites (12/12 each) — the dev's claims hold.
+- **Faithful to the design.** D1–D10 are implemented as written: the `has`-guarded
+  fail-closed Cedar forbid (design › Security and IAM policy 1, byte-matched in
+  `product-catalog-stack.ts:208-209`), per-`(family, environment)` versioning, the
+  atomic single-transaction promotion apply (Workflows B), one-step
+  most-recent-only rollback with a recorded rollback point (Workflows C), and the
+  read-only `auditRecord` collection with a structural router 405.
+- **Threat-model fixes all wired.** TM-01 (`has`-guarded forbid **and** the
+  `require_environment` 503 wrapper, policy.py:316-327), TM-02 (active-source pin at
+  creation + approval re-check), TM-03 (0-rows-pinned rollback swap, no partial
+  swap), TM-04 (`SourceExpired` at approval), TM-05 (sweep role scoped to exactly
+  the expired-retirement writes — DSQL connect + M2M secret only, no VP/Cognito/
+  DynamoDB grants, `product-catalog-stack.ts:497-536`).
+- **DSQL discipline.** Typed columns for every filtered/sorted field, `text`+`CHECK`
+  enums (no `CREATE TYPE`), `CREATE INDEX ASYNC`, parameterized SQL only, the
+  family-guard row as the write-skew serializer (D9), the rule-head re-key as a
+  copy-swap (0044-0047), and audit + outbox rows written in the same transaction as
+  the state change (structural "rejected operations write nothing").
+- **Clean, correct TEST-CAT fixes.** `exclude_none` promotion responses (contract
+  declares optional attributes non-nullable `type: string`, so omission is the
+  right fix), per-field `minLength: 1` on serviceLink refs, explicit `retired`
+  status on the predecessor event, environment context on create authorize, and the
+  environment collection filters — each matches the contract and the repo TMF
+  conventions.
+- **m-2423 pre-read mirrors product-catalog.** The SC patch/delete/link paths
+  pre-read the stored version's environment (unknown id → `"dev"`, authorize passes,
+  load 404s) and pattern mutations carry the `"dev"` constant per the m-2433
+  decision — the validation order (pre-read → `fields=` → authorize → load) matches
+  the design, and the 10 preread pins drive the real router (behaviour, not
+  implementation).
+- **Good test hygiene.** Behavior-driven pins through the real router with faked
+  DSQL/policy/publisher; the concurrency fake exercises the real repository + OCC
+  retry wrapper; coverage 93/95% (py-common 94%); no TODOs, no `print`, no
+  hard-coded secrets in the changed sources.
 
----
+## Re-review note
 
-```handoff
-status: PASS
-change: add-catalog-effective-dates-and-promotion
-stage: review-code
-agent: code-reviewer
-summary: Group-9 infra (0ff4699d bundle sync + d966ffb2 Cedar/sweep) meets all five exit criteria: the sweep code path stays within design › Workflows A, the dev-only forbids are the has-guarded fail-closed form matching the design verbatim, the approveCatalogPromotion permit absence is pinned, the migration bundles are byte-identical mirrors, and the acks reuse delivered reasons only. I re-ran the jest stack suites (61/61) and both lambda pytest suites (12/12 each). Two non-blocking follow-ups: a minor design-doc defect (Workflows A retire-one SQL references a non-existent row_version column on product_specification; the shipped code is correct) and a nit (the scheduler-role IAM5 ack reason is adapted from, not verbatim to, the event-hub precedent). m-2299 answered in-thread (m-2305). NOTE: board m-2185 (task-1.1 api-clients regeneration) is also open and addressed to code-reviewer but is a separate frontend scope outside this group-9 infra handoff — I replied in-thread (m-2306) deferring it; please dispatch it as its own review pass so it does not linger.
-artifacts:
-  - openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md
-issues:
-  - id: review-code-1
-    severity: minor
-    owner: technical-designer
-    detail: design.md:1024-1027 (Workflows A retire-one) includes `row_version = row_version + 1` on product_specification, but that table has no row_version column (0001 migration; not added by 0011-0029). The shipped code is correct (product-catalog _RETIRE_CONDITIONAL omits it; service-catalog includes it where the column exists). Fix the design doc; no code change.
-  - id: review-code-2
-    severity: minor
-    owner: devops-engineer
-    detail: nit — m-2299 claims the SchedulerRoleForTarget IAM5 ack "reuses the event-hub precedent verbatim"; the reason string is adapted ("the sweeper" → "the expiry sweep"), same rule/pattern/justification. Substance ("no new suppression reasons") holds; informational only.
-questions: []
-next: factory
-```
----
+This is the formal code-review gate. The prior early-infra review (m-2299, group-9
+infra) PASSed; this review re-verified the Cedar text, the sweep-role grants and
+the RC-9-1 doc fix (`c15d8853` — design Workflows A/B/C now correctly omit
+`row_version` from the product-catalog statements, matching the shipped code). The
+four findings above are new and are all non-blocking.
 
-## Re-review: task 1.1 api-clients regeneration (board m-2185, commit cf7ffa55)
+## Board record
 
-**Verdict: PASS** (no blockers, no majors; one minor follow-up outside this change's scope)
+Threads addressed to code-reviewer for this change, all answered: m-2414
+(test-engineer review-request → reply m-2451), m-2299 (devops group-9 infra
+review-request, early PASS m-2305 → RC-9-1 verification reply m-2452), m-2185
+(frontend api-clients regeneration → PASSed earlier at m-2313/m-2314). Findings
+posted one-per-finding: RC-CAT-1 (m-2453, backend-developer), RC-CAT-2 (m-2454,
+devops-engineer), RC-CAT-3 (m-2455, test-engineer), RC-CAT-4 (m-2456,
+backend-developer). All four are non-blocking follow-ups; none gates the PASS.
 
-### Summary
-
-Dedicated review pass for the task-1.1 regeneration of `packages/api-clients`
-(commit cf7ffa55), dispatched after my earlier deferral (m-2306). All four
-exit criteria verified; gates re-run green (tsc --noEmit clean, node --test
-3/3).
-
-### 1. Generated surfaces match design › Contracts — VERIFIED
-
-- **8 unique paths per catalog** (9 operations): `/promotionRequest`
-  (GET list + POST create), `/promotionRequest/{id}` (GET), the four command
-  sub-resources `approve`/`reject`/`cancel`/`rollback`, plus `/auditRecord`
-  and `/auditRecord/{id}` — present in both
-  `src/generated/product-catalog.ts` (paths block lines 163–345) and
-  `src/generated/service-catalog.ts` (lines 309–485), matching the contract
-  yaml path lists exactly.
-- **Closed create payloads:** `PromotionRequestCreate` is
-  `additionalProperties: false` in both catalogs (product-catalog.ts:686,
-  service-catalog.ts:1092); product-catalog keys `{sourceVersionId,
-  targetEnvironment, reason}`, service-catalog adds `sourceType`.
-- **`sourceType` only on service-catalog:** zero occurrences in
-  product-catalog.ts; `sourceType: "specification" | "decompositionRule"` on
-  both `PromotionRequest` and `PromotionRequestCreate` in
-  service-catalog.ts (lines 1042, 1098), plus the
-  `PromotionSourceTypeFilter` list filter (line 2245).
-- **auditRecord read-only:** both auditRecord paths expose `get` only with
-  `put/post/delete/options/head/patch/trace?: never` in the generated types;
-  the 405 refusal is documented in the GET descriptions, no write operations
-  exist in the generated `operations` surface (only `listAuditRecord`,
-  `getAuditRecord`).
-- **Command shapes:** `createPromotionRequest` requires the `Idempotency-Key`
-  header (non-optional in the generated type, product-catalog.ts:1411-1413;
-  contract `IdempotencyKey` parameter `required: true`), returns 201 +
-  `Location`; `reject`/`rollback` take required `{reason}` bodies
-  (`PromotionRejection`/`PromotionRollbackRequest`) and return 200 with the
-  updated `PromotionRequest` — matching the design's sub-resource precedent.
-- **Effective dates:** `validFrom`/`validTo`/`environment` on
-  `ProductSpecification`/`ServiceSpecification` (+Create, +Update for the
-  dates only); `environment` absent from `ProductSpecificationUpdate`
-  (immutable); `DecompositionRule`/`DecompositionRuleCreate` carry
-  `environment` only (no dates); `DecompositionRuleUpdate` unchanged
-  (service-catalog.ts:649-676) — exactly per design › Contracts.
-- **Audit entity types:** product-catalog
-  `AuditEntityTypeFilter: "productSpecification" | "promotionRequest"`;
-  service-catalog `"serviceSpecification" | "decompositionRule" |
-  "promotionRequest"` — per design.
-- Contract `info.version` 1.1.0 on both catalogs; asyncapi
-  `promotionStateChange` channels present in both.
-
-### 2. Diffs strictly additive — VERIFIED
-
-Structural key-set comparison of `cf7ffa55^` vs `cf7ffa55` for both catalog
-generated files (all identifier keys at any nesting + path keys, description
-lines excluded): **zero removed keys**, 22 added key groups per catalog
-(promotionRequest/auditRecord families + the referenceData family from #22's
-committed contract). The -147/-42 line counts are rewritten description text
-and reordered response blocks, as the developer stated.
-
-### 3. Side-effect files (identity-access.ts, orchestration.ts, simulator-cpq.ts) — ACCEPT
-
-The three contracts they derive from were committed at 8d667258, which is an
-**ancestor** of cf7ffa55, and `git status contracts/` is clean. Decisive
-check: re-running `npm run codegen` against the current committed contracts
-reproduces all three files **byte-identically** (the only drift produced was
-project-management.ts description text, which comes from the later, unrelated
-d4d788cf contract bump — see follow-up below). The committed generated files
-are therefore faithful to the committed contracts; holding them back would
-only leave generated clients stale relative to committed contracts. No
-action needed.
-
-### 4. No hand-written API types — VERIFIED
-
-`packages/api-clients/src/` contains only `index.ts` (docs + re-export),
-`clients.ts` (codegen-rewritten factory file, 23 clients) and `generated/`.
-No `interface`/`type` definitions for promotion/audit/TMF resources exist
-anywhere outside `generated/` (grep across `apps/` and `packages/` clean).
-AGENTS.md §8.1 satisfied.
-
-### Follow-up (minor, outside this change)
-
-- **review-code-3 (minor, frontend-developer):** the committed
-  `src/generated/project-management.ts` lags the committed contract —
-  d4d788cf (add-project-documents-and-notes) bumped
-  `contracts/openapi/project-management.yaml` (fileName maxLength caps,
-  TM-2 control-character descriptions) after cf7ffa55, and codegen has not
-  been re-run since. Regenerate + commit at the next api-clients touch (or
-  with that change's build). Not a defect of task 1.1; posted as red-flag
-  m-2312.
-
-### What was done well
-
-- The developer pre-verified additivity and flagged the side-effect files
-  transparently in m-2184/m-2185 instead of hiding them — exactly the right
-  behavior for a whole-package codegen run.
-- Generated descriptions carry the full contract semantics (closed-payload
-  key lists, 409 sub-codes, idempotency rules), so consumers get the error
-  model without reading the yaml.
+(Note: `threads --open --to code-reviewer` also lists ~92 stale review-request
+threads from prior changes that already passed review — answered but left open by
+their raisers. That is board-hygiene debt for the factory to sweep, outside this
+handoff's scope.)
