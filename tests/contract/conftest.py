@@ -52,11 +52,14 @@ sys.path.insert(0, str(ROOT / "services" / "health" / "src"))
 # set when the add-entity-audit-trail build landed (the PM router serves the
 # route — services/project-management/src/project_management/router.py; the
 # owning change's test stage lifts its own pin per the note above).
+# NOTE: the add-project-documents-and-notes document/note labels
+# (GET/POST /document, POST /document/uploadIntent, GET /documentType,
+# GET /documentUploadPolicy, GET/POST /documentRequirement,
+# GET /documentRequirementStatus, GET/POST /note) were removed from this set
+# when that change's build landed (commit 43600af7 era — the PM router serves
+# every one of them; this test stage lifted the pins per the note above).
 _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL = frozenset(
     {
-        "GET /tmf-api/projectManagement/v5/document",
-        "POST /tmf-api/projectManagement/v5/document",
-        "POST /tmf-api/projectManagement/v5/document/uploadIntent",
         "GET /tmf-api/projectManagement/v5/unassignedQueue",
         "GET /tmf-api/projectManagement/v5/projectAssignmentRule",
         "POST /tmf-api/projectManagement/v5/projectAssignmentRule",
@@ -69,13 +72,6 @@ _PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL = frozenset(
         "DELETE /tmf-api/projectManagement/v5/projectAcceptance/{id}",
         "GET /tmf-api/projectManagement/v5/overdueTask",
         "GET /tmf-api/projectManagement/v5/myFollowUps",
-        "GET /tmf-api/projectManagement/v5/documentType",
-        "GET /tmf-api/projectManagement/v5/documentUploadPolicy",
-        "GET /tmf-api/projectManagement/v5/documentRequirement",
-        "POST /tmf-api/projectManagement/v5/documentRequirement",
-        "GET /tmf-api/projectManagement/v5/documentRequirementStatus",
-        "GET /tmf-api/projectManagement/v5/note",
-        "POST /tmf-api/projectManagement/v5/note",
     }
 )
 

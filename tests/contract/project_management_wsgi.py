@@ -34,8 +34,13 @@ The harness runs a *healthy admin* configuration by default:
   fakes (the router handlers never reach them — the consumer does; they are
   wired so the security suite can drive the consumer through the same fakes);
 - the S3 client is a fake (``_FakeS3`` — records the report export's
-  ``PutObject`` and presign; ``DOCUMENTS_BUCKET_NAME`` points at a
-  contract-private bucket name; add-project-reporting-and-appointments);
+  ``PutObject`` and presign, and serves the document staging/final objects
+  for the add-project-documents-and-notes upload legs: ``head_object`` /
+  ``copy_object`` / ``delete_object`` over a ``staged`` dict;
+  ``DOCUMENTS_BUCKET_NAME`` points at a contract-private bucket name);
+- the SSM client is a fake (``_FakeSSM`` — the upload-policy parameter with
+  the design's default policy; ``set_upload_policy`` scripts variants and
+  ``fail_with`` scripts the cold-start fail-closed leg);
 - the Secrets Manager seam is a sentinel fake (never reached — the publisher
   is faked, so the M2M token path is not exercised here; it is covered by
   ``services/project-management/tests/test_m2m.py`` and the security suite);
@@ -84,9 +89,7 @@ os.environ.setdefault("GALAXY_VP_POLICY_STORE_ID", "store-contract")
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-2")
-os.environ.setdefault(
-    "POWERTOOLS_SERVICE_NAME", "galaxy-project-management-contract"
-)
+os.environ.setdefault("POWERTOOLS_SERVICE_NAME", "galaxy-project-management-contract")
 # Powertools serializes the metric set once it reaches MAX_METRICS (100) and
 # REQUIRES a namespace (SchemaValidationError otherwise -> a 500). The harness
 # runs many requests per operation, so without this the handler's
@@ -115,11 +118,11 @@ assert _fakedb_spec is not None and _fakedb_spec.loader is not None
 _fakedb = importlib.util.module_from_spec(_fakedb_spec)
 _fakedb_spec.loader.exec_module(_fakedb)
 
-from galaxy_common import auth as auth_module  # noqa: E402
-from galaxy_common.auth import Caller  # noqa: E402
-from galaxy_common.policy import IsAuthorizedResult  # noqa: E402
-
-from project_management import deps, router  # noqa: E402
+from galaxy_common import auth as auth_module
+from galaxy_common.auth import Caller
+from galaxy_common.policy import IsAuthorizedResult
+from project_management import deps, router
+from project_management import upload_policy as _upload_policy
 
 WSGIEnvironment = dict[str, Any]
 StartResponse = Callable[[str, Iterable[tuple[str, str]]], None]
@@ -150,9 +153,7 @@ NO_ROLE_CALLER = Caller(kind="user", subject="plain-contract-sub", roles=())
 
 #: The project-management M2M publisher client (the named-Client publish
 #: binding — T8).
-PM_M2M_CALLER = Caller(
-    kind="client", subject="client-project-management-m2m", roles=()
-)
+PM_M2M_CALLER = Caller(kind="client", subject="client-project-management-m2m", roles=())
 
 #: ANY OTHER Client principal — the named-Client permit must NOT cover it
 #: (T8: never a blanket ``principal is Client`` grant).
@@ -300,18 +301,32 @@ class _FakeDynamoResource:
 
 class _FakeS3:
     """The S3 seam fake for the report export (add-project-reporting-and-
-    appointments): records the ``PutObject`` and the presign call — no AWS, no
-    real bucket. The presigned URL it returns is a deterministic stand-in (the
-    contract tests assert its shape and TTL, never fetch it)."""
+    appointments) and the document upload legs (add-project-documents-and-
+    notes): records the ``PutObject`` and the presign calls, serves the
+    document **staging** objects (``staged``: key → (body, mime)) for the
+    confirm leg's ``HeadObject``, and records the copy/delete calls. No AWS,
+    no real bucket. The presigned URLs it returns are deterministic
+    stand-ins (the contract tests assert their shape and TTL, never fetch
+    them)."""
 
     def __init__(self) -> None:
+        #: report-export artifacts: key → body bytes
         self.objects: dict[str, bytes] = {}
+        #: document staging objects: key → (body bytes, mime type)
+        self.staged: dict[str, tuple[bytes, str]] = {}
         self.presigns: list[dict[str, Any]] = []
+        self.head_calls: list[str] = []
+        self.copies: list[tuple[str, str]] = []
+        self.deletes: list[str] = []
 
     def put_object(
         self, *, Bucket: str, Key: str, Body: bytes, ContentType: str
     ) -> None:
         self.objects[Key] = Body
+
+    def stage_object(self, *, key: str, body: bytes, mime: str) -> None:
+        """Seed a staging object (the test stands in for the browser PUT)."""
+        self.staged[key] = (body, mime)
 
     def generate_presigned_url(
         self,
@@ -319,7 +334,6 @@ class _FakeS3:
         Params: dict[str, Any] | None = None,
         ExpiresIn: int | None = None,
     ) -> str:
-        assert method == "get_object"
         params = Params or {}
         self.presigns.append(
             {"method": method, "params": params, "expires_in": ExpiresIn}
@@ -328,6 +342,77 @@ class _FakeS3:
             f"https://{params.get('Bucket')}.s3.us-east-2.amazonaws.com/"
             f"{params.get('Key')}?X-Amz-Expires={ExpiresIn}"
         )
+
+    def presign_keys(self, method: str) -> list[str | None]:
+        """The keys of the presign calls for one method (the fail-closed
+        'no presign call' assertions)."""
+        return [
+            str(entry["params"].get("Key"))
+            for entry in self.presigns
+            if entry["method"] == method
+        ]
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        self.head_calls.append(Key)
+        if Key not in self.staged:
+            from botocore.exceptions import ClientError
+
+            raise ClientError(
+                {"Error": {"Code": "404", "Message": "Not Found"}}, "HeadObject"
+            )
+        body, mime = self.staged[Key]
+        return {"ContentLength": len(body), "ContentType": mime}
+
+    def copy_object(self, *, Bucket: str, Key: str, CopySource: dict[str, str]) -> None:
+        source = str(CopySource["Key"])
+        self.copies.append((source, Key))
+        if source in self.staged:
+            body, _mime = self.staged[source]
+            self.objects[Key] = body
+
+    def delete_object(self, *, Bucket: str, Key: str) -> None:
+        self.deletes.append(Key)
+        self.staged.pop(Key, None)
+        self.objects.pop(Key, None)
+
+
+#: The design's default upload policy (design › Configuration): 25 MB, the
+#: office/image/PDF allow-list, no custom types.
+DEFAULT_UPLOAD_POLICY: dict[str, Any] = {
+    "maxFileSizeBytes": 26214400,
+    "allowedMimeTypes": [
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "image/png",
+        "image/jpeg",
+        "text/plain",
+        "text/csv",
+    ],
+    "customDocumentTypes": [],
+}
+
+
+class _FakeSSM:
+    """The SSM Parameter Store fake for the upload policy (the design's
+    cache-bypass seam): a scriptable ``document-policy`` parameter value and
+    failure. ``fail_with`` scripts the cold-start fail-closed leg (503
+    ``PolicyUnavailable``)."""
+
+    def __init__(self, policy: dict[str, Any] | None = None) -> None:
+        self.policy = policy or dict(DEFAULT_UPLOAD_POLICY)
+        self.fail_with: Exception | None = None
+        self.calls: list[str] = []
+
+    def get_parameter(self, *, Name: str) -> dict[str, Any]:
+        import json
+
+        self.calls.append(Name)
+        if self.fail_with is not None:
+            raise self.fail_with
+        return {"Parameter": {"Value": json.dumps(self.policy)}}
 
 
 def _seed(conn: Any) -> None:
@@ -578,13 +663,14 @@ _order_client: _FakeOrderClient | None = None
 _party_client: _FakePartyClient | None = None
 _dedupe: _FakeDynamoResource | None = None
 _s3: _FakeS3 | None = None
+_ssm: _FakeSSM | None = None
 _conn: Any = None
 _caller: Caller = ADMIN_CALLER
 
 
 def _install_fakes() -> None:
     """Wire the in-memory DSQL, policy client, publisher and clients."""
-    global _policy, _publisher, _order_client, _party_client, _dedupe, _s3, _conn
+    global _policy, _publisher, _order_client, _party_client, _dedupe, _s3, _ssm, _conn
     conn = _fakedb.FakeDSQL()
     _seed(conn)
     deps.set_provider(_fakedb.FakeDSQLProvider(conn))
@@ -600,7 +686,12 @@ def _install_fakes() -> None:
     deps.set_dedupe_client(_dedupe)
     _s3 = _FakeS3()
     deps.set_s3(_s3)
+    _ssm = _FakeSSM()
+    deps.set_ssm(_ssm)
     _conn = conn
+    # The upload-policy reader caches per execution environment — drop it so
+    # the fresh fake SSM is read (the design's cache-bypass hook for tests).
+    _upload_policy.reset_policy_reader()
 
 
 def reset_harness() -> None:
@@ -668,9 +759,31 @@ def dedupe_client() -> _FakeDynamoResource:
 
 
 def s3() -> _FakeS3:
-    """The fake S3 client (the report export's PutObject/presign seam)."""
+    """The fake S3 client (the report export's PutObject/presign seam and the
+    document staging/final object seam)."""
     assert _s3 is not None
     return _s3
+
+
+def ssm() -> _FakeSSM:
+    """The fake SSM client (the upload-policy parameter seam)."""
+    assert _ssm is not None
+    return _ssm
+
+
+def set_upload_policy(policy: dict[str, Any]) -> None:
+    """Script the upload-policy parameter value and drop the cached reader
+    (the design's cache-bypass hook — the 'configuration change takes effect'
+    leg)."""
+    assert _ssm is not None
+    _ssm.policy = policy
+    _upload_policy.reset_policy_reader()
+
+
+def reset_upload_policy_reader() -> None:
+    """Drop the cached policy reader (a test's scripted SSM failure must not
+    leak into the next test)."""
+    _upload_policy.reset_policy_reader()
 
 
 def dsql() -> Any:

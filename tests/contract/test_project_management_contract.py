@@ -69,6 +69,7 @@ against the deployed endpoint::
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -81,6 +82,7 @@ schemathesis = pytest.importorskip(
 
 from hypothesis import settings as _hypothesis_settings
 from project_management_wsgi import (
+    ADMIN_CALLER,
     IDEMPOTENCY_TABLE,
     MS_A_ID,
     PROJ_A_ID,
@@ -95,11 +97,15 @@ from project_management_wsgi import (
     caller_injection,
     dsql,
     idempotency_table_env,
+    order_client,
     published_envelopes,
     reset_harness,
+    reset_upload_policy_reader,
     s3,
     set_caller,
     set_policy,
+    set_upload_policy,
+    ssm,
 )
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
@@ -130,12 +136,22 @@ RA_ITEMS = f"{BASE}/raItem"
 PROJECT_TASKS = f"{BASE}/projectTask"
 APPOINTMENTS = f"{BASE}/appointment"
 STATUS_REPORTS = f"{BASE}/statusReport"
+# add-project-documents-and-notes — the document/note surfaces.
+DOCUMENTS = f"{BASE}/document"
+DOCUMENT_TYPES = f"{BASE}/documentType"
+DOCUMENT_UPLOAD_POLICY = f"{BASE}/documentUploadPolicy"
+DOCUMENT_REQUIREMENTS = f"{BASE}/documentRequirement"
+DOCUMENT_REQUIREMENT_STATUS = f"{BASE}/documentRequirementStatus"
+NOTES = f"{BASE}/note"
 
-#: Fixed ids for the new resources (the harness seeds no appointment/report
-#: rows — the tests create them through the API; these stand-in ids are only
-#: used for the 401/404 legs, which answer before any lookup).
+#: Fixed ids for the new resources (the harness seeds no document/note/
+#: requirement rows — the tests create them through the API; these stand-in ids
+#: are only used for the 401/404 legs, which answer before any lookup).
 APPT_ID = "a6000000-0000-4000-8000-0000000000a1"
 REPORT_ID = "b7000000-0000-4000-8000-0000000000b1"
+DOC_ID = "c8000000-0000-4000-8000-0000000000c1"
+NOTE_ID = "d9000000-0000-4000-8000-0000000000d1"
+REQUIREMENT_ID = "e1000000-0000-4000-8000-0000000000e1"
 
 
 def _clear_idempotency_table() -> None:
@@ -322,7 +338,7 @@ def _assert_tmf_error(result: object, status: int) -> None:
     assert result.body.get("reason"), "TMF Error.reason must be non-empty"
 
 
-# --- T12 (extended): exactly the 25 contracted operations, the nine new ones --
+# --- T12 (extended): exactly the 72 contracted operations ---------------------
 
 _SPEC_PATH = (
     __import__("pathlib").Path(__file__).resolve().parents[2]
@@ -344,31 +360,41 @@ _ROADMAP7_OPERATIONS = {
     "exportStatusReport",
 }
 
-#: Board m-2010 / factory decision m-2015 mitigation: the integrated PM
-#: contract (c7f12ca0, add-project-documents-and-notes LLD) committed resource
-#: paths ahead of the delivered router, so the contract's operation count grew
-#: beyond this test's historical 25-pin. The count is re-pinned — and this pin
-#: lifted — when the owning change's router implements the paths. See the
-#: ``_PM_CONTRACT_AHEAD_OF_ROUTER_XFAIL`` note in tests/contract/conftest.py.
-_PM_CONTRACT_AHEAD_OF_ROUTER_COUNT_REASON = (
-    "contract operation count grew beyond the 25-pin as the PM-cluster changes "
-    "(add-project-documents-and-notes et al.) committed contract paths ahead of "
-    "the router (board m-2010 / m-2015) — re-pin the count when the router "
-    "implements them"
-)
+#: The seventeen add-project-documents-and-notes operations (tasks 1.1/4.x —
+#: the document, note and requirement-configuration surfaces).
+_DOCUMENTS_OPERATIONS = {
+    "listDocument",
+    "getDocument",
+    "createDocument",
+    "listDocumentVersion",
+    "getDocumentVersion",
+    "getDocumentContent",
+    "createDocumentUploadIntent",
+    "listDocumentType",
+    "getDocumentUploadPolicy",
+    "listDocumentRequirement",
+    "createDocumentRequirement",
+    "deleteDocumentRequirement",
+    "getDocumentRequirementStatus",
+    "listNote",
+    "getNote",
+    "createNote",
+    "deleteNote",
+}
 
 
-@pytest.mark.xfail(reason=_PM_CONTRACT_AHEAD_OF_ROUTER_COUNT_REASON)
-def test_exactly_twenty_five_operations_including_the_nine_new_ones() -> None:
-    """T12 (#7 boundary, extended): the contract exposes exactly the 25
-    operations — the #6 sixteen plus the nine appointment/jeopardy/report
-    operations of add-project-reporting-and-appointments.
+def test_exactly_seventy_two_operations_including_the_new_ones() -> None:
+    """T12 (#7 boundary, extended): the contract exposes exactly the 72
+    operations — the #6 sixteen, the nine appointment/jeopardy/report
+    operations of add-project-reporting-and-appointments and the seventeen
+    document/note operations of add-project-documents-and-notes.
 
-    Currently xfail-ed (board m-2010 / m-2015): the contract has grown beyond
-    25 operations as the PM-cluster changes committed contract paths ahead of
-    the delivered router. Lift this pin and re-pin the count when the owning
-    change's router implements the paths.
-    """
+    The count pin was lifted from xfail (board m-2010 / m-2015) by the
+    add-project-documents-and-notes test stage: the PM router implements the
+    document/note paths (the remaining contract-ahead-of-router operations —
+    unassignedQueue, projectAssignmentRule, checklist, acceptance, overdue
+    and follow-ups — stay xfail-ed in ``tests/contract/conftest.py`` until
+    their owning changes land)."""
     import yaml
 
     document = yaml.safe_load(_SPEC_PATH.read_text())
@@ -377,9 +403,9 @@ def test_exactly_twenty_five_operations_including_the_nine_new_ones() -> None:
         for method, op in item.items():
             if method in ("get", "post", "patch", "put", "delete"):
                 operations.append((path, method, op.get("operationId")))
-    assert len(operations) == 25, f"expected 25 operations, got {len(operations)}"
+    assert len(operations) == 72, f"expected 72 operations, got {len(operations)}"
     operation_ids = {operation_id for _, _, operation_id in operations}
-    missing = _ROADMAP7_OPERATIONS - operation_ids
+    missing = (_ROADMAP7_OPERATIONS | _DOCUMENTS_OPERATIONS) - operation_ids
     assert not missing, f"the contract is missing the new operations: {sorted(missing)}"
 
 
@@ -415,6 +441,22 @@ def test_exactly_twenty_five_operations_including_the_nine_new_ones() -> None:
         ("POST", STATUS_REPORTS),
         ("GET", f"{STATUS_REPORTS}/{REPORT_ID}"),
         ("POST", f"{STATUS_REPORTS}/{REPORT_ID}/export"),
+        # add-project-documents-and-notes — the document/note operations.
+        ("GET", DOCUMENTS),
+        ("POST", DOCUMENTS),
+        ("POST", f"{BASE}/document/uploadIntent"),
+        ("GET", f"{DOCUMENTS}/{DOC_ID}"),
+        ("GET", f"{DOCUMENTS}/{DOC_ID}/versions"),
+        ("POST", f"{DOCUMENTS}/{DOC_ID}/content"),
+        ("GET", DOCUMENT_TYPES),
+        ("GET", DOCUMENT_UPLOAD_POLICY),
+        ("GET", DOCUMENT_REQUIREMENTS),
+        ("POST", DOCUMENT_REQUIREMENTS),
+        ("GET", DOCUMENT_REQUIREMENT_STATUS),
+        ("GET", NOTES),
+        ("POST", NOTES),
+        ("GET", f"{NOTES}/{NOTE_ID}"),
+        ("DELETE", f"{NOTES}/{NOTE_ID}"),
     ],
 )
 def test_unauthenticated_request_is_rejected_with_tmf_401(
@@ -537,12 +579,48 @@ def test_create_with_unknown_field_is_rejected() -> None:
         ),
         ("PATCH", f"{APPOINTMENTS}/{APPT_ID}", {"status": "confirmed"}),
         ("POST", STATUS_REPORTS, {"customerProjectId": str(PROJ_A_ID)}),
+        # add-project-documents-and-notes — the four new commands.
+        (
+            "POST",
+            f"{BASE}/document/uploadIntent",
+            {
+                "name": "SOW-2027",
+                "documentType": "sow",
+                "customerProjectId": str(PROJ_A_ID),
+                "mimeType": "application/pdf",
+                "sizeBytes": 1024,
+                "fileName": "sow.pdf",
+            },
+        ),
+        (
+            "POST",
+            DOCUMENTS,
+            {
+                "uploadId": DOC_ID,
+                "name": "SOW-2027",
+                "documentType": "sow",
+                "customerProjectId": str(PROJ_A_ID),
+                "mimeType": "application/pdf",
+                "sizeBytes": 1024,
+                "fileName": "sow.pdf",
+            },
+        ),
+        (
+            "POST",
+            DOCUMENT_REQUIREMENTS,
+            {
+                "productSpecificationRef": "ps-1",
+                "documentType": "sow",
+                "enabled": True,
+            },
+        ),
+        ("POST", NOTES, {"text": "hello", "customerProjectId": str(PROJ_A_ID)}),
     ],
 )
 def test_command_without_idempotency_key_is_400(
     method: str, path: str, body: dict
 ) -> None:
-    """AGENTS.md §8.2: the nine commands require an ``Idempotency-Key`` —
+    """AGENTS.md §8.2: the commands require an ``Idempotency-Key`` —
     missing → 400 ``MissingIdempotencyKey``."""
     result = call(
         method,
@@ -819,6 +897,7 @@ def test_malformed_correlation_id_is_substituted_never_echoed() -> None:
     assert returned != hostile, "the malformed value is never echoed"
     assert "DROP TABLE" not in returned
 
+
 # ===========================================================================
 # add-project-reporting-and-appointments — the nine new operations
 # (spec-delta scenarios + threat-model mitigations; see factory/test-report.md)
@@ -854,9 +933,7 @@ def _book(
     if site_id is not None:
         body["siteId"] = str(site_id)
     body.update(overrides)
-    return call(
-        "POST", APPOINTMENTS, headers={"Idempotency-Key": key}, json_body=body
-    )
+    return call("POST", APPOINTMENTS, headers={"Idempotency-Key": key}, json_body=body)
 
 
 def _set_milestone_jeopardy(
@@ -1074,7 +1151,9 @@ def test_appointment_is_confirmed_and_completed() -> None:
     transitions = completed.body["transitions"]
     assert len(transitions) == 3  # initialized + confirmed + completed
     assert all(entry.get("at") for entry in transitions), "timestamps recorded"
-    assert transitions[1]["from"] == "initialized" and transitions[1]["to"] == "confirmed"
+    assert (
+        transitions[1]["from"] == "initialized" and transitions[1]["to"] == "confirmed"
+    )
     assert transitions[2]["from"] == "confirmed" and transitions[2]["to"] == "completed"
 
 
@@ -1202,7 +1281,9 @@ def test_rejected_change_publishes_nothing() -> None:
         content_type="application/merge-patch+json",
     )
     _assert_tmf_error(refused_reschedule, 409)
-    assert len(published_envelopes()) == events_before, "a rejected change publishes nothing"
+    assert len(published_envelopes()) == events_before, (
+        "a rejected change publishes nothing"
+    )
 
 
 # --- spec: jeopardy roll-up (D4) ----------------------------------------------
@@ -1215,11 +1296,7 @@ def test_jeopardy_summary_lists_milestones_in_jeopardy_with_reasons() -> None:
     result = call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/jeopardySummary")
     assert result.status == 200
     assert result.body["customerProjectId"] == str(PROJ_A_ID)
-    site_a = [
-        group
-        for group in result.body["bySite"]
-        if group["siteCode"] == "site-a"
-    ]
+    site_a = [group for group in result.body["bySite"] if group["siteCode"] == "site-a"]
     assert site_a, "the milestone is listed under site-a"
     milestones = site_a[0]["milestones"]
     assert any(
@@ -1263,7 +1340,9 @@ def test_report_reflects_current_state() -> None:
     generated = _generate_report("key-report-state")
     assert generated.status == 201
     snapshot = generated.body["snapshot"]
-    site_states = {site["siteCode"]: site["rolledUpStatus"] for site in snapshot["sites"]}
+    site_states = {
+        site["siteCode"]: site["rolledUpStatus"] for site in snapshot["sites"]
+    }
     assert site_states["site-a"] == "complete"
     assert site_states["site-b"] == "pending"
     assert any(m["jeopardy"] for m in snapshot["milestones"]), (
@@ -1352,9 +1431,7 @@ def test_report_export_is_a_document_download() -> None:
     assert s3().presigns[-1]["params"]["Key"] == (
         f"project-reports/{PROJ_A_ID}/{report_id}.pdf"
     )
-    pdf_bytes = s3().objects.get(
-        f"project-reports/{PROJ_A_ID}/{report_id}.pdf"
-    )
+    pdf_bytes = s3().objects.get(f"project-reports/{PROJ_A_ID}/{report_id}.pdf")
     assert pdf_bytes is not None and pdf_bytes.startswith(b"%PDF"), (
         "the rendered PDF is stored"
     )
@@ -1538,9 +1615,9 @@ def test_policy_deny_new_operations_403_no_data() -> None:
     set_policy(decision="EXPLICIT_DENY")
     get_appt = call("GET", f"{APPOINTMENTS}/{created.body['id']}")
     _assert_tmf_error(get_appt, 403)
-    assert "validFor" not in get_appt.body and "customerProjectId" not in get_appt.body, (
-        "no item data on a denial"
-    )
+    assert (
+        "validFor" not in get_appt.body and "customerProjectId" not in get_appt.body
+    ), "no item data on a denial"
 
     summary = call("GET", f"{CUSTOMER_PROJECTS}/{PROJ_A_ID}/jeopardySummary")
     _assert_tmf_error(summary, 403)
@@ -1585,9 +1662,815 @@ def test_pm_appointment_collection_row_filtered_and_unassigned_filter_403() -> N
     set_caller(PM_CALLER)  # assigned to c-1 only
     listed = call("GET", APPOINTMENTS)
     assert listed.status == 200
-    assert all(
-        item["customerProjectId"] == str(PROJ_A_ID) for item in listed.body
-    ), "the PM collection is row-filtered to c-1's projects"
+    assert all(item["customerProjectId"] == str(PROJ_A_ID) for item in listed.body), (
+        "the PM collection is row-filtered to c-1's projects"
+    )
 
     refused = call("GET", f"{APPOINTMENTS}?customerProjectId={PROJ_B_ID}")
     _assert_tmf_error(refused, 403)
+
+
+# ===========================================================================
+# add-project-documents-and-notes — the document/note/requirement surfaces
+# (task 8.2): the explicit shape tests for every error reason in the LLD
+# table (design › Error model), the TM-2 caps and the upload-protocol legs.
+# The Schemathesis conformance cases above cover the generated-input fuzzing
+# of the same operations (the conftest xfail pins for the contract-ahead-of-
+# router operations were lifted by this test stage).
+# ===========================================================================
+
+
+def _intent_body(
+    proj: object = None,
+    *,
+    name: str = "SOW-2027",
+    doc_type: str = "sow",
+    mime: str = "application/pdf",
+    size: int = 1024,
+    site: object = None,
+    order: object = None,
+    file_name: str = "sow.pdf",
+    description: str | None = None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "name": name,
+        "documentType": doc_type,
+        "customerProjectId": str(proj if proj is not None else PROJ_A_ID),
+        "mimeType": mime,
+        "sizeBytes": size,
+        "fileName": file_name,
+    }
+    if description is not None:
+        body["description"] = description
+    if site is not None:
+        body["siteId"] = str(site)
+    if order is not None:
+        body["orderId"] = str(order)
+    return body
+
+
+def _confirm_body(
+    upload_id: str,
+    proj: object = None,
+    *,
+    name: str = "SOW-2027",
+    doc_type: str = "sow",
+    mime: str = "application/pdf",
+    size: int = 1024,
+    site: object = None,
+    order: object = None,
+    file_name: str = "sow.pdf",
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "uploadId": upload_id,
+        "name": name,
+        "documentType": doc_type,
+        "customerProjectId": str(proj if proj is not None else PROJ_A_ID),
+        "mimeType": mime,
+        "sizeBytes": size,
+        "fileName": file_name,
+    }
+    if site is not None:
+        body["siteId"] = str(site)
+    if order is not None:
+        body["orderId"] = str(order)
+    return body
+
+
+def _upload(
+    *,
+    key: str = "key-upload",
+    body_bytes: bytes = b"%PDF-1.4 test bytes",
+    mime: str = "application/pdf",
+    size: int = 1024,
+    name: str = "SOW-2027",
+    doc_type: str = "sow",
+    site: object = None,
+    order: object = None,
+    proj: object = None,
+    stage: bool = True,
+) -> tuple[Any, Any]:
+    """Drive the two upload legs through the harness: intent → (stage the
+    bytes in the fake S3, standing in for the browser PUT) → confirm. Returns
+    ``(intent_result, confirm_result)``."""
+    project = proj if proj is not None else PROJ_A_ID
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": f"{key}-intent"},
+        json_body=_intent_body(
+            project,
+            name=name,
+            doc_type=doc_type,
+            mime=mime,
+            size=size,
+            site=site,
+            order=order,
+        ),
+    )
+    assert intent.status == 200, intent.body
+    upload_id = intent.body["uploadId"]
+    if stage:
+        s3().stage_object(
+            key=f"project-documents-staging/{project}/{upload_id}",
+            body=body_bytes,
+            mime=mime,
+        )
+    confirm = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": f"{key}-confirm"},
+        json_body=_confirm_body(
+            upload_id,
+            project,
+            name=name,
+            doc_type=doc_type,
+            mime=mime,
+            size=size,
+            site=site,
+            order=order,
+        ),
+    )
+    return intent, confirm
+
+
+# --- the upload protocol's happy shapes --------------------------------------
+
+
+def test_document_upload_round_trip_shapes() -> None:
+    """Spec: 'Project-level document is attached and downloaded' — the full
+    protocol through the real router: intent 200 (the presigned PUT offer),
+    confirm 201 (the ``Document`` resource + ``Location``), the list carries
+    the paging headers, and the content leg offers a presigned GET with the
+    RFC 5987 disposition and the stored MIME."""
+    intent, confirm = _upload(key="key-round-trip")
+    # The intent offer.
+    assert intent.body["uploadMethod"] == "PUT"
+    assert intent.body["uploadId"]
+    assert intent.body["uploadUrl"].startswith("https://")
+    assert intent.body["expiresAt"]
+    # The confirm result — the Document resource.
+    assert confirm.status == 201, confirm.body
+    document = confirm.body
+    assert document["@type"] == "Document"
+    assert document["name"] == "SOW-2027"
+    assert document["documentType"] == "sow"
+    assert document["version"] == 1
+    assert document["customerProjectId"] == str(PROJ_A_ID)
+    assert document["fileName"] == "sow.pdf"
+    assert document["sizeBytes"] == len(b"%PDF-1.4 test bytes")
+    assert document["relatedParty"][0]["role"] == "author"
+    assert document["relatedParty"][0]["id"] == "admin-contract-sub", (
+        "the author is the verified JWT sub, never client input"
+    )
+    assert confirm.headers["location"].endswith(f"/document/{document['id']}")
+    # The list carries the document with the paging headers.
+    listed = call("GET", f"{DOCUMENTS}?customerProjectId={PROJ_A_ID}")
+    assert listed.status == 200
+    assert listed.headers["x-total-count"] == "1"
+    assert listed.headers["x-result-count"] == "1"
+    assert listed.body[0]["id"] == document["id"]
+    # The content leg — authorize first, then the presigned GET.
+    content = call("POST", f"{DOCUMENTS}/{document['id']}/content")
+    assert content.status == 200
+    assert content.body["version"] == 1
+    assert content.body["fileName"] == "sow.pdf"
+    assert content.body["mimeType"] == "application/pdf"
+    assert content.body["downloadUrl"].startswith("https://")
+    presign = s3().presigns[-1]
+    assert presign["method"] == "get_object"
+    assert presign["expires_in"] == 900, "the download URL is 15 minutes"
+    disposition = presign["params"]["ResponseContentDisposition"]
+    assert disposition.startswith("attachment; filename*=UTF-8''")
+    assert presign["params"]["ResponseContentType"] == "application/pdf"
+
+
+def test_second_upload_bumps_the_version_and_publishes_the_version_event() -> None:
+    """Spec: 'Revised document becomes version 2' — a second confirm of the
+    same name+type+scope bumps the SAME header to version 2 (the version
+    history keeps both) and publishes ``DocumentVersionCreateEvent``."""
+    _upload(key="key-version-1")
+    _intent2, confirm2 = _upload(key="key-version-2")
+    assert confirm2.status == 201, confirm2.body
+    assert confirm2.body["version"] == 2
+    listed = call("GET", f"{DOCUMENTS}?customerProjectId={PROJ_A_ID}")
+    assert listed.headers["x-total-count"] == "1", "one header, two versions"
+    versions = call("GET", f"{DOCUMENTS}/{confirm2.body['id']}/versions")
+    assert versions.status == 200
+    assert [item["version"] for item in versions.body] == [1, 2], "oldest first"
+    assert versions.body[1]["current"] is True
+    assert versions.body[0]["current"] is False
+    version_events = [
+        envelope
+        for envelope in published_envelopes()
+        if envelope["type"] == "galaxy.project-management.DocumentVersionCreateEvent"
+    ]
+    assert len(version_events) == 1
+    assert version_events[0]["data"]["event"]["document"]["version"] == 2
+
+
+def test_duplicate_confirm_returns_the_original_with_one_version() -> None:
+    """Spec: 'Duplicate document submission is idempotent' — a replayed
+    confirm under the same ``Idempotency-Key`` returns the original 201 and
+    creates no second version."""
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-dup-confirm-intent"},
+        json_body=_intent_body(),
+    )
+    assert intent.status == 200
+    upload_id = intent.body["uploadId"]
+    s3().stage_object(
+        key=f"project-documents-staging/{PROJ_A_ID}/{upload_id}",
+        body=b"%PDF-1.4 test bytes",
+        mime="application/pdf",
+    )
+    first = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": "key-dup-confirm"},
+        json_body=_confirm_body(upload_id),
+    )
+    assert first.status == 201
+    replay = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": "key-dup-confirm"},
+        json_body=_confirm_body(upload_id),
+    )
+    assert replay.status == 201
+    assert replay.body["id"] == first.body["id"]
+    assert replay.body["version"] == 1, "the replay created no second version"
+    listed = call("GET", f"{DOCUMENTS}/{first.body['id']}/versions")
+    assert len(listed.body) == 1
+
+
+def test_intent_duplicate_key_returns_the_same_offer() -> None:
+    """Design › Handlers: the intent's stored original is the intent offer —
+    a replay returns the same ``uploadId``/``uploadUrl``."""
+    body = _intent_body()
+    first = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-intent-replay"},
+        json_body=body,
+    )
+    replay = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-intent-replay"},
+        json_body=body,
+    )
+    assert first.status == 200 and replay.status == 200
+    assert replay.body["uploadId"] == first.body["uploadId"]
+    assert replay.body["uploadUrl"] == first.body["uploadUrl"]
+
+
+# --- 400 reasons: the LLD table (design › Error model) ------------------------
+
+
+def test_file_too_large_is_400_at_intent_and_confirm() -> None:
+    """Spec: 'Oversized file is rejected' — the declared size over the
+    configured maximum is a 400 ``FileTooLarge`` at intent (message names the
+    limit), and the ACTUAL stored size is re-checked at confirm."""
+    oversized = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-oversized-intent"},
+        json_body=_intent_body(size=26214401),
+    )
+    _assert_tmf_error(oversized, 400)
+    assert oversized.body.get("reason") == "FileTooLarge"
+    assert "26214400" in oversized.body.get("message", ""), (
+        "the message names the configured limit"
+    )
+    # The confirm leg re-checks the STORED size (declared values never trusted).
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-oversized-confirm-intent"},
+        json_body=_intent_body(size=1024),
+    )
+    assert intent.status == 200
+    upload_id = intent.body["uploadId"]
+    s3().stage_object(
+        key=f"project-documents-staging/{PROJ_A_ID}/{upload_id}",
+        body=b"x" * (26214400 + 1),
+        mime="application/pdf",
+    )
+    confirm = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": "key-oversized-confirm"},
+        json_body=_confirm_body(upload_id, size=1024),
+    )
+    _assert_tmf_error(confirm, 400)
+    assert confirm.body.get("reason") == "FileTooLarge"
+
+
+def test_unsupported_mime_is_400_at_intent_and_confirm() -> None:
+    """Spec: 'Disallowed file type is rejected' — the declared MIME at intent
+    and the STORED MIME at confirm are both checked against the allow-list
+    (message names the type)."""
+    refused = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-exe-intent"},
+        json_body=_intent_body(mime="application/x-msdownload"),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body.get("reason") == "UnsupportedMimeType"
+    assert "application/x-msdownload" in refused.body.get("message", "")
+    # The confirm leg: the stored type wins — a staged disallowed MIME is
+    # rejected even when the declared one is fine.
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-exe-confirm-intent"},
+        json_body=_intent_body(),
+    )
+    assert intent.status == 200
+    upload_id = intent.body["uploadId"]
+    s3().stage_object(
+        key=f"project-documents-staging/{PROJ_A_ID}/{upload_id}",
+        body=b"MZ",
+        mime="application/x-msdownload",
+    )
+    confirm = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": "key-exe-confirm"},
+        json_body=_confirm_body(upload_id),
+    )
+    _assert_tmf_error(confirm, 400)
+    assert confirm.body.get("reason") == "UnsupportedMimeType"
+
+
+def test_unknown_document_type_is_400() -> None:
+    """Spec: 'Unknown type is rejected' — a ``documentType`` outside the
+    effective vocabulary is a 400 ``UnknownDocumentType`` naming the type."""
+    refused = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-unknown-type"},
+        json_body=_intent_body(doc_type="fancyForm"),
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body.get("reason") == "UnknownDocumentType"
+    assert "fancyForm" in refused.body.get("message", "")
+
+
+def test_scope_target_not_in_project_is_400() -> None:
+    """Spec: 'Site of another project is rejected' / 'Order of another
+    customer is rejected' — a site/order that does not belong to the named
+    project is a 400 ``ScopeTargetNotInProject`` (documents AND notes)."""
+    site_refused = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-foreign-site"},
+        json_body=_intent_body(site=SITE_B1_ID),
+    )
+    _assert_tmf_error(site_refused, 400)
+    assert site_refused.body.get("reason") == "ScopeTargetNotInProject"
+    order_refused = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-foreign-order-doc"},
+        json_body=_intent_body(order="po-2"),  # ORDER_B's order — another project
+    )
+    _assert_tmf_error(order_refused, 400)
+    assert order_refused.body.get("reason") == "ScopeTargetNotInProject"
+    note_refused = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-foreign-order-note"},
+        json_body={
+            "text": "hello",
+            "customerProjectId": str(PROJ_A_ID),
+            "orderId": "po-2",  # ORDER_B's order — another customer's project
+        },
+    )
+    _assert_tmf_error(note_refused, 400)
+    assert note_refused.body.get("reason") == "ScopeTargetNotInProject"
+    # Nothing stored by any of the refused legs.
+    assert dsql().tables.get("project_document", []) == []
+    assert dsql().tables.get("project_note", []) == []
+
+
+def test_missing_document_type_is_400() -> None:
+    """Spec: 'Missing type is rejected' — a document without a
+    ``documentType`` is a 400 ``InvalidInput`` at the closed-model boundary;
+    nothing is stored."""
+    body = _intent_body()
+    del body["documentType"]
+    refused = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-missing-type"},
+        json_body=body,
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body.get("reason") == "InvalidInput"
+    assert dsql().tables.get("project_document", []) == []
+
+
+def test_site_scope_document_is_attached_and_filterable() -> None:
+    """Spec: 'Site-level document is attached' — a document attached to a
+    site of the project is 201 with the site reference, and the collection
+    filtered by project + site lists it."""
+    intent, confirm = _upload(key="key-site-scope", site=SITE_A1_ID)
+    assert intent.status == 200
+    assert confirm.status == 201, confirm.body
+    assert confirm.body["siteId"] == str(SITE_A1_ID)
+    assert "orderId" not in confirm.body
+    filtered = call(
+        "GET",
+        f"{DOCUMENTS}?customerProjectId={PROJ_A_ID}&siteId={SITE_A1_ID}",
+    )
+    assert filtered.status == 200
+    assert filtered.headers["x-total-count"] == "1"
+    assert filtered.body[0]["id"] == confirm.body["id"]
+    # The same document is NOT listed under the project's other site.
+    other_site = call(
+        "GET",
+        f"{DOCUMENTS}?customerProjectId={PROJ_A_ID}&siteId={SITE_A2_ID}",
+    )
+    assert other_site.status == 200
+    assert other_site.headers["x-total-count"] == "0"
+
+
+def test_upload_not_found_is_400() -> None:
+    """Design › Error model: a confirm referencing an unknown/expired
+    ``uploadId`` (the staging object gone) is a 400 ``UploadNotFound`` —
+    nothing was staged."""
+    confirm = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": "key-no-staging"},
+        json_body=_confirm_body("f6000000-0000-4000-8000-0000000000f1"),
+    )
+    _assert_tmf_error(confirm, 400)
+    assert confirm.body.get("reason") == "UploadNotFound"
+
+
+def test_secret_pattern_note_content_is_a_clean_400() -> None:
+    """Board m-2245 (decision (b)): user content matching the platform outbox
+    secret guard is a clean 400 SecretPatternContent — TMF Error shape, the
+    message names the offending field only, never echoes the value."""
+    resp = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-secret-note"},
+        json_body={
+            "text": "password: hunter21234",
+            "customerProjectId": str(PROJ_A_ID),
+        },
+    )
+    _assert_tmf_error(resp, 400)
+    assert resp.body.get("reason") == "SecretPatternContent"
+    assert "text" in resp.body.get("message", "")
+    assert "hunter21234" not in json.dumps(resp.body)
+
+
+def test_secret_pattern_document_name_is_400_naming_the_field() -> None:
+    """Board m-2245 (decision (b)) on the document legs: the intent pre-check
+    refuses a secret-pattern ``name``/``fileName`` BEFORE any DB/Cedar/S3
+    call — the 400 names the field, never the value, and no presign happens."""
+    presigns_before = len(s3().presigns)
+    resp = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-secret-name"},
+        json_body=_intent_body(name="password: hunter21234"),
+    )
+    _assert_tmf_error(resp, 400)
+    assert resp.body.get("reason") == "SecretPatternContent"
+    assert "name" in resp.body.get("message", "")
+    assert "hunter21234" not in json.dumps(resp.body)
+    assert len(s3().presigns) == presigns_before, "no S3 call before the refusal"
+
+
+def test_tm2_caps_reject_oversized_and_control_fields() -> None:
+    """Threat-model TM-2 (task 1.2/3.2): the Pydantic boundary caps — an
+    oversized ``fileName`` (255), ``name`` (500) or ``description`` (2000)
+    and C0/C1 control characters in ``fileName`` are rejected at the boundary
+    (400 ``InvalidInput``), never stored."""
+    oversized_file_name = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-tm2-file-name"},
+        json_body=_intent_body(file_name="f" * 256),
+    )
+    _assert_tmf_error(oversized_file_name, 400)
+    assert oversized_file_name.body.get("reason") == "InvalidInput"
+
+    oversized_name = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-tm2-name"},
+        json_body=_intent_body(name="n" * 501),
+    )
+    _assert_tmf_error(oversized_name, 400)
+    assert oversized_name.body.get("reason") == "InvalidInput"
+
+    oversized_description = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-tm2-description"},
+        json_body=_intent_body(description="d" * 2001),
+    )
+    _assert_tmf_error(oversized_description, 400)
+    assert oversized_description.body.get("reason") == "InvalidInput"
+
+    control_chars = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-tm2-controls"},
+        json_body=_intent_body(file_name="sow\x00.pdf"),
+    )
+    _assert_tmf_error(control_chars, 400)
+    assert control_chars.body.get("reason") == "InvalidInput"
+
+
+def test_note_text_is_required() -> None:
+    """Spec: 'Note text is required' — an empty/whitespace text is a 400
+    ``InvalidInput`` (the Pydantic min_length passes whitespace; the handler
+    refuses it)."""
+    empty = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-empty-note"},
+        json_body={"text": "   ", "customerProjectId": str(PROJ_A_ID)},
+    )
+    _assert_tmf_error(empty, 400)
+    assert empty.body.get("reason") == "InvalidInput"
+
+
+def test_duplicate_requirement_is_409_state_conflict() -> None:
+    """Design › Error model: a duplicate ``(productSpecificationRef,
+    documentType)`` requirement create is a 409 ``StateConflict``."""
+    body = {
+        "productSpecificationRef": "ps-contract-1",
+        "documentType": "sow",
+        "enabled": True,
+    }
+    first = call(
+        "POST",
+        DOCUMENT_REQUIREMENTS,
+        headers={"Idempotency-Key": "key-req-1"},
+        json_body=body,
+    )
+    assert first.status == 201, first.body
+    duplicate = call(
+        "POST",
+        DOCUMENT_REQUIREMENTS,
+        headers={"Idempotency-Key": "key-req-2"},
+        json_body=body,
+    )
+    _assert_tmf_error(duplicate, 409)
+    assert duplicate.body.get("reason") == "StateConflict"
+
+
+def test_requirement_config_is_unrestricted_admin_only() -> None:
+    """Design › Handlers: the requirement configuration is platform-wide —
+    a scoped PM (even one assigned to the project's customer) is refused with
+    a 403; the unrestricted admin passes."""
+    from project_management_wsgi import PM_CALLER
+
+    set_caller(PM_CALLER)
+    listed = call("GET", DOCUMENT_REQUIREMENTS)
+    _assert_tmf_error(listed, 403)
+    created = call(
+        "POST",
+        DOCUMENT_REQUIREMENTS,
+        headers={"Idempotency-Key": "key-req-pm"},
+        json_body={
+            "productSpecificationRef": "ps-contract-2",
+            "documentType": "sow",
+            "enabled": True,
+        },
+    )
+    _assert_tmf_error(created, 403)
+    set_caller(ADMIN_CALLER)
+    admin_listed = call("GET", DOCUMENT_REQUIREMENTS)
+    assert admin_listed.status == 200
+
+
+def test_unknown_document_note_and_requirement_ids_404() -> None:
+    """Spec: 'Missing document returns 404' — unknown document/version/note/
+    requirement ids are a TMF 404 ``NotFound`` naming the id."""
+    document = call("GET", f"{DOCUMENTS}/{DOC_ID}")
+    _assert_tmf_error(document, 404)
+    version = call("GET", f"{DOCUMENTS}/{DOC_ID}/versions/1")
+    _assert_tmf_error(version, 404)
+    note = call("GET", f"{NOTES}/{NOTE_ID}")
+    _assert_tmf_error(note, 404)
+    requirement = call("DELETE", f"{DOCUMENT_REQUIREMENTS}/{REQUIREMENT_ID}")
+    _assert_tmf_error(requirement, 404)
+
+
+def test_note_delete_non_author_is_403_note_still_exists() -> None:
+    """Spec: 'Non-author cannot delete a note' — the in-domain author-or-
+    unrestricted-admin check runs AFTER the Cedar decision; anyone else is a
+    403 and the note still exists."""
+    from project_management_wsgi import ORDER_OPERATIONS_CALLER, PM_CALLER
+
+    set_caller(PM_CALLER)
+    created = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-note-author"},
+        json_body={"text": "PM note", "customerProjectId": str(PROJ_A_ID)},
+    )
+    assert created.status == 201
+    note_id = created.body["id"]
+
+    set_caller(ORDER_OPERATIONS_CALLER)  # assigned to c-1, NOT the author
+    refused = call("DELETE", f"{NOTES}/{note_id}")
+    _assert_tmf_error(refused, 403)
+    assert refused.body.get("reason") == "Forbidden"
+
+    still_there = call("GET", f"{NOTES}/{note_id}")
+    assert still_there.status == 200, "the note still exists after the refusal"
+
+
+# --- 403 / 503: the fail-closed shapes on the new operations -------------------
+
+
+def test_unassigned_customer_document_and_note_refused() -> None:
+    """Spec: 'Unassigned customer's document is refused' / '...note is
+    refused' — the PM (assigned to c-1 only) gets a 403 with NO metadata on
+    another customer's document/note, and the collection filter is refused."""
+    from project_management_wsgi import PM_CALLER
+
+    # An admin attaches a document and a note to the UNASSIGNED customer's
+    # project.
+    set_caller(ADMIN_CALLER)
+    _intent, confirm = _upload(key="key-unassigned-doc", proj=PROJ_B_ID)
+    assert confirm.status == 201
+    note = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-unassigned-note"},
+        json_body={"text": "globex note", "customerProjectId": str(PROJ_B_ID)},
+    )
+    assert note.status == 201
+
+    set_caller(PM_CALLER)  # assigned to c-1 only
+    documents = call("GET", f"{DOCUMENTS}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(documents, 403)
+    assert "name" not in documents.body, "no item data on a refusal"
+    notes = call("GET", f"{NOTES}?customerProjectId={PROJ_B_ID}")
+    _assert_tmf_error(notes, 403)
+    # The per-ITEM 403 (a direct navigation to another customer's document id)
+    # is a Cedar decision the harness's always-ALLOW policy fake cannot model
+    # (harness docstring: the PM scoping legs are the security suite) — it is
+    # proven by services/project-management/tests/test_documents_reads.py
+    # (``test_get_document_unassigned_customer_is_403_no_metadata``),
+    # test_notes_handlers.py (``test_get_note_unassigned_customer_is_403``)
+    # and the real-Cedar security suite.
+
+
+def test_policy_deny_documents_notes_403_no_presign() -> None:
+    """Design › Security / D7: the Cedar denial refuses the upload legs and
+    the note commands — and **no presigned URL is issued before the
+    decision** (the fake S3 receives no presign call)."""
+    set_policy(decision="EXPLICIT_DENY")
+    presigns_before = len(s3().presigns)
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-deny-intent"},
+        json_body=_intent_body(),
+    )
+    _assert_tmf_error(intent, 403)
+    confirm = call(
+        "POST",
+        DOCUMENTS,
+        headers={"Idempotency-Key": "key-deny-confirm"},
+        json_body=_confirm_body("f6000000-0000-4000-8000-0000000000f1"),
+    )
+    _assert_tmf_error(confirm, 403)
+    note = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-deny-note"},
+        json_body={"text": "hello", "customerProjectId": str(PROJ_A_ID)},
+    )
+    _assert_tmf_error(note, 403)
+    assert len(s3().presigns) == presigns_before, "no presign before the decision"
+
+
+def test_policy_unavailable_documents_notes_503_fail_closed() -> None:
+    """Spec: 'Policy decision unavailable fails closed' — the policy service
+    outage refuses every upload leg and the note commands with a TMF 503
+    ``PolicyServiceUnavailable``; nothing is stored, no presign is issued."""
+    set_policy(raises=RuntimeError("VP timeout"))
+    presigns_before = len(s3().presigns)
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-vp-out-intent"},
+        json_body=_intent_body(),
+    )
+    _assert_tmf_error(intent, 503)
+    assert intent.body.get("reason") == "PolicyServiceUnavailable"
+    note = call(
+        "POST",
+        NOTES,
+        headers={"Idempotency-Key": "key-vp-out-note"},
+        json_body={"text": "hello", "customerProjectId": str(PROJ_A_ID)},
+    )
+    _assert_tmf_error(note, 503)
+    assert note.body.get("reason") == "PolicyServiceUnavailable"
+    assert len(s3().presigns) == presigns_before, "no presign before the decision"
+    assert dsql().tables.get("project_note", []) == [], "nothing stored"
+
+
+def test_policy_unavailable_cold_is_503_policy_unavailable() -> None:
+    """Design › Configuration (HLD question 5): a cold environment whose SSM
+    policy read fails refuses the upload operations with a TMF 503
+    ``PolicyUnavailable`` — an unvalidated upload is never accepted."""
+    ssm().fail_with = RuntimeError("SSM outage")
+    reset_upload_policy_reader()
+    policy = call("GET", DOCUMENT_UPLOAD_POLICY)
+    _assert_tmf_error(policy, 503)
+    assert policy.body.get("reason") == "PolicyUnavailable"
+    types = call("GET", DOCUMENT_TYPES)
+    _assert_tmf_error(types, 503)
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-policy-out-intent"},
+        json_body=_intent_body(),
+    )
+    _assert_tmf_error(intent, 503)
+    assert intent.body.get("reason") == "PolicyUnavailable"
+    assert s3().presign_keys("put_object") == [], "no presign on a policy outage"
+
+
+def test_status_upstream_outage_is_503_upstream_unavailable() -> None:
+    """Design › Error model: the status query's product-ordering read-forward
+    failing is a 503 ``UpstreamUnavailable`` — never an empty or
+    false-satisfied status (the #15 gate-failure contract, m-1526)."""
+    order_client().fail_with = RuntimeError("product-ordering timeout")
+    status = call("GET", f"{DOCUMENT_REQUIREMENT_STATUS}?customerProjectId={PROJ_A_ID}")
+    _assert_tmf_error(status, 503)
+    assert status.body.get("reason") == "UpstreamUnavailable"
+    assert "satisfied" not in status.body, "satisfied is never computed"
+
+
+def test_configuration_change_takes_effect_without_deployment() -> None:
+    """Spec: 'Configuration change takes effect without deployment' — the
+    SSM policy parameter is the deploy-free configuration path: editing it
+    (here: adding a custom document type) changes the effective vocabulary
+    within the TTL, with no code deploy."""
+    before = call("GET", DOCUMENT_TYPES)
+    assert before.status == 200
+    types_before = {entry["documentType"] for entry in before.body}
+    assert {"sow", "bom", "msa", "handoffForm", "permit"} <= types_before
+    assert not any(
+        entry["custom"]
+        for entry in before.body
+        if entry["documentType"] == "siteSurveyReport"
+    )
+
+    # Operations edit the parameter in place — the harness scripts the new
+    # value and drops the cached reader (the design's cache-bypass hook).
+    set_upload_policy(
+        {
+            "maxFileSizeBytes": 26214400,
+            "allowedMimeTypes": ["application/pdf", "image/png"],
+            "customDocumentTypes": ["siteSurveyReport"],
+        }
+    )
+    after = call("GET", DOCUMENT_TYPES)
+    assert after.status == 200
+    entry = next(
+        item for item in after.body if item["documentType"] == "siteSurveyReport"
+    )
+    assert entry["custom"] is True
+    # The new type is immediately usable in an intent.
+    intent = call(
+        "POST",
+        f"{BASE}/document/uploadIntent",
+        headers={"Idempotency-Key": "key-custom-type"},
+        json_body=_intent_body(doc_type="siteSurveyReport"),
+    )
+    assert intent.status == 200, intent.body
+
+
+def test_document_type_and_upload_policy_are_authenticated_reads() -> None:
+    """Design › Handlers: ``GET /documentType`` and ``GET /documentUploadPolicy``
+    serve any authenticated caller (the vocabulary and the platform restriction
+    are not customer data) — the shapes the portal pre-check consumes."""
+    types = call("GET", DOCUMENT_TYPES)
+    assert types.status == 200
+    assert isinstance(types.body, list)
+    assert all({"documentType", "custom"} <= set(entry) for entry in types.body)
+
+    policy = call("GET", DOCUMENT_UPLOAD_POLICY)
+    assert policy.status == 200
+    assert policy.body["maxFileSizeBytes"] == 26214400
+    assert "application/pdf" in policy.body["allowedMimeTypes"]
