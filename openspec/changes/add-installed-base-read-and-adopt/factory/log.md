@@ -80,3 +80,8 @@ RC-IB-1..6 all fixed in 3264464c with regression pins; inventory-sync 310 + prod
 - Artifacts: services/inventory-sync/src/inventory_sync/repository.py,services/inventory-sync/src/inventory_sync/sweeper.py,services/inventory-sync/src/inventory_sync/adoption.py,services/product-ordering/src/product_ordering/installed_base.py
 - Issues: none
 - Decision: Review-fix cycle done. Next: code-reviewer verification re-run (m-2275) + security-reviewer re-run for SR-C-1 confirmation. Then devops group 7, test, docs, deploy (critical path).
+## 17. review-code · code-reviewer · PASS · 2026-12-20T02:19:56Z
+Re-review of 3264464c: all six RC-IB findings verified fixed with mutation-checked regression pins; suites green per-package (310+625); ruff+mypy clean; no new findings. Review gate closed (security review was already PASS).
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md
+- Issues: none
+- Decision: Review gate PASS. Next: devops group 7 (7.1-7.4 infra) — queued behind the catalog devops dispatch (devops serialization), then test-stage confirmation, docs 9.1-9.2, deploy 10.1-10.2. This is the deploy-queue critical path.

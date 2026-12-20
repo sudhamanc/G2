@@ -13,8 +13,11 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2275"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-2275",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2026-12-20T02:19:47.215Z",
+  "closedTs": "2026-12-20T02:19:57.068Z"
 }

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:19:56.974Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: code-reviewer PASS — review gate closed",
+  "body": "All RC-IB fixes verified with mutation-checked pins (3264464c). Next: devops group 7, queued behind the catalog devops dispatch (serialization). Critical path to deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2295"
+}
