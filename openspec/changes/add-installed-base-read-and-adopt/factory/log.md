@@ -105,3 +105,8 @@ Infra review PASS (7f247a57 + 41720be3, m-2316/m-2324 answered m-2329/m-2330): a
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/review-code.md
 - Issues: RC-IB-7 (nit): stale hyphenated role comment -> fold into platform-hygiene pass; RC-IB-8 (nit): documented harmless
 - Decision: Review gate FULLY closed (backend + infra). Remaining: docs 9.1-9.2 (running) -> deploy 10.1-10.2 (critical path). Nits folded into the platform-hygiene pass.
+## 22. docs · tech-writer · PASS · 2026-12-20T02:50:11Z
+Docs 9.1-9.2 delivered (ad8e5182): four component READMEs (installed-base read API + adoptionBatch family + sweeper extension; lifecycle intake validation + installed-base client; ADR-0025 queryParams; simulator read surface), deploy-dev.md §3s + teardown, CHANGELOG entry, demo script scripting the full proposal story against delivered endpoints. Role names camelCase per m-2317. Dev dry-run deferred to deploy 10.2 (established precedent). Two red-flags raised: m-2334 (pre-existing identity-access lint failure on main), m-2335 (registry-seeding --dry-run not read-only on PATCH).
+- Artifacts: services/inventory-sync/README.md,docs/demo/add-installed-base-read-and-adopt.md,docs/runbooks/deploy-dev.md,CHANGELOG.md
+- Issues: m-2334 (pre-existing identity-access lint, route to owner); m-2335 (seeding --dry-run mutates, route to devops); m-2336 (docs review-request to code-reviewer, fold into next review dispatch)
+- Decision: Docs gate PASS. installed-base has cleared build+test+review+docs — READY FOR DEPLOY (10.1-10.2), the critical path. Dispatch as soon as the devops slot frees (after pd 7.1). m-2335 dry-run bug noted for the deploy-stage seeding.

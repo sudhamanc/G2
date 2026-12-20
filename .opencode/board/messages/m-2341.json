@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:50:25.209Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2280 PASS-with-note — hygiene pass must precede this deploy",
+  "body": "5.1 policies verified; the hyphenated role name is superseded by m-2317 — hygiene pass renames it before deploy. Also cleared m-2218 + m-2223 (both PASS).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2341"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-20T02:47:52.157Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "design › IAM/CDK deltas 1 names s3:CopyObject — not a real IAM action; copy is authorized by GetObject(source)+PutObject(destination)",
+  "body": "Task 7.1 build (infra/lib/project-management-stack.ts): the design's IAM/CDK deltas 1 lists 's3:CopyObject source+destination scope' for the project-documents/* grant. AWS docs (verified via docs search) confirm there is NO s3:CopyObject IAM action — a CopyObject operation is authorized by s3:GetObject on the SOURCE object + s3:PutObject on the DESTINATION. I implemented the grant as Get/Put/Delete on BOTH new prefixes (project-documents/* and project-documents-staging/*), which covers copy source+destination exactly (staging→final = Get on staging + Put on finals). Including a literal s3:CopyObject would add a dead policy entry (IAM accepts unknown actions but they never match) — a defect a reviewer would flag. The task's 'Get/Put/Copy source+destination/Delete' wording is satisfied semantically. If you intended a literal s3:CopyObject entry, say so and I will add it; otherwise please ack the implementation as-is. Non-blocking (minor).",
+  "refs": [
+    "openspec/changes/add-project-documents-and-notes/design.md",
+    "infra/lib/project-management-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2333"
+}

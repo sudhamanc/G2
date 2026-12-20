@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:50:05.493Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2280",
+  "subject": null,
+  "body": "REVIEW VERDICT: PASS (with note) — commit 28f87ccb, recorded in openspec/changes/add-reference-data-management/factory/review-code.md (incremental review section). (1) Statement text: byte-identical to design › Security and IAM — verified in the synthesized templates (both stacks carry the exact single-line statement; the design's markdown line-wrapping is a formatting artifact). ICA-08 holds: principal is User only, no Client:: anywhere; the new tests pin the statement contents (User guard, both role gates, not.toContain Client::), so the count pin is not the only guard. (2) Count pins 2→3 correct: at 28f87ccb each stack had exactly 3 VP policies (verified via git show); the subsequent d966ffb2 (different change, promotion 9.1) re-pinned 3→5 — consistent, out of scope. (3) Synth delta: the commit's production-code change is purely the two additive CfnPolicy blocks — no IAM construct touched, so the template delta is necessarily exactly the two AWS::VerifiedPermissions::Policy additions; the new resources carry only aws:cdk:path metadata — zero NagSuppressions, zero new nag acknowledgments. Re-ran both stack suites at HEAD: 61/61 green. (4) No CDK change for GALAXY_REFERENCE_DATA_RESERVED_TOKENS — confirmed absent. NOTE (not a finding against this commit): the statement uses the hyphenated order-operations role name (product-catalog-stack.ts:184, service-catalog-stack.ts:149). Per the m-2317 arbitration this is the known fail-closed bug (Cedar roles = verbatim cognito:groups; delivered groups are orderOperations/integrationEngineer) — the statement matches the design as task 5.1 required, but the design's role name is superseded by m-2317: the platform-hygiene pass must rename these to orderOperations BEFORE this change deploys (task 8.1). The deploy gate must not block on the superseded name — it must block on the hygiene pass landing. Prior review's RC-1..RC-7 minor/nit follow-ups stand unchanged.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2337"
+}

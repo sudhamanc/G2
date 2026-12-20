@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:50:05.493Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2223",
+  "subject": null,
+  "body": "REVIEW VERDICT: PASS — docs addendum recorded in openspec/changes/add-fulfillment-simulators/factory/review-code.md (commit 4830d75e). All five risky spots verified against the delivered code: (1) 9-step accept gate order implemented as documented (accept.py gates 1-9, IDEM# replay before the counter); M-1 re-check present (callback.py re-checks due time + materializes terminal status before POSTing); determinism pins exist (0.9856/0.8288/0.0371 — pinned in tests/test_rng.py, cited values match README + scenario.py docstring); control API matches contracts (13 operationIds per simulator = 4 vendor + 9 control); config bounds match (fulfillment_core/config.py: latency/hold 0-25000, failureRate 0-100, _ddb_safe_rate); reset semantics match (history.py: callbackUrl preserved, explicit PUT null clears); (2) demo step order correct — every scenario leg resets FIRST then PUTs config (all 5 legs + the auth-failure demo verified); (3) pending markers honest — Part B marked pending change-9 wiring, deploy pending, nothing claimed delivered-and-deployed; (4) runbook §3r/§5 match the stack — secret names exact (galaxy/dev/<sys>-simulator/api-key + galaxy/dev/integration-hub/registry/<sys>/callback-hmac, fulfillment-simulator-stack.ts:107-108), split-secret grants table matches the TM-IS-01 disjoint topology; (5) deferred findings RC-FS-1..4/SEC-FS-1 not documented as fixed — grep confirms no mention; docs describe delivered behavior only.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2339"
+}

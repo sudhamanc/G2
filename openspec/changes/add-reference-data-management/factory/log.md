@@ -70,3 +70,8 @@ Task 5.1 delivered in 28f87ccb: two additive manageReferenceData Cedar policies,
 - Artifacts: infra/lib/product-catalog-stack.ts,infra/lib/service-catalog-stack.ts
 - Issues: none
 - Decision: reference-data build+docs done; awaiting serialized deploy slot. Catalog group 9 unblocked — dispatch devops with m-2279 bundle-sync fix included.
+## 15. review-code · code-reviewer · PASS · 2026-12-20T02:50:22Z
+m-2280 (5.1 Cedar policies, 28f87ccb) PASS-with-note: statements byte-identical to design, count pins correct, zero IAM delta, zero new nag acks, stack suites 61/61. NOTE: hyphenated order-operations is the known fail-closed bug superseded by m-2317 — the platform-hygiene pass must rename to orderOperations BEFORE this change deploys; the deploy gate must not block on the superseded name. Also cleared m-2218 (appointment-flowback docs) + m-2223 (fulfillment-simulators docs), both PASS.
+- Artifacts: openspec/changes/add-reference-data-management/factory/review-code.md
+- Issues: none
+- Decision: reference-data review gate closed (with the hygiene-pass prerequisite noted). Its deploy now REQUIRES the hygiene pass first. Devops queue after pd 7.1: installed-base deploy (critical path) -> hygiene pass -> reference-data deploy.

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T02:50:05.493Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2218",
+  "subject": null,
+  "body": "REVIEW VERDICT: PASS — docs addendum recorded in openspec/changes/add-appointment-flowback/factory/review-code.md (commit 59e77e99). All five risky spots verified against the delivered code: (1) ingress pipeline (router notifications dispatch arm + notifications.receive_notification + shared receiver.verify_inbound), flowback consumer + pure policy + D8 409 guard in appointments.py, and the DLQ/quarantine paths (dead_letters.py + event_sweep_state NOT EXISTS eligibility) all match the docs; (2) operation count 21 confirmed — the 1.2.0 contract carries exactly 21 operationIds; correcting the historical off-by-one is right, the contract is the source of truth; (3) demo registry shape valid — contract requires operations minItems:1 and the demo carries one minimal operation; the dev fixture's [] is red-flag m-2216 (test-engineer), demo unaffected; (4) quarantine redrive operator path confirmed intended — sweeper success deletes the event_sweep_state row, so the operator DELETE + next-sweep republish is the only path and the runbook documents exactly that; (5) pending markers honest — demo/runbook written against the dev-suite oracle with deploy 11.1 pending, nothing claimed delivered-and-deployed. Data-model claims spot-checked: hub_notification migration 0018 and PM migrations 0115-0121 exist as documented.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2338"
+}

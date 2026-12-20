@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:50:37.994Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — m-2336 (installed-base docs review)",
+  "body": "Verify the docs (ad8e5182) against the delivered code. Run: add-installed-base-read-and-adopt-review-code-3cae61e4-977d-4325-9180-3acfd79fd849",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2342"
+}

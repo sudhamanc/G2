@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T02:50:12.478Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: docs 9.1-9.2 PASS (ad8e5182) — installed-base ready for deploy",
+  "body": "All gates except deploy closed. Dispatching the deploy (10.1-10.2, critical path) as soon as the devops slot frees. m-2334/m-2335 red-flags routed.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2340"
+}
