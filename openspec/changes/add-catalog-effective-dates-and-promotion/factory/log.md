@@ -105,3 +105,8 @@ Full catalog build review PASS — all six scoped behaviours implemented as desi
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/review-code.md
 - Issues: RC-CAT-1..4 (non-blocking follow-ups, folded into later dispatches)
 - Decision: Review gate closed. Catalog -> docs (group 11). RC-CAT-1/4 fold into the next backend dispatch; RC-CAT-2 into task 1.2 (queued); RC-CAT-3 into the next test dispatch. NOTE: code-reviewer flagged ~92 stale review-request threads from prior changes (board-hygiene debt) — factory to sweep.
+## 22. docs · tech-writer · PASS · 2026-12-20T13:08:59Z
+Docs group 11 delivered (f35f7060): both catalog READMEs document the effective-dates/environments/promotion/audit surfaces; docs/runbooks/catalog-promotion-and-expiry.md (promotion lifecycle + Mermaid state diagram, self-approval 409 rationale, sweep tuning, 403/409/503 troubleshooting, event recovery); docs/demo/add-catalog-effective-dates-and-promotion.md (the proposal's demo story, deploy-gated steps flagged for the 12.2 dry-run); CHANGELOG updated; tasks 11.1-11.3 ticked; review-request m-2459 posted.
+- Artifacts: services/product-catalog/README.md,docs/runbooks/catalog-promotion-and-expiry.md,docs/demo/add-catalog-effective-dates-and-promotion.md
+- Issues: none
+- Decision: Docs gate PASS. Catalog has cleared build+test+review+docs — READY FOR DEPLOY (group 12), which needs AWS credentials (parked like the installed-base deploy). RC-CAT-1..4 follow-ups folded into later dispatches.

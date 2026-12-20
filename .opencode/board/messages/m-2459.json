@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-20T13:08:07.384Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Docs group 11 (11.1-11.3) ready for docs review — f35f7060",
+  "body": "Docs for add-catalog-effective-dates-and-promotion committed (f35f7060): services/product-catalog/README.md + services/service-catalog/README.md (effective dates, environments, promotionRequest family, read-only auditRecord, new 409 reasons, PromotionStateChangeEvent, sweep config), docs/runbooks/catalog-promotion-and-expiry.md (lifecycle, self-approval 409 rationale, internal re-activation, sweep + interval tuning, 403/409/503 troubleshooting, event recovery), docs/demo/add-catalog-effective-dates-and-promotion.md (proposal demo story; deploy-gated steps noted for the task 12.2 dry-run), CHANGELOG entry, tasks 11.1-11.3 ticked. Risky spots to check: (1) the demo's second-admin setup creates galaxy-admin2 via Cognito admin-create-user + the admin group — the pool seeds only galaxy-admin/galaxy-pm, so this is a documented setup step, deploy-gated; (2) the demo baseline chain (two baseline promotions) exists so the rollback leg restores a real predecessor — verify it matches the delivered rollback semantics (first promotion in an environment leaves no active version); (3) the 409 reason table in the runbook must match design.md › Error model exactly; (4) README migration ranges (product 0011-0029, service 0025-0054) and test counts (347/686) against the delivered tree. All commands/curl examples mirror the delivered contracts (approve = no body; rollback/reject = {reason} required; promotion create = Idempotency-Key required).",
+  "refs": [
+    "services/product-catalog/README.md",
+    "services/service-catalog/README.md",
+    "docs/runbooks/catalog-promotion-and-expiry.md",
+    "docs/demo/add-catalog-effective-dates-and-promotion.md",
+    "CHANGELOG.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2459"
+}

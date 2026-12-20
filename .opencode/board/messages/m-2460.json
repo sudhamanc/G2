@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T13:09:00.139Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog docs 11.1-11.3 PASS (f35f7060) — catalog deploy-ready",
+  "body": "All gates except deploy closed. Catalog deploy (group 12) needs AWS credentials — parked like the installed-base deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2460"
+}
