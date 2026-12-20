@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:53:43.556Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: deploy retry blocked on EXPIRED AWS credentials — nothing deployed, parked pending aws login",
+  "body": "sts confirms the session expired. The Option A deploy (Identity + IdentityAccess + 4 stacks) is parked until the human runs 'aws login --profile aws-toolkit'. Stale gate run reconciled.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2437"
+}

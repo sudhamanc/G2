@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-20T12:53:10.992Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review m-2423 env-context fix (commit 8c49ca53) — SC patch/delete/link pre-read + pattern dev constant",
+  "body": "REVIEW REQUEST — m-2423 (both halves) implemented, commit 8c49ca53 (branch main, change add-catalog-effective-dates-and-promotion).\n\nWHAT CHANGED (service-catalog):\n- src/service_catalog/spec_handlers.py — `_preread_environment` + rewired spec PATCH/DELETE and the `fulfillmentPatternRef` attach/detach LINK mutation to attach the stored version's environment to the Cedar context.\n- src/service_catalog/rule_handlers.py — `_preread_environment` + rewired rule PATCH/DELETE.\n- src/service_catalog/pattern_handlers.py — `environment=\"dev\"` at the four authorize_manage call sites (create/update/delete/dryRun), per the m-2433 TD decision (option (c)).\n- src/service_catalog/repository.py — `load_rule_environment` (+ `load_spec_environment` added to `__all__`).\n- src/service_catalog/web.py — `authorize_manage` docstring (every authoring path now carries the key).\n- tests/conftest.py — FakePolicyClient now records the Cedar `context`.\n- tests/sc_fakedb.py — `_rule_referrer` JOIN special case (the spec-delete guard query).\n- tests/test_sc_environment_preread.py — 10 new pins.\n\nRISKY SPOTS to check:\n1. Validation-order change: the path id is now canonicalised + pre-read BEFORE `fields=` and authorize (design: pre-read -> fields= (400) -> authorize (403/503) -> load (404/409)). A non-UUID id now 404s before authorize (mirrors product-catalog's `uuid_or_404` first). Confirm no test relied on the old fields-first order.\n2. The pre-read is a read-only `db.transaction` that runs BEFORE the Cedar decision (the forbid needs the environment key, so it must precede authorize). It never returns data to the caller and never reveals existence (unknown id -> \"dev\" -> the transactional load 404s; an unauthorized caller is 403 for both known and unknown ids). Confirm no existence/timing leak.\n3. The LINK mutation (`fulfillmentPatternRef` attach/detach) carries the SPEC's stored environment (the mutated resource is the spec version) — NOT the pattern \"dev\" constant. Confirm this split is right (link = pre-read half; fulfillmentPattern resource = \"dev\" half).\n4. Security (TM-01): the dev-only has-guarded forbid can now fire on EVERY SC authoring path (create/patch/delete/link + pattern). Confirm the context is attached on all of them and `require_environment=True` makes a missing key fail loudly (503).\n\nWHAT I ALREADY RAN (per-package, service-catalog): `uv run pytest services/service-catalog/tests -q` -> 685 passed; `ruff check` + `ruff format --check` clean; `mypy --strict src` clean. The 18 whole-package test-file mypy errors are pre-existing at HEAD (verified by stash).\n\nPlease verify the 10 new pins in tests/test_sc_environment_preread.py cover the spec scenarios (stored-env on patch/delete, link carries the spec env, unknown-id -> dev -> 404, unauthorized -> 403, fields= rejected after pre-read, pattern \"dev\" constant) and that the pre-read mirrors product-catalog's delivered behaviour (test_effective_dates_environments.py).\n",
+  "refs": [
+    "services/service-catalog/src/service_catalog/spec_handlers.py",
+    "services/service-catalog/src/service_catalog/rule_handlers.py",
+    "services/service-catalog/src/service_catalog/pattern_handlers.py",
+    "services/service-catalog/tests/test_sc_environment_preread.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2436"
+}

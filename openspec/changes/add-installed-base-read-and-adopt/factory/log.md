@@ -125,3 +125,8 @@ Human arbitration on m-2401: Option (A) — add Galaxy-dev-IdentityAccess to the
 - Artifacts: none
 - Issues: none
 - Decision: Re-dispatching the devops deploy with Option (A). New gate run started.
+## 26. deploy · devops-engineer · BLOCKED · 2026-12-20T12:53:43Z
+Deploy retry (Option A: Identity + IdentityAccess + 4 additive stacks) hit the EXPIRED-CREDENTIALS wall at preflight — NOTHING deployed (no cdk deploy, no seeding, no smoke; the on-disk deploy-report is the prior halted attempt). The agent's response truncated (output limit) while reporting. Verified independently: 'aws sts get-caller-identity --profile aws-toolkit' -> 'Your session has expired. Please reauthenticate using aws login.' Stale gate run reconciled (complete). Deploy parked until the human reauthenticates.
+- Artifacts: none
+- Issues: none
+- Decision: Do NOT re-dispatch until the human runs 'aws login --profile aws-toolkit'. Once confirmed, re-dispatch the Option A deploy (Identity + IdentityAccess clean move + 4 additive stacks + 13-leg smoke).

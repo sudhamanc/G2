@@ -19,8 +19,13 @@
   "stage": "build",
   "severity": "major",
   "owner": "backend-developer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2423"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-2423",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T12:52:48.835Z",
+  "verifiedBy": "backend-developer",
+  "verifiedTs": "2026-12-20T12:52:48.911Z",
+  "closedTs": "2026-12-20T12:52:48.987Z"
 }
