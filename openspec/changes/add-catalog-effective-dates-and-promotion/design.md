@@ -252,6 +252,13 @@ decisions below and live in `docs/adr/`.
   a pattern version authored in dev); pattern content is global today.
   Pattern promotion is explicitly deferred by the proposal; the copied
   reference stays readable and `fulfillable` semantics are unchanged.
+  Pattern mutations authorize under `manageServiceCatalog` and therefore
+  carry the `"dev"` context constant (› Handlers context matrix; board
+  m-2423 decision) — pattern authoring is dev-side configuration, so the
+  forbid never fires on it and the TM-01 missing-key deny cannot break these
+  paths. When pattern environment scoping lands (deferred), the constant is
+  replaced by the pattern's own `environment` column at the same wiring
+  point.
 - **[Audit growth]** → Showcase volumes (≤ 10^5–10^6 rows total, ADR-0021's
   accepted category); retention/archival is a deferred operational concern.
 - **[OCC conflicts on hot rows (family version max+1, rule head)]** →
@@ -1272,8 +1279,28 @@ returns 404 — the delivered validation order is preserved). Validation order
 becomes: **pre-read (context fetch) → `fields=` (400) → authorize
 (403/503) → transactional load/guard (404/409)**. Promotion create/cancel
 carry the `"dev"` constant; approve/reject/rollback set no environment (their
-own actions — the forbid targets the authoring actions only). The
-`authorize` wrapper additionally **asserts `context.environment` is present
+own actions — the forbid targets the authoring actions only).
+**fulfillmentPattern mutations (create / update / delete / dryRun) carry the
+`"dev"` constant** (board m-2423 decision): patterns are not
+environment-scoped (› Risks) — a pattern version has no `environment` column
+and pattern promotion is deferred, so pattern authoring is dev-side catalog
+configuration exactly like the promotion request rows (ADR-0026 decision 2).
+The constant is therefore the truthful context value: the forbid never fires
+on legitimate pattern authoring, and the TM-01 missing-key deny cannot 403
+these paths. Wiring: `web.authorize_manage(resource_id, environment="dev")`
+— the existing `environment` kwarg already sets `require_environment=True`,
+so the wrapper's TM-01 assertion is satisfied with no change to
+`authorize_manage` itself. Rejected alternatives: inheriting the environment
+from a related service spec (a pattern version has no single owning spec — it
+is referenced by many spec versions via `fulfillment_pattern_id` and can be
+authored before any spec references it — and a pattern referenced by a
+promoted spec would become uneditable, contradicting "pattern content is
+global today"); and authorizing without the key (the `has`-guarded forbid
+denies a missing key — 403 — and the wrapper 503s; exempting patterns would
+need a policy carve-out that reopens the TM-01 mistake class for zero gain).
+When pattern environment scoping lands (deferred change), the constant is
+replaced by the pattern's own `environment` column at this same wiring point.
+The `authorize` wrapper additionally **asserts `context.environment` is present
 on every authoring evaluation** and fails with 503 `PolicyServiceUnavailable`
 if a call site ever omits it (threat-model TM-01 defense-in-depth): the
 `has`-guarded forbid (› Security and IAM) makes a missing key deny (403) at
@@ -1376,7 +1403,11 @@ delivered catalog read posture.
      the `"dev"` constant on promotion create/cancel), so no evaluation
      error, and a VP outage still yields 503, never access. This is what
      makes `test`/`prod` writes promotion-only even under policy-store
-     flakiness (D1). **Defense-in-depth (pinned, not optional):** the
+     flakiness (D1). The `"dev"` constant covers promotion create/cancel
+     **and every fulfillmentPattern mutation** (create/update/delete/dryRun):
+     patterns are dev-side configuration with no `environment` column
+     (› Risks; board m-2423 decision), so the constant is truthful for them
+     and the missing-key deny cannot 403 pattern authoring. **Defense-in-depth (pinned, not optional):** the
      handler's `authorize` wrapper asserts `context.environment` is present
      on every authoring evaluation and fails with **503**
      `PolicyServiceUnavailable` if a call site ever omits it — a programming
@@ -1561,7 +1592,12 @@ before any response is committed, so no partial state ever maps to an error.
    undocumented — HLD D3).
 6. **Cedar wiring** — context-attachment matrix in › Handlers (which
    handlers set `environment`, the `"dev"` constant for promotion
-   create/cancel, the pre-read for patch/link/delete); forbid + rollback
+   create/cancel **and for every fulfillmentPattern mutation** — board
+   m-2423: patterns are dev-side configuration, not environment-scoped, so
+   the constant is truthful and the TM-01 missing-key deny cannot 403 them;
+   rejected: inheriting a related spec's environment — no single owning
+   spec — and authorizing without the key — the forbid denies a missing key),
+   the pre-read for patch/link/delete); forbid + rollback
    policy texts pinned in › Security and IAM; validation order
    pre-read → `fields=` → authorize → transactional load.
 7. **Sweep specifics** — › Workflows A: keyset pagination (id cursor,
