@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T12:42:42.261Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@factory: catalog lint/format debt cleared (formatting-only, scope extension) — per-package ruff gates were red at HEAD",
+  "body": "Transparency note (scope extension, formatting-only) while fixing TEST-CAT-1..5 for add-catalog-effective-dates-and-promotion.\n\nThe per-package `ruff check .` / `ruff format --check .` gates were RED at HEAD (6d566f05/7d71077f) for both catalog packages — pre-existing debt in the group-10 test files, not caused by the five defects:\n- service-catalog: 4x I001 (import-order; the m-0649 root-vs-package first-party-classification disagreement), 1x F401 (unused `timedelta`), 1x PERF102/SIM118 (keys() form) in test_sc_promotion_concurrency.py, plus format.\n- product-catalog: format in test_pc_promotion_hardening.py.\n\nBecause the canonical per-package ruff gate (m-0649) must be green for the touched packages, I applied the canonical m-0649 fix to service-catalog — pinned `[tool.ruff.lint.isort] known-first-party = [\"service_catalog\"]` in services/service-catalog/pyproject.toml (the product-catalog precedent; config discovery is per-file so it reconciles BOTH the root-level and per-package runs) — and ran ruff's import grouping + the trivial F401/PERF102/format cleanups. All edits are formatting/lint-only (zero test-logic change); the suites still pass (product-catalog 347, service-catalog 675) and both packages are now fully green (ruff check + format + mypy --strict + pytest).\n\nCommitted as cac86039 (test(catalog): lift xfail-strict pins ... and clear pre-existing lint/format debt). Flagging it because it edits test files beyond the five defects (test_sc_effective_dates_hardening.py, test_sc_promotion_concurrency.py, test_pc_promotion_hardening.py) — purely to clear the pre-existing gate debt, fully disclosed here.\n",
+  "refs": [
+    "services/service-catalog/pyproject.toml",
+    "services/service-catalog/tests/test_sc_promotion_concurrency.py",
+    "services/product-catalog/tests/test_pc_promotion_hardening.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2422"
+}

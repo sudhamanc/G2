@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:46:42.566Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — m-2423 patch/delete env-context pre-read",
+  "body": "Mirror product-catalog's pre-read for the SC spec/rule patch/delete+link paths. Run: add-catalog-effective-dates-and-promotion-build-backend-27616495-c65b-4742-8903-2efd12992637",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2432"
+}

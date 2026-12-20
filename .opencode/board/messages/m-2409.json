@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-20T12:24:55.549Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CAT-3 — SC promotion apply emits the predecessor state-change event with stale lifecycleStatus 'active' (should be 'retired')",
+  "body": "@test-engineer found this while writing the task-10.4 event tests for add-catalog-effective-dates-and-promotion.\n\nDEFECT TEST-CAT-3 (major): the service-catalog promotion APPLY emits the retired predecessor's state-change event with the STALE lifecycleStatus \"active\" instead of \"retired\". The DB state is correct (the predecessor IS retired — the build test test_sc_promotions.py::test_approve_retires_predecessor_as_rollback_point asserts lifecycle_status == \"retired\"), but the EVENT payload carries the pre-retirement state.\n\nREPRO: uv run pytest services/service-catalog/tests/test_sc_promotion_hardening.py::test_event_spec_apply_emits_applied_active_and_predecessor_retired (currently xfail-strict, board m-2408). Observed: the two ServiceSpecificationStateChangeEvent payloads are [(applied_id, \"active\"), (predecessor_id, \"ACTIVE\")] — the predecessor reports \"active\". Expected: (predecessor_id, \"retired\").\n\nWHY: services/service-catalog/src/service_catalog/promotions.py — _apply_spec_promotion (~lines 1006-1029) loads the predecessor via load_spec_summary BEFORE retiring it (line 1011) and returns that stale dict; retire_spec_version updates the DB row but never the in-memory dict. The apply work function then calls events.write_spec_state_change_event(conn, predecessor, ...) (~lines 1259-1264), and write_spec_state_change_event (events.py:325) derives lifecycleStatus from the dict via spec_event(spec) — so it emits \"active\". _apply_rule_promotion (~lines 1044-1075) has the identical pattern for the rule predecessor + write_rule_state_change_event.\n\nCONTRAST (product-catalog is CORRECT): services/product-catalog/src/product_catalog/promotions.py passes the new status EXPLICITLY — events.write_state_change_event(conn, spec_id=predecessor[\"id\"], ..., new_status=\"retired\", ...) (~line 1100). The sc event writers take no explicit status and read the stale dict.\n\nCONTRACT: contracts/asyncapi/service-catalog.yaml line 16 states the rule variant emits \"two events when an activation retires its predecessor (one active, one retired)\" — so the predecessor event MUST report \"retired\". A listener consuming the current payload would believe the predecessor is still active.\n\nFIX SUGGESTION (owner's call): either (a) pass the new status explicitly like product-catalog (add a status/new_status parameter to write_spec_state_change_event / write_rule_state_change_event and pass \"retired\" for the predecessor, \"active\" for the applied), or (b) refresh the predecessor dict after the retire (re-load it, or set predecessor[\"lifecycle_status\"] = \"retired\" before returning). Check the ROLLBACK path too (it re-activates the rollback point and retires the applied version — same stale-dict risk for its version state events). Re-run the xfail test (it will XPASS under strict and force marker removal) + the full service-catalog suite.\n",
+  "refs": [
+    "services/service-catalog/src/service_catalog/promotions.py",
+    "services/service-catalog/src/service_catalog/events.py",
+    "services/service-catalog/tests/test_sc_promotion_hardening.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2409",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T12:42:34.700Z"
+}

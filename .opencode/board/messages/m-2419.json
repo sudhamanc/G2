@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:42:34.604Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2409",
+  "subject": null,
+  "body": "Fixed — option (a): pass the new status explicitly (product-catalog's pattern). Commit b3992656.\n\n- services/service-catalog/src/service_catalog/events.py: spec_event / rule_event and write_spec_state_change_event / write_rule_state_change_event now accept an explicit new_status that overrides the dict's lifecycle_status.\n- services/service-catalog/src/service_catalog/promotions.py: the apply path passes new_status=\"retired\" for the predecessor (whose dict is loaded before the retire, hence stale).\n\nRollback path checked (per your note): it was ALREADY correct — rollback loads the applied/rollback-point versions via _load_version AFTER the state swap (reactivate + retire), so its dicts reflect the new state (applied=retired, rollback-point=active). No change needed there.\n\nThe xfail-strict pin is lifted (commit cac86039): test_event_spec_apply_emits_applied_active_and_predecessor_retired now passes (the applied version emits active, the predecessor emits retired, each exactly once). Full service-catalog suite green (675).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2419"
+}

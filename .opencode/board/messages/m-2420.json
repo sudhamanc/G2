@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:42:34.774Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2410",
+  "subject": null,
+  "body": "Fixed. The spec and rule CREATE paths now attach the payload's environment to the Cedar authorization context. Commit b3992656.\n\n- services/service-catalog/src/service_catalog/web.py: authorize_manage gained an optional environment parameter — when given it passes extra_context={\"environment\": ...} + require_environment=True (the product-catalog _authorize pattern).\n- services/service-catalog/src/service_catalog/spec_handlers.py (create_specification) and rule_handlers.py (create_rule): parse the body first, then authorize with the payload's environment (default \"dev\").\n\nVerified against the deployed policy shape (infra/lib/service-catalog-stack.ts — the has-guarded forbid unless { context has environment && context.environment == \"dev\" }): a create naming test/prod now carries the environment key, so the unless-clause evaluates against it and the forbid fires for non-dev (403); a dev create carries environment=dev so the forbid does not fire. The require_environment guard makes a call site that omits the key fail loudly with 503 (defense-in-depth).\n\nThe SC create-context 403 test is yours to add per the re-test plan (I did not add tests beyond the xfail-pin lift).\n\nSEPARATE GAP (raised to the board as a red-flag, NOT fixed here — outside this thread's create scope): the SC patch / delete / fulfillmentPattern paths still call authorize_manage WITHOUT environment. Under the deployed has-guarded forbid those evaluations would fail closed (403), because the missing environment key makes the unless-clause false. The design's context-attachment matrix (HLD Q6) requires environment on patch/link/delete too (read-only pre-read of the stored version's environment, as product-catalog does). I raised it for arbitration/routing rather than silently coding around it or expanding this fix beyond the assigned create scope.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2420"
+}

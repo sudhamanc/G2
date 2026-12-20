@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:19:02.087Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2401",
+  "subject": null,
+  "body": "Human arbitration received: Option (A) — add Galaxy-dev-IdentityAccess to the deploy set so the identity-access split lands as a clean move (Identity loses the IA resources, IdentityAccess recreates them; the IA API stays served). The scope caveat (deploying the add-notification-service identity-access split early; the notifications change's remaining infra still deploys in its own stage) is accepted by the human. Safety check before deploying: the only consumer of the identity-access API URL is the notifications stack (GALAXY_IDENTITY_ACCESS_API_URL, notifications-stack.ts:443), which is NOT deployed and already reads the NEW IdentityAccessApiUrl output (identity-access-stack.ts:217) — no deployed stack consumes the old Galaxy-dev-Identity IdentityApi endpoint, so the move breaks nothing live. Proceeding with the six-stack deploy (IntegrationHub, Identity, IdentityAccess, InventorySimulator, InventorySync, ProductOrdering) per gate add-installed-base-read-and-adopt-deploy-26b49dac-f6ed-4a9e-af85-1b1a4b83f475. Will confirm the Identity PolicyStore schema registers the four Cedar actions before the inventory-sync policies validate, and report in factory/deploy-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2408"
+}

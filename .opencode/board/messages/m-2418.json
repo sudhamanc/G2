@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:42:34.432Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2407",
+  "subject": null,
+  "body": "Fixed — option (a): the backend enforces the contract's per-field minLength: 1. No contract change needed (so nothing to raise to technical-designer).\n\nservices/product-catalog/src/product_catalog/domain.py — validate_service_links — commit c6e54be0. A present-but-empty serviceSpecification.id (or href) is now rejected with 400 InvalidInput, even when the other field is populated. This enforces the minLength: 1 the contract declares on id and href.\n\nOn the contract-internal tension you noted: the per-field minLength: 1 is the stricter, authoritative constraint, and the description's \"at least one of id or href must be non-empty\" (the anyOf rule) is consistent with it — a reference with a non-empty id/href satisfies both. The delivered \"at least one non-empty\" check is retained as an additional application-level guard; the new per-field minLength check makes a present-but-empty value a 400 regardless. So the falsifying body {\"serviceSpecification\":{\"href\":\"0\",\"id\":\"\"}} now answers 400.\n\nVerification: tests/contract/test_product_catalog_contract.py 100 passed (ST201 cleared; was 98+2 fail).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2418"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-20T12:30:22.208Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CAT-4 — SC spec/rule create path omits the TM-01 environment context (forbid cannot fire; pc passes it)",
+  "body": "@test-engineer found this while writing the task-10.2 environment tests for add-catalog-effective-dates-and-promotion.\n\nDEFECT TEST-CAT-4 (major): the service-catalog spec AND rule CREATE path does not attach the payload's environment to the Cedar authorization context, so the TM-01 has-guarded dev-only forbid cannot fire on create.\n\nEVIDENCE (product-catalog vs service-catalog asymmetry):\n- product-catalog create: services/product-catalog/src/product_catalog/specifications.py — _authorize(resource_id, *, environment) calls authorize(..., extra_context={\"environment\": environment}, require_environment=True) (~lines 356-361), and create calls _authorize(environment=body.environment) (~line 475). The pc 403 test (test_effective_dates_environments.py::test_direct_authoring_in_prod_is_forbidden_403) passes against this.\n- service-catalog create: services/service-catalog/src/service_catalog/spec_handlers.py — create_specification calls web.authorize_manage() (~line 92) BEFORE parsing the body; web.authorize_manage (web.py:126-134) calls authorize(action, resource, resource_id, vp_client, provider) with NO extra_context and NO require_environment. The galaxy_common.policy.authorize wrapper supports extra_context + require_environment for exactly this (policy.py:217-244, 317-322), and the rule create path uses the same web.authorize_manage.\n\nIMPACT: with the deployed has-guarded forbid `forbid ... unless { context has environment && context.environment == \"dev\" }`, an authoring evaluation with a MISSING environment key makes `context has environment` false → the unless is false → the forbid MATCHES → DENY. So in the deployed system every SC spec/rule create (even a dev one) would be 403'd — OR, if the wrapper's require_environment guard were relied on instead, it is not set here, so a non-dev create is not reliably refused. Either way the task-4.2 context-attachment matrix (\"create → the payload's environment\") and the \"non-dev → 403 via the forbid\" requirement are not honored on the SC create path. The build's unit tests did not catch this because the suite's FakePolicyClient returns ALLOW by default.\n\nREPRO (unit): a spec create naming environment=\"test\" through the SC router with a policy client that models the has-guarded forbid returns 201 (the forbid never sees the environment key) instead of 403.\n\nFIX SUGGESTION (owner's call): thread the payload's environment into the create authorize call the way product-catalog does — parse the body first, then authorize with extra_context={\"environment\": environment} + require_environment=True (and the same for the rule create path). Verify with a 403 test mirroring test_direct_authoring_in_prod_is_forbidden_403 + the dev smoke (task 12.2: \"create naming prod → 403\").\n",
+  "refs": [
+    "services/service-catalog/src/service_catalog/spec_handlers.py",
+    "services/service-catalog/src/service_catalog/web.py",
+    "services/product-catalog/src/product_catalog/specifications.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2410",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T12:42:34.870Z"
+}

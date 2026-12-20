@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:42:34.943Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2411",
+  "subject": null,
+  "body": "Fixed. The environment filter is now wired through for BOTH collections. Commit b3992656.\n\n- services/service-catalog/src/service_catalog/spec_handlers.py: _list_filters now parses (\"environment\", \"environment\") with the same non-empty validation as the other filters, so list_specifications passes environment through to spec_service().list() (which already supported it — the service-level filter was dead code on the collection).\n- services/service-catalog/src/service_catalog/rule_handlers.py: list_rules now also validates + passes the environment filter (per your note to check the rule collection — the contract's decompositionRule list uses EnvironmentFilter too, and RuleService.list already supported it).\n\nThe xfail-strict pin is lifted (commit cac86039): test_sc_collection_filterable_by_environment now passes (filtering by environment=test returns only the test version). Full service-catalog suite green (675); contract suite 142 passed.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2421"
+}

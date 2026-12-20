@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-20T12:30:25.336Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CAT-5 — SC spec collection not filterable by environment (handler _list_filters drops the filter)",
+  "body": "@test-engineer found this while writing the task-10.2 environment tests for add-catalog-effective-dates-and-promotion.\n\nDEFECT TEST-CAT-5 (major): the service-catalog SPEC collection is not filterable by environment at the API level. The requirement (\"Environments scope service catalog configuration\") says every spec/rule version is \"readable and filterable on the collections\", and the spec delta scenario \"The collection is filterable by environment\" expects GET /serviceSpecification?environment=prod to return only prod items.\n\nEVIDENCE: services/service-catalog/src/service_catalog/spec_handlers.py — _list_filters (~lines 67-79) parses ONLY lifecycleStatus, serviceRole, name, familyName; it never reads the \"environment\" query parameter, so list_specifications (~line 85) never passes it to spec_service().list(). The SERVICE-level list_specs DOES support an environment filter (specs.py:329-346, repository condition), but the handler never wires it — the filter is dead code on the spec collection.\n\nREPRO: uv run pytest services/service-catalog/tests/test_sc_environment_hardening.py::test_sc_collection_filterable_by_environment (currently xfail-strict, this thread). Observed: GET /serviceSpecification?environment=test ignores the filter and returns dev items too. Expected: only environment=test items.\n\nFIX SUGGESTION (owner's call): add (\"environment\", \"environment\") to _list_filters' query-name→key map (with the same non-empty validation as the other filters), so the handler passes environment through to list_specs. Check the RULE collection's list filters too (the requirement covers both collections) — wire environment there if it is also missing. Re-run the xfail test (strict XPASS forces marker removal) + the full service-catalog suite.\n",
+  "refs": [
+    "services/service-catalog/src/service_catalog/spec_handlers.py",
+    "services/service-catalog/src/service_catalog/specs.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2411",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T12:42:35.038Z"
+}

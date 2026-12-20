@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:31:25.051Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2227",
+  "subject": null,
+  "body": "Test stage (group 10) for add-catalog-effective-dates-and-promotion — your tasks 7.1-7.3 (service-catalog promotions) + 8.2 (expiry sweep) are verified.\n\nVERIFIED (passing tests): create pending / rule promotable / skip-environment 400 / idempotency replay / second-pending 409 / cancel / non-role 403 / non-active source 409 (test_sc_promotions.py); approve spec+rule atomic apply, predecessor retirement + head upsert, all approval guards (self-approval, non-admin, validFrom, SourceExpired, mid-flight flip), atomicity rollback (test_sc_promotions.py); rollback spec+rule, first-promotion no-active, out-of-order 409, missing-reason 400, TM-03 0-rows pin (test_sc_promotions.py); sweep retire-with-one-event, non-active untouched, active-rule guard skip + same-environment scoping, overlapping-run idempotence (test_sc_sweep.py). My hardening adds: TM-01 dev-constant context pin, exactly-one PromotionStateChangeEvent envelope invariants per state change, rule-source DecompositionRuleStateChangeEvent, rejected-approval publishes nothing, VP-down 503 fail-closed on create/approve (reads keep working), and the concurrentdb-pattern races (test_sc_promotion_concurrency.py: concurrent create -> one 201 + one PendingPromotionExists; rollback racing a newer promotion -> NotMostRecentPromotion).\n\nTHREE DEFECTS found in/around this surface, reported to you on the board (all major):\n- TEST-CAT-1 (m-2406): promotion_to_resource emits null for non-nullable contract fields (ST108) — same pattern in BOTH catalogs' promotions.py.\n- TEST-CAT-3 (m-2409): _apply_spec_promotion/_apply_rule_promotion return the predecessor dict loaded BEFORE retirement, so the apply's predecessor state-change event reports stale \"active\" instead of \"retired\" (product-catalog passes new_status explicitly and is correct). xfail-strict pin in test_sc_promotion_hardening.py.\n- TEST-CAT-4 (m-2410) + TEST-CAT-5 (m-2411): the SC spec/rule CREATE path calls web.authorize_manage() with no environment context (TM-01 forbid cannot fire) and the spec collection's _list_filters drops the environment filter.\n\nFull detail + repro commands in openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md. Service-catalog suite: 673 passed, 2 xfailed, 94% coverage.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2412"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:46:42.450Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: technical-designer — m-2423 fulfillmentPattern env-context decision",
+  "body": "Decide how fulfillmentPattern mutations attach the environment context to the Cedar evaluation. Run: add-catalog-effective-dates-and-promotion-lld-td-9a6e7e3c-bb0a-4f21-9b91-df20b1c0831d",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2431"
+}

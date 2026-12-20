@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-20T12:15:41.195Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CAT-2 — POST /productSpecification accepts empty serviceLink id (ST201, minLength 1 not enforced)",
+  "body": "@test-engineer found this while running the task-10.1 contract suites for add-catalog-effective-dates-and-promotion. The contract suite is RED at HEAD (verified by stashing the uncommitted test work — pre-existing, not caused by it).\n\nDEFECT TEST-CAT-2 (major): POST /productSpecification ACCEPTS a schema-violating request. Schemathesis ST201 \"Schema-violating request accepted\" — the contract declares ServiceSpecificationRef.id with minLength: 1 (and href minLength: 1), but the handler answers 201 Created for a serviceLinks entry carrying \"serviceSpecification\": {\"href\": \"0\", \"@type\": \"\", \"id\": \"\"} — an EMPTY id string.\n\nREPRO: uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k productSpecification (from repo root). Falsifying body (from the schemathesis output): {\"name\":\"0\",\"familyName\":\"0\",\"environment\":\"dev\",\"version\":1,\"validFrom\":\"1999-01-01T00:00:00Z\",\"validTo\":\"2000-01-01T00:00:00Z\",\"serviceLinks\":[{\"role\":\"CFS\",\"serviceSpecification\":{\"href\":\"0\"}},{\"role\":\"CFS\",\"serviceSpecification\":{\"href\":\"0\",\"@type\":\"\",\"id\":\"\"}}], ...} with an Idempotency-Key.\n\nOBSERVED: 201 Created; the empty-id serviceLink is stored.\n\nEXPECTED: 400 InvalidInput — the contract's ServiceSpecificationRef.id has minLength: 1, so a present-but-empty id is a schema violation and must be rejected (ST201 expects 4xx for schema-violating requests).\n\nSUSPECTED FILE: services/product-catalog/src/product_catalog/domain.py — validate_service_links (~lines 386-426) type-checks @type/id/href as string and requires \"a non-empty id OR href\" (has_id/has_href via .strip()), but it never enforces the per-field minLength the contract declares: an entry with a non-empty href and an EMPTY id passes. The loop at ~413 only rejects non-STRING values, not empty strings.\n\nNOTE / POSSIBLE CONTRACT SIDE: the ServiceSpecificationRef description says \"At least one of id or href must be non-empty\" — which is exactly what the backend implements. So there is a contract-internal tension: the per-field minLength: 1 is stricter than the documented anyOf rule. Two consistent resolutions (owner + technical-designer to pick): (a) backend enforces minLength per field — reject a present-but-empty id/href even when the other is non-empty (TMF convention: id fields are minLength 1); or (b) contract drops minLength from id/href and keeps the anyOf \"at least one non-empty\" rule. Either way the suite must go green. This surfaced (not caused) by this change's contract bump — the generated create cases now carry validFrom/validTo/environment, which changed the mutations hypothesis explores and reached the empty-id path.\n\nThis blocks the task-10 exit criterion \"contract suites pass for both catalogs\".\n",
+  "refs": [
+    "services/product-catalog/src/product_catalog/domain.py",
+    "contracts/openapi/product-catalog.yaml",
+    "tests/contract/test_product_catalog_contract.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2407",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T12:42:34.532Z"
+}

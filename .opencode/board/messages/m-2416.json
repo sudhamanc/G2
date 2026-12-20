@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:32:49.768Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — TEST-CAT-1..5 (catalog test defects)",
+  "body": "Fix the 5 major defects from the test stage (m-2406/2407/2409/2410/2411), then the test-engineer re-runs. Run: add-catalog-effective-dates-and-promotion-build-backend-071ae2c8-0f88-4146-b532-1143b2efc758",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2416"
+}

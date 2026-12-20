@@ -13,8 +13,10 @@
   "stage": "docs",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2216"
+  "id": "m-2216",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-20T12:31:33.102Z"
 }

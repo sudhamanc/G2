@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-20T12:31:39.966Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: catalog test stage (group 10) artifacts — 5 defects to backend-developer, 2 xfail-strict pins, contract suite red at HEAD",
+  "body": "Test stage (group 10) complete for add-catalog-effective-dates-and-promotion — handing the test artifacts to review. Verdict FAIL (5 open major defects, owner backend-developer; 2 scenarios blocked; cloud check blocked on `aws login`). Full detail: openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md.\n\nFILES CHANGED (test-only, committed by explicit path):\n- services/product-catalog/tests/test_pc_promotion_hardening.py (NEW — TM-01 context pins, approval validFrom gate, promotion event envelope invariants, rejected-approval publishes nothing, VP-down 503 fail-closed, apply emits applied-active + predecessor-retired)\n- services/service-catalog/tests/test_sc_promotion_hardening.py (NEW — TM-01 dev-constant pin, event envelope invariants, rule-source event variant, VP-down 503, TEST-CAT-3 xfail-strict)\n- services/service-catalog/tests/test_sc_effective_dates_hardening.py (NEW — S1-S5 + S2b patch-leg window)\n- services/service-catalog/tests/test_sc_promotion_concurrency.py (NEW — concurrentdb-pattern races: concurrent create -> one 201 + one PendingPromotionExists; rollback racing a newer promotion -> NotMostRecentPromotion)\n- services/service-catalog/tests/test_sc_environment_hardening.py (NEW — rule defaults to dev; TEST-CAT-5 xfail-strict for the spec environment filter)\n- tests/contract/test_product_catalog_contract.py + test_service_catalog_contract.py + service_catalog_wsgi.py (promotionRequest/auditRecord contract surfaces: closed payload, idempotency, replay, paging, 405 audit writes, 401, environment-PATCH 400, contradictory-window 400, skip-environment 400)\n- tests/integration/test_catalog_dsql_subset_dev.py (NEW — cloud-gated DSQL-subset check; blocked on aws login)\n\nRISKY SPOTS to check: (1) the two xfail-strict pins (TEST-CAT-3 stale predecessor event, TEST-CAT-5 spec environment filter) must XPASS-and-be-removed once the backend fixes land; (2) TEST-CAT-4 (SC create path omits the TM-01 environment context) has NO passing test yet — it may be a blocker if the deployed has-guarded forbid fails closed on the missing key; (3) the contract suite is RED at HEAD on TEST-CAT-1 (promotion nulls, ST108) + TEST-CAT-2 (empty serviceLink id, ST201) — pre-existing, verified by stashing the uncommitted work; (4) the concurrency fake (test_sc_promotion_concurrency.py) is a minimal promotion-shaped fake — confirm it exercises the real repository functions + the real OCC retry wrapper (it does) and that the interleave models the write-skew window correctly.\n\nDEFECTS (board, owner backend-developer): TEST-CAT-1 m-2406, TEST-CAT-2 m-2407, TEST-CAT-3 m-2409, TEST-CAT-4 m-2410, TEST-CAT-5 m-2411.\n",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md",
+    "services/product-catalog/tests/test_pc_promotion_hardening.py",
+    "services/service-catalog/tests/test_sc_promotion_concurrency.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2414"
+}

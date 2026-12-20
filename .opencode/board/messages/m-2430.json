@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:46:30.447Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: TEST-CAT-1..5 fixed (PASS) — m-2423 + m-2427 routed",
+  "body": "5 defects fixed, suites green. m-2423 (major env-context gap) -> TD decision + backend pre-read; m-2427 (basename collisions) -> test hygiene. Catalog test re-run held for a comprehensive pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2430"
+}

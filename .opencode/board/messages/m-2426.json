@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-20T12:43:32.659Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: build done for TEST-CAT-1..5 (add-catalog-effective-dates-and-promotion) — re-test: contract suites + lifted xfail pins + add SC create-context 403 test",
+  "body": "Build complete for the five catalog defects (TEST-CAT-1..5) of add-catalog-effective-dates-and-promotion. Handing to @test-engineer for the re-test per the test report's re-test plan.\n\nCOMMITS (on main): c6e54be0 (product-catalog TEST-CAT-1/2), b3992656 (service-catalog TEST-CAT-3/4/5), cac86039 (xfail-pin lift + pre-existing lint/format debt).\n\nFILES CHANGED (source):\n- services/product-catalog/src/product_catalog/promotions.py (promotion_to_resource omits unset fields)\n- services/product-catalog/src/product_catalog/domain.py (validate_service_links enforces minLength 1 on id/href)\n- services/service-catalog/src/service_catalog/promotions.py (promotion_to_resource omit; apply passes new_status='retired' for the predecessor)\n- services/service-catalog/src/service_catalog/events.py (spec_event/rule_event + writers accept new_status)\n- services/service-catalog/src/service_catalog/web.py (authorize_manage carries environment when given)\n- services/service-catalog/src/service_catalog/spec_handlers.py (create attaches environment; _list_filters wires environment)\n- services/service-catalog/src/service_catalog/rule_handlers.py (create attaches environment; list wires environment)\n- tests: test_sc_promotion_hardening.py + test_sc_environment_hardening.py (xfail pins lifted), plus formatting-only lint debt in test_sc_effective_dates_hardening.py / test_sc_promotion_concurrency.py / test_pc_promotion_hardening.py and services/service-catalog/pyproject.toml (isort known-first-party).\n\nRISKY SPOTS / WHAT TO CHECK:\n1. TEST-CAT-1 (exclude_none): confirm no test asserts the PRESENCE of a None promotion field (I grepped — none do; all assertions are on populated fields). Re-run both contract suites (ST108 should clear).\n2. TEST-CAT-2 (minLength): confirm no legitimate create sends a present-but-empty serviceSpecification.id/href (the contract requires minLength 1, so a 400 is correct). Re-run the product-catalog contract suite (ST201 should clear).\n3. TEST-CAT-3 (new_status): the ROLLBACK path was already correct (it loads versions AFTER the state swap) — I did not change it. The xfail test test_event_spec_apply_emits_applied_active_and_predecessor_retired should now PASS (pin lifted).\n4. TEST-CAT-4 (create context): NOTE a validation-order change — create now parses the body BEFORE authorize (to read the payload environment), mirroring product-catalog. A no-body create now 400s at require_body before the Cedar call (previously authorize ran first); both end in 400, suite is green. Please ADD the SC create-context 403 test per your re-test plan (I did not add tests beyond the xfail-pin lift). Also see red-flag m-2423: the SC patch/delete/pattern paths still lack the environment context (deployed forbid would fail them closed) — raised for routing, NOT fixed here (outside the assigned create scope).\n5. TEST-CAT-5 (environment filter): the xfail test test_sc_collection_filterable_by_environment should now PASS (pin lifted); I also wired the environment filter on the RULE collection (contract uses EnvironmentFilter there too).\n6. Lint debt (cac86039): formatting-only edits to test files outside the five defects — please confirm the suites still pass and the per-package ruff gates are green (they are on my run: PC 347, SC 675, both contract suites 100/142, ruff check+format+mypy --strict clean per package).\n\nGATES ON MY RUN: product-catalog 347 passed; service-catalog 675 passed; product-catalog contract 100 passed; service-catalog contract 142 passed; ruff check + ruff format --check + mypy --strict clean per package. Cloud check (task 10.5) remains blocked on `aws login --profile aws-toolkit` (human action).\n",
+  "refs": [
+    "services/product-catalog/src/product_catalog/promotions.py",
+    "services/product-catalog/src/product_catalog/domain.py",
+    "services/service-catalog/src/service_catalog/promotions.py",
+    "services/service-catalog/src/service_catalog/events.py",
+    "services/service-catalog/src/service_catalog/web.py",
+    "services/service-catalog/src/service_catalog/spec_handlers.py",
+    "services/service-catalog/src/service_catalog/rule_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2426"
+}

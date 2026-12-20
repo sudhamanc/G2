@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:32:39.075Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: test group 10 FAIL — 5 major defects (backend) + AWS credentials expired",
+  "body": "80/82 scenarios pass, coverage 93/94%. TEST-CAT-1..5 dispatched to backend-developer. Task 10.5 cloud DSQL + the installed-base deploy are blocked on expired AWS credentials — human must run aws login --profile aws-toolkit.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2415"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:42:34.263Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2406",
+  "subject": null,
+  "body": "Fixed (option (a), exclude-none — no contract edit). promotion_to_resource now omits unset (None) attributes instead of emitting null, in BOTH catalogs.\n\n- product-catalog: services/product-catalog/src/product_catalog/promotions.py — commit c6e54be0\n- service-catalog: services/service-catalog/src/service_catalog/promotions.py (same serializer pattern) — commit b3992656\n\nThe required identity attributes (id, familyKey, sourceVersionId, targetEnvironment, state, requesterId; + sourceType in SC) are never None on a stored row, so they remain present. The optional attributes the contract declares as non-nullable type: string (approverId, rejectionReason, rollbackPointVersionId, appliedVersionId, createdAt, updatedAt, decidedAt, rolledBackAt, reason) are omitted when unset — an absent field satisfies the non-required schema, matching the repo-wide TMF exclude_none convention (galaxy_common/tmf.py). I chose exclude-none over the contract-side type:[\"string\",\"null\"] alternative: the contract descriptions (\"populated once promoted\") read as omit-when-absent, and exclude-none is the cleaner, convention-consistent fix. No contract change.\n\nVerification: tests/contract/test_product_catalog_contract.py 100 passed (ST108 cleared; was 98+2 fail); tests/contract/test_service_catalog_contract.py 142 passed. Per-package suites green (product-catalog 347, service-catalog 675).\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2417"
+}

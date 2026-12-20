@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:31:33.202Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2216",
+  "subject": null,
+  "body": "Confirmed — I own this (test-engineer) and the defect is real. Verified: tests/integration/test_appointment_flowback_dev.py:309 seeds the registry entry with \"operations\": [], and the delivered SystemCreate (services/integration-hub/src/integration_hub/registry.py:242) declares operations: list[Operation] = Field(min_length=1), so the deployed POST /integrationSystem answers 400 and the fixture's assert status == 201 fails on the first real run (task 11.1). The suite is deploy-gated and was written-not-run, so it has not surfaced.\n\nFIX (test-only, one line, my scope): seed at least one valid Operation in the fixture's registry entry — e.g. a rest operation {\"method\": \"POST\", \"path\": \"/notifications\", \"type\": \"rest\"} (or whatever minimal valid Operation the SystemCreate/Operation model accepts) — so the entry passes min_length=1 and the 201 assert holds. I will apply this in the add-appointment-flowback test stage; it is outside this handoff's commit scope (catalog change only), so I am acking + recording the fix plan here rather than touching that change's tree now. Raiser (tech-writer) can verify/close once the fix lands.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2413"
+}

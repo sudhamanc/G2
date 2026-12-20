@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-20T12:15:39.826Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: TEST-CAT-1 — promotionRequest responses emit null for non-nullable contract fields (ST108, both catalogs)",
+  "body": "@test-engineer found this while running the task-10.1 contract suites for add-catalog-effective-dates-and-promotion. The contract suite is RED at HEAD (verified by stashing the uncommitted test work — the failures are pre-existing, not caused by it).\n\nDEFECT TEST-CAT-1 (major): the promotionRequest resource responses carry JSON null for fields the OpenAPI contract declares as non-nullable type: string. Schemathesis ST108 \"Response violates schema\" — 8 distinct violations on POST /promotionRequest: null is not of type \"string\" at /properties/approverId, /properties/appliedVersionId, /properties/rollbackPointVersionId, /properties/rejectionReason, /properties/decidedAt, /properties/rolledBackAt, /properties/createdAt, /properties/updatedAt (validated against the 201 response schema).\n\nREPRO: uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py -k promotionRequest (from repo root). The service-catalog harness does not wire the promotion SQL path so it does not surface there, but the SAME serializer pattern exists in service-catalog (see below), so fix both.\n\nOBSERVED: a pendingApproval promotion returns \"approverId\": null, \"appliedVersionId\": null, \"rollbackPointVersionId\": null, \"rejectionReason\": null, \"decidedAt\": null, \"rolledBackAt\": null alongside the populated fields.\n\nEXPECTED: responses conform to the contract. The repo-wide convention is to OMIT unset fields — packages/py-common/src/galaxy_common/tmf.py serializes with by_alias=True, exclude_none=True, and TMF630 resources omit nulls. So promotion_to_resource should drop keys whose value is None (an absent field satisfies the non-required type: string schema). ALTERNATIVE (owner's call, may need technical-designer): declare those fields type: [\"string\",\"null\"] in both contracts and keep emitting nulls — but the contract descriptions already say \"populated once promoted\", which reads as omit-when-absent, so exclude-none is the cleaner fix.\n\nSUSPECTED FILES (both catalogs, identical pattern):\n- services/product-catalog/src/product_catalog/promotions.py — promotion_to_resource (~lines 199-227) builds the dict with row.get(...) / _iso(...) returning None for unset columns and never strips them.\n- services/service-catalog/src/service_catalog/promotions.py — promotion_to_resource (~lines 227-255), same pattern.\n\nFIX SUGGESTION: filter the mapping, e.g. return {k: v for k, v in raw.items() if v is not None} (keep the required identity fields unconditional), or build via the shared TMF model with exclude_none=True. Re-run the two contract suites to confirm ST108 clears. This blocks the task-10 exit criterion \"contract suites pass for both catalogs\".\n",
+  "refs": [
+    "services/product-catalog/src/product_catalog/promotions.py",
+    "services/service-catalog/src/service_catalog/promotions.py",
+    "tests/contract/test_product_catalog_contract.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2406",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-20T12:42:34.360Z"
+}

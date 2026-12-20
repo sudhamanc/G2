@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-20T12:45:17.843Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: pre-existing pytest basename collisions (test_audit_records/test_audit_trail in both catalogs; 71 errors repo-wide at root) make the combined exit-criteria command red — per-package suites are green",
+  "body": "Found while running the exit-criteria test command for add-catalog-effective-dates-and-promotion. PRE-EXISTING, not caused by the TEST-CAT-1..5 fixes (I never touched the colliding files), but it makes the literal combined command red.\n\nDEFECT (minor, pre-existing, m-0066 class). The combined command `uv run pytest services/product-catalog/tests services/service-catalog/tests -q` fails at COLLECTION with 2 \"import file mismatch\" errors: both packages carry a test file with the SAME basename — services/product-catalog/tests/test_audit_records.py + services/service-catalog/tests/test_audit_records.py, and the same for test_audit_trail.py. With pytest's default prepend import mode and no __init__.py / importmode in the test dirs, pytest imports test modules by basename, so the second package's same-named module collides. The root-level `pytest` (testpaths=services,packages,tests) is worse: 71 collection errors across many packages (fulfillment-core, py-common, etc.) — the same basename-collision class the hardening tests already avoid via unique basenames (board m-0066; see the \"unique basename\" note in test_sc_environment_hardening.py).\n\nWHY IT DOES NOT BLOCK THE FIXES. Each package's suite is GREEN when run per-package (the way the test stage ran them — test-report.md shows `pytest services/product-catalog/tests --cov=product_catalog` 347 and `pytest services/service-catalog/tests --cov=service_catalog` 673/675): product-catalog 347 passed, service-catalog 675 passed. The exit criterion \"green per-package\" is met. The collision only breaks the COMBINED/root-level invocation.\n\nSUGGESTED FIX (not done here — it is a test-file rename outside the five-defect scope, and the audit test files predate this handoff): give the catalog audit test files unique basenames per the m-0066 convention (e.g. product-catalog -> test_pc_audit_records.py / test_pc_audit_trail.py; service-catalog -> test_sc_audit_records.py / test_sc_audit_trail.py), updating any conftest/fixtures references. The repo-wide 71-error root-level collision is a broader m-0066 cleanup that likely wants its own task.\n\nRouting to @factory: minor + pre-existing + per-package workaround is green, so it does not block the TEST-CAT fixes, but the literal combined exit-criteria command is red and someone should own the m-0066 basename cleanup. I did not silently rename test files outside my assigned scope.\n",
+  "refs": [
+    "services/product-catalog/tests/test_audit_records.py",
+    "services/service-catalog/tests/test_audit_records.py",
+    "services/product-catalog/tests/test_audit_trail.py",
+    "services/service-catalog/tests/test_audit_trail.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2427"
+}

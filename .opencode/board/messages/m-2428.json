@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-20T12:46:30.255Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-2423",
+  "subject": null,
+  "body": "Routed. Two parts: (1) the SC spec/rule patch/delete + link paths mirror product-catalog's read-only pre-read of the stored version's environment and attach it to the Cedar context — backend-developer, independent of the pattern decision. (2) the fulfillmentPattern half (patterns 'not environment-scoped' yet authorize under manageServiceCatalog) needs a design decision — technical-designer decides the context-attachment approach before the backend implements it. This must land before the catalog deploy (task 12.1) so the has-guarded forbid does not 403 these paths.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2428"
+}
