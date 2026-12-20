@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:54:20.583Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — catalog regression re-run (TEST-CAT + m-2423 fixes)",
+  "body": "Verify the committed fixes (local regression); 10.5 cloud DSQL pending AWS credentials. Run: add-catalog-effective-dates-and-promotion-test-3945ab3e-97da-42ae-9395-298958e632c7",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2439"
+}

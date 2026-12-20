@@ -85,3 +85,8 @@ m-2423 pattern-half decision (d5695ec9): option (c) — every fulfillmentPattern
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
 - Issues: none
 - Decision: Pattern half decided. Relaying to the running backend session so it completes both m-2423 halves (patch/delete pre-read + pattern env context) before the catalog deploy (task 12.1).
+## 18. build · backend-developer · PASS · 2026-12-20T12:54:13Z
+m-2423 both halves complete (8c49ca53): SC spec/rule patch/delete + fulfillmentPatternRef link mutations attach a read-only pre-read of the stored version's environment to the Cedar context (mirroring product-catalog); the four fulfillmentPattern mutation sites carry the 'dev' context constant per the m-2433 TD decision. TM-01 dev-only forbid can now fire on every SC authoring path before the catalog deploy. service-catalog 685 green, ruff + mypy --strict clean (18 whole-package test-file mypy errors pre-existing at HEAD, verified by stashing). m-2423 answered + closed; review-request m-2436 to test-engineer.
+- Artifacts: services/service-catalog/src/service_catalog/spec_handlers.py,services/service-catalog/src/service_catalog/pattern_handlers.py,services/service-catalog/tests/test_sc_environment_preread.py
+- Issues: none
+- Decision: All catalog fixes committed (TEST-CAT-1..5 + m-2423). Re-dispatching the test-engineer for the catalog regression re-run (local: TEST-CAT + m-2423 verification; 10.5 cloud DSQL pending AWS credentials).

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-20T12:54:13.592Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2423 both halves PASS (8c49ca53) — all catalog fixes committed",
+  "body": "TEST-CAT-1..5 + m-2423 done. Test-engineer re-dispatched for the regression re-run (local; 10.5 cloud pending credentials).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2438"
+}
