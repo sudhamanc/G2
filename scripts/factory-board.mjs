@@ -29,7 +29,7 @@
  * The raiser of a thread is the one who verifies and closes it (raiser-closes).
  * `verify`/`close` require --by to match the raiser, unless --force (factory).
  */
-import { readdir, readFile, writeFile, mkdir, open } from 'node:fs/promises';
+import { readdir, readFile, writeFile, mkdir, open, stat, rm } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,12 +88,19 @@ function nextId(msgs) {
 }
 
 /**
- * Global id allocation — fixes cross-worktree id collisions. Scans the board
+ * Global id allocation — reduces cross-worktree id collisions. Scans the board
  * message dir of EVERY registered git worktree and returns max+1 across all of
- * them, so parallel worktrees can never mint the same m-NNNN for different
- * messages (the root cause of board id collisions: change branches each numbered
+ * them (the root cause of board id collisions: change branches each numbered
  * independently from the same divergence point). Falls back to local-only when
  * git/worktree discovery is unavailable.
+ *
+ * The scan is only as authoritative as the moment it reads: two concurrent
+ * posters in DIFFERENT worktrees can both compute the same max before either
+ * write lands. withAllocationLock() serialises scan-and-create across worktrees
+ * via a lock in the shared git common dir; when that lock is unavailable (no
+ * git, or contended past its deadline) the residual race remains — a collision
+ * then renders as two same-id messages in different worktrees (state.mjs groups
+ * conversations by content digest and keeps both sources), not data loss.
  */
 async function globalNextId() {
   let max = 0;
@@ -120,10 +127,56 @@ async function globalNextId() {
 }
 
 /**
- * m-0211 fix: allocate the message id atomically. Two concurrent posters that
- * both computed the same next id can no longer silently overwrite each other —
- * the exclusive `wx` create makes exactly one win and the loser retries with
- * the next id. Returns the saved message with its final id.
+ * SEC-2: serialise cross-worktree message-id allocation. globalNextId()'s scan
+ * is only authoritative while no other worktree is writing; this best-effort
+ * lock — an atomic mkdir in the git common dir, which every worktree of the
+ * repo shares — makes scan-and-create atomic across worktrees. If the lock
+ * cannot be taken (no git, or it stays contended past the deadline) allocation
+ * proceeds unsynchronised, i.e. exactly the pre-lock behaviour: the residual
+ * race is then the one documented on globalNextId() above.
+ */
+async function withAllocationLock(fn) {
+  let lock,
+    held = false;
+  try {
+    const { stdout } = await execFileP('git', ['rev-parse', '--git-common-dir'], { cwd: ROOT });
+    const dir = path.join(path.resolve(ROOT, stdout.trim()), 'factory-board');
+    await mkdir(dir, { recursive: true });
+    lock = path.join(dir, 'id.lock');
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try {
+        await mkdir(lock); // atomic create — this is the lock
+        held = true;
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+        try {
+          // Steal a lock whose holder died: one older than 10 s.
+          const st = await stat(lock);
+          if (Date.now() - st.mtimeMs > 10000) await rm(lock, { recursive: true, force: true });
+        } catch { /* lock vanished — retry the create */ }
+        if (Date.now() > deadline) break; // best-effort: proceed unsynchronised
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
+  } catch {
+    lock = undefined; // no git / no common dir — unsynchronised, as before
+  }
+  try {
+    return await fn();
+  } finally {
+    if (held) await rm(lock, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * m-0211 fix: allocate the message id atomically within this worktree. Two
+ * concurrent posters that both computed the same next id can no longer silently
+ * overwrite each other — the exclusive `wx` create makes exactly one win and
+ * the loser retries with the next id. Returns the saved message with its final
+ * id. NOTE: `wx` only guards collisions WITHIN one directory; cross-worktree
+ * serialisation is withAllocationLock()'s job (SEC-2).
  */
 async function saveMessageUnique(msg, startN) {
   await mkdir(MSG_DIR, { recursive: true });
@@ -251,7 +304,7 @@ async function main() {
         resolved: false,
         resolvedBy: null,
       };
-      const saved = await saveMessageUnique(msg, await globalNextId());
+      const saved = await withAllocationLock(async () => saveMessageUnique(msg, await globalNextId()));
       console.log(`posted ${saved.id}${saved.thread ? ` (reply in thread ${saved.thread})` : ''}`);
       break;
     }
@@ -274,7 +327,7 @@ async function main() {
         resolvedBy: null,
       };
       if (!msg.body) fail('a reply needs --body or --body-file');
-      const saved = await saveMessageUnique(msg, await globalNextId());
+      const saved = await withAllocationLock(async () => saveMessageUnique(msg, await globalNextId()));
       console.log(`replied ${saved.id} in thread ${root}`);
       break;
     }
