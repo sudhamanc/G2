@@ -150,3 +150,8 @@ D3 fixed per the factory ruling (d0ec7a7a): _lifecycle_order_body now references
 - Artifacts: tests/integration/test_installed_base_dev.py
 - Issues: none
 - Decision: D3 done. D1 (devops migration bundle) + D2 (backend per-type ops) remain for the smoke to re-run green.
+## 31. build · backend-developer · PASS · 2026-12-21T01:24:26Z
+D2 ruling implemented (a5842db1): every hub-seam call (instruction dispatch, adoption dispatch, both sweeper polls) selects the per-type apply operation by inventory_type (product -> applyInventoryUpdate preserved verbatim, service -> applyServiceInventoryUpdate, resource -> applyResourceInventoryUpdate); unknown type is a non-retryable config error (failed + fallout, no hub call). ZERO simulator changes. 318 tests pass, ruff + mypy --strict clean. Registry seeding (scripts/register-inventory-simulator.py — devops write scope) routed to devops-engineer (m-2486, with exact spec + m-2335 dry-run guard addendum) — the live D2 repro leg needs that registry patch applied first.
+- Artifacts: services/inventory-sync/src/inventory_sync/hub_adapter.py,services/inventory-sync/src/inventory_sync/dispatch.py,services/inventory-sync/src/inventory_sync/adoption.py,services/inventory-sync/src/inventory_sync/sweeper.py
+- Issues: none
+- Decision: D2 backend done. Registry declaration (m-2486) queued for devops AFTER D1 (devops slot serialized — D1 migration bundle running). Smoke re-run needs D1 + D2 registry declaration + D3 (done).

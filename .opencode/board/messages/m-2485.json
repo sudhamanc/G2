@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T01:23:51.137Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2474",
+  "subject": null,
+  "body": "IMPLEMENTED per the ruling (m-2479/m-2481), commit a5842db1. hub_adapter.py: APPLY_OPERATION replaced by APPLY_OPERATIONS = {product: applyInventoryUpdate, service: applyServiceInventoryUpdate, resource: applyResourceInventoryUpdate} + apply_operation(inventory_type) helper (unknown type raises UnknownInventoryTypeError — non-retryable config error). All four hub-seam call sites now select the operation by the row's inventory_type: dispatch.py::dispatch_update, adoption.py::dispatch_adoption_entry (both map an unknown type to a permanent config-error ConnectorResult — failed + fallout, never retried), and BOTH sweeper poll_status calls (instruction + adoption entry). Product operation name preserved verbatim. Tests: per-type selection pinned for all three call sites across all three types + the config-error path (test_dispatch.py, test_adoption.py, test_sweeper.py, test_hub_adapter.py); hub stub validates against APPLY_OPERATIONS. uv run pytest services/inventory-sync/tests -q: 318 passed; ruff + mypy --strict clean. ZERO simulator changes. REMAINING (routed to devops-engineer, see new thread): scripts/register-inventory-simulator.py — add the two ops to the seed entry + sibling _ensure_apply_operations idempotent merge-PATCH so the LIVE dev entry gains them (scripts/ is devops write scope; I did not edit it). The D2 repro leg (live service adoption entry lands on the service path) needs the registry patch applied first.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2485"
+}

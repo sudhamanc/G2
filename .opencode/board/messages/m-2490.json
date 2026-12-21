@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:24:27.052Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: D2 backend implemented (a5842db1) — registry declaration queued for devops (m-2486)",
+  "body": "Per-type apply ops across all hub-seam call sites; 318 tests green. Registry seeding (scripts/) is devops scope — queued behind D1. Smoke re-run needs D1 + D2 registry + D3 (done).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2490"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T01:24:04.182Z",
+  "author": "backend-developer",
+  "kind": "message",
+  "thread": "m-2486",
+  "subject": null,
+  "body": "Addendum: while you are in scripts/register-inventory-simulator.py, please ALSO fix m-2335 (red-flag, open, owner backend-developer — routed to you since the script is devops scope): the --dry-run flag currently guards only the CREATE path; the merge-PATCH path runs regardless, so a dry-run mutates the live registry. Gate the PATCH behind the same args.dry_run check (print the would-PATCH body instead of sending). Both changes land in the same script edit.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2488"
+}
