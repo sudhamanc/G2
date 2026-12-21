@@ -476,3 +476,99 @@ guards, timeout scenario, idempotent resubmission, both runtime Cedar cases);
 URL routing), and **D3** (ruling — lifecycle legs reference an unseeded catalog
 spec). All three are outside this stage's tests-only write scope; none was worked
 around. Re-run the full suite after D1/D2/D3 land.
+
+---
+
+# Deploy smoke addendum 2 — post-D1/D2/D3 re-run + cancel-race fix (board m-2496)
+
+Verdict: **CHANGES_REQUESTED** — the cancel race is FIXED; the 2 remaining failures
+are routed to their owners (backend-developer, factory), not test defects.
+Run: 2026-12-21 (UTC) · git 6a10e274 (cancel fix 673a9f0d on top). Executed with
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2` against the
+live dev environment. **This stage modified tests only — no production code.**
+
+## Context
+
+D1 (migration bundle, 3c9243ce), D2 (per-type apply ops + registry declaration,
+06ad450b) and D3 (lifecycle fixture → seeded LIFECYCLE_DEMO spec, d0ec7a7a) all
+landed. Devops re-ran the 16-leg suite: 13/16, with 3 deterministic failures raised
+as red-flag **m-2496** (attributed to "retired spec ee2ff0aa…" + "a pre-existing
+cancel-test race", stated NOT regressions from the installed-base change). This
+stage triaged all three, fixed the one test-fixture issue, routed the other two, and
+re-ran the smoke.
+
+## Per-leg results (16 legs) — run 2 (authoritative)
+
+| # | Leg | Result | Note |
+|---|---|---|---|
+| 1 | `…read__filtered_read_returns_seeded_entries_with_totals` | **PASS** | |
+| 2 | `…read__unassigned_type_is_400` | **PASS** | |
+| 3 | `…read__timeout_scenario_is_503_and_retry_recovers` | **PASS** | COLLECTION read — governed |
+| 4 | `…adoption__valid_batch_completes_with_no_fulfillment_work` | **PASS** | D2 repro leg |
+| 5 | `…adoption__invalid_entry_rejected_batch_partial` | **PASS** | |
+| 6 | `…adoption__resubmission_same_key_returns_original` | **PASS** | |
+| 7 | `…adoption__cancel_dispatched_batch_is_409_past_ponr` | **PASS** | **FIXED this stage** (673a9f0d) |
+| 8 | `…intake__active_entry_accepted_reference_recorded` | **PASS** | |
+| 9 | `…intake__unknown_entry_is_400` | **PASS** | |
+| 10 | `…intake__terminated_entry_is_400_naming_state` | **PASS** | |
+| 11 | `…intake__timeout_is_503_retry_creates_one_order` | **FAIL** | routed → backend-developer (m-2500) |
+| 12 | `…om_inv_04__new_lifecycle_order_accepted_original_unchanged` | **FAIL** | routed → factory (m-2501) |
+| 13 | `…read__adopted_visible_failed_invisible` | **PASS** | (weak assertion — prior note 2) |
+| 14 | `…adoption__reject_scenario_fallout_and_retry_adopts` | **PASS** | |
+| 15 | Cedar 1 `…cedar__pm_denied_view_adoption_batch` | **PASS** | |
+| 16 | Cedar 3 `…cedar__po_m2m_denied_adoption_commands_accepted_read_installed_base` | **PASS** | |
+
+**14/16 pass.** Run 1 (same code) was 12/16 — legs 9/10 returned a transient 503
+(`InstalledBaseUnavailable`, "read answered HTTP 503"); CloudWatch shows a
+`hub publish failed … status 503` blip in that window. They pass in isolation, in the
+combined cancel+lifecycle runs (3/3), and in run 2 — so the lifecycle-intake
+flakiness devops flagged is **transient hub unhealthiness, not deterministic and not
+a regression** from the cancel fix.
+
+## Triage of the 3 deterministic failures (m-2496)
+
+1. **Cancel race — FIXED (test fixture, commit 673a9f0d).** Devops was right: under
+   sync completion the accept invocation rolls the batch up in the SAME transaction as
+   the last confirmation, so the POST returns with the batch already `completed` and
+   the contract's rolled-up cancel branch answers `StateConflict`, never
+   `PastPointOfNoReturn`. Fix: the leg selects the `timeout` scenario — the apply
+   response is withheld past the hub read timeout, the entry stays retryable-pending,
+   and the batch cannot roll up until the sweeper re-dispatches (≥ the confirm-by
+   backoff + the 1-minute tick) — a window wide enough to cancel inside. Polls at
+   0.25s; fails fast with a clear message if the window is ever missed. Verified
+   **15/15 in isolation, 3/3 combined with the lifecycle legs, green in the full
+   suite.**
+2. **Timeout leg — routed to backend-developer (m-2500, major).** Devops's m-2496
+   misattributed this leg to a retired-spec 400; it is actually **201-vs-503** (devops's
+   own m-2492 reading was correct: "app-behaviour"). Root cause: the simulator's
+   `timeout` scenario governs only the COLLECTION read surface; the BY-ID read
+   (`_retrieve_core`) — which lifecycle intake uses — is ungoverned, so the read
+   succeeds and the order is accepted. Spec oracle: simulators "Timeout scenario fails
+   platform reads" (WHEN the platform reads the installed base → no response within the
+   read timeout) + design "timeout during intake → 503, no order". Fix (backend scope):
+   scenario-govern `_retrieve_core` + add the by-id build pin.
+3. **om_inv_04 — routed to the factory (m-2501, major).** The D3 ruling is
+   **incomplete**: this leg's ORIGINAL order is `action="add"` (a new sale), and the
+   retired LIFECYCLE_DEMO spec (ee2ff0aa) is terminal for new sales (the retired-versions
+   change rejects `add`+retired 400 by design). The D3 premise ("the only actions these
+   legs submit are modify/delete") missed this leg. It needs an ACTIVE spec. Per the
+   exit criteria I did NOT seed/re-pin unilaterally — the factory owns the D3 ruling.
+   The `modify`/`delete` lifecycle legs are correctly served by the retired spec and are
+   unaffected.
+
+## Defects (routed this stage)
+
+| Id | Severity | Leg | Owner | Board | Repro |
+|---|---|---|---|---|---|
+| IB-SMOKE-TIMEOUT | major | `…intake__timeout_is_503_retry_creates_one_order` (201 vs 503) | backend-developer | m-2500 | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_installed_base_dev.py -k timeout_is_503` |
+| IB-SMOKE-OM04 | major | `…om_inv_04__new_lifecycle_order_accepted_original_unchanged` (400 retired-new-sales on the `add` original) | factory (D3 ruling) | m-2501 | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_installed_base_dev.py -k om_inv_04` |
+
+## Verdict rationale
+
+The cancel race (the only test-fixture issue of the three) is fixed and verified
+deterministic. The 2 remaining failures are **not** test defects — they are a simulator
+defect (backend-developer) and an incomplete catalog-data ruling (factory). The smoke
+re-runs at 14/16; it goes fully green once the backend simulator fix (m-2500) and the
+factory D3 ruling (m-2501) land. The D2 registry declaration is verified good (valid_batch
+passes; nine operations declared). `inventory-simulator-2` being unregistered is
+acceptable — no leg in this suite needs a second registered system.
