@@ -155,3 +155,8 @@ D2 ruling implemented (a5842db1): every hub-seam call (instruction dispatch, ado
 - Artifacts: services/inventory-sync/src/inventory_sync/hub_adapter.py,services/inventory-sync/src/inventory_sync/dispatch.py,services/inventory-sync/src/inventory_sync/adoption.py,services/inventory-sync/src/inventory_sync/sweeper.py
 - Issues: none
 - Decision: D2 backend done. Registry declaration (m-2486) queued for devops AFTER D1 (devops slot serialized — D1 migration bundle running). Smoke re-run needs D1 + D2 registry declaration + D3 (done).
+## 32. deploy · devops-engineer · PASS · 2026-12-21T01:31:58Z
+D1 fixed (3c9243ce + 24c7a6e8): re-synced the product-ordering migration bundle with 0024/0025 (audit_record) — byte-identical to source, parity test green (12/12) — and redeployed Galaxy-dev-ProductOrdering with --exclusively (dependency stacks carry other queued work; catalog deploy stays queued). Migration CR applied 0024/0025; order writes now 201 with zero UndefinedTable post-deploy; installed-base suite 10/16 (was 7/16), lifecycle-intake legs 9/10/11 green. Remaining failures are D2 (registry declaration pending) / app-behaviour, not D1.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report-d1.md,infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/0024_audit_record.sql
+- Issues: none
+- Decision: D1 done. Devops slot free — dispatching the D2 registry declaration (m-2486) next. After D2 registry + D3 (done), re-run the 16-leg smoke; investigate any residual app-behaviour failures then.
