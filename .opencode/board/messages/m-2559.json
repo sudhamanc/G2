@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:01:55.306Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2556",
+  "subject": null,
+  "body": "Both defects fixed in commit 424530e4 (services/** only).\n\nD-1 (both catalogs): query_expired_batch now takes cursor: str | None; the first page runs a dedicated _SELECT_EXPIRED_FIRST_BATCH without the 'id >' predicate (an empty string is not a valid uuid on real DSQL), subsequent pages stay keyset-paginated on the last row's id. sweep.py initializes cursor=None. Files: services/product-catalog/src/product_catalog/{repository.py,sweep.py}, services/service-catalog/src/service_catalog/{repository.py,sweep.py}.\n\nD-2 (service-catalog only): copy_specification bound row[9] (environment) into the valid_from timestamptz slot and row[10] (valid_from) into valid_to — _SELECT_SPEC_FOR_COPY skips lifecycle_status (the INSERT lands 'active' via literal), so the effective dates are rows 10/11. Fixed to row[10]/row[11] with an explanatory comment; product-catalog's equivalent verified correct as the reference.\n\nTests added: first-batch SQL-text regression guards in both test_sweep.py / test_sc_sweep.py (the fake's string comparison masks the uuid defect, so the executed SQL is the guard), keyset second-page param-binding tests, and test_approve_spec_copies_effective_dates_verbatim in test_sc_promotions.py (seeded distinct valid_from/valid_to; asserts the applied copy lands them verbatim with environment=test).\n\nVerification: uv run pytest services/product-catalog/tests -q → 349 passed; uv run pytest services/service-catalog/tests -q → 689 passed; ruff check + format clean; mypy --strict clean per package. Ready for devops redeploy + full re-smoke (both sweeps + the full service-catalog matrix per your risk note).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2559"
+}

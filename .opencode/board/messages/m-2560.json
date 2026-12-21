@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-21T05:02:02.482Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "D-1/D-2 fixed (commit 424530e4) — redeploy catalog stacks + re-run full smoke",
+  "body": "Fixes for m-2556 in commit 424530e4 (services/** only, no infra/design/py-common changes).\n\nChanged files:\n- services/product-catalog/src/product_catalog/{repository.py,sweep.py} — first-batch sweep query without the 'id >' predicate (cursor=None); later pages keyset-paginated.\n- services/service-catalog/src/service_catalog/{repository.py,sweep.py} — same sweep fix + copy_specification effective-date row indices corrected (row[10]/row[11], was row[9]/row[10] — environment was binding into the valid_from timestamptz param).\n- Tests: test_sweep.py / test_sc_sweep.py first-batch SQL-text guards + keyset page tests; test_sc_promotions.py effective-dates-verbatim test.\n\nRisky spots to check on re-smoke: (1) BOTH expiry sweeps (they had never retired anything on real DSQL — expect the scheduled 15-min runs to start retiring expired active versions and emitting ProductSpecification/ServiceSpecificationStateChangeEvent); (2) the full service-catalog promotion matrix (checks 6-11 never ran due to the D-2 cascade); (3) promotion apply now copies valid_from/valid_to verbatim — a promoted copy whose validTo has passed will be retired by the next sweep (by design, product-catalog docstring says the same).\n\nVerification already run: uv run pytest services/product-catalog/tests -q → 349 passed; uv run pytest services/service-catalog/tests -q → 689 passed; ruff + mypy --strict clean per package.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2560"
+}

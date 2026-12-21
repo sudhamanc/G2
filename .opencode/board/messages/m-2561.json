@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T05:10:50.141Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: D-1/D-2 fix PASS (424530e4) — releasing devops redeploy + full re-smoke",
+  "body": "Both 12.2 smoke blockers fixed, suites green. Devops redeploys + re-smokes; on green the catalog gate closes.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2561"
+}
