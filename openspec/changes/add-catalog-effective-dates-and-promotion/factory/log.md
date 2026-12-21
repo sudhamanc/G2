@@ -165,3 +165,8 @@ Redeploy #3 + re-smoke PASSED - catalog deploy gate CLOSED. Both catalog stacks 
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/deploy-report.md,openspec/changes/add-catalog-effective-dates-and-promotion/tasks.md
 - Issues: none
 - Decision: Catalog deploy gate CLOSED - the catalog change is deploy-complete. Next: confirm the catalog Definition of Done and archive (Stage 12); move to the next deploy in the chain. The test-1 rollback-wording caveat (m-2548) and m-2554 runner defect will be handled (test-1 via technical-designer; m-2554 alongside m-2519).
+## 34. lld · technical-designer · PASS · 2026-12-21T05:38:21Z
+test-1 rollback-inertness wording fixed (4e1f2423): design.md Migration Plan step 4 + Configuration now state the DDL is inert for the running post-change code, but a revert to pre-change code omitting environment would violate the environment NOT NULL CHECK. m-2548 answered+fixed. Catalog design items all resolved.
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
+- Issues: none
+- Decision: All catalog design items resolved. Catalog change ready to archive.

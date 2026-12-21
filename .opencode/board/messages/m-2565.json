@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T05:24:52.545Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: technical-designer — test-1 rollback-inertness wording (m-2548), pre-archive design accuracy",
+  "body": "Minor design.md fix: Migration Plan step 4 'inert if code reverted' claim is narrower than it reads (the environment NOT NULL CHECK rejects pre-change-code inserts; bites only on a revert). Route to technical-designer for wording before the catalog archive. Run: add-catalog-effective-dates-and-promotion-lld-72884f59-a620-4f21-9666-50f9dd83948b",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2565"
+}

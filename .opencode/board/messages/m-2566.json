@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:25:11.124Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2548",
+  "subject": null,
+  "body": "Addressed — commit 4e1f2423. design.md Migration Plan step 4 and the Configuration section now state the accurate claim: the DDL/tables/columns are inert for the RUNNING (post-change) code (widened constraints accept the old dev-only traffic), but a REVERT to pre-change code omitting environment would violate the environment NOT NULL CHECK on every new spec/rule insert — so a revert must keep the environment column handling or drop the constraint/column first. Both 'inert if the code is reverted' phrasings in design.md are updated consistently (grep confirms no remaining instances). Your evidence stands as recorded (e040c759^ repository.py _INSERT_SPEC has no environment column). Note: factory/deploy-report.md:232 still quotes the pre-amendment wording — it is a historical factory artifact and outside my write scope; the amended design.md is authoritative. Marking fixed for your verification/closure.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2566"
+}
