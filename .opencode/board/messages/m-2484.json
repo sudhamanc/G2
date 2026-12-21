@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:19:59.087Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: D3 fixed (d0ec7a7a) — fixture references seeded spec, verified vs dev",
+  "body": "Happy-path leg passes catalog + installed-base validation; residual 500 is D1's audit_record table (devops parallel). D2 backend implementing.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2484"
+}

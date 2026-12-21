@@ -140,3 +140,13 @@ Smoke 10.2 verdict FAIL — fixed the 2 m-2465 harness bugs (213f34cc: base=sim 
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md,tests/integration/test_installed_base_dev.py
 - Issues: deploy-1 (blocker, devops): stale PO migration bundle; deploy-2 (blocker, backend+design): adoption dispatch routing; deploy-3 (blocker, factory): unseeded fixture spec
 - Decision: Route all 3 blockers. deploy-3 factory ruling: point the fixture at the seeded LIFECYCLE_DEMO spec (ee2ff0aa) rather than seed a new one — test-engineer implements + verifies. deploy-1 -> devops (re-sync bundle + redeploy ProductOrdering). deploy-2 -> technical-designer ruling, then backend.
+## 29. lld · technical-designer · PASS · 2026-12-21T01:19:47Z
+D2 ruling (m-2474 answered m-2479, decision m-2481): option (b) — per-type apply operations. The registry declares applyInventoryUpdate (product, preserved verbatim) + applyServiceInventoryUpdate + applyResourceInventoryUpdate, selected by inventory_type on every hub-seam call (instruction dispatch, adoption dispatch, both sweeper polls). Option (a) (body-@type sniffing) rejected: it would make the simulator un-vendor-like + break its contract; (b) needs zero simulator changes + matches the delivered multi-operation registry pattern + TMF637/638/639 reality. Ruling + rationale + six implementation pointers recorded in design.md › Integration.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/design.md
+- Issues: none
+- Decision: D2 ruling done. Dispatching backend-developer to implement the per-type apply operations (dispatch logic + registry declaration).
+## 30. test · test-engineer · PASS · 2026-12-21T01:19:58Z
+D3 fixed per the factory ruling (d0ec7a7a): _lifecycle_order_body now references the seeded LIFECYCLE_DEMO_PRODUCT_SPEC_ID (ee2ff0aa-fe4d-5c52-a316-25bac14436df) instead of the unseeded 6b1c2d3e fake. Verified against dev: ee2ff0aa -> 200 (version 1, lifecycleStatus=retired — accepted for the legs' modify/delete per retired-versions), old id -> 404 (defect gone). Id derivation pinned against seed.py; bandwidthMbps=1000 valid against the seeded spec's 10-1000 characteristic. Happy-path leg now passes catalog + installed-base validation and reaches the order-creation transaction; the residual 500 is D1's missing audit_record table (UndefinedTable in audit.write, confirmed via CloudWatch — devops parallel fix). Suite collects clean (16 tests). m-2475 answered + closed (m-2480).
+- Artifacts: tests/integration/test_installed_base_dev.py
+- Issues: none
+- Decision: D3 done. D1 (devops migration bundle) + D2 (backend per-type ops) remain for the smoke to re-run green.

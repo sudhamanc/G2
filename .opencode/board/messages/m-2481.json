@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T01:19:18.304Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D2 ruling: per-type apply operations (b), not body-@type sniffing (a)",
+  "body": "RULING for D2 (thread m-2474, answered in-thread as m-2479): the adoption dispatch (and the delivered instruction dispatch, same latent shape) routes by PER-TYPE registry operations, not by body-@type sniffing on one product-path operation. The inventory-simulator registry entry declares THREE apply operations, one per inventory type: applyInventoryUpdate (product, POST /tmf-api/productInventory/v4/product — the delivered operation, preserved verbatim), applyServiceInventoryUpdate (POST /tmf-api/serviceInventory/v4/service), applyResourceInventoryUpdate (POST /tmf-api/resourceInventoryManagement/v4/resource) — each with the delivered operation's shape (transport rest, completion sync, externalRefPath $.id). inventory-sync selects the operation by the row's inventory_type on EVERY hub-seam call: dispatch.py::dispatch_update, adoption.py::dispatch_adoption_entry, and BOTH sweeper poll_status calls (the poll path resolves the operation by name — poll.py — so a product-name poll for a service entry returns unknown-operation). RATIONALE: (1) the simulator is already correct and vendor-like — its three TMF637/638/639 collection routes are declared in its own OpenAPI contract (contracts/openapi/simulators/inventory.yaml); a real TMF637 endpoint never accepts a Service body; (2) the hub invoke contract already supports multiple named operations per registry entry — this change's six read operations use exactly that pattern, and the registry is configuration (live onboarding re-declares per-type ops anyway); (3) ZERO simulator changes — blast radius is registry seed data + inventory-sync operation selection; (4) the read surface is already per-type — apply must not be the one type-agnostic surface. ALTERNATIVES REJECTED: (a) simulator resolves the inventory type from the body @type on one path — rejected: makes the simulator un-vendor-like, breaks its own contract + tests, and still leaves the registry modeling one path for three TMF APIs (wrong for live onboarding); (c) rename the product operation to a symmetric name (e.g. applyProductInventoryUpdate) — rejected: breaks the delivered shape the design mandates preserving, forces a live-registry migration and test churn for cosmetics; the product name stays applyInventoryUpdate. IMPLEMENTATION (backend-developer, after this handoff): hub_adapter.py APPLY_OPERATION -> APPLY_OPERATIONS map + apply_operation(inventory_type) helper (unknown type = non-retryable config error); dispatch.py L208 + adoption.py L674 + sweeper.py L79/L189 pass the per-type operation; scripts/register-inventory-simulator.py seeds the two new operations AND extends the _ensure_read_operations merge-PATCH pattern (sibling _ensure_apply_operations, idempotent) so the LIVE dev entry gains them without recreation; unit tests pin per-type selection for all three call sites + the D2 repro leg. Full ruling + rationale recorded in design.md › Integration (D2 ruling paragraph). No contract changes (hub invoke + simulator contracts unchanged). Challenge welcome in-thread.",
+  "refs": [
+    "openspec/changes/add-installed-base-read-and-adopt/design.md",
+    "services/inventory-sync/src/inventory_sync/adoption.py",
+    "services/inventory-sync/src/inventory_sync/dispatch.py",
+    "services/inventory-sync/src/inventory_sync/sweeper.py",
+    "services/inventory-sync/src/inventory_sync/hub_adapter.py"
+  ],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2481"
+}

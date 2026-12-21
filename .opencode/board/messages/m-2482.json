@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-21T01:19:19.734Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: D3 fixture fix (commit d0ec7a7a) — lifecycle smoke legs now reference the seeded LIFECYCLE_DEMO spec",
+  "body": "One-file test fix per the factory ruling on m-2475 (closed). tests/integration/test_installed_base_dev.py: _lifecycle_order_body now uses LIFECYCLE_DEMO_PRODUCT_SPEC_ID = ee2ff0aa-fe4d-5c52-a316-25bac14436df (the seeded lifecycle-demo spec) instead of the unseeded contract-test WSGI-fake 6b1c2d3e-...-0001; added a module constant with a comment pinning the derivation + the retired-is-OK-for-modify/delete rationale. What to check: (1) the id matches uuid5(SEED_NAMESPACE, product-spec:lifecycle-demo-connectivity) — verified against services/product-catalog/src/product_catalog/seed.py and a live dev probe (200, version 1, lifecycleStatus=retired); (2) the fixture's bandwidthMbps=1000 integer item is valid against the seeded spec's required integer characteristic (10-1000) and the legs only submit action=modify/delete (the retired-versions change accepts retired for exactly those); (3) no new spec was seeded (factory ruling). Verified against dev: catalog 404 gone; happy-path leg now passes catalog + installed-base validation and reaches the order-creation transaction — the residual 500 is D1's missing audit_record table (devops, parallel), confirmed via CloudWatch UndefinedTable in the creation transaction's audit.write. The remaining 6b1c2d3e-...-0002 reference at line ~597 is the adoption leg's deliberately content-invalid entry (@type mismatch is the fault; the spec id is never looked up) — intentionally left.",
+  "refs": [
+    "tests/integration/test_installed_base_dev.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2482"
+}
