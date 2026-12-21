@@ -11,7 +11,7 @@ fresh cluster → migrations → seed.
 
 Self-contained on purpose: the semantics mirror ``galaxy_common.db.migrate``
 (one DDL statement per transaction — DSQL rule 9; ``schema_migrations``
-bookkeeping; ``CREATE INDEX ASYNC`` jobs waited on via ``sys.wait_for_job``)
+bookkeeping; async DDL jobs waited on via ``sys.wait_for_job``)
 without importing py-common, so the deploy path never rides on a library that
 other changes edit concurrently.
 
@@ -74,9 +74,11 @@ def run_migrations(
     without an explicit transaction the DDL would never commit against a real
     DSQL connection). This also honours DSQL rule 9: one DDL per transaction,
     never mixing DDL and DML (the ``schema_migrations`` insert is DML and runs
-    in its own transaction). ``CREATE INDEX ASYNC`` statements return a
-    ``job_id`` which is waited on with the DSQL ``sys.wait_for_job`` procedure
-    before returning, so callers never see a half-built index.
+    in its own transaction). Async DDL (``CREATE [UNIQUE] INDEX ASYNC`` and
+    ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) returns a ``job_id`` which is
+    waited on with the DSQL ``sys.wait_for_job`` procedure before returning,
+    so callers never see a half-built index or an unvalidated constraint
+    (task 1.2 — the swap-style migrations depend on validated constraints).
 
     Already-applied versions are skipped (idempotent re-run). An empty list
     means the schema is up to date.
@@ -100,8 +102,8 @@ def run_migrations(
         with conn.transaction():
             result = conn.execute(sql)
             rows = _rows_of(result)
-        if _is_async_index_ddl(sql):
-            _wait_for_index_jobs(
+        if _is_async_ddl(sql):
+            _wait_for_async_jobs(
                 conn,
                 rows,
                 sleep=sleep,
@@ -142,14 +144,28 @@ def _strip_sql_comments(sql: str) -> str:
     return "\n".join(lines).strip()
 
 
-def _is_async_index_ddl(sql: str) -> bool:
-    # Comment-aware: migration files carry ``--`` documentation lines, and the
-    # statement detection must not be defeated by them.
+def _is_async_ddl(sql: str) -> bool:
+    """True when the statement is a DSQL **async** job-returning DDL form.
+
+    Two shapes return a ``job_id`` that must be waited on before the version
+    is recorded (task 1.2, mirroring the integration-hub RC-IA-4 fix):
+    ``CREATE [UNIQUE] INDEX ASYNC`` and ``ALTER TABLE ASYNC <name> VALIDATE
+    CONSTRAINT`` (the async validation of a ``NOT VALID`` CHECK — e.g. the
+    catalog's ``ck_sc_spec_environment`` / ``ck_sc_spec_valid_window`` /
+    ``ck_sc_rule_environment``). A synchronous ``ALTER TABLE … ADD CONSTRAINT
+    … NOT VALID`` is NOT async (the ``ASYNC`` keyword is absent) and does not
+    match.
+
+    Comment-aware: migration files carry ``--`` documentation lines, and the
+    statement detection must not be defeated by them.
+    """
     stripped = _strip_sql_comments(sql).lstrip("(").lower()
-    return stripped.startswith(("create index async", "create unique index async"))
+    return stripped.startswith(
+        ("create index async", "create unique index async", "alter table async")
+    )
 
 
-def _wait_for_index_jobs(
+def _wait_for_async_jobs(
     conn: MigrationConnection,
     rows: list[tuple[Any, ...]],
     *,
@@ -157,13 +173,16 @@ def _wait_for_index_jobs(
     poll_interval_s: float,
     max_wait_s: float = 300.0,
 ) -> None:
-    """Wait for CREATE INDEX ASYNC jobs to finish (DSQL ``sys.wait_for_job``).
+    """Wait for async DDL jobs to finish (DSQL ``sys.wait_for_job``).
 
-    ``CREATE INDEX ASYNC`` returns a ``job_id``; the documented way to block
-    until the index is active is ``sys.wait_for_job(job_id)``. When the
-    statement returned no job id (e.g. a fake), fall back to polling
-    ``sys.jobs`` for in-progress jobs, bounded by ``max_wait_s`` so a stuck
-    job can never hang the migration forever.
+    ``CREATE [UNIQUE] INDEX ASYNC`` and ``ALTER TABLE ASYNC … VALIDATE
+    CONSTRAINT`` return a ``job_id``; the documented way to block until the
+    job is done (index active / constraint validated) is
+    ``sys.wait_for_job(job_id)`` — the validate job is waited on too, so a
+    failing validation fails the migration instead of being recorded as
+    applied. When the statement returned no job id (e.g. a fake), fall back
+    to polling ``sys.jobs`` for in-progress jobs, bounded by ``max_wait_s``
+    so a stuck job can never hang the migration forever.
     """
     job_ids = [str(row[0]) for row in rows if row and row[0] is not None]
     if job_ids:
@@ -184,4 +203,4 @@ def _wait_for_index_jobs(
             return
         sleep(poll_interval_s)
         waited += poll_interval_s
-    raise RuntimeError(f"async index jobs still in progress after {max_wait_s}s")
+    raise RuntimeError(f"async DDL jobs still in progress after {max_wait_s}s")
