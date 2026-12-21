@@ -660,6 +660,36 @@ def test_approve_spec_copies_pattern_pointer(
     assert applied["fulfillment_pattern_id"] == pattern_id
 
 
+def test_approve_spec_copies_effective_dates_verbatim(
+    as_caller: Any, dsql: FakeDSQL, vp: Any
+) -> None:
+    # D-2 regression (smoke 12.2): the copy binds each value into its own
+    # parameter — ``environment`` must never land in the ``valid_from``
+    # timestamptz slot (real DSQL: InvalidDatetimeFormat: 'dev'). The source's
+    # effective dates are copied verbatim into the target environment.
+    as_caller(ADMIN)
+    source_id = _seed_spec(
+        dsql,
+        environment="dev",
+        lifecycle_status="active",
+        valid_from="2026-06-01T00:00:00+00:00",
+        valid_to="2027-06-01T00:00:00+00:00",
+    )
+    request_id = _seed_promotion(
+        dsql, source_version_id=source_id, target_environment="test"
+    )
+    result = router.handler(
+        make_api_event(method="POST", path=_action(request_id, "approve")), None
+    )
+    assert result["statusCode"] == 200
+    applied = next(
+        r for r in _specs(dsql) if r["id"] == _body(result)["appliedVersionId"]
+    )
+    assert applied["environment"] == "test"
+    assert applied["valid_from"] == "2026-06-01T00:00:00+00:00"
+    assert applied["valid_to"] == "2027-06-01T00:00:00+00:00"
+
+
 def test_approve_rule_promotion_retires_predecessor_and_upserts_head(
     as_caller: Any, dsql: FakeDSQL, vp: Any, publisher: Any
 ) -> None:

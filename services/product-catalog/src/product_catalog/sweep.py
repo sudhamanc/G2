@@ -101,7 +101,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     total_retired = 0
     total_skipped = 0
     outbox_rows: list[OutboxRow] = []
-    cursor = ""
+    # None for the first batch (no keyset cursor — ``id`` is a uuid column);
+    # afterwards the last row's id (keyset pagination).
+    cursor: str | None = None
 
     def work_for(spec: dict[str, Any]) -> Callable[[Executor], OutboxRow | None]:
         def work(conn: Executor) -> OutboxRow | None:

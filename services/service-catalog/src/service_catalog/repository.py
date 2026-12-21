@@ -1468,8 +1468,13 @@ def copy_specification(
             str(row[6]),  # service_role
             _opt_str(row[8]),  # fulfillment_pattern_id (copied verbatim)
             target_environment,
-            row[9],  # valid_from (copied verbatim)
-            row[10],  # valid_to (copied verbatim)
+            # _SELECT_SPEC_FOR_COPY column order: … service_role(6),
+            # lifecycle_status(7), fulfillment_pattern_id(8), environment(9),
+            # valid_from(10), valid_to(11) — lifecycle_status is skipped (the
+            # copy lands 'active' via the statement literal), so the effective
+            # dates are rows 10/11 (NOT 9/10: row 9 is ``environment``).
+            row[10],  # valid_from (copied verbatim)
+            row[11],  # valid_to (copied verbatim)
         ),
     )
     # Copy the characteristic rows with new ids (payloads verbatim, declared
@@ -1634,7 +1639,7 @@ def set_rule_head(
 # -- Expiry sweep (task 8.2) -------------------------------------------------
 
 #: One keyset-paginated batch of the expired ``active`` spec versions (design ›
-#: Workflows A step 1). ``cursor`` is the keyset cursor (``id > cursor``; empty
+#: Workflows A step 1). ``cursor`` is the keyset cursor (``id > cursor``; None
 #: for the first batch); ``limit`` the batch size. Retirement never alters
 #: content — the caller writes no child rows.
 _SELECT_EXPIRED_BATCH = (
@@ -1642,6 +1647,18 @@ _SELECT_EXPIRED_BATCH = (
     "FROM service_catalog_spec "
     "WHERE lifecycle_status = 'active' AND valid_to IS NOT NULL "
     "AND valid_to <= now() AND id > %s "
+    "ORDER BY id LIMIT %s"
+)
+#: The **first** batch has no keyset cursor: ``id`` is a uuid column, so the
+#: ``id > %s`` predicate must NOT run with an empty string (real DSQL raises
+#: ``InvalidTextRepresentation: invalid input syntax for type uuid: ''``). The
+#: first page omits the predicate entirely; subsequent pages stay keyset-
+#: paginated on the last row's id.
+_SELECT_EXPIRED_FIRST_BATCH = (
+    "SELECT id, name, version_number, family_name, environment, service_role "
+    "FROM service_catalog_spec "
+    "WHERE lifecycle_status = 'active' AND valid_to IS NOT NULL "
+    "AND valid_to <= now() "
     "ORDER BY id LIMIT %s"
 )
 #: The reference-guard (design › Workflows A step 2): a candidate is skipped if
@@ -1655,12 +1672,19 @@ _SELECT_ACTIVE_RULE_GUARD = (
 )
 
 
-def query_expired_batch(conn: Executor, cursor: str, limit: int) -> list[Doc]:
+def query_expired_batch(conn: Executor, cursor: str | None, limit: int) -> list[Doc]:
     """One keyset-paginated batch of the expired ``active`` spec versions.
+
+    ``cursor`` is the keyset cursor (``id > cursor``); **None (or empty) for the
+    first batch** — the first page omits the ``id >`` predicate, because an
+    empty string is not a valid uuid on real DSQL.
 
     Returns the candidates with the fields the retire-one transaction needs
     (id, name, version, family_name, environment)."""
-    rows = _rows(conn.execute(_SELECT_EXPIRED_BATCH, (cursor, limit)))
+    if cursor:
+        rows = _rows(conn.execute(_SELECT_EXPIRED_BATCH, (cursor, limit)))
+    else:
+        rows = _rows(conn.execute(_SELECT_EXPIRED_FIRST_BATCH, (limit,)))
     return [
         {
             "id": str(row[0]),

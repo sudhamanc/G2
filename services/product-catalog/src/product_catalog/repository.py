@@ -231,14 +231,26 @@ _AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 # --------------------------------------------------------------------------
 
 #: Keyset-paginated selection of the expired ``active`` versions (via
-#: ``idx_product_spec_expiry``): ``id > %s`` is the keyset cursor (empty for the
-#: first batch), ``LIMIT %s`` the batch size. The conditional retire runs per
-#: candidate in its own small transaction (``retire_version``).
+#: ``idx_product_spec_expiry``): ``id > %s`` is the keyset cursor, ``LIMIT %s``
+#: the batch size. The conditional retire runs per candidate in its own small
+#: transaction (``retire_version``).
 _SELECT_EXPIRED_BATCH = (
     "SELECT id, name, version_number, family_name, environment "
     "FROM product_specification "
     "WHERE lifecycle_status = 'active' AND valid_to IS NOT NULL "
     "AND valid_to <= now() AND id > %s "
+    "ORDER BY id LIMIT %s"
+)
+#: The **first** batch has no keyset cursor: ``id`` is a uuid column, so the
+#: ``id > %s`` predicate must NOT run with an empty string (real DSQL raises
+#: ``InvalidTextRepresentation: invalid input syntax for type uuid: ''``). The
+#: first page omits the predicate entirely; subsequent pages stay keyset-
+#: paginated on the last row's id.
+_SELECT_EXPIRED_FIRST_BATCH = (
+    "SELECT id, name, version_number, family_name, environment "
+    "FROM product_specification "
+    "WHERE lifecycle_status = 'active' AND valid_to IS NOT NULL "
+    "AND valid_to <= now() "
     "ORDER BY id LIMIT %s"
 )
 
@@ -712,16 +724,21 @@ def load_audit_record(conn: Executor, record_id: str) -> dict[str, Any] | None:
 
 
 def query_expired_batch(
-    conn: Executor, cursor: str, limit: int
+    conn: Executor, cursor: str | None, limit: int
 ) -> list[dict[str, Any]]:
     """One keyset-paginated batch of the expired ``active`` versions (task 8.1).
 
-    ``cursor`` is the keyset cursor (``id > cursor``; empty for the first
-    batch); ``limit`` the batch size. Returns the candidates with the fields the
-    retire-one transaction needs (id, name, version, family_name, environment).
+    ``cursor`` is the keyset cursor (``id > cursor``); **None (or empty) for the
+    first batch** — the first page omits the ``id >`` predicate, because an
+    empty string is not a valid uuid on real DSQL. ``limit`` the batch size.
+    Returns the candidates with the fields the retire-one transaction needs
+    (id, name, version, family_name, environment).
     Retirement never alters content — the caller writes no child rows.
     """
-    rows = _rows_of(conn.execute(_SELECT_EXPIRED_BATCH, (cursor, limit)))
+    if cursor:
+        rows = _rows_of(conn.execute(_SELECT_EXPIRED_BATCH, (cursor, limit)))
+    else:
+        rows = _rows_of(conn.execute(_SELECT_EXPIRED_FIRST_BATCH, (limit,)))
     return [
         {
             "id": str(row[0]),

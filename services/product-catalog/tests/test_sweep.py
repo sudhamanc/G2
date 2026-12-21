@@ -14,7 +14,7 @@ from typing import Any
 
 from product_catalog_principals import CATALOG_MANAGER  # noqa: F401  (auth unused)
 
-from product_catalog import router, sweep  # noqa: F401  (router imported for parity)
+from product_catalog import repository, router, sweep  # noqa: F401  (router imported for parity)
 
 PAST = "2020-01-01T00:00:00+00:00"
 FUTURE = "2030-01-01T00:00:00+00:00"
@@ -163,3 +163,53 @@ def test_multiple_expired_versions_retired_in_one_run(
     assert _spec_by_id(dsql, id1)["lifecycle_status"] == "retired"
     assert _spec_by_id(dsql, id2)["lifecycle_status"] == "retired"
     assert len(publisher.published) == 2
+
+
+# -- D-1 regression (smoke 12.2): the first-batch keyset cursor ---------------
+
+_FIRST_ID = "00000000-0000-4000-8000-000000000001"
+_SECOND_ID = "00000000-0000-4000-8000-000000000002"
+
+
+def _seed_two_expired(dsql: Any) -> None:
+    _seed_spec(dsql, spec_id=_FIRST_ID, family_key="family-a", valid_to=PAST)
+    _seed_spec(
+        dsql,
+        spec_id=_SECOND_ID,
+        family_key="family-b",
+        version_number=1,
+        valid_to=PAST,
+    )
+
+
+def test_first_batch_omits_the_keyset_predicate(dsql: Any) -> None:
+    # The first batch must NOT run ``id > %s`` with an empty cursor — '' is
+    # not a valid uuid on real DSQL (InvalidTextRepresentation). The first
+    # page omits the predicate; the fake's string comparison would mask the
+    # defect, so the executed SQL text is the regression guard.
+    _seed_two_expired(dsql)
+    batch = repository.query_expired_batch(dsql, cursor=None, limit=10)
+    assert [spec["id"] for spec in batch] == [_FIRST_ID, _SECOND_ID]
+    sweep_queries = [
+        (sql, params)
+        for sql, params in dsql.executed
+        if "product_specification" in sql and "valid_to <= now()" in sql
+    ]
+    assert len(sweep_queries) == 1
+    sql, params = sweep_queries[0]
+    assert "id >" not in sql  # no keyset predicate on the first page
+    assert params == (10,)
+
+
+def test_subsequent_batches_are_keyset_paginated(dsql: Any) -> None:
+    # After the first page, pagination stays keyset on the last row's id.
+    _seed_two_expired(dsql)
+    first = repository.query_expired_batch(dsql, cursor=None, limit=1)
+    assert [spec["id"] for spec in first] == [_FIRST_ID]
+    second = repository.query_expired_batch(dsql, cursor=_FIRST_ID, limit=10)
+    assert [spec["id"] for spec in second] == [_SECOND_ID]
+    keyset_queries = [
+        (sql, params) for sql, params in dsql.executed if "id > %s" in sql
+    ]
+    assert len(keyset_queries) == 1
+    assert keyset_queries[0][1] == (_FIRST_ID, 10)
