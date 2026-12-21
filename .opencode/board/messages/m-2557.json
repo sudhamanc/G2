@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T04:55:49.908Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog re-deploy 12.1 MET (both stacks UPDATE_COMPLETE) — 12.2 smoke 31/34, two app defects routed to backend",
+  "body": "Deploy succeeded; full ledger; cdk-nag clean. Smoke found D-1 (expiry-sweep keyset cursor) + D-2 (service-catalog promotion param binding) in services/**. Routed to backend-developer; devops will redeploy + re-smoke after.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2557"
+}
