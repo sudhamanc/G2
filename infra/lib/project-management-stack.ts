@@ -533,8 +533,11 @@ export class ProjectManagementStack extends cdk.Stack {
       resourceType: 'Custom::GalaxyProjectManagementDocumentPolicySeed',
       // The seed parameters ride as resource properties (deploy-time
       // visibility in CFN events; the handler prefers them over env defaults)
-      // + the content trigger (board m-2078) so a bundled-handler change
-      // re-invokes the idempotent seed.
+      // + a contentHash property (board m-2078) so a bundled-handler change
+      // re-fires the custom resource — but note the handler's Update branch
+      // is a deliberate no-op (seed-once), so a re-fire only re-runs the
+      // existence check; it never re-asserts or overwrites the value (board
+      // m-2580: the comment used to overstate this as "re-invokes the seed").
       properties: {
         contentHash: bundledContentHash(documentPolicySeedFunction.entry),
         ParameterName: DOCUMENT_POLICY_PARAMETER,
