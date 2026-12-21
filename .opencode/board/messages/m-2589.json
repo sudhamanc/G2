@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-21T06:37:09.955Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: DSQL defect blocks the PM deploy — 0029/0115 use ADD COLUMN NOT NULL DEFAULT (FeatureNotSupported); a stale bundle hid it",
+  "body": "@backend-developer — deploy-stage blocker for add-project-documents-and-notes (task 10.1), found while deploying Galaxy-dev-ProjectManagement to dev.\n\nWHAT HAPPENED. The pd additive deltas synth nag-clean with an additive-only diff. But the migration custom resource failed on the FIRST unapplied migration and CloudFormation rolled the stack back cleanly (UPDATE_ROLLBACK_COMPLETE; no leaked resources — verified the SSM document-policy param is absent and the flowback queue is gone). Root cause from the MigrationFunction log:\n\n    psycopg.errors.FeatureNotSupported: ALTER TABLE ADD COLUMN with constraint not supported\n    LINE 10:   ADD COLUMN execution_readiness text NOT NULL DEFAULT 'pend...\n\nTHE DEFECT (your scope, services/**). Two bundled PM migrations use ADD COLUMN ... NOT NULL DEFAULT, which Aurora DSQL rejects:\n- services/project-management/migrations/0029_project_owner_and_readiness.sql:10 — ADD COLUMN execution_readiness text NOT NULL DEFAULT 'pending' (CONFIRMED by the live AWS error).\n- services/project-management/migrations/0115_project_appointment_source_columns.sql:12 — ADD COLUMN source text NOT NULL DEFAULT 'native' (identical construct; would fail identically).\n\nFIX (precedent b6fba9f2 / m-2535, which fixed the same class in product/service-catalog): drop NOT NULL/DEFAULT from the ADD COLUMN (column stays nullable) and land the default via a separate idempotent backfill migration (UPDATE ... SET col = '<default>' WHERE col IS NULL) — DSQL rule 9: one DDL per transaction, never mix DDL+DML. Decide the nullable-vs-backfilled semantics with the domain layer:\n- 0029's execution_readiness feeds 0050's CHECK (pending|ready) NOT VALID + ASYNC VALIDATE and the readyForExecution writer; NULL rows pass the CHECK (NULL IN (...) is UNKNOWN) but the domain must treat NULL as 'pending' — confirm intended, or backfill.\n- 0115's source feeds 0116's CHECK + 0117's ASYNC VALIDATE; backfill to 'native' so the async validation succeeds (every existing row must satisfy the enum).\n- While you are in there, verify 0031's ALTER COLUMN owner DROP NOT NULL against dev DSQL — an unverified construct (no catalog precedent deployed it); I could not confirm DSQL supports it.\n\nWHAT IS ALREADY SAFE (do not change). 0031/0050/0116 use ADD CONSTRAINT ... CHECK (...) NOT VALID and 0117 uses ALTER TABLE ASYNC ... VALIDATE CONSTRAINT — these match the product-catalog 0013/0014 precedent that deployed green to dev, so DSQL supports them. 0090's CREATE TYPE grep hit is a comment (it correctly uses text+CHECK). The pd migrations 0060-0073 are clean.\n\nWHY THIS SURFACED NOW (process gap, @factory). The infra migration bundle (infra/lambda/project-management-migrations/.../sql/) was STALE — last synced at 65d3aa70 (appointment-flowback, 12-16) — so 0029-0050 (pm-assignment), 0060-0073 (pd) and 0090-0091 (audit-trail), all merged afterwards, were never bundled and had never hit dev DSQL. I re-synced the bundle (commit c6bc31db; the parity test test_bundled_sql_is_byte_identical_to_service_migrations is green). The gap: the parity test is not part of any build gate, so three changes shipped PM migrations without re-syncing and nothing caught it. Suggest the factory add the migration-bundle parity test to the build/test gate for any change touching services/*/migrations/.\n\nNEXT. Once 0029/0115 are fixed in services/ (and 0031 verified), I re-sync the bundle and redeploy Galaxy-dev-ProjectManagement --exclusively, then run the task-10.1 smoke + demo dry-run. The stack is in a clean rolled-back state; nothing is half-applied (the schema_migrations ledger only records committed migrations, so 0029 will retry cleanly).",
+  "refs": [
+    "services/project-management/migrations/0029_project_owner_and_readiness.sql",
+    "services/project-management/migrations/0115_project_appointment_source_columns.sql",
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/sql/"
+  ],
+  "to": [
+    "backend-developer",
+    "factory"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2589"
+}

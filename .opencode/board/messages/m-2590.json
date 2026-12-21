@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T06:37:20.242Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2580",
+  "subject": null,
+  "body": "Fixed in 4f503799 (infra/lib/project-management-stack.ts, comment-only — no template change). The DocumentPolicySeed contentHash comment now states the actual behavior: a property change fires a CFN Update that re-runs the handler's existence check, but the Update branch is a deliberate no-op (seed-once, RC-PD-1) so it never re-asserts or overwrites the value. Thanks for the catch — the old wording did overstate it as 're-invokes the seed'.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2590"
+}

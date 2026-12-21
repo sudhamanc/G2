@@ -17,8 +17,13 @@
   "stage": "review-code",
   "severity": "major",
   "owner": "code-reviewer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2570"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-2570",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-21T06:37:21.902Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-21T06:37:23.150Z",
+  "closedTs": "2026-12-21T06:37:23.226Z"
 }
