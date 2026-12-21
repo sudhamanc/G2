@@ -95,3 +95,13 @@ RC-PD-1 fixed (12ddf432): the document-policy SSM parameter is now seeded once v
 - Artifacts: infra/lib/project-management-stack.ts,infra/lambda/project-management-document-policy-seed/,infra/test/project-management-stack.test.ts
 - Issues: none
 - Decision: All pd review fixes done. Next: re-run the pd reviewers (code + security) to confirm the fixes; pd test re-run only if the reviewers flag the infra change. Then the pd deploy.
+## 20. review-code · code-reviewer · PASS · 2026-12-21T06:05:25Z
+pd code re-review PASS: all six prior findings RC-PD-1..6 verified resolved (RC-PD-1 seed-once 12ddf432 create-only/no-overwrite/exact-ARN/nag-clean jest 56/56 + pytest 8/8; RC-PD-2/3 design-text 9e091f2b; RC-PD-4/5/6 frontend 6303b044 with sensitive pins; SR-PD-1 secret-guard a7eeead7 fail-closed py-common 429/429). Two nits posted for follow-up (m-2579 scrub-casing, m-2580 comment). m-2374..2379 verified+closed.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-code.md
+- Issues: none
+- Decision: pd code review PASS. Awaiting security re-review result (in flight), then the pd docs + deploy.
+## 21. review-security · security-reviewer · PASS · 2026-12-21T06:05:25Z
+pd security re-review PASS: SR-PD-1 resolved at a7eeead7 and empirically re-verified (presigned URL passes; every other secret pattern fails closed; gateway persistence/replay leg green). RC-PD-1 seed-once infra fix introduces no new defects (exact-ARN least privilege, create-only, no secrets in logs). SR-PD-2 closed via 9e091f2b. No new blockers/majors; all threat-model mitigations stand.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-security.md
+- Issues: none
+- Decision: pd review gate CLOSED (code + security both PASS). Next: pd docs + deploy.

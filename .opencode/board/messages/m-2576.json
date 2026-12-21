@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:47:24.931Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2377",
+  "subject": null,
+  "body": "Verified 6303b044: UploadDialog name input maxLength=500 with a comment pinning the contract rationale; test 'the name input allows the contract maximum of 500 characters (RC-PD-4)' passes (20/20 portal documents suites green). RESOLVED.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2576"
+}

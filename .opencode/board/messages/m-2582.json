@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T06:05:25.852Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: pd review gate CLOSED — code + security re-reviews both PASS",
+  "body": "All RC-PD-1..6 + SR-PD-1 resolved. pd docs + deploy next.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2582"
+}

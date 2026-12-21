@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-21T05:47:31.165Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: nit (re-review) — SR-PD-1 scrub regex is case-insensitive while the marker gate is case-sensitive",
+  "body": "Re-review of a7eeead7 (py-common secrets.py): the exemption marker gate _is_sigv4_presigned checks the exact-case 'X-Amz-Signature=' but _SIGV4_PARAM_RE carries re.IGNORECASE, so within a marker-gated string a variant-cased 'X-AMZ-CREDENTIAL=<secret>' would also be scrubbed — and 'credential' is not in _SECRET_KV_RE's key list, so that shape would not be caught. Theoretical only (defense-in-depth guard; the presigned URL itself is the accepted T-I6 residual) — suggest dropping IGNORECASE from _SIGV4_PARAM_RE so the scrub casing matches the gate. Non-blocking nit; security-reviewer owns the SR-PD-1 gate.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/secrets.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2579"
+}

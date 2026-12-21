@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-21T05:47:31.400Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: nit (re-review) — seed-CR contentHash comment overstates behavior (Update is a no-op)",
+  "body": "Re-review of 12ddf432 (infra/lib/project-management-stack.ts, DocumentPolicySeed properties): the comment says the contentHash trigger exists 'so a bundled-handler change re-invokes the idempotent seed', but a property change fires a CFN Update and the handler's Update branch is a deliberate no-op — nothing is re-seeded. Behavior is correct (seed-once); only the comment misleads. Suggest rewording to 'triggers an Update no-op; kept for parity with the other CR triggers'. Non-blocking nit.",
+  "refs": [
+    "infra/lib/project-management-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2580"
+}

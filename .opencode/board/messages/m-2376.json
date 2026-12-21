@@ -16,10 +16,13 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
   "id": "m-2376",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-20T03:16:41.751Z"
+  "fixedTs": "2026-12-20T03:16:41.751Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-21T05:47:20.940Z",
+  "closedTs": "2026-12-21T05:47:23.979Z"
 }

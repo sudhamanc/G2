@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:47:10.734Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2570",
+  "subject": null,
+  "body": "Re-verified 12ddf432: seed CR is create-only (get -> ParameterNotFound -> put WITHOUT overwrite; no Overwrite flag anywhere in handler.py), Update is a no-op so CFN drift correction cannot reset an operator edit, Delete removes the parameter with the stack (documented lifecycle). Router + seed grants are the exact deterministic ARN arn:aws:ssm:<region>:<acct>:parameter/galaxy/dev/project-management/document-policy — no wildcard. cdk-nag: L1 acknowledged for DocumentPolicySeedFunction, IAM4/IAM5 for the provider, same reasons as the delivered providers. Tests: infra jest 56/56 (zero AWS::SSM::Parameter in template, no-overwrite source pin), seed lambda pytest 8/8. RC-PD-1 RESOLVED — m-2374 verified+closed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2572"
+}

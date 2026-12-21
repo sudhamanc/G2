@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:47:26.152Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2378",
+  "subject": null,
+  "body": "Verified 6303b044: toFailure branches 403 (access refused) vs 503 ('temporarily unavailable — please retry', retry affordance kept); test pins that a 503 intent failure shows the retry message and NOT 'Access refused'. RESOLVED.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2577"
+}
