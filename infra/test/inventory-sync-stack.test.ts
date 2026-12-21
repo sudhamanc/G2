@@ -13,8 +13,8 @@ import { InventorySyncStack } from '../lib/inventory-sync-stack';
  * once in `beforeAll` and reused.
  *
  * Coverage (task 8.2's verify clause):
- *  - the three Cedar policies — `inventorySubmitUpdate` (order-operations + the
- *    submitter client), `inventoryManageAssignment` (admin/order-operations
+ *  - the three Cedar policies — `inventorySubmitUpdate` (orderOperations + the
+ *    submitter client), `inventoryManageAssignment` (admin/orderOperations
  *    ONLY — system clients excluded), `inventorySyncPublishBinding` (publisher
  *    pinned to sourceComponent "inventory-sync");
  *  - the consumer/sweeper env + grant split (TM-IS-04): both drop
@@ -163,11 +163,11 @@ describe('InventorySyncStack — HTTP API (8.2, D1/T-22)', () => {
 });
 
 describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
-  test('inventorySubmitUpdate grants the order-operations role AND the submitter client', () => {
+  test('inventorySubmitUpdate grants the orderOperations role AND the submitter client', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/inventorySubmitUpdate');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('submitInventoryUpdate');
-    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('orderOperations');
     // The consumed ComponentIdentities client id (a deploy-time token; a literal
     // in this template test).
     expect(policy!.statementJson).toContain('inventory-sync-m2m-id-1234');
@@ -175,12 +175,12 @@ describe('InventorySyncStack — Cedar policies (8.2, design §5)', () => {
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('inventoryManageAssignment is admin/order-operations ONLY (system clients excluded)', () => {
+  test('inventoryManageAssignment is admin/orderOperations ONLY (system clients excluded)', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/inventoryManageAssignment');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('manageInventoryAssignment');
     expect(policy!.statementJson).toContain('admin');
-    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('orderOperations');
     // System clients are DELIBERATELY EXCLUDED (a machine never repoints a
     // source of truth): no Client principal, no client-id token.
     expect(policy!.statementJson).not.toContain('Client::');

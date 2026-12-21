@@ -14,7 +14,7 @@ import { BillingBridgeStack } from '../lib/billing-bridge-stack';
  * `beforeAll` and reused.
  *
  * Coverage (task 8.2's verify clause):
- *  - the four Cedar policies — `billingSubmitInstruction` (order-operations +
+ *  - the four Cedar policies — `billingSubmitInstruction` (orderOperations +
  *    the submitter client), `billingManageInstruction` (the same set),
  *    `billingViewRegistry` (the named-Client viewIntegrationSystem grant, D4),
  *    `billingBridgePublishBinding` (publisher pinned to sourceComponent
@@ -160,11 +160,11 @@ describe('BillingBridgeStack — HTTP API (8.2, D1)', () => {
 });
 
 describe('BillingBridgeStack — Cedar policies (8.2, design §10)', () => {
-  test('billingSubmitInstruction grants the order-operations role AND the submitter client', () => {
+  test('billingSubmitInstruction grants the orderOperations role AND the submitter client', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/billingSubmitInstruction');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('submitBillingInstruction');
-    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('orderOperations');
     // The consumed ComponentIdentities client id (a deploy-time token; a literal
     // in this template test).
     expect(policy!.statementJson).toContain(M2M_CLIENT_ID);
@@ -176,7 +176,7 @@ describe('BillingBridgeStack — Cedar policies (8.2, design §10)', () => {
     const policy = cedarPolicies().find((p) => p.name === 'name/billingManageInstruction');
     expect(policy).toBeDefined();
     expect(policy!.statementJson).toContain('manageBillingInstruction');
-    expect(policy!.statementJson).toContain('order-operations');
+    expect(policy!.statementJson).toContain('orderOperations');
     expect(policy!.statementJson).toContain(M2M_CLIENT_ID);
     expect(policy!.statementJson).not.toContain('principal is Client');
   });

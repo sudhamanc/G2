@@ -431,7 +431,7 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
 
   // add-reference-data-management task 5.1 (design › Security and IAM;
   // threat-model F6/V-5): the additive fail-closed manageReferenceData permit.
-  test('the reference-data policy is User-only and gates on admin/order-operations', () => {
+  test('the reference-data policy is User-only and gates on admin/orderOperations', () => {
     const policy = cedarPolicies().find(
       (p) => p.name === 'name/serviceCatalogManageReferenceData',
     );
@@ -440,7 +440,7 @@ describe('ServiceCatalogStack — Cedar policies and authorization wiring (6.3)'
     // ICA-08: `principal is User` only — no M2M client can mutate.
     expect(policy!.statementJson).toContain('principal is User');
     expect(policy!.statementJson).toContain('roles.contains(\\"admin\\")');
-    expect(policy!.statementJson).toContain('roles.contains(\\"order-operations\\")');
+    expect(policy!.statementJson).toContain('roles.contains(\\"orderOperations\\")');
     expect(policy!.statementJson).not.toContain('Client::');
   });
 

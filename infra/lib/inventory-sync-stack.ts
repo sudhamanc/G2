@@ -191,28 +191,28 @@ export class InventorySyncStack extends cdk.Stack {
     // roles lookup and fails closed instead of erroring).
     //
     // BUILD-STAGE CEDAR VERIFICATION (the m-0015 lesson — moto cannot prove
-    // this): at deploy smoke the order-operations role is ACCEPTED on commands,
+    // this): at deploy smoke the orderOperations role is ACCEPTED on commands,
     // a user without the action is denied 403, a SYSTEM CLIENT is denied on the
     // assignment change, and the publisher client claiming another source
     // component is rejected at the hub boundary.
 
-    // name/inventorySubmitUpdate — the order-operations role AND the pinned
+    // name/inventorySubmitUpdate — the orderOperations role AND the pinned
     // submitter system client are granted the instruction lifecycle (submit,
     // cancel, retry). <ClientId> is interpolated by CDK from the
     // ComponentIdentities output (deploy-time token), never a literal.
     const submitUpdateStatement =
       `permit(principal, action == GalaxyIdentity::Action::"submitInventoryUpdate", resource) ` +
-      'when { (principal is User && principal.roles.contains("order-operations")) ' +
+      'when { (principal is User && principal.roles.contains("orderOperations")) ' +
       `|| principal == Client::"${props.submitterClientId}" };`;
 
-    // name/inventoryManageAssignment — admin and order-operations ONLY; system
+    // name/inventoryManageAssignment — admin and orderOperations ONLY; system
     // clients are DELIBERATELY EXCLUDED (a machine never repoints a source of
     // truth; design › §5/§11). Admin is also covered by the delivered
     // `adminFullAccess` blanket permit; naming it here documents the intent.
     const manageAssignmentStatement =
       'permit(principal, action == GalaxyIdentity::Action::"manageInventoryAssignment", resource) ' +
       'when { principal is User && (principal.roles.contains("admin") ' +
-      '|| principal.roles.contains("order-operations")) };';
+      '|| principal.roles.contains("orderOperations")) };';
 
     // name/inventorySyncPublishBinding — pins the dedicated publisher client to
     // sourceComponent == "inventory-sync" (ADR-0003; the delivered
@@ -256,13 +256,13 @@ export class InventorySyncStack extends cdk.Stack {
     // four policies use `orderOperations` / `integrationEngineer` / `admin`,
     // matching the delivered groups and the Identity stack's working policies
     // (`orchestrationReadAccess` / `productOrderAuditReadAccess`). The
-    // REMAINING hyphenated usages — the delivered `inventorySubmitUpdate` /
-    // `inventoryManageAssignment` in this stack, `billingSubmitInstruction` /
+    // platform-hygiene pass (add-reference-data-management; the m-2337 review
+    // note) has LANDED: the remaining hyphenated usages — `inventorySubmitUpdate`
+    // / `inventoryManageAssignment` (this stack), `billingSubmitInstruction` /
     // `billingManageInstruction` (billing-bridge), and the reference-data
-    // `manageReferenceData` policies (product-catalog / service-catalog) —
-    // are routed to a dedicated platform-hygiene pass that MUST land before
-    // those changes deploy; they are deliberately NOT touched here (scope
-    // discipline). The security-critical requirement (SR-TM-1: exclude
+    // `manageReferenceData` policies (product-catalog / service-catalog) — are
+    // now camelCase (`orderOperations`) like every other delivered statement.
+    // The security-critical requirement (SR-TM-1: exclude
     // customerProjectManager + system clients) holds either way.
     //
     // BUILD-STAGE CEDAR VERIFICATION (the m-0015 lesson — moto cannot prove

@@ -146,7 +146,7 @@ export class ServiceCatalogStack extends cdk.Stack {
     const manageReferenceDataStatement =
       'permit(principal, action == GalaxyIdentity::Action::"manageReferenceData", resource) ' +
       'when { principal is User && (principal.roles.contains("admin") ' +
-      '|| principal.roles.contains("order-operations")) };';
+      '|| principal.roles.contains("orderOperations")) };';
 
     new verifiedpermissions.CfnPolicy(this, 'ServiceCatalogManageReferenceData', {
       policyStoreId: props.policyStoreId,

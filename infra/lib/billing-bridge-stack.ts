@@ -169,18 +169,18 @@ export class BillingBridgeStack extends cdk.Stack {
     // deploy — the delivered inventory-sync precedent).
     //
     // BUILD-STAGE CEDAR VERIFICATION (the m-0015 lesson): at deploy smoke the
-    // order-operations role is ACCEPTED on submit/cancel, a user without the
+    // orderOperations role is ACCEPTED on submit/cancel, a user without the
     // action is denied 403, a machine is denied on retry (the handler-side
     // user-principal check), and the publisher client claiming another source
     // component is rejected at the hub boundary.
 
-    // name/billingSubmitInstruction — the order-operations role AND the pinned
+    // name/billingSubmitInstruction — the orderOperations role AND the pinned
     // submitter system client are granted instruction creation (design › D10).
     // <ClientId> is interpolated by CDK from the ComponentIdentities output
     // (deploy-time token), never a literal.
     const submitInstructionStatement =
       `permit(principal, action == GalaxyIdentity::Action::"submitBillingInstruction", resource) ` +
-      'when { (principal is User && principal.roles.contains("order-operations")) ' +
+      'when { (principal is User && principal.roles.contains("orderOperations")) ' +
       `|| principal == Client::"${props.submitterClientId}" };`;
 
     // name/billingManageInstruction — the same set (cancellation is gated
@@ -189,7 +189,7 @@ export class BillingBridgeStack extends cdk.Stack {
     // check, not a policy gate (design › D10).
     const manageInstructionStatement =
       `permit(principal, action == GalaxyIdentity::Action::"manageBillingInstruction", resource) ` +
-      'when { (principal is User && principal.roles.contains("order-operations")) ' +
+      'when { (principal is User && principal.roles.contains("orderOperations")) ' +
       `|| principal == Client::"${props.submitterClientId}" };`;
 
     // name/billingViewRegistry — the D4 registry read: the bridge's M2M
