@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T00:33:08.693Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Deploy session truncated twice pre-deploy — re-dispatched fresh with output discipline",
+  "body": "The resumed devops session hit the output-token limit twice and truncated BEFORE running cdk deploy — verified AWS unchanged (Identity 12-13, ProductOrdering 12-17, IdentityAccess NOT-FOUND; no local artifacts). Re-dispatched to a FRESH devops session with hard output discipline (all detail -> deploy-report.md, terse responses, <15-line handoff). Gate run 247ccd6a. cdk deploy is auto-approved.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2463"
+}
