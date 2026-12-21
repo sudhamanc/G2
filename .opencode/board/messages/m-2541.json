@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:30:28.700Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: catalog deploy-2 (NOT VALID must suffix CHECK) — route backend + TD; add pre-deploy DSQL validation gate before re-deploy",
+  "body": "DSQL rejects ADD CONSTRAINT <name> NOT VALID CHECK (...) — NOT VALID must be a suffix after the CHECK expression (verified vs live dev DSQL). Fix per board m-2538: (1) backend-developer moves NOT VALID after CHECK in product 0013/0017 + service 0027/0031/0039, updates migration tests, and PROACTIVELY scans the catalog migration SQL for other DSQL-incompatible patterns; (2) technical-designer syncs design.md:808/:817. SECOND DSQL failure — before the next re-deploy I will gate on a DSQL validation (task 10.5 cloud check + scratch replay of the actual migration SQL) to prevent a third. Deploy NOT auto-retried.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2541"
+}

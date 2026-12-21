@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:30:39.064Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer (NOT VALID suffix fix + proactive DSQL scan) + technical-designer (design.md sync) for deploy-2",
+  "body": "Parallel fix. Backend: move NOT VALID after CHECK in product 0013/0017 + service 0027/0031/0039, update tests, proactive scan for other DSQL-incompatible patterns. TD: design.md:806-808/:817 NOT VALID suffix. Pre-deploy DSQL validation gate will follow before the re-deploy. Runs: build-33036144 / lld-ad05e800.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2542"
+}
