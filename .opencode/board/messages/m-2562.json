@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T05:10:51.766Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — catalog redeploy #3 (pick up D-1/D-2 Lambda fix) + full 12.2 re-smoke",
+  "body": "D-1/D-2 fixed (424530e4). Redeploy both catalog stacks to pick up the fixed Lambda code, then re-run the full 12.2 smoke. On green the catalog gate closes. Run: add-catalog-effective-dates-and-promotion-deploy-d704a388-ebca-4578-b845-626fcde869c3",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2562"
+}
