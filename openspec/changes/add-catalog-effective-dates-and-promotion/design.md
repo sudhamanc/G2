@@ -803,10 +803,11 @@ rows to `dev`, so the end state is exactly the ADR-0026 decision 1 intent):
 ALTER TABLE product_specification ADD COLUMN environment text;
 -- 0009 — backfill (DML-only file; idempotent — no-op when ADD COLUMN already backfilled)
 UPDATE product_specification SET environment = 'dev' WHERE environment IS NULL;
--- 0010 — enum + not-null CHECK, added NOT VALID (the only supported ADD-constraint form)
+-- 0010 — enum + not-null CHECK, added NOT VALID (the only supported ADD-constraint form;
+-- NOT VALID is a SUFFIX of the whole constraint — DSQL rejects it before CHECK)
 ALTER TABLE product_specification
-  ADD CONSTRAINT ck_product_spec_environment NOT VALID
-  CHECK (environment IS NOT NULL AND environment IN ('dev', 'test', 'prod'));
+  ADD CONSTRAINT ck_product_spec_environment
+  CHECK (environment IS NOT NULL AND environment IN ('dev', 'test', 'prod')) NOT VALID;
 -- 0011 — async validation job (runner waits — see migration-runner note below)
 ALTER TABLE ASYNC product_specification VALIDATE CONSTRAINT ck_product_spec_environment;
 -- 0012/0013 — effective dates (typed timestamptz: the gate and the sweep filter on them)
@@ -814,8 +815,8 @@ ALTER TABLE product_specification ADD COLUMN valid_from timestamptz;
 ALTER TABLE product_specification ADD COLUMN valid_to timestamptz;
 -- 0014/0015 — window consistency (app rejects validTo <= validFrom with 400 first; the CHECK is the backstop)
 ALTER TABLE product_specification
-  ADD CONSTRAINT ck_product_spec_valid_window NOT VALID
-  CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to > valid_from);
+  ADD CONSTRAINT ck_product_spec_valid_window
+  CHECK (valid_from IS NULL OR valid_to IS NULL OR valid_to > valid_from) NOT VALID;
 ALTER TABLE ASYNC product_specification VALIDATE CONSTRAINT ck_product_spec_valid_window;
 -- 0016 — version numbering becomes per (family, environment): new unique index FIRST
 CREATE UNIQUE INDEX ASYNC uq_product_spec_family_env_version
