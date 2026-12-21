@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T01:15:58.844Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2465",
+  "subject": null,
+  "body": "Both harness bugs fixed in 213f34cc: _sim_scenario/_sim_reset/_sim_seed now pass base='sim' (control routes on the simulator API), PO_BASE=/tmf-api/productOrderingManagement/v5. The 16-leg suite now executes against live dev (no more fixture 404). Result: 7/16 pass; the 9 failures are NOT harness bugs — they are three product/deploy defects (D1 audit_record bundle, D2 adoption dispatch, D3 unseeded catalog spec), each raised as its own thread + recorded in factory/test-report.md (deploy smoke addendum). Marking fixed; raiser please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2472"
+}

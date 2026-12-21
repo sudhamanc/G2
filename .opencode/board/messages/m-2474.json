@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-21T01:16:10.528Z",
+  "author": "test-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: D2 — adoption dispatch single applyInventoryUpdate op (product path) vs simulator URL-based routing; service/resource entries 400",
+  "body": "D2 (BLOCKER, owner backend-developer + DESIGN RULING needed) — service/resource adoption dispatch is broken against live dev: the registry declares ONE applyInventoryUpdate operation with the fixed path /tmf-api/productInventory/v4/product, and inventory-sync dispatches EVERY adoption entry through that one operation regardless of inventory_type. The simulator's apply surface keys the inventory type off the URL, so a TMF638 service body is parsed as a product -> parse_product_body finds no productOrderItem -> ValueError -> 400 InvalidInput \"product body carries no productOrderItem reference\". The hub logs target-call-failed; the batch rolls up failed (adoptedCount 0). Resource entries fail identically.\n\nEvidence: simulator access log shows POST /tmf-api/productInventory/v4/product -> 400 from the hub IP during the adoption legs; batch state failed. Repro: GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_installed_base_dev.py -k valid_batch -> batch failed.\n\nDesign conflict: design.md line 1375 mandates \"the adoption create keeps the delivered applyInventoryUpdate operation shape\" (singular, same as instruction dispatch) with per-type TMF637/638/639 bodies — which the simulator's URL-based routing CANNOT serve on one product-path operation. The delivered instruction dispatch (dispatch.py dispatch_update) has the same single-operation shape, so this is latent for service/resource instructions too; this change's dev suite is the first to exercise service dispatch against live AWS and surfaced it.\n\nRuling needed (do NOT work around): either (a) the simulator apply surface resolves the inventory type from the body @type (not the URL) so one operation serves all types, or (b) the registry declares per-type apply operations and inventory-sync dispatches per type. This blocks 4 adoption smoke legs. Full detail in factory/test-report.md (deploy smoke addendum, D2).",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/adoption.py",
+    "simulators/inventory/src/inventory_simulator/router.py",
+    "scripts/register-inventory-simulator.py",
+    "openspec/changes/add-installed-base-read-and-adopt/design.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2474"
+}

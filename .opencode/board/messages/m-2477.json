@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:17:27.862Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: smoke 10.2 FAIL — 3 blockers routed (PO migration bundle, adoption dispatch routing, unseeded fixture spec)",
+  "body": "7/16 legs pass; 9 fail on 3 blockers, none worked around. deploy-1->devops, deploy-2->technical-designer ruling, deploy-3->factory ruling (point fixture at seeded ee2ff0aa) -> test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2477"
+}

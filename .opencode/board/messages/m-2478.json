@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:17:42.328Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: 3 blocker fixes — devops (PO migration bundle), technical-designer (adoption routing ruling), test-engineer (fixture)",
+  "body": "D1 re-sync product-ordering migration bundle (0024/0025 audit_record) + redeploy; D2 design ruling on adoption dispatch routing; D3 factory ruling: point the lifecycle fixture at the seeded LIFECYCLE_DEMO spec ee2ff0aa. Runs: 8022d3f6-3ccc-4869-beb7-7e1401d37409 / c043dde2-4bf1-40a7-89e3-656f083cb649 / 40b54eb0-f56b-40af-9e99-900742d04116",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2478"
+}

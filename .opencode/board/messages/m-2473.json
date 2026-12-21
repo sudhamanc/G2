@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-21T01:16:08.453Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: D1 — stale product-ordering migration bundle, audit_record table missing in dev (all order writes 500)",
+  "body": "D1 (BLOCKER, owner devops-engineer) — the 10.2 installed-base smoke FAILS: the product-ordering migration deploy bundle is stale, so the audit_record table was never created in dev DSQL and EVERY product-order create/reject 500s.\n\nEvidence: CloudWatch Galaxy-dev-ProductOrdering-ProductOrderingApiFunction shows psycopg.errors.UndefinedTable: relation \"audit_record\" does not exist (accept.py _record_intake_rejection -> audit.write_reject -> galaxy_common/audit.py write_if_absent).\n\nRoot cause: infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/ stops at 0023; 0024_audit_record.sql + 0025_idx_audit_record_entity.sql (added by add-entity-audit-trail, 3f605e11, 2026-12-17) are MISSING — the bundle was last synced at 0e2ad23a (2026-12-16, \"product-ordering 0020-0023\"), one day before the audit migrations landed. The parity test that should catch this is currently RED: infra/lambda/product-ordering-migrations/tests/test_migrations.py::test_bundled_sql_is_byte_identical_to_service_migrations fails (set(bundled) != set(source)). Repro: cd infra/lambda/product-ordering-migrations && uv run pytest tests/test_migrations.py -q -k byte_identical -> 1 failed.\n\nFix: re-sync the bundle (cp services/product-ordering/migrations/*.sql + outbox/*.sql into the bundle sql/ dir), get the parity test green, redeploy Galaxy-dev-ProductOrdering (the migration CR then applies 0024/0025). This alone 500s all five lifecycle-intake smoke legs. Full detail + repro in factory/test-report.md (deploy smoke addendum, D1).",
+  "refs": [
+    "infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql",
+    "services/product-ordering/migrations/0024_audit_record.sql"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2473"
+}

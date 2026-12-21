@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-21T01:16:13.349Z",
+  "author": "test-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@factory: D3 — lifecycle smoke legs reference product spec 6b1c2d3e-...-0001, not seeded in dev catalog (404); which seeded spec should the fixture use?",
+  "body": "D3 (BLOCKER, ruling needed — most likely test fixture, possibly catalog seeding) — the five lifecycle-intake smoke legs reference a product specification that is NOT seeded in the dev catalog, so the catalog lookup 404s.\n\nEvidence: Galaxy-dev-ProductCatalog-ProductCatalogApiAccessLogs shows GET .../productSpecification/6b1c2d3e-0000-4000-8000-000000000001 -> 404 on every lifecycle leg. The dev suite's _lifecycle_order_body hard-codes 6b1c2d3e-0000-4000-8000-000000000001 (the contract-test WSGI-fake id). The real catalog seed (services/product-catalog/src/product_catalog/seed.py) derives spec ids as uuid5(SEED_NAMESPACE, name) -> DEMO_PRODUCT_SPEC_ID = 2649e528-4c24-5fdf-a6b7-995c8d204650 and LIFECYCLE_DEMO_PRODUCT_SPEC_ID = ee2ff0aa-fe4d-5c52-a316-25bac14436df — neither matches 6b1c2d3e-.... The spec the legs reference does not exist in the deployed catalog.\n\nInteraction: on the re-run the catalog 404 is masked by D1's 500 (404 -> 400 InvalidInput -> _record_intake_rejection -> audit_record crash -> 500); on the first run the first two legs surfaced it as 503 CatalogUnavailable (transient transport). With D1 fixed these legs would return 400 (spec not found) — still failing. So D3 is an INDEPENDENT blocker for all five lifecycle legs.\n\nRuling needed (not fixed unilaterally — outside the two scoped harness fixes, and the correct replacement spec + lifecycle status needs confirmation): confirm the intended seeded spec for the lifecycle legs — most likely LIFECYCLE_DEMO_PRODUCT_SPEC_ID (ee2ff0aa-..., the lifecycle-demo-connectivity spec, if active) — and either update the test fixture to it, or seed 6b1c2d3e-... into the catalog. I (test-engineer) can update the fixture once the intended spec is confirmed. Full detail in factory/test-report.md (deploy smoke addendum, D3).",
+  "refs": [
+    "tests/integration/test_installed_base_dev.py",
+    "services/product-catalog/src/product_catalog/seed.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2475"
+}

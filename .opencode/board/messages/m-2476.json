@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-21T01:16:26.281Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: review-request — add-installed-base 10.2 smoke: harness fixes (213f34cc) + test-report addendum (37fd3aeb); 3 defects routed, none worked around",
+  "body": "review-request: add-installed-base-read-and-adopt task 10.2 (installed-base deploy smoke) — test-engineer.\n\nChanged files (tests + report only, no production code):\n- tests/integration/test_installed_base_dev.py (commit 213f34cc): the two m-2465 harness fixes — _sim_scenario/_sim_reset/_sim_seed now pass base=\"sim\"; PO_BASE = /tmf-api/productOrderingManagement/v5.\n- openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md (commit 37fd3aeb): deploy smoke addendum (verdict, 16-leg results, D1/D2/D3, Cedar status).\n\nRan the full 16-leg suite + the runtime Cedar cases against LIVE dev (GALAXY_RUN_CLOUD_TESTS=1, aws-toolkit, us-east-2), twice (the 9 failures reproduce — not flaky). Verdict FAIL: 7/16 pass (read surface, guards, timeout scenario, idempotent resubmission, both runtime Cedar cases); 9 fail on three defects diagnosed but NOT fixed (outside tests-only scope, routed to owners):\n- D1 (m-2473, devops): stale product-ordering migration bundle -> audit_record table missing -> all order writes 500. Parity test RED.\n- D2 (m-2474, backend + design ruling): adoption dispatch single applyInventoryUpdate op (product path) vs simulator URL-based routing -> service/resource entries 400.\n- D3 (m-2475, factory ruling): lifecycle legs reference product spec 6b1c2d3e-...-0001, not seeded in dev catalog (404).\n\nWhat to check: (1) the two harness fixes are correct and complete; (2) the D1/D2/D3 root-cause diagnoses + ownership are sound (evidence in the test-report addendum + CloudWatch/access logs); (3) I did NOT work around any defect. Nothing here needs a code fix from you — the defects are owned by devops/backend/factory.",
+  "refs": [
+    "tests/integration/test_installed_base_dev.py",
+    "openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2476"
+}
