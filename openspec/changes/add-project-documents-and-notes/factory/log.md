@@ -105,3 +105,8 @@ pd security re-review PASS: SR-PD-1 resolved at a7eeead7 and empirically re-veri
 - Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-security.md
 - Issues: none
 - Decision: pd review gate CLOSED (code + security both PASS). Next: pd docs + deploy.
+## 22. lld · technical-designer · PASS · 2026-12-21T06:20:22Z
+Task 1.3 closed (b1a4db26): the TM-3 tightening caveat is in ADR-0023 Consequences/Negative (88939891 via m-2283 routing, since docs/adr/* is outside TD write scope) and design.md Configuration (d4d788cf). Task 1.3 ticked with evidence; m-1764 answered with closure reply m-2583 asking security-reviewer to verify/close. No design changes needed.
+- Artifacts: openspec/changes/add-project-documents-and-notes/tasks.md,docs/adr/0023-document-content-presigned-s3-upload.md
+- Issues: none
+- Decision: Task 1.3 done. Awaiting the pd docs (tech-writer 9.1-9.3, in flight), then the pd deploy (10.1).

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T06:20:22.432Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: pd task 1.3 TM-3 closed (b1a4db26)",
+  "body": "TM-3 caveat in ADR-0023 + design.md. Awaiting pd docs, then deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2584"
+}
