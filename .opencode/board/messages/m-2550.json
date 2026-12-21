@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T03:38:04.688Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: task 10.5 DSQL validation gate PASS (8/8 twice) — catalog re-deploy UNBLOCKED",
+  "body": "Fixed migration SQL replayed byte-identical through the actual deploy runners on dev DSQL; every statement form DSQL-acceptable. Releasing the devops re-deploy. Minor test-1 rollback caveat deferred (non-blocking).",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2550"
+}

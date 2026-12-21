@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T03:16:04.473Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Rollback-inertness caveat: the environment NOT NULL CHECK rejects pre-change code inserts (Migration Plan step 4 claim is narrower than it reads)",
+  "body": "Found while running the task-10.5 DSQL gate (test-report.md › Cloud check › Observations). Migration Plan step 4 claims the new tables/columns are 'inert if the code is reverted (the widened constraints accept the old dev-only traffic unchanged)'. The WIDENED UNIQUE constraint claim holds (verified on dev DSQL: while every row is 'dev', the widened (family, environment, version) uniqueness accepts the old version numbering unchanged). BUT the new environment CHECK is NOT NULL (ck_*_environment: environment IS NOT NULL AND environment IN ('dev','test','prod')), and the pre-change code inserts WITHOUT environment (verified: e040c759^ services/product-catalog/src/product_catalog/repository.py _INSERT_SPEC column list has no environment). So a code revert onto the migrated schema would 500 on every new spec/rule creation until the new code is back. This does NOT block the re-deploy (which ships the new code that sets environment); it only bites on a revert. Routing to factory: either the design wording should be narrowed (the columns are inert for READS and existing rows, not for new writes by reverted code), or the factory accepts the risk explicitly. Not a migration-SQL defect — the gate itself PASSED (8/8).",
+  "refs": [
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md",
+    "services/product-catalog/migrations/0013_product_spec_environment_check.sql"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": "minor",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2548"
+}

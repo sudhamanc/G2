@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-21T03:16:07.013Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 10.5 DSQL subset cloud check — GATE PASSED (8/8): fixed migration SQL replayed byte-identical on dev DSQL; re-deploy unblocked",
+  "body": "Task 10.5 (pre-deploy validation gate) COMPLETE — verdict PASS. tests/integration/test_catalog_dsql_subset_dev.py (rewritten; was a stale never-run suite pinning the OLD broken SQL forms) replays the ACTUAL fixed migration SQL — product 0001-0029, service 0001-0054, byte-identical — through the ACTUAL deploy runners (infra/lambda/{product,service}-catalog-migrations, incl. the 626a55c4 VALIDATE-job waiting) against the dev DSQL cluster, isolated in a scratch schema (t105_gate) via search_path (DSQL has no CREATE DATABASE — probed). 8/8 passed (~19 min; async index jobs take ~30-60s each on the free-plan cluster). Proven: every statement form DSQL-acceptable (ADD COLUMN no-DEFAULT, ADD CONSTRAINT CHECK ... NOT VALID as suffix, ALTER TABLE ASYNC VALIDATE CONSTRAINT + runner job waiting, CREATE [UNIQUE] INDEX ASYNC + waiting, DROP CONSTRAINT, rule-head copy-swap with guard-row injection between phases, new-table shapes); widened constraints accept old dev-only traffic unchanged (D2 equivalence) and the widening is live; runner idempotent (re-run no-op); live public schema byte-identical before/after; scratch schema dropped in teardown (verified clean). Results in factory/test-report.md › Cloud check. RISKY SPOTS for review: (1) the gate's OCC-retry wrapper around the idempotent replay (test-side only; the deploy runner itself has no retry by design — a failed deploy re-runs idempotently); (2) the two-phase service split (0001-0044 / 0045-0054) with guard-row injection — the copy-swap backfill proof; (3) observation m-2548 (rollback-inertness caveat — environment NOT NULL CHECK rejects pre-change code inserts; design wording narrower than it reads; routed to factory, non-blocking). NO migration-SQL statement was rejected by DSQL — the re-deploy (task 12.1) is unblocked. A confirmation re-run of the suite is in flight at handoff time; the first run is the recorded green gate.",
+  "refs": [
+    "tests/integration/test_catalog_dsql_subset_dev.py",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2549"
+}
