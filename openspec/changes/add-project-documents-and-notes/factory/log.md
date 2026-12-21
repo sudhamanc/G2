@@ -110,3 +110,8 @@ Task 1.3 closed (b1a4db26): the TM-3 tightening caveat is in ADR-0023 Consequenc
 - Artifacts: openspec/changes/add-project-documents-and-notes/tasks.md,docs/adr/0023-document-content-presigned-s3-upload.md
 - Issues: none
 - Decision: Task 1.3 done. Awaiting the pd docs (tech-writer 9.1-9.3, in flight), then the pd deploy (10.1).
+## 23. docs · tech-writer · PASS · 2026-12-21T06:22:13Z
+pd docs done (ff57646b): 9.1 services/project-management/README.md extended (17 new operations, two-step presigned upload protocol + S3 keys + versioning identity, SSM policy parameter schema/TTL/fail-closed/RC-PD-1, new error reasons, 4 events + orderid rule, migrations 0060-0073; routes cross-checked against router.py/documents.py/notes.py + the contract). 9.2 docs/demo/add-project-documents-and-notes.md scripts the proposal's demo story. 9.3 deploy-dev.md section 3o additive extension + 'Editing the document upload policy (no deploy)' procedure (RC-PD-1 seed-once, TM-3 caveat) + section 5 rollback/teardown. CHANGELOG entry added; tasks ticked.
+- Artifacts: services/project-management/README.md,docs/demo/add-project-documents-and-notes.md,docs/runbooks/deploy-dev.md,CHANGELOG.md
+- Issues: docs-1 (minor, technical-designer): board m-2585 - contract uploadIntent/DocumentCreate descriptions still claim the impossible S3 content-length-range condition (RC-PD-2 fixed the design only); reword to the delivered intent-declared + confirm-HEAD mechanism
+- Decision: pd docs done. Minor docs-1 (contract wording) routed to technical-designer. Next: pd deploy (10.1, devops).
