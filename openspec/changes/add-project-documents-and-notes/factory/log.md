@@ -115,3 +115,13 @@ pd docs done (ff57646b): 9.1 services/project-management/README.md extended (17 
 - Artifacts: services/project-management/README.md,docs/demo/add-project-documents-and-notes.md,docs/runbooks/deploy-dev.md,CHANGELOG.md
 - Issues: docs-1 (minor, technical-designer): board m-2585 - contract uploadIntent/DocumentCreate descriptions still claim the impossible S3 content-length-range condition (RC-PD-2 fixed the design only); reword to the delivered intent-declared + confirm-HEAD mechanism
 - Decision: pd docs done. Minor docs-1 (contract wording) routed to technical-designer. Next: pd deploy (10.1, devops).
+## 24. lld · technical-designer · PASS · 2026-12-21T06:41:35Z
+docs-1 fixed (3effa70b): the contract's uploadIntent endpoint description, DocumentUploadIntentCreate.sizeBytes and DocumentUploadIntentResult now describe the delivered intent-declared + confirm-HEAD mechanism instead of the impossible S3 content-length-range condition. Description text only - no schema/behavior changes; Redocly lint passes. m-2585 answered+fixed.
+- Artifacts: contracts/openapi/project-management.yaml
+- Issues: none
+- Decision: docs-1 done.
+## 25. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-21T06:41:36Z
+pd deploy hit a DSQL defect: the Migrations CR failed on migration 0029 - ADD COLUMN ... NOT NULL DEFAULT, which Aurora DSQL rejects (FeatureNotSupported). CloudFormation rolled the stack back cleanly (SSM param absent, flowback queue gone, ledger clean - nothing half-applied). Root cause is an app defect in services/** (0029 + 0115), outside devops write scope. Devops re-synced the stale migration bundle (parity green) and fixed the m-2580 nit; task 10.1 left unticked pending the services fix. Also flagged (m-2589): the migration-bundle parity test is not part of any build gate.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/deploy-report.md
+- Issues: deploy-1 (blocker, backend-developer): services/project-management/migrations/0029_project_owner_and_readiness.sql:10 and 0115_project_appointment_source_columns.sql:12 use ADD COLUMN ... NOT NULL DEFAULT (DSQL FeatureNotSupported). Fix per b6fba9f2: drop NOT NULL/DEFAULT, backfill default in a separate DML migration; verify 0031's ALTER COLUMN DROP NOT NULL against dev DSQL (board m-2589)
+- Decision: Route the DSQL migration defect (0029 + 0115) to backend-developer. After the fix, devops re-syncs the bundle + redeploys + runs the 10.1 smoke + demo. Also consider adding the migration-bundle parity test to a build gate (m-2589).

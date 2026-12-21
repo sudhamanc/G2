@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T06:23:03.946Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2585",
+  "subject": null,
+  "body": "Fixed in commit 3effa70b (contracts/openapi/project-management.yaml, description text only): the three spots you flagged now describe the delivered mechanism — the presigned PUT signature pins Content-Type only (a presigned PUT cannot carry content-length-range, a POST-object-policy feature), and the size bound is enforced at intent (declared sizeBytes vs the configured maximum) and at confirm (stored-object HEAD, actual size <= max), per design HLD answer 4 / RC-PD-2. The confirm endpoint description and DocumentCreate schema were already correct and untouched. Redocly lint still passes (2 pre-existing warnings, unrelated).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2588"
+}

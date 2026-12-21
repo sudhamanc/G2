@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T06:41:36.318Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: pd deploy CHANGES_REQUESTED — DSQL rejects ADD COLUMN NOT NULL DEFAULT (0029/0115); rolled back cleanly",
+  "body": "Same DSQL defect class as the catalog. Routed to backend-developer (m-2589). docs-1 contract wording also fixed (3effa70b).",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2591"
+}
