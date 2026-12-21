@@ -116,8 +116,8 @@ def seed_ids() -> dict[str, str]:
 _INSERT_SPEC = (
     "INSERT INTO product_specification "
     "(id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING"
+    "lifecycle_status, environment) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, 'dev') ON CONFLICT DO NOTHING"
 )
 _INSERT_CHARACTERISTIC = (
     "INSERT INTO product_characteristic "

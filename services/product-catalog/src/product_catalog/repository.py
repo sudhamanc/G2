@@ -261,8 +261,9 @@ def _row_to_spec(row: tuple[Any, ...]) -> dict[str, Any]:
 
     The internal ``family_key`` slug is **not** exposed (design §1: orders cite
     a version id; no consumer needs the key). ``environment`` defaults to
-    ``dev`` when absent (the DDL ``DEFAULT 'dev'`` backfills every existing row;
-    a seeded fake row without the column reads as ``dev``).
+    ``dev`` when absent (the idempotent migration backfill 0012 sets every
+    existing row to ``dev``; a seeded fake row without the column reads as
+    ``dev``).
     """
     return {
         "id": str(row[0]),

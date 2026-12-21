@@ -283,13 +283,13 @@ def _norm(stmt: str) -> str:
 
 
 def test_sc_spec_environment_and_effective_dates() -> None:
-    """Task 3.1: service_catalog_spec gains environment (nullable-with-default +
-    backfill + NOT VALID CHECK + VALIDATE) and valid_from/valid_to (typed
-    timestamptz + window CHECK + VALIDATE)."""
+    """Task 3.1: service_catalog_spec gains environment (added nullable — DSQL
+    does not support DEFAULT on ADD COLUMN — + idempotent backfill + NOT VALID
+    CHECK + VALIDATE) and valid_from/valid_to (typed timestamptz + window CHECK
+    + VALIDATE)."""
     sql = [_norm(s) for s in _statements()]
     assert any(
-        s
-        == "alter table service_catalog_spec add column environment text default 'dev';"
+        s == "alter table service_catalog_spec add column environment text;"
         for s in sql
     )
     assert any(
@@ -361,11 +361,12 @@ def test_sc_spec_unique_rekey_creates_before_dropping() -> None:
 
 def test_sc_rule_environment_and_rekey() -> None:
     """Task 3.1: service_catalog_rule gains environment ONLY (no effective
-    dates) + the (product_spec_id, environment, version_number) unique re-key."""
+    dates; added nullable — DSQL does not support DEFAULT on ADD COLUMN — +
+    idempotent backfill) + the (product_spec_id, environment, version_number)
+    unique re-key."""
     sql = [_norm(s) for s in _statements()]
     assert any(
-        s
-        == "alter table service_catalog_rule add column environment text default 'dev';"
+        s == "alter table service_catalog_rule add column environment text;"
         for s in sql
     )
     assert any(

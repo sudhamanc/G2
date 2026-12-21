@@ -120,8 +120,8 @@ def seed_ids() -> dict[str, str]:
 
 _INSERT_SPEC = (
     "INSERT INTO service_catalog_spec (id, family_key, family_name, version_number, "
-    "name, description, service_role, lifecycle_status) "
-    "VALUES (%s, %s, %s, 1, %s, %s, %s, 'active') ON CONFLICT DO NOTHING"
+    "name, description, service_role, lifecycle_status, environment) "
+    "VALUES (%s, %s, %s, 1, %s, %s, %s, 'active', 'dev') ON CONFLICT DO NOTHING"
 )
 _INSERT_CHAR = (
     "INSERT INTO service_catalog_characteristic (id, spec_id, position, name, "

@@ -246,14 +246,13 @@ def _norm(stmt: str) -> str:
 
 
 def test_environment_column_backfill_and_check() -> None:
-    """Task 2.1: the environment column is added nullable-with-default, then
-    backfilled, then pinned by a NOT VALID CHECK + an async VALIDATE job (DSQL
-    cannot SET NOT NULL)."""
+    """Task 2.1: the environment column is added nullable (DSQL does not support
+    DEFAULT on ADD COLUMN), backfilled by an idempotent UPDATE, then pinned by a
+    NOT VALID CHECK + an async VALIDATE job (DSQL cannot SET NOT NULL)."""
     sql = [_norm(s) for s in _statements()]
     assert any(
-        s.startswith(
-            "alter table product_specification add column environment text default 'dev';"
-        )
+        s.startswith("alter table product_specification add column environment text;")
+        and "default" not in s
         for s in sql
     )
     assert any(
