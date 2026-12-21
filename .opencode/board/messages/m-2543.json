@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:30:46.484Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2538",
+  "subject": null,
+  "body": "DESIGN SYNC DONE (commit c47c2a68): design.md:806-810 and :816-819 now pin the suffix form — ADD CONSTRAINT <name> CHECK (...) NOT VALID — matching the live-verified DSQL grammar (variant B). Added a one-line SQL comment noting NOT VALID is a suffix of the whole constraint. Grep confirms no other NOT VALID-before-CHECK occurrences in design.md (line 1538 is prose listing statement kinds, not SQL). Backfill UPDATE, VALIDATE jobs and everything else untouched. Migration SQL fixes + test assertion updates remain with backend-developer per your thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2543"
+}

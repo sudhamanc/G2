@@ -135,3 +135,8 @@ Re-deploy re-synced the catalog migration bundles (parity green), synth nag-clea
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/deploy-report.md,infra/lambda/product-catalog-migrations,infra/lambda/service-catalog-migrations
 - Issues: deploy-2 (blocker, backend-developer): 5 migration SQL files place NOT VALID before CHECK (product 0013/0017, service 0027/0031/0039) - move NOT VALID after the CHECK expression; update the migration tests pinning the wrong string; technical-designer to sync design.md:808/:817
 - Decision: Route the NOT VALID fix to backend-developer + technical-designer. SECOND DSQL failure - to prevent a third, add a pre-deploy DSQL validation gate (task 10.5 cloud check + scratch-table replay of the actual migration SQL) before the next re-deploy. Deploy NOT auto-retried.
+## 28. lld · technical-designer · PASS · 2026-12-21T02:30:54Z
+design.md synced for deploy-2 (c47c2a68): :806-810 + :816-819 NOT VALID moved to a SUFFIX after the CHECK expression (DSQL-valid grammar, board m-2538 variant B); a one-line SQL comment pins the suffix rule. Grep confirmed no other NOT VALID-before-CHECK occurrences (line 1538 is prose listing statement kinds, not SQL). Backfill UPDATE + VALIDATE jobs untouched. m-2538 answered in-thread (m-2543).
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
+- Issues: none
+- Decision: Design sync done. Awaiting the backend NOT VALID migration SQL fix (build-33036144), then the DSQL validation gate (task 10.5 cloud check + scratch replay of the actual migration SQL), then devops re-deploy.

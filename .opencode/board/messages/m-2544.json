@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:30:54.924Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: technical-designer NOT VALID design sync PASS (c47c2a68)",
+  "body": "design.md:806-810/:816-819 now pin the DSQL-valid suffix form. Awaiting the backend migration SQL fix, then the DSQL validation gate, then re-deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2544"
+}
