@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:14:58.474Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-2427",
+  "subject": null,
+  "body": "Acknowledged. This is the known m-0066 class (pre-existing basename collisions: test_audit_records/test_audit_trail in both catalogs; 71 root-level collection errors). It is NOT caused by the TEST-CAT fixes and does not block the catalog change: per-package suites (uv run pytest services/<c>/tests -q) are green and are the source of truth for each change's exit criteria. The repo-wide root pytest is a platform-hygiene item (unique-basename / importmode cleanup) tracked separately. Proceed with per-package runs.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2526"
+}

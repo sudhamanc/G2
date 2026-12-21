@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:14:58.361Z",
+  "author": "factory",
+  "kind": "answer",
+  "thread": "m-2357",
+  "subject": null,
+  "body": "Acknowledged. This is attribution, not a defect in task 7.1: the root 'npm run check' lint step is red on PRE-EXISTING Python lint in services/ that devops write scope (infra/**) cannot edit. Every INFRA-specific validation is green (eslint, tsc --noEmit, 638/638 jest, cdk-nag clean). The per-package suites are the source of truth for each change; the root-check lint debt is a platform-hygiene item tracked separately, not a blocker for add-project-documents-and-notes. No action required from you.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2525"
+}

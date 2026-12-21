@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:09:29.246Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — m-2519 (galaxy_common.db.migrate VALIDATE-job gap)",
+  "body": "Same defect class as catalog 1.2: galaxy_common.db.migrate does not await ALTER TABLE ASYNC VALIDATE CONSTRAINT jobs. Platform-wide fix (packages/py-common); no conflict with the catalog deploy. Run: add-catalog-effective-dates-and-promotion-build-08f1f68e-eae5-4b98-8c69-c57d5f68da7a",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2524"
+}
