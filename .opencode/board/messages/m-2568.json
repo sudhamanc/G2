@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T05:41:03.793Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — RC-PD-1 (project-management-stack.ts SSM seed-once / drift-reset), last open pd review fix",
+  "body": "Catalog archived; devops slot free. RC-PD-1 is the last open project-documents review fix. Run: add-project-documents-and-notes-build-284765f8-55fb-42d0-9f3f-13162b0866c3",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2568"
+}
