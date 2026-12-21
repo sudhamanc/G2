@@ -2430,10 +2430,12 @@ paths:
         `UnknownDocumentType`, `ScopeTargetNotInProject`) with nothing stored
         and no S3 object created. On success the response carries a
         **presigned PUT URL** for a server-generated staging key
-        (`project-documents-staging/{projectId}/{uploadId}`) with S3
-        conditions pinning the exact `Content-Type` and bounding
-        `Content-Length` (0..max), so S3 itself rejects any upload deviating
-        from what was approved. The browser PUTs the bytes straight to S3 and
+        (`project-documents-staging/{projectId}/{uploadId}`); the signature
+        pins the exact `Content-Type` (a presigned PUT cannot carry a
+        `content-length-range` condition — that is a POST-object-policy
+        feature), and the size bound is enforced at intent (the declared
+        `sizeBytes`) and at confirm (stored-object HEAD, actual size ≤ max).
+        The browser PUTs the bytes straight to S3 and
         then calls `POST /document` (confirm) with the returned `uploadId`.
         Requires an `Idempotency-Key` header; a duplicate submission with the
         same key returns the original result (the same offer).
@@ -7927,7 +7929,7 @@ components:
         sizeBytes:
           type: integer
           minimum: 0
-          description: The declared size in bytes (bounded by the presigned `content-length-range`; re-checked at confirm).
+          description: The declared size in bytes (enforced here against the configured maximum; re-checked at confirm via the stored object's HEAD).
         fileName:
           type: string
           minLength: 1
@@ -7941,9 +7943,10 @@ components:
       type: object
       description: >
         The upload offer: a presigned PUT URL for the server-generated
-        staging key, valid 15 minutes, with S3 conditions pinning the exact
-        `Content-Type` and bounding `Content-Length` (0..max) — S3 itself
-        rejects any upload deviating from what was approved. The URL is a
+        staging key, valid 15 minutes; the signature pins the exact
+        `Content-Type`, and the size bound is enforced at intent (declared
+        `sizeBytes`) and at confirm (stored-object HEAD, actual size ≤ max).
+        The URL is a
         short-lived bearer credential for one unpublished staging object; it
         is never logged.
       required:
