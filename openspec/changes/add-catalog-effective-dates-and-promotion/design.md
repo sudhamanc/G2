@@ -296,9 +296,13 @@ behaviour-preserving while every row is `dev`).
    `PATCH`/`DELETE` on an audit record → 405; sweep invocation retires an
    expired `active` version with exactly one state-change event.
 4. **Rollback:** `cdk destroy` removes the new Lambdas/schedules/policies with
-   the stacks; the new tables/columns are inert if the code is reverted (the
-   widened constraints accept the old dev-only traffic unchanged). No data
-   migration exists to reverse.
+   the stacks. No data migration exists to reverse. The new tables/columns are
+   inert for the **running (post-change) code** — the widened constraints
+   accept the old dev-only traffic unchanged. Caveat (verified, board m-2548):
+   a **revert to pre-change code** that omits `environment` would violate the
+   `environment` NOT NULL CHECK on every new spec/rule insert, so a revert
+   must either keep the `environment` column handling or drop the
+   constraint/column first.
 
 ## Open Questions
 
@@ -1459,8 +1463,9 @@ delivered catalog read posture.
   the existing function).
 - No SSM parameters, no feature flags, no new secrets. `cdk destroy` removes
   the schedules, Lambdas and policies with the stacks; the new tables/columns
-  are inert if the code is reverted (the widened constraints accept the old
-  dev-only traffic unchanged — HLD Migration Plan 4).
+  are inert for the running (post-change) code, but a revert to pre-change code
+  omitting `environment` would hit the NOT NULL CHECK (HLD Migration Plan 4,
+  caveat as amended on the board, m-2548).
 
 ### Error model
 
