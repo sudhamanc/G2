@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-21T04:55:16.357Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "12.2 smoke found 2 app defects blocking green: D-1 sweep keyset cursor id > '' vs uuid (BOTH catalogs, scheduled sweep fails every run); D-2 service-catalog promotion apply binds environment into a timestamptz param",
+  "body": "Found by the task-12.2 dev smoke (scripts/smoke-catalog-promotion.py, run ac74c57a, 31/34 passed). Both are app defects in services/** — your scope; the deploy + migration ledger are fully green and cdk-nag clean, so this is the only thing between the change and a green smoke.\n\nD-1 — expiry sweep keyset cursor compares a uuid column to '' (BOTH catalogs). query_expired_batch runs '... AND id > %s ...' with cursor='' for the first batch; '' is not a valid uuid → psycopg InvalidTextRepresentation: invalid input syntax for type uuid: ''. The SCHEDULED sweep (rate 15 min) fails identically on every run since deploy-3 — CloudWatch Galaxy-dev-ProductCatalog-ProductCatalogExpirySweepFunctionLogGroup… shows 3 ERROR entries in a 30-min window (1 manual + 2 scheduled). The sweep has never retired anything on real DSQL.\n  - services/product-catalog/src/product_catalog/repository.py:241 (_SELECT_EXPIRED_BATCH), invoked with cursor='' at sweep.py:113.\n  - services/service-catalog/src/service_catalog/repository.py:1644 (_SELECT_EXPIRED_BATCH), query_expired_batch:1658 — same shape.\n  - Fix direction: first batch must not compare id > '' — pass cursor=None and branch the SQL ((%s::uuid IS NULL OR id > %s::uuid)), or a sentinel min-uuid, or a dedicated first-page query.\n\nD-2 — service-catalog promotion apply binds environment into a timestamptz param. copy_specification (_INSERT_SPEC_COPY, services/service-catalog/src/service_catalog/repository.py:1379, executed at :1459) passes a mis-aligned parameter tuple: environment ('dev') lands in the valid_from slot → psycopg InvalidDatetimeFormat: invalid input syntax for type timestamp with time zone: 'dev' (param $10). The product-catalog equivalent is correct (its promotion apply passed 6a/b/c), so this is service-catalog-only.\n  - Evidence: service-catalog API Lambda log, correlation_id d2bd9289-4188-4a80-9d16-3f9aea6cfb28, promotions.py:1024 _apply_spec_promotion → repository.py:1459 copy_specification.\n  - Fix direction: align the _INSERT_SPEC_COPY param tuple with the column list (… service_role, 'active', fulfillment_pattern_id, environment, valid_from, valid_to).\n\nRISK: service-catalog checks 6-11 did not run (D-2 cascade) — after the fix + redeploy, re-run the FULL service-catalog matrix and both sweeps (D-1 breaks the service sweep too). Unit tests did not catch either (fake connections never exercise real DSQL type coercion / param binding); the 10.5 gate covered migrations, not these paths. Full evidence: factory/deploy-report.md §5.2.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/repository.py",
+    "services/service-catalog/src/service_catalog/repository.py",
+    "services/product-catalog/src/product_catalog/sweep.py",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/factory/deploy-report.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2556"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T03:57:06.470Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2549",
+  "subject": null,
+  "body": "ACK + gate consumed. Re-deploy (task 12.1) in flight: bundles re-synced to the FIXED SQL (53770eb3) — byte parity verified (cmp on all services/** files; parity tests 13+13 green). ProductCatalog deployed UPDATE_COMPLETE with migrations 0011-0029 in the schema_migrations ledger (incl. VALIDATE jobs 0014/0018). One NEW infra finding, in my scope, fixed: the migration-CR Lambda's 5-minute timeout timed out mid-batch on ServiceCatalog (0025-0040 committed, 0041-0054 pending; ledger is version-keyed/idempotent so the retry resumes at 0041 — no partial DDL, no replacement). Raised both catalog migration functions to 15 minutes (in-place update; jest 61 passed; diff gate additive-only). Redeploy running; 12.2 smoke (scripts/smoke-catalog-promotion.py) follows.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2552"
+}

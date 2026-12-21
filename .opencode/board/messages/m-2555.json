@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T04:55:13.382Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2549",
+  "subject": null,
+  "body": "RE-DEPLOY COMPLETE (deploy-3), smoke run. Both catalog stacks UPDATE_COMPLETE; ledger verified: product 0011-0029 (19/19) + service 0025-0054 (30/30) incl. VALIDATE jobs 0014/0018/0028/0032/0040 and the rule-head copy-swap (0044-0047, 63 rows carried); cdk-nag clean; diff gate zero replacements; no live-resource replacement at any point. Task 12.1 MET. En route I fixed two infra defects in scope: (a) migration-CR timeout 5→15 min (the 30-migration service batch + async jobs outgrew 5 min); (b) the migration-runner async-DDL resume trap — a timeout inside the async-job wait window left the index created but the version unrecorded, so every retry died DuplicateTable and the CR could never succeed; the runner now verifies the object exists (pg_indexes/pg_constraint) and records (m-2554 flags the same defect in py-common + other bundles). 12.2 smoke ran verbatim (scripts/smoke-catalog-promotion.py): 31/34 passed. The 3 failures are TWO APP DEFECTS in services/** (backend-developer, NOT infra/SQL/harness): D-1 expiry-sweep keyset cursor compares id > '' to a uuid (both catalogs; the SCHEDULED sweep fails every 15 min — CloudWatch evidence); D-2 service-catalog promotion apply binds environment ('dev') into the valid_from timestamptz param (InvalidDatetimeFormat, $10). Product-catalog governance checks 1-10 all green; service-catalog checks 6-11 did not run (D-2 cascade). Handoff CHANGES_REQUESTED to backend-developer; full evidence in factory/deploy-report.md §5.2.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2555"
+}

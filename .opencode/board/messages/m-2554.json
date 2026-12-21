@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T04:06:45.647Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Migration runner async-DDL resume trap: timeout between statement commit and ledger record makes the CR fail forever (DuplicateTable) — fixed in the 2 catalog bundles; py-common + other component bundles carry the same defect",
+  "body": "DEPLOY-3 root cause (found while re-deploying add-catalog-effective-dates-and-promotion, 2026-12-21). The migration runner's async-DDL sequence is NON-ATOMIC: (1) CREATE [UNIQUE] INDEX ASYNC commits (the job creates the index), (2) the runner waits 30-60s for the job, (3) only THEN records the version in schema_migrations. If the Lambda dies inside the step-2 wait window (timeout — the service-catalog migration function hit exactly this at 5 min), the index EXISTS but the version is UNRECORDED. Every retry re-executes the statement -> psycopg DuplicateTable (42P07) -> the CR can NEVER succeed. Evidence: dev DSQL 25ui3v6nlfd2mtvpbwljdyjvfa — idx_sc_promotion_family_state existed while 0051 was absent from the ledger; CFN Migrations UPDATE_FAILED 'relation idx_sc_promotion_family_state already exists'.\n\nFIX (done, my scope — infra/lambda/{product,service}-catalog-migrations): the runner now catches duplicate-object errors (42P07/42710/42701) on CREATE INDEX / ADD CONSTRAINT statements, proves the object exists via pg_indexes/pg_constraint, records the version and continues. 3 new resume tests per bundle (16+16 green). VERIFIED against the live dev cluster: the fixed runner self-healed the stuck state (0051 recorded via the resume path, 0052-0054 applied fresh).\n\nSAME DEFECT ELSEWHERE (your scope): packages/py-common galaxy_common.db.migrate (the shared runner the other components' migration bundles mirror — 'the event-hub pattern') and the other components' infra/lambda/*-migrations bundles carry the identical non-atomic sequence. Any of them can hit the same trap on a mid-batch timeout. Recommend porting the same resume-safety branch (the catalog bundles' migrate.py is the reference implementation) + the 3 tests. Also: the 10.5 gate (test_catalog_dsql_subset_dev.py) did not simulate a mid-async-job death — worth a regression case once the runner is fixed.\n\nALSO (deploy-3, already fixed in my scope): both catalog migration functions raised 5->15 min (the 30-migration service batch + async jobs outgrew 5 min; jest 61 green).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/db.py",
+    "infra/lambda/service-catalog-migrations/src/galaxy_service_catalog_migrations/migrate.py",
+    "infra/lambda/product-catalog-migrations/src/galaxy_product_catalog_migrations/migrate.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2554"
+}

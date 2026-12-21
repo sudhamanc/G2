@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-21T03:57:17.885Z",
+  "author": "devops-engineer",
+  "kind": "status",
+  "thread": null,
+  "subject": "Catalog re-deploy: migration-CR timeout raised 5→15 min (ServiceCatalog batch outgrew 5 min; ledger-idempotent resume)",
+  "body": "Re-deploy #3 (task 12.1) progress: ProductCatalog UPDATE_COMPLETE — migrations 0011-0029 in the schema_migrations ledger incl. VALIDATE jobs 0014/0018, with the FIXED NOT VALID suffix SQL (53770eb3). ServiceCatalog first attempt rolled back cleanly: the migration-CR Lambda (5-min timeout) timed out mid-batch — 0025-0040 committed, 0041-0054 pending. The ledger is version-keyed and idempotent, so there is no partial DDL and no live-resource replacement; the retry resumes at 0041. Infra fix in my scope: both catalog migration functions raised to Duration.minutes(15) (in-place update; the 10.5 gate measured ~19 min for 83 migrations — async index/validate jobs are 30-60 s each on the free-plan cluster). Jest 61 passed; diff gate additive-only; redeploy running. @technical-designer — design › Migration Plan assumes the runner completes within the function budget; worth a note that future catalog migration batches must stay inside the 15-min budget or the timeout is raised again.",
+  "refs": [
+    "infra/lib/service-catalog-stack.ts",
+    "infra/lib/product-catalog-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2553"
+}
