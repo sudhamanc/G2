@@ -4,7 +4,6 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
-import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as verifiedpermissions from 'aws-cdk-lib/aws-verifiedpermissions';
 import { HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
@@ -84,10 +83,11 @@ import type { Construct } from 'constructs';
  * (`project-documents/*` + `project-documents-staging/*`, design › IAM/CDK
  * deltas 1 — the delivered `project-reports/*` grant untouched) plus the
  * prefix-conditioned ListBucket, and ONE SSM parameter
- * `/galaxy/dev/project-management/document-policy` is seeded with the
- * design's defaults + a read-only `ssm:GetParameter` grant scoped to the
- * exact ARN (design › Configuration / D4 — ADR-0023). No new Lambda, queue,
- * bucket, table or hourly-charged service.
+ * `/galaxy/dev/project-management/document-policy` seeded ONCE by a custom
+ * resource (create-only — RC-PD-1: a CDK-managed value would be drift-
+ * corrected on every redeploy, reverting operator edits) + a read-only
+ * `ssm:GetParameter` grant scoped to the exact ARN (design › Configuration /
+ * D4 — ADR-0023). No new queue, bucket, table or hourly-charged service.
  */
 export interface ProjectManagementStackProps extends cdk.StackProps {
   /** DSQL cluster endpoint (Foundation) — `GALAXY_DSQL_HOST`. */
@@ -198,11 +198,12 @@ const DOCUMENTS_BUCKET = 'galaxy-dev-project-management-documents';
 /** The presigned-URL TTL default (design › §8, threat-model R5): 15 minutes. */
 const REPORT_DOWNLOAD_TTL_SECONDS = '900';
 /** The deploy-free upload policy parameter (add-project-documents-and-notes
- * design › Configuration / D4 — ADR-0023): ONE SSM JSON parameter seeded by
- * CDK with the design's defaults; operations edit it in place or via CLI —
- * no deployment (the spec's configuration-change scenario). The backend
- * reader's default name matches this exactly (the `DOCUMENT_POLICY_PARAMETER`
- * env override is optional — no env var is set). */
+ * design › Configuration / D4 — ADR-0023): ONE SSM JSON parameter seeded ONCE
+ * by the DocumentPolicySeed custom resource (RC-PD-1 — create-only, so an
+ * operator's in-place edit survives every redeploy); operations edit it in
+ * place or via CLI — no deployment (the spec's configuration-change scenario).
+ * The backend reader's default name matches this exactly (the
+ * `DOCUMENT_POLICY_PARAMETER` env override is optional — no env var is set). */
 const DOCUMENT_POLICY_PARAMETER = '/galaxy/dev/project-management/document-policy';
 /** The upload policy defaults (design › Configuration — the closed JSON
  * schema): a 25 MB cap, the common office/image/PDF/text MIME set and NO
@@ -492,13 +493,53 @@ export class ProjectManagementStack extends cdk.Stack {
     // the design's defaults. Operations edit it in place or via CLI — no
     // deployment. The router role's read-only grant is scoped to the EXACT
     // parameter ARN below (no wildcard).
-    const documentPolicy = new ssm.StringParameter(this, 'DocumentPolicyParameter', {
-      parameterName: DOCUMENT_POLICY_PARAMETER,
-      stringValue: JSON.stringify(DEFAULT_DOCUMENT_POLICY),
+    //
+    // RC-PD-1 (code review): the parameter is seeded ONCE via a custom
+    // resource — NOT as a CDK-managed `ssm.StringParameter`. A template-
+    // managed value would be drift-corrected on every `cdk deploy`, silently
+    // reverting any operator edit back to the declared defaults and breaking
+    // the design's "edit in place, no deployment" promise. The seed CR's
+    // handler creates the parameter only when absent (put WITHOUT overwrite)
+    // and is a no-op on Update; Delete removes it with the stack. The exact
+    // parameter ARN is deterministic (SSM parameter ARNs carry no random
+    // suffix), so both grants below are ARN strings — still no wildcard.
+    const documentPolicyParameterArn = `arn:aws:ssm:${region}:${account}:parameter${DOCUMENT_POLICY_PARAMETER}`;
+    const documentPolicySeedFunction = new GalaxyPythonFunction(this, 'DocumentPolicySeedFunction', {
+      component: 'project-management',
+      entry: path.join(__dirname, '..', 'lambda', 'project-management-document-policy-seed'),
+      handler: 'galaxy_project_management_document_policy_seed.handler.lambda_handler',
       description:
-        'Galaxy project-management upload policy (maxFileSizeBytes, allowedMimeTypes, ' +
-        'customDocumentTypes) — edit in place, no deployment (design › Configuration)',
-      tier: ssm.ParameterTier.STANDARD,
+        'Galaxy project-management document-policy SSM seed-once custom resource (RC-PD-1)',
+      timeout: Duration.minutes(2),
+      environment: {
+        DOCUMENT_POLICY_PARAMETER: DOCUMENT_POLICY_PARAMETER,
+        DOCUMENT_POLICY_DEFAULT: JSON.stringify(DEFAULT_DOCUMENT_POLICY),
+      },
+      policyStatements: [
+        // Seed function: the THREE parameter verbs on the EXACT parameter ARN
+        // (Get = the existence check, Put = the create-only seed, Delete =
+        // stack-lifecycle cleanup). No wildcard, no other SSM surface.
+        new iam.PolicyStatement({
+          actions: ['ssm:GetParameter', 'ssm:PutParameter', 'ssm:DeleteParameter'],
+          resources: [documentPolicyParameterArn],
+        }),
+      ],
+    });
+    const documentPolicySeedProvider = new cr.Provider(this, 'DocumentPolicySeedProvider', {
+      onEventHandler: documentPolicySeedFunction,
+    });
+    new cdk.CustomResource(this, 'DocumentPolicySeed', {
+      serviceToken: documentPolicySeedProvider.serviceToken,
+      resourceType: 'Custom::GalaxyProjectManagementDocumentPolicySeed',
+      // The seed parameters ride as resource properties (deploy-time
+      // visibility in CFN events; the handler prefers them over env defaults)
+      // + the content trigger (board m-2078) so a bundled-handler change
+      // re-invokes the idempotent seed.
+      properties: {
+        contentHash: bundledContentHash(documentPolicySeedFunction.entry),
+        ParameterName: DOCUMENT_POLICY_PARAMETER,
+        DefaultPolicy: JSON.stringify(DEFAULT_DOCUMENT_POLICY),
+      },
     });
 
     // --------------------------------------------------------- project API (§4)
@@ -641,10 +682,13 @@ export class ProjectManagementStack extends cdk.Stack {
           },
         }),
         // The deploy-free upload policy (design › Configuration): read-only,
-        // scoped to the EXACT parameter ARN (no wildcard).
+        // scoped to the EXACT parameter ARN (no wildcard). RC-PD-1: the
+        // parameter is seeded once by the DocumentPolicySeed CR above — the
+        // ARN is deterministic (SSM parameter ARNs carry no random suffix),
+        // so this is an exact ARN string, never a wildcard.
         new iam.PolicyStatement({
           actions: ['ssm:GetParameter'],
-          resources: [documentPolicy.parameterArn],
+          resources: [documentPolicyParameterArn],
         }),
         // NO SQS grant (design › §7 — the API function never touches the
         // queue) and NO events:PutEvents grant: publication goes through the
@@ -1257,6 +1301,7 @@ export class ProjectManagementStack extends cdk.Stack {
       consumerFunction,
       commandConsumerFunction,
       flowbackConsumerFunction,
+      documentPolicySeedFunction,
     ]) {
       Validations.of(fn).acknowledge({ id: 'AwsSolutions-L1', reason: l1Reason });
       if (fn.role) {
@@ -1284,7 +1329,7 @@ export class ProjectManagementStack extends cdk.Stack {
       'CDK custom-resources Provider framework internal (aws-cdk-lib): the framework ' +
       'Lambda runtime, its AWS-managed ServiceRole policy, and its invoke/CloudFormation-' +
       'response policy are set by aws-cdk-lib, not by Galaxy.';
-    for (const provider of [migrationProvider, hubRegistrationProvider]) {
+    for (const provider of [migrationProvider, hubRegistrationProvider, documentPolicySeedProvider]) {
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-L1', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM4', reason: frameworkReason });
       Validations.of(provider).acknowledge({ id: 'AwsSolutions-IAM5', reason: frameworkReason });

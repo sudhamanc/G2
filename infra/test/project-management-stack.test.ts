@@ -767,16 +767,20 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
     expect(ruleJson).not.toContain('project-reports/');
   });
 
-  test('the SSM document-policy parameter is seeded with the design defaults', () => {
-    const params = synthProjectManagement().findResources('AWS::SSM::Parameter');
-    const entries = Object.values(params).filter(
-      (p) => (p.Properties as { Name?: string }).Name === POLICY_PARAM_NAME,
-    );
+  test('the document-policy parameter is seeded ONCE (no CDK-managed value; seed CR carries the defaults)', () => {
+    const template = synthProjectManagement();
+    // RC-PD-1: the parameter is NO LONGER a CDK-managed AWS::SSM::Parameter —
+    // a template-managed value would be drift-corrected on every cdk deploy,
+    // silently reverting operator edits (the design's "edit in place, no
+    // deployment" promise). The seed CR creates it only when absent.
+    expect(template.findResources('AWS::SSM::Parameter')).toEqual({});
+    // The seed CR exists and carries the parameter name + the design defaults.
+    const seeds = template.findResources('Custom::GalaxyProjectManagementDocumentPolicySeed');
+    const entries = Object.values(seeds);
     expect(entries).toHaveLength(1);
-    const props = entries[0].Properties as { Type?: string; Value?: string; Tier?: string };
-    expect(props.Type).toBe('String');
-    expect(props.Tier).toBe('Standard');
-    const policy = JSON.parse(props.Value ?? '{}') as {
+    const props = entries[0].Properties as { ParameterName?: string; DefaultPolicy?: string };
+    expect(props.ParameterName).toBe(POLICY_PARAM_NAME);
+    const policy = JSON.parse(props.DefaultPolicy ?? '{}') as {
       maxFileSizeBytes?: number;
       allowedMimeTypes?: string[];
       customDocumentTypes?: string[];
@@ -794,34 +798,89 @@ describe('ProjectManagementStack — document storage (add-project-documents-and
       'text/csv',
     ]);
     expect(policy.customDocumentTypes).toEqual([]);
+    // The seed function's env carries the same defaults (the handler's
+    // fallback path) + the exact parameter name.
+    const env = envOfHandler('galaxy_project_management_document_policy_seed.handler.lambda_handler');
+    expect(env.DOCUMENT_POLICY_PARAMETER).toBe(POLICY_PARAM_NAME);
+    expect(JSON.parse(env.DOCUMENT_POLICY_DEFAULT as string)).toEqual(policy);
+  });
+
+  test('the seed handler is create-only: ParameterNotFound guard, no overwrite anywhere', () => {
+    // Source-level pin of the seed-once guarantee (the behavioural half lives
+    // in the lambda package's pytest suite): the handler branches on
+    // ParameterNotFound and NEVER passes an overwrite flag to put_parameter.
+    const handlerSrc = fs.readFileSync(
+      path.join(
+        __dirname,
+        '..',
+        'lambda',
+        'project-management-document-policy-seed',
+        'src',
+        'galaxy_project_management_document_policy_seed',
+        'handler.py',
+      ),
+      'utf8',
+    );
+    expect(handlerSrc).toContain('ParameterNotFound');
+    expect(handlerSrc).toContain('put_parameter');
+    expect(handlerSrc).not.toMatch(/overwrite\s*=\s*True/i);
+    // Update is a no-op (the template never re-asserts the value).
+    expect(handlerSrc).toMatch(/Update is a no-op/);
+  });
+
+  test('the seed role grants Get/Put/DeleteParameter scoped to the EXACT parameter ARN (no wildcard)', () => {
+    const doc = JSON.parse(
+      rolePoliciesJson('DocumentPolicySeedFunctionExecutionRole'),
+    ) as { Statement: Array<Record<string, unknown>> };
+    const ssmStmts = doc.Statement.filter((s) => actionsOf(s).some((a) => a.startsWith('ssm:')));
+    expect(ssmStmts).toHaveLength(1);
+    expect(actionsOf(ssmStmts[0]).sort()).toEqual([
+      'ssm:DeleteParameter',
+      'ssm:GetParameter',
+      'ssm:PutParameter',
+    ]);
+    const resource = JSON.stringify(ssmStmts[0].Resource);
+    expect(resource).toContain(
+      'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/project-management/document-policy',
+    );
+    expect(resource).not.toContain('*');
   });
 
   test('the router role grants ssm:GetParameter scoped to the EXACT parameter ARN (no wildcard)', () => {
     const doc = apiRolePolicy();
     // Exactly ONE ssm statement, the read-only GetParameter, targeting the
-    // DocumentPolicyParameter construct's OWN ARN (rendered as a Ref to the
-    // parameter resource — the exact ARN, never a wildcard).
+    // exact parameter ARN (RC-PD-1: the parameter is no longer a CDK resource,
+    // so the grant is the deterministic ARN string — still never a wildcard).
     const ssmStmts = doc.Statement.filter((s) => actionsOf(s).some((a) => a.startsWith('ssm:')));
     expect(ssmStmts).toHaveLength(1);
     expect(actionsOf(ssmStmts[0])).toEqual(['ssm:GetParameter']);
-    expect(JSON.stringify(ssmStmts[0].Resource)).toContain('DocumentPolicyParameter');
+    const resource = JSON.stringify(ssmStmts[0].Resource);
+    expect(resource).toContain(
+      'arn:aws:ssm:us-east-2:123456789012:parameter/galaxy/dev/project-management/document-policy',
+    );
+    expect(resource).not.toContain('*');
     const policies = rolePoliciesJson('ProjectManagementApiFunctionExecutionRole');
     expect(policies).not.toContain('ssm:*');
   });
 
-  test('no new Lambda, queue, bucket or table — the delta is IAM + lifecycle + SSM only', () => {
+  test('no new queue, bucket or table — the delta is IAM + lifecycle + the seed CR', () => {
     const template = synthProjectManagement();
-    // The delivered resource counts are UNCHANGED (design › IAM/CDK deltas 4:
-    // no new Lambda, queue, topic, bucket, table or hourly-charged service).
-    // The 9 Lambdas are the delivered set: 6 Galaxy functions (migration,
-    // hub-registration, API router, consumer, command-consumer,
-    // flowback-consumer) + 3 framework/provider functions.
-    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(9);
+    // The delivered resource counts are UNCHANGED except the seed-once CR
+    // (RC-PD-1): the seed function + its provider framework function replace
+    // the CDK-managed SSM parameter. No queue, topic, bucket, table or
+    // hourly-charged service is added.
+    // The 11 Lambdas: 7 Galaxy functions (migration, hub-registration, API
+    // router, consumer, command-consumer, flowback-consumer, document-policy
+    // seed) + 4 framework/provider functions.
+    expect(Object.keys(template.findResources('AWS::Lambda::Function'))).toHaveLength(11);
     expect(Object.keys(template.findResources('AWS::SQS::Queue'))).toHaveLength(6);
     expect(Object.keys(template.findResources('AWS::S3::Bucket'))).toHaveLength(1);
     expect(template.findResources('AWS::DynamoDB::Table')).toEqual({});
-    // The ONLY new resource kind is the seeded SSM parameter.
-    expect(Object.keys(template.findResources('AWS::SSM::Parameter'))).toHaveLength(1);
+    // The ONLY SSM surface is the seed CR — no template-managed parameter.
+    expect(template.findResources('AWS::SSM::Parameter')).toEqual({});
+    expect(
+      Object.keys(template.findResources('Custom::GalaxyProjectManagementDocumentPolicySeed')),
+    ).toHaveLength(1);
   });
 });
 
