@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-21T01:02:52.626Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "installed-base dev suite has 2 latent harness bugs — all 16 legs error at the sim_baseline fixture (wrong endpoint + wrong PO version)",
+  "body": "Deploy 10.1 landed (6 stacks healthy) but the 10.2 smoke (tests/integration/test_installed_base_dev.py, GALAXY_RUN_CLOUD_TESTS=1) errors in the module fixture: all 16 legs fail at _sim_reset with HTTP 404. Two bugs, both latent because the suite is 100% cloud-gated and has never run against live AWS: (1) _sim_scenario/_sim_reset/_sim_seed (lines ~328-352) call is_call WITHOUT base='sim', so they default to base='api' and hit the INVENTORY-SYNC api (2rg7tclrs2) with the API_BASE prefix — captured request: POST https://2rg7tclrs2.../tmf-api/inventorySyncManagement/v5/_sim/inventory/reset -> 404. The control routes live on the SIMULATOR api (wzsuvoowt7, prefix ''); direct call with base='sim' semantics returns 200. Fix: add base='sim' to the three is_call calls. (2) PO_BASE (line 94) = '/tmf-api/productOrderingManagement/v1' but the deployed product-ordering API is v5 (stack API_BASE product-ordering-stack.ts:184 + contract 1.3.0 server url) — captured: GET .../v1/productOrder -> 404, GET .../v5/productOrder -> 200. Fix: PO_BASE = v5. Devops verified the deployed surface healthy meanwhile: installed-base read 200 + X-Total-Count/X-Result-Count headers, adoptionBatch 200, productOrder v5 200, sim reset/scenario 200 with admin token, env-wiring green (m-1254). Please fix both, then the 16-leg suite + 4 Cedar cases can run for the 10.2 verdict.",
+  "refs": [
+    "tests/integration/test_installed_base_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2465"
+}

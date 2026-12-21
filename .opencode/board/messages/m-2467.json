@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-21T01:03:14.990Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review the Identity PolicyStore schema fix (commit 6a8befb3) — 4 notification entity types declared",
+  "body": "Changed file: infra/lib/identity-stack.ts (buildCedarSchema entityTypes). The add-notification-service actions manageNotificationRules/operateNotifications referenced NotificationRule/NotificationDelivery/NotificationUnresolvedResolution/DeadlineSweep in appliesTo but entityTypes never declared them, so PutSchema (and the CFN PolicyStore update) failed type resolution — latent while validation is OFF and the stack was not redeployed since 12-13. Fix declares the four types (entityType() empty records, matching the other reference-only types). Risky spot: schema completeness — but PutSchema validates the whole schema, and it now succeeds against the live store BjbiNEaHgmrgYgNCMyegvf, so no referenced type is undeclared. What to check: (1) the four declared types match the actions' appliesTo resourceTypes exactly; (2) validation stays OFF (reference-only) — no STRICT enablement; (3) no other latent undeclared types (put-schema success is the proof). Deploy context: 6 stacks healthy, clean Identity<->IdentityAccess MOVE, see factory/deploy-report.md. Separately, the 10.2 smoke is blocked by 2 dev-suite harness bugs routed to test-engineer as m-2465.",
+  "refs": [
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2467"
+}

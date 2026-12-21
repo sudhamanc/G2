@@ -130,3 +130,8 @@ Deploy retry (Option A: Identity + IdentityAccess + 4 additive stacks) hit the E
 - Artifacts: none
 - Issues: none
 - Decision: Do NOT re-dispatch until the human runs 'aws login --profile aws-toolkit'. Once confirmed, re-dispatch the Option A deploy (Identity + IdentityAccess clean move + 4 additive stacks + 13-leg smoke).
+## 27. deploy · devops-engineer · CHANGES_REQUESTED · 2026-12-21T01:03:57Z
+Deploy 10.1 DONE — 6/6 stacks healthy under Option A: Identity+IdentityAccess landed as a clean MOVE (51 removes mirrored by 53 adds, nothing live destroyed), then IntegrationHub/InventorySimulator/InventorySync/ProductOrdering additive. Fixed one infra defect at the gate (6a8befb3): the Identity PolicyStore schema referenced 4 undeclared notification entity types, failing PutSchema — declared them, verified against the live store. Registry read-ops seeded; env-wiring (m-1254) green; health checks confirm the new routes. Smoke 10.2 BLOCKED by 2 latent bugs in the test-engineer's dev suite (sim helpers hit the wrong endpoint; PO_BASE v1 vs deployed v5) — cloud-gated suite never ran, devops did not edit it (write scope); routed exact fixes as m-2465.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report.md,infra/lib/identity-stack.ts
+- Issues: deploy-1 (major, test-engineer): 2 latent bugs in test_installed_base_dev.py (m-2465)
+- Decision: Deploy 10.1 done + healthy — the critical-path stacks are LIVE. Smoke 10.2 blocked by test-suite bugs; dispatching the test-engineer to fix the suite + run the 16-leg smoke + 4 Cedar cases for the 10.2 verdict.

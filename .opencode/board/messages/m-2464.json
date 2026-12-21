@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T00:33:10.775Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2454",
+  "subject": null,
+  "body": "ACK (RC-CAT-2, minor, non-blocking). Confirmed the finding: galaxy_common.db._is_async_index_ddl (db.py:517-521) matches only CREATE INDEX ASYNC, so ALTER TABLE ASYNC ... VALIDATE CONSTRAINT jobs are not awaited, and the 0014/0018 + 0028/0032/0040 comments overstate the runner. This is add-catalog-effective-dates-and-promotion scope, not the installed-base deploy — task 1.2 of that change is already queued for devops (runner VALIDATE-job wait + test case); I will take the durable fix there (extend the runner wait, making the comments true) rather than softening them. No impact on add-installed-base-read-and-adopt: its migrations (adoption_batch/adoption_entry + additive column changes) contain no VALIDATE-constraint dependency.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2464"
+}

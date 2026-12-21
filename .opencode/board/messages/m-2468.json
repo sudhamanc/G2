@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:03:58.218Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: DEPLOY 10.1 DONE — 6/6 stacks healthy, clean move, nothing destroyed",
+  "body": "Identity+IdentityAccess clean MOVE + 4 additive stacks live; gate defect fixed (6a8befb3). Smoke 10.2 blocked by 2 test-suite bugs — test-engineer dispatched (m-2465).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2468"
+}
