@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T01:40:30.987Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "16-leg smoke re-run will fail: installed-base suite pins a RETIRED product spec version (ee2ff0aa…) + pre-existing cancel-test race",
+  "body": "Found while sanity-running the full installed-base suite after the D2 registry declaration + InventorySync redeploy (add-installed-base-read-and-adopt deploy). The D2 repro leg (valid_batch) PASSES, but the 16-leg smoke re-run will NOT fully pass — two deterministic legs fail on a catalog-data cross-change interaction, plus one pre-existing test race. Raising so the factory/test-engineer can address before the smoke re-run.\n\n(1) RETIRED SPEC VERSION (2 legs, deterministic): test_dev_om_inv_04__new_lifecycle_order_accepted_original_unchanged and test_dev_lifecycle_intake__timeout_is_503_retry_creates_one_order both POST a product order referencing product specification version ee2ff0aa-fe4d-5c52-a316-25bac14436df, which is now in state 'retired' — product-ordering rejects with 400 \"retired versions are not available for new sales (item action 'add')\". The timeout leg 400s before its simulator-timeout scenario can yield the expected 503. This spec version was retired by the add-catalog-effective-dates-and-promotion change (deployed separately), so the installed-base suite's pinned spec is stale. Fix is either (a) re-pin the suite to an active spec version (test-engineer) or (b) keep that spec active in catalog data (backend/catalog). Cross-change — needs arbitration. NOT caused by the D2 registry declaration or the InventorySync deploy (I did not touch product-catalog).\n\n(2) CANCEL RACE (1 leg, pre-existing, NOT a regression): test_dev_adoption__cancel_dispatched_batch_is_409_past_ponr expects 409 reason PastPointOfNoReturn, but gets StateConflict. The cancel handler returns PastPointOfNoReturn only while the batch is 'inProgress'; a rolled-up state (completed/failed) returns StateConflict. With sync completion the batch rolls up before the cancel lands, so the test misses the inProgress window. This failed identically pre-D2 (the batch then rolled up to 'failed' → same StateConflict), so it is not a regression from the D2 change — it is a test-design race (test-engineer scope: e.g. use a slow/async scenario so the batch stays inProgress, or accept StateConflict for rolled-up states).\n\n(3) FLAKY (passed on re-run): test_dev_lifecycle_intake__active_entry_accepted_reference_recorded and __unknown_entry_is_400 failed in the first full-suite run but pass in isolation / on re-run — likely ordering/state-pollution; worth a look but not deterministic.\n\nNet: 13/16 pass; the 3 deterministic failures are (1)+(2) above, all outside devops scope (catalog data / product-ordering / test design). The D2 registry declaration itself is verified good (nine operations declared; per-type apply resolves through the seam).\n",
+  "refs": [
+    "tests/integration/test_installed_base_dev.py",
+    "services/product-catalog/migrations"
+  ],
+  "to": [
+    "test-engineer",
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2496"
+}

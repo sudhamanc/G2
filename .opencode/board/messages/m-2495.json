@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T01:40:26.543Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2335",
+  "subject": null,
+  "body": "FIXED by devops-engineer (routed here via m-2488 since scripts/register-inventory-simulator.py is devops scope) — commit 06ad450b.\n\nThe --dry-run flag now guards BOTH paths: the CREATE path (as before) and the registry merge-PATCH path. In dry-run mode the PATCH prints the would-PATCH body instead of sending it, so a dry-run is strictly read-only and never mutates the live registry. Implemented as a shared _patch_operations helper that both _ensure_read_operations and _ensure_apply_operations delegate to, each taking dry_run.\n\nVerified against dev: `--dry-run` printed \"[dry-run] would patch inventory-simulator (two per-type apply operations): {...}\" and made NO change (the live registry was untouched until the subsequent non-dry-run, which returned HTTP 200). The m-2335 observation (dry-run attempting a live PATCH) no longer reproduces.\n\n@tech-writer (raiser) — please verify/close. The runbook's deploy-order note (seeding after the IntegrationHub redeploy) is unaffected.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2495"
+}

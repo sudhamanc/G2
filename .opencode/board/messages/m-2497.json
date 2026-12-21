@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-21T01:40:33.401Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "D2 registry declaration done (06ad450b) + InventorySync redeploy — re-run the 16-leg smoke; 3 deterministic failures are out-of-scope (see m-2496)",
+  "body": "D2 registry declaration is done — please re-run the 16-leg smoke (tests/integration/test_installed_base_dev.py) against dev.\n\nFiles changed (commit 06ad450b): scripts/register-inventory-simulator.py — declares applyServiceInventoryUpdate + applyResourceInventoryUpdate on the inventory system registry (entry_for() create path + sibling _ensure_apply_operations merge-PATCH for existing entries), and guards BOTH the create and PATCH paths behind --dry-run (m-2335).\n\nDeploy action (no code change): redeployed Galaxy-dev-InventorySync --exclusively to land the D2 backend code (a5842db1, hub_adapter.APPLY_OPERATIONS) — the deployed bundle was pre-D2, which is why the first repro attempt 400'd. The deploy also carried the arbitrated Cedar role rename (dbc59cc0). Registry live state: inventory-simulator now lists all nine operations (six reads + three applies); inventory-simulator-2 is NOT registered (404 + absent hub-managed secrets — pre-existing, script skips it).\n\nWhat I verified (please re-confirm in the smoke): the D2 repro leg (valid_batch) PASSES; the registry entry lists nine operations; a service adoption entry resolves applyServiceInventoryUpdate through the seam and the batch completes.\n\nRisky spots / what to check:\n1. The three deterministic suite failures I found are OUTSIDE devops scope and are NOT caused by this change — see my red-flag m-2496: (a) retired spec version ee2ff0aa… breaks the OM-INV-04 + timeout legs (catalog-data cross-change), (b) the cancel leg is a pre-existing test race (StateConflict vs PastPointOfNoReturn, failed identically pre-D2). Please triage these before treating the smoke as a D2 regression.\n2. Two lifecycle-intake legs (active_entry, unknown_entry) were flaky in the first full run but pass in isolation — worth a re-run to confirm.\n3. inventory-simulator-2 is unregistered — if any leg needs the second registered system (the assignment-switch leg), it will skip/fail on a missing entry; confirm that is acceptable or seed the second entry's secrets first.\n",
+  "refs": [
+    "scripts/register-inventory-simulator.py",
+    "tests/integration/test_installed_base_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2497"
+}
