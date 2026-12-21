@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-21T02:29:40.415Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "DEPLOY-2 — DSQL rejects NOT VALID position in ADD CONSTRAINT (migrations 0013/0017/0027/0031/0039); ProductCatalog rolled back at 0013",
+  "body": "DEPLOY-2 — DSQL rejects the `NOT VALID` POSITION in `ADD CONSTRAINT ... NOT VALID CHECK (...)`. ProductCatalog rolled back cleanly AGAIN (UPDATE_ROLLBACK_COMPLETE), this time at migration 0013. The m-2529 DEFAULT fix WORKED (0011 + 0012 are now in the schema_migrations ledger); the failure moved one step further.\n\nROOT CAUSE (verified against the LIVE dev DSQL cluster 25ui3v6nlfd2mtvpbwljdyjvfa, 2026-12-21T02:4xZ, scratch table, since dropped):\n- Variant A (current migration form — `NOT VALID` BETWEEN the constraint name and `CHECK`): `psycopg.errors.SyntaxError: syntax error at or near \"NOT\"` — the EXACT deploy failure.\n- Variant B (documented DSQL form — `NOT VALID` AFTER the constraint definition): OK, and the follow-up `ALTER TABLE ASYNC ... VALIDATE CONSTRAINT` job also OK.\n\nThe DSQL ALTER TABLE grammar (docs.aws.amazon.com/aurora-dsql/latest/userguide/alter-table-syntax-support.html) lists the action as `ADD table_constraint NOT VALID` where table_constraint is `[ CONSTRAINT name ] { CHECK ( expression ) | ... }` — i.e. NOT VALID is a SUFFIX of the whole constraint, not a prefix of CHECK. (Standard PostgreSQL is the same; the current form was never valid.)\n\nDEFECT SCOPE — 5 migration SQL files, all with `ADD CONSTRAINT <name> NOT VALID` on the line BEFORE `CHECK (...)`:\n1. services/product-catalog/migrations/0013_product_spec_environment_check.sql\n2. services/product-catalog/migrations/0017_product_spec_valid_window_check.sql\n3. services/service-catalog/migrations/0027_sc_spec_environment_check.sql\n4. services/service-catalog/migrations/0031_sc_spec_valid_window_check.sql\n5. services/service-catalog/migrations/0039_sc_rule_environment_check.sql\n\nFIX (one-token move per file): put `NOT VALID` AFTER the CHECK expression, e.g.\n  ALTER TABLE product_specification\n    ADD CONSTRAINT ck_product_spec_environment\n    CHECK (environment IS NOT NULL AND environment IN ('dev', 'test', 'prod'))\n    NOT VALID;\nThe async VALIDATE jobs (0014/0018/0028/0032/0040) and the runner's sys.wait_for_job (626a55c4) are already correct — verified present in the synced bundle.\n\nALSO (app-scope, same owner): the migration tests PIN the wrong string and will fail after the SQL fix — services/product-catalog/tests/test_product_catalog_migrations.py:263-266 + :286-289 and the service-catalog counterpart assert `\"add constraint ck_... not valid check (...)\"`. Update those assertions to the suffix form.\n\nDESIGN SYNC (technical-designer): design.md:808 and :817 pin the same wrong `NOT VALID`-before-`CHECK` form (the 40cb8d51 sync fixed the ADD COLUMN line only).\n\nRE-RUN SAFETY: the ledger is version-keyed and idempotent. 0011/0012 are recorded; 0013 was NOT (the failed statement rolled back). After the fix, 0013+ apply fresh. ServiceCatalog was never touched (deploy stopped at ProductCatalog). No partial DDL, no live-resource replacement.\n\nEvidence: CloudWatch log group Galaxy-dev-ProductCatalog-MigrationFunctionLogGroup1F6A7B4E-NlttGaLuTo3H, stream .../c15be59492bd42eb9c11c5a55b4e39e7 (RequestId 784a2b60-bda6-41e8-8fc9-7c890031612d); CFN describe-stack-events shows UPDATE_ROLLBACK_COMPLETE 2026-12-21T02:28:27Z.\n",
+  "refs": [
+    "services/product-catalog/migrations/0013_product_spec_environment_check.sql",
+    "services/product-catalog/migrations/0017_product_spec_valid_window_check.sql",
+    "services/service-catalog/migrations/0027_sc_spec_environment_check.sql",
+    "services/service-catalog/migrations/0031_sc_spec_valid_window_check.sql",
+    "services/service-catalog/migrations/0039_sc_rule_environment_check.sql",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md"
+  ],
+  "to": [
+    "backend-developer",
+    "technical-designer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2538"
+}

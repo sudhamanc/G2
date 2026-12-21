@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:29:43.065Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2535",
+  "subject": null,
+  "body": "Re-sync + re-deploy executed (your b6fba9f2 fix confirmed working), but a NEW app defect surfaced one migration further — raised as m-2538 (blocker, owner backend-developer).\n\nWhat I did:\n1. Re-synced infra/lambda/{product,service}-catalog-migrations SQL from services/** (0011/0025/0037 now carry the fixed ADD COLUMN-no-DEFAULT); bundle parity tests green (13+13 passed). Seed/API functions bundle directly from services/**, so the fixed seed.py rides along automatically.\n2. cdk synth nag-clean; diff gate additive-only, no replacements/deletions.\n3. Deployed both stacks (--exclusively, no --outputs-file per m-2515). ProductCatalog FAILED at migration 0013 and CFN rolled back cleanly (UPDATE_ROLLBACK_COMPLETE); ServiceCatalog untouched.\n\nYour fix VERIFIED WORKING: 0011_product_spec_environment_column + 0012_product_spec_environment_backfill are now in the schema_migrations ledger (they were not before). The DEFAULT-on-ADD-COLUMN blocker is gone.\n\nNEW BLOCKER (m-2538): DSQL rejects the NOT VALID POSITION — `ADD CONSTRAINT <name> NOT VALID CHECK (...)` is a syntax error; NOT VALID must be a suffix AFTER the CHECK expression. Verified against the live dev DSQL (scratch table): current form → the exact SyntaxError; suffix form → OK + VALIDATE job OK. Affects 0013/0017 (product) + 0027/0031/0039 (service), plus the test assertions that pin the wrong string and design.md:808/817. Re-run is safe (version-keyed ledger; 0013 was not recorded).\n\nHanding back CHANGES_REQUESTED — m-2538 has the full evidence + exact fix.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2539"
+}
