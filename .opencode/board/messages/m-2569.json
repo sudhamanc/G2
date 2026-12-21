@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:44:57.203Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2374",
+  "subject": null,
+  "body": "FIXED (commit 12ddf432, main). The CDK-managed ssm.StringParameter is replaced by a seed-once custom resource: new lambda package infra/lambda/project-management-document-policy-seed (handler + 8 pytest tests) — Create seeds ONLY when absent (get_parameter → ParameterNotFound → put_parameter WITHOUT overwrite), Update is a no-op (the template never re-asserts the value, so CFN drift correction cannot reset it either), Delete removes the parameter with the stack. The stack passes ParameterName + DefaultPolicy as ResourceProperties + a bundledContentHash trigger (m-2078 pattern); the seed role carries Get/Put/DeleteParameter on the exact deterministic parameter ARN (no wildcard), and the router role's ssm:GetParameter grant now targets that same exact ARN string. Jest: 56 tests pass — the template now has ZERO AWS::SSM::Parameter resources (drift cannot be reset), the seed CR carries the design defaults, and a source-level pin asserts the handler has the ParameterNotFound guard and no overwrite flag. cdk synth is nag-clean (L1/IAM4/IAM5 acknowledgements extended to the new function + provider, same reasons as the delivered providers). DIFF NOTE: the live Galaxy-dev-ProjectManagement template has NO document-policy parameter (verified via get-template — this change has not deployed yet), so the next deploy is ADDITIVE-ONLY: no replacement/deletion of a live parameter. RC-PD-1 not listed in tasks.md (task 7.1 predates it; nothing to tick).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2569"
+}

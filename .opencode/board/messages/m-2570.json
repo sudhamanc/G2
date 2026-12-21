@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T05:44:59.296Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "RC-PD-1 fixed (12ddf432): document-policy SSM seed-once — please re-verify",
+  "body": "Fix for RC-PD-1 (m-2374), commit 12ddf432 (main). Files changed: infra/lib/project-management-stack.ts (StringParameter → seed-once CR: DocumentPolicySeedFunction + DocumentPolicySeedProvider + Custom::GalaxyProjectManagementDocumentPolicySeed; router ssm:GetParameter grant now the exact ARN string; ssm import dropped; L1/IAM4/IAM5 acknowledgements extended to the new function + provider with the same reasons as the delivered providers), infra/lambda/project-management-document-policy-seed/ (NEW lambda package: handler.py — Create seeds only when absent via get→ParameterNotFound→put WITHOUT overwrite; Update no-op; Delete deletes; 8 pytest tests), infra/test/project-management-stack.test.ts (56 pass: zero AWS::SSM::Parameter in the template, seed CR carries the design defaults, seed/router grants are exact-ARN no-wildcard, source-level pin of the no-overwrite guard). Risky spots to check: (1) Delete deletes the parameter with the stack (dev cleanup leaves nothing) — a destroy+redeploy re-seeds defaults; (2) the seed CR's Create can race nothing (the live stack has NO document-policy parameter yet — verified via get-template — so the next deploy is additive-only, no live-parameter deletion); (3) the router grant switched from a construct ARN Ref to the literal ARN string — SSM parameter ARNs are deterministic, no random suffix. cdk synth nag-clean; not deployed (build stage).",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/lambda/project-management-document-policy-seed/src/galaxy_project_management_document_policy_seed/handler.py",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2570"
+}

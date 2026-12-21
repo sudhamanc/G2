@@ -90,3 +90,8 @@ SR-PD-1 fixed (a7eeead7): narrow marker-gated (X-Amz-Signature=), parameter-scop
 - Artifacts: packages/py-common/src/galaxy_common/secrets.py,packages/py-common/tests/test_secrets.py,packages/py-common/tests/test_idempotency.py
 - Issues: none
 - Decision: SR-PD-1 done. ONLY remaining pd review fix: RC-PD-1 (devops, SSM drift-reset) — queued for the next devops slot (installed-base deploy running). After RC-PD-1: regression re-test, then re-run code + security reviewers (m-2399 re-verification folds into the security re-run).
+## 19. build · devops-engineer · PASS · 2026-12-21T05:45:12Z
+RC-PD-1 fixed (12ddf432): the document-policy SSM parameter is now seeded once via a create-only custom resource (infra/lambda/project-management-document-policy-seed: Create seeds only when absent, Update no-op, Delete with the stack) instead of a CDK-managed value, so operator drift survives redeploys. Jest 56 + lambda pytest 8 + ruff/mypy green; cdk synth nag-clean; the live stack has no such parameter yet, so the next deploy is additive-only. m-2374 fixed; review-request m-2570 to code-reviewer. This closes the last open project-documents review fix (RC-PD-1..6 all done).
+- Artifacts: infra/lib/project-management-stack.ts,infra/lambda/project-management-document-policy-seed/,infra/test/project-management-stack.test.ts
+- Issues: none
+- Decision: All pd review fixes done. Next: re-run the pd reviewers (code + security) to confirm the fixes; pd test re-run only if the reviewers flag the infra change. Then the pd deploy.
