@@ -572,3 +572,58 @@ re-runs at 14/16; it goes fully green once the backend simulator fix (m-2500) an
 factory D3 ruling (m-2501) land. The D2 registry declaration is verified good (valid_batch
 passes; nine operations declared). `inventory-simulator-2` being unregistered is
 acceptable — no leg in this suite needs a second registered system.
+
+---
+
+# Deploy smoke addendum 3 — m-2501 ruling implemented (om_inv_04 → active spec)
+
+Verdict: **CHANGES_REQUESTED** — the m-2501 ruling is implemented and verified; the
+smoke re-runs at **15/16**, the sole failure being the timeout leg whose backend fix
+(m-2500, c16fa476) is committed but **not yet deployed** (expected per the ruling).
+Run: 2026-12-21 (UTC) · git c26c9043. `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit
+AWS_REGION=us-east-2` against live dev. **Tests only — no production code.**
+
+## The ruling (factory, board m-2501) and its implementation
+
+The factory confirmed the D3 ruling was incomplete for om_inv_04 and ruled: the
+lifecycle change/disconnect legs stay on the retired LIFECYCLE_DEMO spec (they accept
+retired versions); om_inv_04's ORIGINAL order (`action: add`, a new sale) must cite an
+ACTIVE spec — an existing one if appropriate, else a newly seeded one (routed to devops
+if seeding is out of scope; no unilateral seeding).
+
+**Implementation (commit c26c9043):** the dev catalog was probed — the seeded
+**agreement-demo** spec `2649e528-4c24-5fdf-a6b7-995c8d204650` ("OTT Security + DIA
+bundle") is **active** v1, has **no expiry**, requires `bandwidthMbps` integer 10–1000
+(the leg submits 1000 — valid) with `ottSecurity` optional. It is an appropriate existing
+ACTIVE spec (and a new-sale order selling a product spec is semantically fitting), so —
+per the ruling's preference — the leg's original order now cites it; **no seeding / no
+devops dependency was needed.** `_lifecycle_order_body` gained a `spec_id` kwarg
+(default `LIFECYCLE_DEMO_PRODUCT_SPEC_ID`); the om_inv_04 original order passes
+`spec_id=DEMO_PRODUCT_SPEC_ID`. The lifecycle order (and every change/disconnect leg)
+still cites the retired LIFECYCLE_DEMO spec, exactly as the ruling directs.
+
+## Per-leg results — run 3 (authoritative)
+
+**15/16 pass.** om_inv_04 (`…om_inv_04__new_lifecycle_order_accepted_original_unchanged`)
+now **PASSES** (the original `add` order is accepted against the active spec; the
+lifecycle `modify` order is accepted against the retired spec; the original is unchanged).
+The cancel leg (addendum 2) passes. The **only** failure is
+`…intake__timeout_is_503_retry_creates_one_order` (201 vs 503) — the backend's m-2500
+simulator fix (`_retrieve_core` scenario-governed, commit c16fa476) is committed but the
+`Galaxy-dev-InventorySimulator` stack has **not been redeployed**, so the live simulator
+still serves the ungoverned by-id read. This is the expected 15/16 state the ruling
+described.
+
+## Remaining item
+
+| Id | Severity | Leg | Owner | State |
+|---|---|---|---|---|
+| IB-SMOKE-TIMEOUT | major | `…intake__timeout_is_503_retry_creates_one_order` (201 vs 503) | devops-engineer (deploy) / backend-developer (m-2500) | fix committed (c16fa476), **awaiting InventorySimulator redeploy**; factory to coordinate the final re-run once it lands |
+
+## Verdict rationale
+
+The m-2501 ruling is implemented + verified (om_inv_04 green against the active
+agreement-demo spec; no unilateral seeding). The smoke is 15/16 — the sole failure is the
+timeout leg, blocked only on the backend's already-committed simulator fix being deployed
+(expected per the ruling). Once `Galaxy-dev-InventorySimulator` is redeployed with
+c16fa476, the suite goes 16/16.
