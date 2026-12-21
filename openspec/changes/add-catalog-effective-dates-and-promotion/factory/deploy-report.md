@@ -131,7 +131,8 @@ TM-06). Listener leg uses the proven source-prefix query + rule-activation probe
 **Results: 31/34 checks passed** (run `ac74c57a`, 2026-12-21). The three failures
 are **two app defects in `services/**` (backend-developer scope)** — not infra, not
 migration SQL, not the smoke harness. The deploy and the migration ledger are fully
-green; the defects are in the application code paths the smoke exercises.
+green; the defects are in the application code paths the smoke exercises. **RESOLVED —
+fixed in `424530e4`, stacks redeployed and the full matrix re-run 56/56 green; see §5.3.**
 
 ### 5.1 Smoke results
 
@@ -186,6 +187,43 @@ with time zone: "dev"` (parameter `$10`). The product-catalog equivalent is corr
 fixed and the stacks redeployed, the full service-catalog matrix must be re-run — and
 D-1 means the service-catalog sweep (check 11) will also fail until fixed.
 
+### 5.3 Re-deploy + re-smoke after the D-1/D-2 fix (deploy-4, 2026-12-21) — GREEN
+
+Fixes landed in commit `424530e4` (backend-developer, board m-2556/m-2560): D-1
+first-batch sweep query without the `id >` predicate (cursor=None, later pages
+keyset-paginated) in both catalogs; D-2 `copy_specification` effective-date row
+indices corrected (row[10]/row[11]). Services/** only — the API/ExpirySweep/
+ContentSeed functions bundle directly from `services/**`, so the redeploy carries
+the fix; the `infra/lambda/*-migrations`/`*-seed` bundles are untouched by the commit.
+
+- **Preflight:** `sts get-caller-identity` OK (AccountFullAccessRole, 203407759531);
+  plan FREE/ACTIVE; both stacks `UPDATE_COMPLETE` before the redeploy.
+- **Synth:** nag-clean. **Diff gate:** additive-only — Lambda code zips for
+  ProductCatalogApiFunction, ProductCatalogExpirySweepFunction,
+  ServiceCatalogApiFunction, ServiceCatalogExpirySweepFunction + both ContentSeed
+  functions, and the idempotent ContentSeed CR contentHash. **Zero resource
+  replacements or deletions.** (The diff also shows pre-existing EventHub drift from
+  other changes — integrationhub/notifications audiences, `hub_outbox` — left
+  untouched via `--exclusively`.)
+- **Deploy:** `npx cdk deploy Galaxy-dev-ProductCatalog Galaxy-dev-ServiceCatalog
+  --exclusively --profile aws-toolkit --require-approval never` (human pre-approved).
+  Both stacks `UPDATE_COMPLETE` (ProductCatalog ~75 s, ServiceCatalog ~27 s). Outputs
+  file refreshed via `scripts/merge-cdk-outputs.mjs` (24 stacks preserved, per m-2515).
+- **Re-smoke (full 12.2 matrix verbatim, `uv run python scripts/smoke-catalog-promotion.py`):**
+  **56/56 checks passed, exit 0** — every check for both catalogs, including the
+  previously-failing legs:
+  - product-catalog 11c/d/e: sweep invoked → `{"retired": 1, "skipped": 0}`, expired
+    version `retired`, exactly one state-change event;
+  - service-catalog checks 6–11 (never run before): approval → 200 `promoted`, target
+    `active`, predecessor `retired`; listener received `PromotionStateChangeEvent`;
+    rollback → predecessor `active`; audit filter/paginate; PATCH/DELETE → 405; sweep
+    `{"retired": 1, "skipped": 1}` with exactly one state-change event.
+  - Note (by design, per m-2560): a promoted copy whose `validTo` has passed is retired
+    by the next sweep — the service-catalog sweep's `skipped: 1` reflects a prior
+    expired row, expected behaviour.
+
+**Task 12.2 exit criteria met: every smoke check passes for both catalogs.**
+
 ## 6. Rollback notes
 
 CFN rolled back automatically on the two failed attempts; nothing to reverse. No live
@@ -201,10 +239,9 @@ traffic unchanged — task 10.5 D2 equivalence). `infra/cdk-outputs.dev.json` un
 
 ## 8. Next
 
-- **backend-developer** (CHANGES_REQUESTED): fix the two app defects (§5.2) — D-1 sweep
-  keyset cursor (both catalogs' `query_expired_batch`) and D-2 service-catalog
-  `copy_specification` parameter binding — then devops redeploys and re-runs the 12.2
-  smoke (full service-catalog matrix + both sweeps) to green.
+- ~~backend-developer: fix the two app defects (§5.2)~~ **DONE** — commit `424530e4`;
+  redeployed + full re-smoke **56/56 green** (§5.3). Catalog deploy gate (12.1 + 12.2)
+  closed.
 - **backend-developer** (m-2554): port the migration-runner resume-safety fix to py-common
   `galaxy_common.db.migrate` + the other components' migration bundles (the catalog
   bundles' `migrate.py` is the reference implementation).
