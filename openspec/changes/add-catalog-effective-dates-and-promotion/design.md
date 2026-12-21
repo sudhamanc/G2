@@ -210,10 +210,10 @@ decisions below and live in `docs/adr/`.
 
 - **[The unique-constraint swap and rule-head key change modify delivered
   tables]** → They are the only non-additive DDL in the cluster: new column +
-  replaced constraint/key, backfilled by the `DEFAULT 'dev'` (all rows are
-  dev). Mitigation: the technical designer verifies `ALTER TABLE` (add
-  column with default, drop/add constraint) against the DSQL subset before
-  coding; a failed constraint drop falls back to a new unique index +
+  replaced constraint/key, backfilled by the idempotent UPDATE backfill (all
+  rows are dev). Mitigation: the technical designer verifies `ALTER TABLE`
+  (add column — no DEFAULT, DSQL rejects it — drop/add constraint) against
+  the DSQL subset before coding; a failed constraint drop falls back to a new unique index +
   application guard, which satisfies the same invariants.
 - **[Write skew: two concurrent promotion creations for one family, or a
   rollback racing a newer promotion]** → Both invariants are re-validated
@@ -794,12 +794,13 @@ at build time the first statement lands as `0011_*` and each subsequent
 statement increments by one (product-catalog); the service-catalog block
 starts at `0025_*`.
 
-Columns on `product_specification` (all existing rows are `dev`, so the
-`DEFAULT 'dev'` backfills exactly — ADR-0026 decision 1):
+Columns on `product_specification` (no `DEFAULT` on the ADD COLUMN — DSQL
+does not support it; the idempotent UPDATE backfill below sets all existing
+rows to `dev`, so the end state is exactly the ADR-0026 decision 1 intent):
 
 ```sql
 -- 0008 — environment column (nullable at DDL level; CHECK pins the enum)
-ALTER TABLE product_specification ADD COLUMN environment text DEFAULT 'dev';
+ALTER TABLE product_specification ADD COLUMN environment text;
 -- 0009 — backfill (DML-only file; idempotent — no-op when ADD COLUMN already backfilled)
 UPDATE product_specification SET environment = 'dev' WHERE environment IS NULL;
 -- 0010 — enum + not-null CHECK, added NOT VALID (the only supported ADD-constraint form)
