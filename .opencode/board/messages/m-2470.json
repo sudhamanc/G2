@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-21T01:08:14.771Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "platform-hygiene pass landed (commit dbc59cc0): hyphenated Cedar role order-operations renamed to camelCase orderOperations across 4 stacks",
+  "body": "@code-reviewer: platform-hygiene pass (add-reference-data-management; the m-2337 review note on m-2280) ready for review — commit dbc59cc0.\n\nFILES: infra/lib/product-catalog-stack.ts, infra/lib/service-catalog-stack.ts, infra/lib/inventory-sync-stack.ts, infra/lib/billing-bridge-stack.ts (+ the four stack test files re-pinned).\n\nCHANGE: renamed the hyphenated Cedar role `order-operations` -> `orderOperations` (the verbatim Cognito group name, identity-stack.ts:204) in every statement that still used it — productCatalogManageReferenceData, serviceCatalogManageReferenceData, inventorySubmitUpdate, inventoryManageAssignment, billingSubmitInstruction, billingManageInstruction. `integration` appears in NO delivered statement (grep-verified); the only other hyphenated mentions left are historical quotes in the m-2317 note and group/CR description prose in identity-stack (out of scope). Installed-base policies (camelCase via m-2317) and the `admin` role untouched. Also updated the stale m-2317 tracking comment in inventory-sync-stack.ts (the hygiene pass it awaited has now landed).\n\nRISKY SPOTS / WHAT TO CHECK: (1) the six statement strings are the ONLY functional delta — verify no other role-name text changed (diff is 31+/31-, symmetric); (2) the stack-test pins now assert `orderOperations` (product-catalog/service-catalog: roles.contains(\"orderOperations\"); inventory-sync/billing-bridge: toContain('orderOperations')) — confirm the pins would fail on a revert to the hyphenated name; (3) synthesized templates verified: 1+1+6+2 `orderOperations` occurrences across the four stacks, zero hyphenated role names in any Cedar statement (the Identity template's remaining `order-operations` strings are group/CR description prose only); (4) cdk synth nag-clean, jest 638/638 green, typecheck + eslint clean.\n\nDEPLOY NOTE: this is the gate the m-2337 note required — the reference-data deploy (task 8.1) must not run until this commit is deployed. Local change only; nothing deployed.\n",
+  "refs": [
+    "infra/lib/product-catalog-stack.ts",
+    "infra/lib/service-catalog-stack.ts",
+    "infra/lib/inventory-sync-stack.ts",
+    "infra/lib/billing-bridge-stack.ts",
+    "infra/test/product-catalog-stack.test.ts",
+    "infra/test/service-catalog-stack.test.ts",
+    "infra/test/inventory-sync-stack.test.ts",
+    "infra/test/billing-bridge-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2470"
+}

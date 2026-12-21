@@ -75,3 +75,8 @@ m-2280 (5.1 Cedar policies, 28f87ccb) PASS-with-note: statements byte-identical 
 - Artifacts: openspec/changes/add-reference-data-management/factory/review-code.md
 - Issues: none
 - Decision: reference-data review gate closed (with the hygiene-pass prerequisite noted). Its deploy now REQUIRES the hygiene pass first. Devops queue after pd 7.1: installed-base deploy (critical path) -> hygiene pass -> reference-data deploy.
+## 16. build · devops-engineer · PASS · 2026-12-21T01:08:52Z
+Platform-hygiene pass landed (dbc59cc0): renamed the hyphenated Cedar role order-operations -> orderOperations (verbatim Cognito group, identity-stack.ts:204) in all 6 statements that still used it — productCatalogManageReferenceData, serviceCatalogManageReferenceData, inventorySubmitUpdate, inventoryManageAssignment, billingSubmitInstruction, billingManageInstruction. 'integration' appears in no delivered statement; installed-base policies + admin untouched; stack tests re-pinned to camelCase. Verified: cdk synth nag-clean, jest 638/638, typecheck + eslint clean; synthesized templates carry zero hyphenated role names. Local only — nothing deployed; the reference-data deploy (task 8.1) is gated on this commit deploying. Review-request m-2470 posted.
+- Artifacts: infra/lib/product-catalog-stack.ts,infra/lib/service-catalog-stack.ts,infra/lib/inventory-sync-stack.ts,infra/lib/billing-bridge-stack.ts
+- Issues: none
+- Decision: Hygiene pass done — the reference-data deploy prerequisite is cleared. Devops slot held for the catalog deploy (next in the chain), which waits on the installed-base smoke (10.2) to verify before the next deploy. RC-PD-1 SSM fix + pm-assignment group 11 queued behind it.

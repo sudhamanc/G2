@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:08:52.236Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: platform-hygiene pass PASS (dbc59cc0) — reference-data deploy prerequisite cleared",
+  "body": "All 6 hyphenated order-operations statements renamed to orderOperations; nag-clean + jest 638/638. reference-data deploy (8.1) gated on this deploying. Devops slot held for the catalog deploy pending the installed-base smoke.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2471"
+}
