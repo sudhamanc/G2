@@ -705,6 +705,18 @@ def test_dev_adoption__cancel_dispatched_batch_is_409_past_ponr(
 # ===========================================================================
 
 
+#: The seeded lifecycle-demo product specification (change
+#: allow-retired-versions-for-lifecycle-orders › LLD §6.1): ``uuid5(SEED_NAMESPACE,
+#: "product-spec:lifecycle-demo-connectivity")`` = ``ee2ff0aa-fe4d-5c52-a316-25bac14436df``
+#: (services/product-catalog/src/product_catalog/seed.py,
+#: ``LIFECYCLE_DEMO_PRODUCT_SPEC_ID``). Version 1 with one required integer
+#: ``bandwidthMbps`` (10–1000) — the item below submits ``1000`` (valid). The
+#: spec may be retired in dev; the retired-versions change accepts retired
+#: versions for lifecycle ``modify``/``delete`` orders, which is all these legs
+#: submit (D3 factory ruling on board m-2475 — do NOT seed a new spec).
+LIFECYCLE_DEMO_PRODUCT_SPEC_ID = "ee2ff0aa-fe4d-5c52-a316-25bac14436df"
+
+
 def _lifecycle_order_body(
     external_id: str, *, action: str, ib_reference: dict[str, str] | None
 ) -> dict[str, Any]:
@@ -714,7 +726,7 @@ def _lifecycle_order_body(
         "product": {
             "@type": "Product",
             "productSpecification": {
-                "id": "6b1c2d3e-0000-4000-8000-000000000001",
+                "id": LIFECYCLE_DEMO_PRODUCT_SPEC_ID,
                 "version": "1",
                 "@type": "ProductSpecificationRef",
             },
