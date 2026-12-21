@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T06:21:46.386Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: contract uploadIntent/DocumentCreate descriptions still claim the impossible S3 content-length-range condition (RC-PD-2 fixed the design, not the contract)",
+  "body": "Found while cross-checking the docs (task 9.1) against contracts/openapi/project-management.yaml. The contract still claims the presigned PUT carries an S3 condition bounding Content-Length: line ~2434 ('conditions pinning the exact Content-Type and bounding Content-Length (0..max), so S3 itself rejects any upload deviating from what was approved'), line ~7930 (DocumentUploadIntentCreate.sizeBytes: 'bounded by the presigned content-length-range') and line ~7945. A presigned PUT URL CANNOT carry content-length-range (a POST-object-policy feature) — the delivered mechanism (document_storage.py module docstring; design › HLD answer 4; RC-PD-2 fix 9e091f2b) is: Content-Type pinned via the signature, size bound enforced at intent (declared sizeBytes) and at confirm (stored-object HEAD, actual size <= max). RC-PD-2 corrected the design text everywhere but the contract descriptions were not in the change's sanctioned contract-edit scope (task 1.2 was the TM-2 caps only). Risk: contract prose overstates the enforcement mechanism — a reader/implementer of another component could rely on an S3-side bound that does not exist. Suggested fix: reword the three descriptions to the delivered intent-declared + confirm-HEAD mechanism (design › HLD answer 4 has the exact wording). Minor — no behavior impact; the code and tests are correct. Docs side: the README and demo script document the delivered mechanism, not the contract's claim.",
+  "refs": [
+    "contracts/openapi/project-management.yaml",
+    "services/project-management/src/project_management/document_storage.py",
+    "openspec/changes/add-project-documents-and-notes/factory/review-code.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "docs",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2585"
+}

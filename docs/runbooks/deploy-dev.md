@@ -1712,6 +1712,101 @@ directly (ledger-idempotent; a second invocation reports `applied: 0`).
 Rollback of these additions: §5 "add-project-reporting-and-appointments (#7)
 rollback".
 
+**Additive extension — `add-project-documents-and-notes`.** The same stack was
+extended additively (no new stack, no new secret, **no new environment
+variable**): the router role's documents-bucket grant extends to
+`project-documents/*` (Get/Put + Delete for staging cleanup — there is no
+`s3:CopyObject` IAM action; the staging→final copy is authorized by Get on the
+source + Put on the destination) and `project-documents-staging/*` (Get/Put/
+Delete + ListBucket with the prefix condition); **one lifecycle rule** expires
+`project-documents-staging/` after 1 day (the orphan backstop — the
+`project-documents/` and `project-reports/` prefixes are excluded); the SSM
+document-policy parameter (below); and migrations `0060`–`0073` (the
+`project_document`, `project_document_version`, `project_document_requirement`
+and `project_note` tables). **Migration-CR caveat (deploy-report §3):** the
+migration custom resource has static properties, so an UPDATE deploy does not
+re-invoke it — after this deploy, invoke the deployed `MigrationFunction`
+directly (ledger-idempotent; a second invocation reports `applied: 0`).
+Rollback of these additions: §5
+"add-project-documents-and-notes rollback".
+
+### Editing the document upload policy (no deploy)
+
+The upload restrictions (max file size, MIME allow-list) and the custom
+document-type vocabulary live in **one SSM String parameter** —
+`/galaxy/dev/project-management/document-policy` — as closed JSON:
+
+```json
+{
+  "maxFileSizeBytes": 26214400,
+  "allowedMimeTypes": ["application/pdf", "application/msword", "..."],
+  "customDocumentTypes": []
+}
+```
+
+**The parameter is seeded ONCE by a custom resource (RC-PD-1)** —
+`Custom::GalaxyProjectManagementDocumentPolicySeed` (handler
+`infra/lambda/project-management-document-policy-seed`), **not** as a
+CDK-managed `ssm.StringParameter`. A template-managed value would be
+drift-corrected on every `cdk deploy`, silently reverting any operator edit
+back to the declared defaults and breaking the deploy-free promise. The seed
+CR creates the parameter **only when absent** (Put without overwrite), is a
+no-op on Update, and removes it on stack Delete (the teardown note in §5).
+Both the router's read-only `ssm:GetParameter` grant and the seed function's
+Get/Put/Delete grants target the exact deterministic parameter ARN — no
+wildcard.
+
+**To change the restrictions, edit the parameter in place — no deployment:**
+
+```bash
+POLICY_PARAM=/galaxy/dev/project-management/document-policy
+
+# 1. Read the current value:
+aws ssm get-parameter --name "$POLICY_PARAM" --profile aws-toolkit --region us-east-2 \
+  --query Parameter.Value --output text
+
+# 2. Edit it (example: add a custom document type; keep the schema closed —
+#    only maxFileSizeBytes / allowedMimeTypes / customDocumentTypes):
+aws ssm get-parameter --name "$POLICY_PARAM" --profile aws-toolkit --region us-east-2 \
+  --query Parameter.Value --output text \
+  | python3 -c 'import json,sys; p=json.load(sys.stdin); p["customDocumentTypes"]=["siteSurveyReport"]; print(json.dumps(p))' > policy.json
+aws ssm put-parameter --name "$POLICY_PARAM" --type String --overwrite \
+  --value "$(cat policy.json)" --profile aws-toolkit --region us-east-2
+
+# 3. Verify — the change is live within the reader's 30 s TTL, no deploy:
+sleep 31
+PM_URL=<ProjectManagement ApiEndpoint output>
+curl -s "$PM_URL/tmf-api/projectManagement/v5/documentUploadPolicy" \
+  -H "Authorization: Bearer $PM_TOKEN" | python3 -m json.tool
+curl -s "$PM_URL/tmf-api/projectManagement/v5/documentType" \
+  -H "Authorization: Bearer $PM_TOKEN"   # the vocabulary shows the custom type
+```
+
+**Behavior while editing (the reader's pinned failure modes):**
+
+- **TTL:** the router caches the policy for a **30-second monotonic
+  in-process TTL** per Lambda execution environment — an edit takes effect
+  within ≤30 s per warm environment (the verification above waits 31 s).
+- **Malformed JSON is a read failure:** the reader parses with a closed
+  Pydantic model (`extra: forbid`), so a typo **cannot widen restrictions** —
+  it serves the last-known-good policy (below) and logs a warning. Validate
+  the JSON before `put-parameter` if you can.
+- **SSM outage:** a `GetParameter` failure serves the **last-known-good**
+  policy if the cache holds one (any age — a stale restriction is still a
+  restriction); a **cold environment with no cache** refuses upload operations
+  with TMF `503 PolicyUnavailable` — fail closed, an unvalidated upload is
+  never accepted.
+- **Tightening caveat (threat model TM-3):** the last-known-good rule holds
+  for *loosening* but not for *tightening* — if you remove a MIME type after
+  an incident while SSM is unavailable, warm environments keep serving the
+  stale allow-list **beyond the advertised ≤30 s TTL**. An SSM outage can
+  delay a restriction rollout; for an urgent tightening during an SSM outage,
+  the only immediate lever is the stack itself (revert the policy edit is
+  impossible while SSM is down — plan for it).
+- **A redeploy never reverts your edit** (RC-PD-1) — but a **stack destroy +
+  recreate** re-seeds the declared defaults (the CR's Delete removes the
+  parameter with the stack; the next deploy seeds it fresh).
+
 ## 3p. Orchestration stack — deploy (add-orchestration)
 
 One new stack plus **four additive entries** (design › Migration Plan 2–5; all
@@ -3265,17 +3360,24 @@ It must report **no changes** (idempotent re-deployment).
   `name/projectManagementReadAssignedRecord`,
   `name/projectManagementManageRecord`, `name/projectManagementRegisterHub`,
   `name/projectManagementPublishBinding` — `CfnPolicy` resources of this
-  stack, in the Identity stack's store).
+  stack, in the Identity stack's store). The SSM document-policy parameter
+  `/galaxy/dev/project-management/document-policy` (added by
+  `add-project-documents-and-notes`) is removed by the `DocumentPolicySeed`
+  custom resource's Delete on stack destroy — it does not survive (a later
+  re-deploy re-seeds the declared defaults).
 
   Three things are **not** CFN-managed and survive `cdk destroy`:
 
   1. **DSQL tables created by the migration custom resource** —
       `project_customer_project`, `project_site`, `project_order`,
       `project_order_site`, `project_order_item`, `project_milestone`,
-      `project_ra_item`, `project_task`, `project_appointment` and
-      `project_status_report` (the last two added by
-      `add-project-reporting-and-appointments`; and their async indexes) and
-      `project_outbox` are DDL applied by
+      `project_ra_item`, `project_task`, `project_appointment`,
+      `project_status_report`, `project_document`,
+      `project_document_version`, `project_document_requirement` and
+      `project_note` (the last four added by
+      `add-project-documents-and-notes`; `project_appointment` /
+      `project_status_report` by `add-project-reporting-and-appointments`;
+      and their async indexes) and `project_outbox` are DDL applied by
       `Custom::GalaxyProjectManagementMigrations`, not CFN resources. If you
       are also destroying `Galaxy-dev-Foundation` (full teardown), the shared
       cluster goes with it and this step is moot. If you keep the cluster,
@@ -3283,6 +3385,10 @@ It must report **no changes** (idempotent re-deployment).
 
       ```sql
       DROP TABLE IF EXISTS project_outbox;
+      DROP TABLE IF EXISTS project_note;
+      DROP TABLE IF EXISTS project_document_requirement;
+      DROP TABLE IF EXISTS project_document_version;
+      DROP TABLE IF EXISTS project_document;
       DROP TABLE IF EXISTS project_status_report;
       DROP TABLE IF EXISTS project_appointment;
       DROP TABLE IF EXISTS project_task;
@@ -3472,6 +3578,101 @@ It must report **no changes** (idempotent re-deployment).
   tables, the delivery queue, the five events, the Cedar policies and the
   outbox sweeper registry are untouched — the rollback only removes what #7
   added.
+
+- **`add-project-documents-and-notes` rollback** — the additive extension of
+  the delivered ProjectManagement stack (design › Migration Plan step 6:
+  *"rollback is a stack revert of the additive grants/parameter plus removing
+  the new tables' migration; documents data is disposable demo data"*). The
+  steps are independent; run them in order for a full rollback.
+
+  1. **Revert the additive stack resources.** The two prefix-scoped
+     documents-bucket grants, the `ExpireStagingUploads` lifecycle rule and
+     the `DocumentPolicySeed` custom resource (+ its function and provider)
+     are CFN resources of `Galaxy-dev-ProjectManagement`. Redeploy the
+     pre-change template — CFN deletes the grants/rule/CR and the seed CR's
+     Delete removes the SSM parameter
+     `/galaxy/dev/project-management/document-policy` with the stack:
+
+      ```bash
+      cd infra
+      git checkout <pre-change-commit>^ -- lib/project-management-stack.ts \
+        test/project-management-stack.test.ts
+      npx cdk deploy Galaxy-dev-ProjectManagement --profile aws-toolkit
+      # restore the branch state afterwards:
+      git checkout HEAD -- lib/project-management-stack.ts \
+        test/project-management-stack.test.ts
+      ```
+
+      **One route stops working after this step:** the pre-change template
+      also removes the router's `project-documents/*` /
+      `project-documents-staging/*` grants, so the document upload legs fail
+      at runtime (S3 access denied → contained 500) until the change's
+      service commits are reverted or the grants restored. The read-only
+      `ssm:GetParameter` grant goes with the template too — the policy
+      endpoints answer `503 PolicyUnavailable` (fail closed) once the
+      parameter is gone. To remove the API surface too, revert the change's
+      service commits and redeploy the stack.
+
+  2. **Drop the four new DSQL tables.** They are DDL applied by the migration
+     custom resource (migrations `0060`–`0073`), not CFN resources — they
+     survive every destroy. Drop them with any DSQL client (`admin` role),
+     children first:
+
+     ```sql
+     DROP TABLE IF EXISTS project_document_version;
+     DROP TABLE IF EXISTS project_document;
+     DROP TABLE IF EXISTS project_document_requirement;
+     DROP TABLE IF EXISTS project_note;
+     ```
+
+     Clear their ledger rows too, so a later re-deploy re-applies them if the
+     tables are wanted again:
+
+     ```sql
+     DELETE FROM schema_migrations WHERE version IN (
+       '0060_project_document',
+       '0061_idx_project_document_identity_uq',
+       '0062_idx_project_document_project',
+       '0063_idx_project_document_site',
+       '0064_idx_project_document_order',
+       '0065_idx_project_document_type',
+       '0066_project_document_version',
+       '0067_idx_project_document_version_document',
+       '0068_project_document_requirement',
+       '0069_idx_project_document_requirement_spec',
+       '0070_project_note',
+       '0071_idx_project_note_project_created',
+       '0072_idx_project_note_site',
+       '0073_idx_project_note_order');
+     ```
+
+  3. **Drop the S3 `project-documents/` prefix.** Moot if step 1 destroyed
+     the bucket (it went with the stack — the bucket carries
+     `autoDeleteObjects`). If the bucket survived, empty the prefix (the
+     `project-documents-staging/` prefix expires itself via the lifecycle
+     rule; if the rule was removed by the revert, empty it by hand too):
+
+     ```bash
+     aws s3 rm s3://galaxy-dev-project-management-documents/project-documents/ \
+       --recursive --profile aws-toolkit --region us-east-2
+     ```
+
+  4. **Revert the contract additions.** The document / note /
+     documentRequirement operations and the four event types were added to
+     `contracts/openapi/project-management.yaml` and
+     `contracts/asyncapi/project-management.yaml` by this change. Restore the
+     previous contracts:
+
+     ```bash
+     git checkout <pre-change-commit>^ -- contracts/openapi/project-management.yaml \
+       contracts/asyncapi/project-management.yaml
+     ```
+
+  **No existing component's data or behavior changes at any step:** the #6
+  and #7 tables, the queues, the events, the Cedar policies and the outbox
+  sweeper registry are untouched — the rollback only removes what this change
+  added. No consumer depends on the four new events until the
+  portal/notification-service changes land.
 
 - **D16 inventory-sync seam flip (runbook; resolves board red-flag m-0345).**
   Once `Galaxy-dev-IntegrationHub` is deployed and the `hub_caller` seed is

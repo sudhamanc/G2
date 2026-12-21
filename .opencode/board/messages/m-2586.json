@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-21T06:21:48.872Z",
+  "author": "tech-writer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Docs stage (tasks 9.1–9.3) — README, demo script, runbook policy-edit procedure, CHANGELOG",
+  "body": "Docs for add-project-documents-and-notes are written (tasks 9.1, 9.2, 9.3 ticked). Files changed: services/project-management/README.md (17 new operations table, upload protocol, SSM policy parameter + RC-PD-1, error reasons, 4 events + orderid rule, migrations 0060–0073, config/links/tests), docs/demo/add-project-documents-and-notes.md (proposal demo story scripted — portal steps with testids + curl oracle legs), docs/runbooks/deploy-dev.md (§3o additive extension + 'Editing the document upload policy (no deploy)' procedure; §5 rollback + teardown additions), CHANGELOG.md entry, tasks.md ticks. Risky spots to check: (1) the demo's SSM edit + 31 s TTL wait and the admin-only requirement-config leg match the deployed behaviour the task-8.3 suite encodes; (2) the runbook's RC-PD-1 semantics (seed-once, Delete removes the parameter, redeploy never reverts an edit) match infra/lib/project-management-stack.ts:492-540; (3) the README's operation count (26+17=43) and the event count (7+4=11); (4) the demo's honest mapping — the portal's delivered notes panel is project-level only (site/order panels + site detail page are not delivered; GapIndicator/NotesPanel are target-generic), so the site note is shown via API — flagged in the script's status note. Also raised m-2585 (minor red-flag): the contract's uploadIntent/DocumentCreate descriptions still claim the impossible S3 content-length-range condition (RC-PD-2 fixed the design only) — routed to technical-designer, not worked around. Note: the Project Portal README does not exist yet (no hosting stack) — task 9.1's portal-section clause deferred to the change that creates it. The deploy task (10.1) dry-runs the demo script.",
+  "refs": [
+    "services/project-management/README.md",
+    "docs/demo/add-project-documents-and-notes.md",
+    "docs/runbooks/deploy-dev.md",
+    "CHANGELOG.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2586"
+}

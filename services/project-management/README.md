@@ -13,7 +13,7 @@ completion date; order state changes move the per-site roll-up and the
 milestone; the PM raises risks and tasks against a project or a site, books
 site-visit appointments and generates exportable status reports; every read
 and write is scoped to the caller's assigned customers through the platform
-policy service. The seven `galaxy.project-management.*` events are the
+policy service. The eleven `galaxy.project-management.*` events are the
 live-update feed the Project Portal (roadmap #20–23) builds on.
 
 `add-appointment-flowback` adds the **flowback leg** (ADR-0031): appointments
@@ -22,6 +22,12 @@ scheduled in an **external fulfillment tool** flow back as hub events into the
 attribution, a forward-only lifecycle policy, rejection-and-audit paths and
 exactly-once announcements, **without re-entry** (see
 [Appointment flowback](#appointment-flowback-add-appointment-flowback)).
+
+`add-project-documents-and-notes` adds the **document** resource (TMF667-shaped:
+typed, versioned, scoped to a project / site / order, two-step presigned S3
+upload), the **required-document** configuration + computed checklist status,
+and the generic **note** resource (see
+[Documents, notes and required documents](#documents-notes-and-required-documents-add-project-documents-and-notes)).
 
 This component is **four plain event-driven Lambdas** (an API router, an SQS
 event-source consumer for the order-feed projection, an SQS command consumer
@@ -41,16 +47,18 @@ and
 Designs: [`openspec/changes/add-project-management-core/design.md`](../../openspec/changes/add-project-management-core/design.md)
 and [`openspec/changes/add-project-reporting-and-appointments/design.md`](../../openspec/changes/add-project-reporting-and-appointments/design.md).
 
-## Resources — the 26-operation API surface
+## Resources — the 43-operation API surface
 
-Five resources plus the appointment and status-report resources under
-`/tmf-api/projectManagement/v5`, dispatched by the single Lambda entry point
-`project_management.router.handler` (an unknown route gets a TMF-shaped 404).
-**`customerProject` is a Galaxy-custom TMF630 resource** (design D1 — there is
-no published TMF schema for a customer project; TMF701 process-flow and TMF697
-work-order shapes are referenced for the task view, but the resource follows
-the TMF630 conventions). **`appointment` is the published TMF646 v4 resource**
-(change #7); `statusReport` is a Galaxy-custom resource (change #7).
+Five resources plus the appointment, status-report, document, note and
+requirement resources under `/tmf-api/projectManagement/v5`, dispatched by the
+single Lambda entry point `project_management.router.handler` (an unknown route
+gets a TMF-shaped 404). **`customerProject` is a Galaxy-custom TMF630 resource**
+(design D1 — there is no published TMF schema for a customer project; TMF701
+process-flow and TMF697 work-order shapes are referenced for the task view, but
+the resource follows the TMF630 conventions). **`appointment` is the published
+TMF646 v4 resource** (change #7); **`document` is shaped on the published TMF667
+v4 resource** (`add-project-documents-and-notes`); `statusReport` and `note` are
+Galaxy-custom resources.
 
 | Operation | Method + path | Idempotency-Key | AuthZ |
 |---|---|---|---|
@@ -90,6 +98,28 @@ The operation added by `add-entity-audit-trail`:
 | Operation | Method + path | Idempotency-Key | AuthZ |
 |---|---|---|---|
 | `listAuditRecord` | `GET /auditRecord` (**Galaxy extension** — read-only audit trail of sites, tasks and RAID items; write methods → TMF-shaped 405) | n/a (read) | `readProjectData` (collection) + ICA-09 scoping — see [Entity audit trail](#entity-audit-trail-add-entity-audit-trail) |
+
+The seventeen operations added by `add-project-documents-and-notes`:
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `createDocumentUploadIntent` | `POST /document/uploadIntent` (the **intent** leg — literal segment registered before `/document/{id}`) | **required** (a failed intent does not consume the key) | `manageProjectData` per item, **before any presign** |
+| `createDocument` | `POST /document` (the **confirm** leg — re-validates everything against the S3-`HEAD`ed stored object) | **required** | `manageProjectData` per item |
+| `listDocument` | `GET /document` (filters `customerProjectId`/`siteId`/`orderId`/`documentType`; `offset`/`limit` + `X-Total-Count`/`X-Result-Count`, `fields=`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `getDocument` | `GET /document/{id}` (current-version metadata) | n/a (read) | `readProjectData` per item |
+| `listDocumentVersion` | `GET /document/{id}/versions` (oldest first, `current` flagged) | n/a (read) | `readProjectData` per item |
+| `getDocumentVersion` | `GET /document/{id}/versions/{version}` (immutable metadata) | n/a (read) | `readProjectData` per item |
+| `getDocumentContent` | `POST /document/{id}/content` (`version` query optional — current when absent; offers a 15-min presigned GET) | n/a | `readProjectData` per item, **then** presign |
+| `listDocumentType` | `GET /documentType` (the listable vocabulary — known set + configured custom types) | n/a (read) | any authenticated caller |
+| `getDocumentUploadPolicy` | `GET /documentUploadPolicy` (restriction metadata for portal pre-checks — canonical enforcement stays server-side) | n/a (read) | any authenticated caller |
+| `listDocumentRequirement` | `GET /documentRequirement` (filters `productSpecificationRef`/`documentType`) | n/a (read) | **unrestricted admin only** |
+| `createDocumentRequirement` | `POST /documentRequirement` (closed payload; duplicate (spec, type) → 409 `StateConflict`) | **required** | **unrestricted admin only** |
+| `deleteDocumentRequirement` | `DELETE /documentRequirement/{id}` (unknown id → 404) | n/a | **unrestricted admin only** |
+| `getDocumentRequirementStatus` | `GET /documentRequirementStatus?customerProjectId[&siteId]` (computed, read-only — **no `id`/`href`**) | n/a (read) | `readProjectData` per item |
+| `createNote` | `POST /note` (closed payload; author = the verified JWT `sub`, never client input) | **required** | `manageProjectData` per item |
+| `listNote` | `GET /note` (filters `customerProjectId`/`siteId`/`orderId`; newest first) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `getNote` | `GET /note/{id}` | n/a (read) | `readProjectData` per item |
+| `deleteNote` | `DELETE /note/{id}` (keyless — a repeated delete of a gone note is an honest 404) | n/a | `manageProjectData` per item, **then** the in-domain author-or-admin check |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -368,6 +398,147 @@ name, jeopardyReason, dueDate}]}]}`.
   the only write is the idempotent conditional `export_key` set
   (`UPDATE … WHERE id = %s AND (export_key IS NULL OR export_key = %s)`).
 
+## Documents, notes and required documents (add-project-documents-and-notes)
+
+Three additive surfaces on the delivered router (design › Handlers; ADR-0023):
+the **document** resource (TMF667-shaped), the **note** resource (Galaxy-custom,
+immutable) and the **required-document** configuration + computed status. All
+inherit the delivered PM scoping (collection row-filter + per-item Cedar
+decisions, fail closed) and the delivered TMF630 conventions (closed payloads,
+required `Idempotency-Key` on commands, paging, `fields=`).
+
+### The two-step presigned upload (ADR-0023)
+
+No file byte ever transits the API. The upload is:
+
+1. **Intent** — `POST /document/uploadIntent` with the metadata and the
+   **declared** MIME type + size. Order of operations, each gating the next:
+   parse → scope/belong-to validation → Cedar `manageProjectData` (**no
+   presigned URL is ever issued before the decision**) → upload-policy check
+   (declared size ≤ max, declared MIME on the allow-list, type in the
+   vocabulary) → presigned PUT for a **server-generated staging key**. An
+   intent stores nothing and publishes no event; a failed intent does not
+   consume its idempotency key.
+2. **PUT** — the browser PUTs the bytes straight to S3 against the presigned
+   URL (`Content-Type` pinned via the signature; 15-min TTL).
+3. **Confirm** — `POST /document` with the returned `uploadId`. The server
+   re-runs validation, Cedar before any S3 call, then `HEAD`s the stored
+   object — **declared values are never trusted; the stored type wins** — and
+   re-checks the actual size and MIME against the policy. Then one DSQL
+   transaction: copy staging → final → find-or-create the header under OCC →
+   immutable version row → outbox row; best-effort staging delete post-commit
+   (the 1-day lifecycle is the backstop). Exactly one outbox row per committed
+   confirm; a rejected confirm publishes nothing.
+
+**Versioning identity = (normalized name, type, scope).** Name normalization is
+pinned: Unicode NFKC → casefold → trim → collapse internal whitespace
+(`"SOW-2027"` ≡ `"sow-2027"`; `"SOW-2027"` ≠ `"SOW 2027"`). A confirm whose
+identity matches an existing header bumps `current_version` via a conditional
+`UPDATE … WHERE current_version = %s` inside the 40001/OC000 OCC retry — a
+concurrent same-identity confirm yields exactly one header and versions 1+2 (a
+lost race retries into version N+1, never a duplicate). Scope is the project
+(`customerProjectId`, required) plus **at most one** of `siteId` / `orderId`
+(a DB CHECK plus handler validation; a target outside the project is a 400
+`ScopeTargetNotInProject`).
+
+**S3 key layout (server-generated from validated UUIDs — no caller-supplied
+path component ever reaches S3):**
+
+- staging: `project-documents-staging/{projectId}/{uploadId}` — the presigned
+  PUT target; a **1-day lifecycle rule** expires the prefix (the orphan
+  backstop; `project-documents/` and `project-reports/` are excluded);
+- final: `project-documents/{projectId}/{documentId}/v{n}` — immutable.
+
+Downloads are 15-minute presigned GETs (`POST /document/{id}/content`) generated
+**only after** the Cedar decision, carrying the stored file name via an RFC 5987
+`filename*=UTF-8''` disposition and the stored MIME via
+`response-content-type`. The URL is a bearer credential — response body only,
+never logged. A presigned PUT **cannot** carry S3's `content-length-range`
+condition (a POST-object-policy feature); the size bound is enforced at intent
+(declared) and at confirm (stored-object HEAD).
+
+### The upload policy — one SSM parameter, deploy-free (D4)
+
+One SSM String parameter — `/galaxy/dev/project-management/document-policy` —
+holds the restrictions as closed JSON:
+
+```json
+{
+  "maxFileSizeBytes": 26214400,
+  "allowedMimeTypes": ["application/pdf", "application/msword", "..."],
+  "customDocumentTypes": []
+}
+```
+
+The known type set (`sow`, `bom`, `msa`, `handoffForm`, `permit`) is
+**code-level**; the effective vocabulary = known set ∪ `customDocumentTypes`
+(each entry validated kebab/camel-case, unique). The reader caches the policy
+for a **30-second monotonic in-process TTL** per Lambda execution environment;
+a `GetParameter` failure (or a **malformed** parameter — a closed Pydantic
+parse, so a typo can never widen restrictions) serves the **last-known-good**
+policy if the cache holds one, and a cold environment with no cache and a
+failed read refuses upload operations with TMF `503` `PolicyUnavailable` —
+**fail closed, never accept an unvalidated upload**. Tightening caveat
+(threat-model TM-3): while SSM is unavailable, warm environments keep serving
+the last-known-good allow-list beyond the ≤30 s TTL — an SSM outage can delay a
+restriction rollout.
+
+**The parameter is seeded ONCE by a custom resource (RC-PD-1)** — not as a
+CDK-managed `ssm.StringParameter` — so an operator's in-place edit survives
+every redeploy (a template-managed value would be drift-corrected back to the
+declared defaults). The seed CR creates the parameter only when absent, is a
+no-op on Update and removes it on stack Delete. **Editing the policy is an SSM
+parameter edit — no deployment** (procedure:
+`docs/runbooks/deploy-dev.md` › §3o "Editing the document upload policy").
+
+### Required-document configuration and the computed status
+
+- `documentRequirement` rows (admin-only: list/create/delete; a scoped PM gets
+  a 403) declare, per **product specification ref**, which document types are
+  required (`UNIQUE (productSpecificationRef, documentType)`; duplicate → 409
+  `StateConflict`). Configuration is read at query time — never cached — so a
+  change is reflected immediately.
+- `GET /documentRequirementStatus?customerProjectId[&siteId]` **computes** the
+  checklist status on read (nothing stored): the project's **non-cancelled**
+  linked orders are resolved by a read-forward to product-ordering (one
+  `get_order` per active order; any failure → `503 UpstreamUnavailable` — a
+  gate that cannot be computed is **never** reported satisfied or empty), the
+  enabled requirement rows for the delivered spec refs are collected, and each
+  required type is **satisfied** when a current-version document of that type
+  exists at project scope **or** (site query only) at that site's scope.
+  `satisfiedBy` is a deterministic pick (highest `last_updated`, then id); the
+  aggregate `satisfied` is vacuously true with zero configured requirements.
+  The response is a computed query result — **no `id`/`href`** (the
+  `jeopardySummary` precedent). This is the queryable gate the handoff
+  checklist (`add-pm-assignment-and-checklists`, roadmap #15) consumes; this
+  component does not alter checklist behavior.
+
+### Notes
+
+A `note` is a Galaxy-custom, **immutable** TMF630-style entity with exactly one
+target level (project, site of it, or order of it — the same at-most-one scope
+rule and belong-to validation as documents). The author is the authenticated
+caller's verified JWT `sub` (never client input); there is **no update path**.
+Delete is gated by the in-domain **author-or-unrestricted-admin** check
+performed **after** the Cedar `manageProjectData` decision — anyone else is
+refused with a 403 and the note still exists. Delete is keyless; a repeated
+delete of a gone note is an honest 404.
+
+### Error model additions
+
+Every rejection is a TMF `Error` (`code` = the HTTP status string). New reasons
+alongside the delivered vocabulary: `FileTooLarge` (400 — message names the
+configured limit), `UnsupportedMimeType` (400 — intent-declared or
+confirm-stored), `UnknownDocumentType` (400), `ScopeTargetNotInProject` (400),
+`UploadNotFound` (400 — confirm references an unknown/expired `uploadId`;
+re-request an intent), `SecretPatternContent` (400 — user-controlled content
+matches the platform outbox secret-guard pattern; the transaction rolls back,
+the message names the offending **field only**, never the value),
+`UpstreamUnavailable` (503 — the status read-forward), `PolicyUnavailable`
+(503 — SSM cold-start failure). No error leaks: messages never contain S3 keys
+beyond the caller's own uploadId context, presigned URLs, Cedar internals or
+stack traces; the correlation id is always in the response header.
+
 ## Async command entry (change #7, design D6)
 
 Every inbound command of this change (appointment create/patch, report
@@ -483,7 +654,7 @@ find-or-create / re-derive logic, not an idempotency gateway.
 
 ## Events (design › §1; `contracts/asyncapi/project-management.yaml`)
 
-Seven event types, written through the transactional outbox (`project_outbox`,
+Eleven event types, written through the transactional outbox (`project_outbox`,
 the row committed in the **same DSQL transaction** as the change) and published
 post-commit through the hub boundary with the component's dedicated M2M client
 bound to `sourceComponent == "project-management"` (named-Client publish
@@ -498,6 +669,10 @@ binding — it can never forge another component's events):
 | `galaxy.project-management.ProjectTaskStateChangeEvent` | write handlers | a task status transition |
 | `galaxy.project-management.AppointmentCreateEvent` | write handlers + command consumer (change #7) + **flowback consumer** (`add-appointment-flowback`) | an appointment is booked — carries the **full created `Appointment` resource** (referenced from the OpenAPI schema — one definition, no drift). On the flowback path: the **first successful ingestion** of an external appointment, exactly once, with the inbound event's `correlationid` carried |
 | `galaxy.project-management.AppointmentStateChangeEvent` | write handlers + command consumer (change #7) + **flowback consumer** (`add-appointment-flowback`) | an appointment's status transition is accepted — carries `{appointment: {id, status}}` (mirrors the `MilestoneStateChangeEvent` shape). On the flowback path: one event per **applied** external state change (reschedules and rejections publish nothing) |
+| `galaxy.project-management.DocumentCreateEvent` | document confirm (`add-project-documents-and-notes`) | a document's **first** version is committed (version 2+ publishes `DocumentVersionCreateEvent` instead) — metadata only: **no S3 URLs, no file bytes** |
+| `galaxy.project-management.DocumentVersionCreateEvent` | document confirm | a new version of an existing document is committed |
+| `galaxy.project-management.NoteCreateEvent` | note create | a note is committed — carries the note text (the outbox secret-guard runs on the envelope before the row write) |
+| `galaxy.project-management.NoteDeleteEvent` | note delete | a note is deleted |
 
 Envelope invariants: `source = urn:galaxy:project-management`, `subject` = the
 resource id (for the appointment events, **the appointment id**),
@@ -506,7 +681,10 @@ event-fed path the trigger event's), `orderid` where an order tie exists
 (project created from / milestone derived from an order) — **the two
 appointment events carry no `orderid`**: neither event name contains `Order`
 and appointments carry no order tie, so the hub's deterministic order-scope
-rule does not require the extension (change #7 design D8). `data.eventId` ==
+rule does not require the extension (change #7 design D8). The four
+document/note events (`add-project-documents-and-notes`) carry `orderid`
+**exactly when** the resource is order-tied (scope `orderId`) — project- and
+site-scoped documents and notes carry none. `data.eventId` ==
 envelope `id` (consumers dedupe on it). Publication is **at-least-once** — the
 EventHub sweeper republishes anything unpublished past 60 s
 (`GALAXY_OUTBOX_TABLES` includes `project_outbox`). A **rejected change
@@ -569,7 +747,7 @@ the state change, PII-redacted and secret-guarded by the shared
   Until then no such events exist and the consumer leg is **inert**; the test
   suite seeds the signal directly (the roll-up logic is delivered and
   unit-tested).
-- **Project Portal (roadmap #20–23):** consumes the seven events (the live
+- **Project Portal (roadmap #20–23):** consumes the eleven events (the live
   AppSync-Events feed) and this contract as the generated-client source for
   `packages/api-clients`. No Portal screens ship here (the appointment/report
   screens are roadmap #22–23).
@@ -634,6 +812,22 @@ double-create backstop; native rows `(NULL, NULL)` are distinct) and
 the operations browse path). No delivered table is altered destructively; no
 backfill (the `source` DEFAULT backfills to `native`).
 
+`add-project-documents-and-notes` adds four tables (migrations `0060`–`0073`,
+inside the factory's disjoint 0060–0089 allocation; parent before child):
+**`project_document`** — the versioned header: `name` + `name_key` (the
+normalized identity), `document_type`, the scope triple with `scope_key` under
+a CHECK (at most one of site/order), `current_version`, author from the JWT;
+the unique identity index `(name_key, document_type, customer_project_id,
+scope_key)` is the versioning invariant, plus project/site/order/type async
+indexes. **`project_document_version`** — immutable rows,
+`UNIQUE (document_id, version)` (the second invariant layer) + async index.
+**`project_document_requirement`** — `UNIQUE
+(product_specification_ref, document_type)`, `enabled`, spec-ref async index
+(configuration data, read at query time). **`project_note`** — text CHECK
+1..4000, the same scope CHECK, `(customer_project_id, created_at DESC)`
+composite index + site/order indexes. No backfill (the required-type
+configuration starts empty).
+
 ## Configuration (design › §8)
 
 | Variable | Set by | Purpose |
@@ -675,7 +869,19 @@ at run time by `m2m.py` from **all four** functions with `GetSecretValue`
 scoped to the secret path; no secret values in config, logs, responses or step
 results; `assert_no_secrets` on every outbox envelope before the row write).
 No new secret and no SSM parameter ships with change #7 (the flowback
-consumer reuses the delivered PM publisher secret). Feature flags: none.
+consumer reuses the delivered PM publisher secret).
+
+`add-project-documents-and-notes` adds **no new environment variables** — the
+upload policy is the one SSM parameter
+`/galaxy/dev/project-management/document-policy` (schema, TTL, fail-closed
+behavior and the RC-PD-1 seed-once custom resource: see
+[Documents, notes and required documents](#documents-notes-and-required-documents-add-project-documents-and-notes);
+the reader's optional `DOCUMENT_POLICY_PARAMETER` env override is unset in the
+stack — the default matches the seeded name exactly). The router role gains a
+read-only `ssm:GetParameter` grant scoped to that exact ARN and the
+documents-bucket grants extend to `project-documents/*` and
+`project-documents-staging/*` (the `project-reports/*` grant is untouched).
+Feature flags: none.
 
 ## Run and test locally
 
@@ -688,7 +894,7 @@ uv sync --all-packages
 From this directory:
 
 ```bash
-uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 425
+uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 775
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
@@ -701,19 +907,24 @@ and the real-AWS integration suite live at the repo root:
 ```bash
 uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q
 uv run --with cedarpy pytest tests/security/test_project_management_security.py -q
+# documents/notes local integration (fakes + moto; the version race, the
+# fail-closed policy legs and the upload→download round-trip):
+uv run pytest tests/integration/test_project_documents_local.py -q
 # real-AWS integration (run AFTER deploy; needs the dev stack + credentials):
 GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_project_management_dev.py -q
 # flowback legs (run AFTER the add-appointment-flowback deploy — task 11.1):
 GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_appointment_flowback_dev.py -q
 ```
 
-Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3o, §5).
+Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3o, §5 — including
+the document upload-policy edit procedure).
 Flowback operations (DLQ redrive, `hub_outbox` quarantine):
 `docs/runbooks/appointment-flowback.md`.
 Demo notes: `docs/demo/add-project-management-core.md`,
 `docs/demo/add-project-reporting-and-appointments.md`,
-`docs/demo/add-entity-audit-trail.md` and
-`docs/demo/add-appointment-flowback.md`.
+`docs/demo/add-entity-audit-trail.md`,
+`docs/demo/add-appointment-flowback.md` and
+`docs/demo/add-project-documents-and-notes.md`.
 
 ## Links
 
@@ -721,9 +932,10 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 - Spec delta (#7 appointments + reports): [`specs/project-management`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md)
 - Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/add-entity-audit-trail/specs/project-management/spec.md)
 - Spec delta (flowback): [`specs/project-management`](../../openspec/changes/add-appointment-flowback/specs/project-management/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md)
+- Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/add-project-documents-and-notes/specs/project-portal/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/add-project-documents-and-notes/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md)
-- Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
-- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md)
+- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md)
+- Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3o — deploy + the document upload-policy edit procedure; §5 — rollback/teardown) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
+- Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md)

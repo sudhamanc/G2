@@ -3,6 +3,48 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## add-project-documents-and-notes (2026-12-21)
+
+### Added
+
+- **project-management** (modified capability — strictly additive): the
+  **Document** resource (TMF667-shaped: typed against a controlled vocabulary
+  — `sow`/`bom`/`msa`/`handoffForm`/`permit` + configured custom types —
+  versioned per normalized name + type + scope with OCC header bumps and
+  immutable version rows, scoped to a project / site / order, two-step
+  presigned S3 upload per ADR-0023: intent (Cedar + policy before any URL) →
+  browser PUT → confirm with stored-type-wins HEAD re-check, server-generated
+  keys, 15-min presigned downloads); **upload-policy configuration** — one
+  SSM JSON parameter (`/galaxy/dev/project-management/document-policy`,
+  seeded once by the RC-PD-1 custom resource so operator edits survive
+  redeploys; 30 s TTL, last-known-good, fail-closed `PolicyUnavailable`);
+  **required-document configuration** (admin-only `documentRequirement`
+  rows keyed to product specifications) and the **computed checklist status**
+  (`GET /documentRequirementStatus` — read-forward to product-ordering,
+  fail-closed `UpstreamUnavailable`, never stored); the generic **Note**
+  resource (immutable, author = verified JWT sub, author-or-admin delete);
+  four events (`DocumentCreateEvent`, `DocumentVersionCreateEvent`,
+  `NoteCreateEvent`, `NoteDeleteEvent`); new 400/503 reasons (`FileTooLarge`,
+  `UnsupportedMimeType`, `UnknownDocumentType`, `ScopeTargetNotInProject`,
+  `UploadNotFound`, `SecretPatternContent`, `UpstreamUnavailable`,
+  `PolicyUnavailable`). New tables `project_document`,
+  `project_document_version`, `project_document_requirement`, `project_note`
+  (migrations 0060–0073); staging-prefix 1-day lifecycle rule; additive
+  documents-bucket grants.
+- **project-portal** (modified capability — strictly additive): the documents
+  area (`/projects/:id/documents` — typed list with filters, the three-leg
+  upload dialog with per-leg error surfaces, version-history drawer +
+  per-version download), required-document **gap indicators** (project banner
+  + target-generic site badge, `data-state` never color alone) and **notes
+  panels** (project-level composer/list/delete; AppSync live bridge for the
+  four new events).
+- **Docs:** component README extended (the 17 new operations, the upload
+  protocol, the SSM policy parameter, the error model); runbook
+  `docs/runbooks/deploy-dev.md` §3o (the additive extension + the
+  "Editing the document upload policy" no-deploy procedure with the TM-3
+  tightening caveat) and §5 (rollback + teardown additions); demo script
+  `docs/demo/add-project-documents-and-notes.md`.
+
 ## add-catalog-effective-dates-and-promotion (2026-12-20)
 
 ### Added
