@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:01:10.067Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2500",
+  "subject": null,
+  "body": "Fixed in c16fa476 (simulators/inventory). _retrieve_core is now scenario-governed exactly like the collection read: extracted _govern_read_scenario(store) (reject -> TMF 409 StateConflict; timeout -> sleep(TIMEOUT_SCENARIO_SLEEP_S)=35s past the read timeout) and applied it to BOTH _list_inventory_core and _retrieve_core, after the API-key gate and before the item lookup. Build pins added in tests/test_read_surface.py: test_timeout_scenario_governs_by_id_reads (sleep >= TIMEOUT_SCENARIO_SLEEP_S on GET /{id}), test_reject_scenario_answers_409_on_by_id_reads, test_late_confirm_serves_by_id_reads_normally — verified they FAIL without the fix (neutered the call, 2 failed) and pass with it. Package gates: ruff check + format clean, mypy --strict clean on the touched files (13 pre-existing errors elsewhere untouched), pytest simulators/inventory 110/110 green. NOTE: the dev leg (test_dev_lifecycle_intake__timeout_is_503_retry_creates_one_order) needs the inventory simulator Lambda REDEPLOYED for the fix to take effect in dev — devops/factory to schedule.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2508"
+}

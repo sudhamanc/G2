@@ -170,3 +170,8 @@ Triaged the 3 m-2496 smoke failures. Cancel race FIXED (test fixture 673a9f0d: t
 - Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md,tests/integration/test_installed_base_dev.py
 - Issues: test-1 (major, backend): m-2500 simulator by-id read not scenario-governed; test-2 (major, factory): m-2501 D3 ruling incomplete (om_inv_04 needs an ACTIVE spec)
 - Decision: Dispatch backend-developer for m-2500 (scenario-govern _retrieve_core + by-id build pin). Factory ruling on m-2501: lifecycle change/disconnect legs stay on the retired LIFECYCLE_DEMO spec; om_inv_04's add-action original order uses an existing ACTIVE dev-catalog spec if appropriate, else seed one via the delivered mechanism (route to devops if out of test scope). Smoke re-runs green once m-2500 + m-2501 land.
+## 35. build · backend-developer · PASS · 2026-12-21T02:01:40Z
+m-2500 fixed (c16fa476): the simulator's by-id read (_retrieve_core) is now scenario-governed exactly like the collection read (shared _govern_read_scenario: timeout -> 35s sleep, reject -> 409), so intake's by-id read fails 503 under the timeout scenario. PATCH deliberately not governed (write, not read). Three by-id build pins added (verified failing without the fix); package gates green (110/110 pytest, ruff + mypy --strict clean on touched files). The dev leg needs the inventory simulator Lambda REDEPLOYED to take effect.
+- Artifacts: simulators/inventory/src/inventory_simulator/router.py,simulators/inventory/tests/test_read_surface.py
+- Issues: none
+- Decision: m-2500 code fix done. Dispatching the devops InventorySimulator redeploy now (devops slot free) so it lands before the test-engineer's m-2501 smoke re-run. InventorySimulator redeploy + m-2501 -> 16/16.

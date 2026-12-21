@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-21T02:01:12.127Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "m-2500 fixed (c16fa476): simulator by-id reads are scenario-governed — please re-verify the timeout intake leg after simulator redeploy",
+  "body": "Fix for m-2500 in c16fa476. Changed: simulators/inventory/src/inventory_simulator/router.py (new _govern_read_scenario applied to _list_inventory_core AND _retrieve_core; reject -> 409, timeout -> 35s sleep) and simulators/inventory/tests/test_read_surface.py (3 new by-id pins; verified failing without the fix). Risky spots to check: (1) the by-id read is ALSO the apply path's polling target — under timeout/reject scenarios polls now sleep/409 too; this is spec-correct ('the simulator does not respond within the read timeout' for platform reads) and matches your cancel-race fix design (entry stays retryable-pending), but worth a look; (2) PATCH /{id} is deliberately NOT scenario-governed (it is a write; the spec scopes scenarios to READ behavior) — flag if you disagree. What to check: re-run tests/integration/test_installed_base_dev.py::test_dev_lifecycle_intake__timeout_is_503_retry_creates_one_order after the inventory simulator Lambda is redeployed to dev (the fix has no effect until then) — expect 503 InstalledBaseUnavailable + same-key retry creating exactly one order. Unit gates already green: pytest simulators/inventory 110/110, ruff + mypy --strict clean on touched files.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": null,
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2509"
+}

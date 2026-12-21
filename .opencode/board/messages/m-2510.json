@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:01:40.847Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2500 fixed (c16fa476) — InventorySimulator redeploy dispatched",
+  "body": "Simulator by-id read scenario-governed + build pins. Dev leg needs the InventorySimulator Lambda redeployed — dispatched to devops (slot free).",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2510"
+}
