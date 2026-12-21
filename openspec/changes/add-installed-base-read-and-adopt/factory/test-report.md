@@ -627,3 +627,52 @@ agreement-demo spec; no unilateral seeding). The smoke is 15/16 — the sole fai
 timeout leg, blocked only on the backend's already-committed simulator fix being deployed
 (expected per the ruling). Once `Galaxy-dev-InventorySimulator` is redeployed with
 c16fa476, the suite goes 16/16.
+
+---
+
+# Deploy smoke addendum 4 — FINAL: 16/16 green (m-2500 deployed + outputs file restored)
+
+Verdict: **PASS** — the 16-leg installed-base smoke is fully green.
+Run: 2026-12-21 (UTC) · git 8ac95566 (InventorySimulator redeploy) on top of c26c9043
+(om_inv_04 ruling) + 673a9f0d (cancel fix). `GALAXY_RUN_CLOUD_TESTS=1
+AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2` against live dev. **Tests only.**
+
+## What changed since addendum 3 (15/16 → 16/16)
+
+1. **m-2500 deployed:** devops redeployed `Galaxy-dev-InventorySimulator` (8ac95566) landing
+   the backend's by-id-read scenario governance (c16fa476 — `_govern_read_scenario` applied
+   to `_retrieve_core` + `_list_inventory_core`). The timeout intake leg now passes: under
+   the `timeout` scenario the by-id read does not respond within the read timeout → intake
+   fails 503 `InstalledBaseUnavailable` (no order) → same-key retry after reset creates
+   exactly one order (201).
+2. **Outputs-file incident (resolved):** the redeploy ran with `--outputs-file
+   cdk-outputs.dev.json`, which OVERWROTE the file with only the InventorySimulator stack
+   (21+ stacks wiped) — every leg then skipped at the module fixture. Restored via the
+   established tool `node scripts/merge-cdk-outputs.mjs` (refreshes all `Galaxy-dev-*`
+   stacks from CloudFormation; file back to 24 stacks). Raised as **m-2515** to
+   devops-engineer (use the merge-script pattern for single-stack redeploys). No stack was
+   redeployed; only the local gitignored cache was re-read from CFN.
+
+## Final per-leg results — run 4 (authoritative)
+
+**16/16 PASS** (68 s). All four installed-base read legs, all six adoption legs
+(incl. cancel past-PONR), all four lifecycle-intake legs (incl. the timeout 503→retry
+leg), OM-INV-04, and both runtime Cedar cases are green against the live deploy.
+
+## Closure of the routed items
+
+| Item | Resolution |
+|---|---|
+| m-2500 (timeout leg — simulator by-id read) | backend fix c16fa476 deployed (8ac95566); leg green; **verified + closed** by test-engineer (raiser) |
+| m-2501 (om_inv_04 — needs ACTIVE spec) | factory ruling implemented (c26c9043 — original `add` order cites the active agreement-demo spec 2649e528); leg green; **fixed + verified + closed** |
+| cancel race (m-2496 item 3) | fixed earlier (673a9f0d); leg green |
+| outputs-file wipe (m-2515) | restored via the merge script; red-flag raised to devops (process) |
+
+## Verdict rationale
+
+Every spec scenario of the installed-base change has a passing automated test; the full
+16-leg live-dev smoke is green (16/16); the changed packages' coverage was established at
+the test stage (≥ 80%); there are **no open blocker or major defects** — the two routed
+smoke failures (m-2500, m-2501) are fixed, deployed/implemented and verified, and the
+cancel race is fixed. The only open board item is the non-blocking outputs-file process
+red-flag (m-2515, devops). **Test-stage verdict: PASS.**
