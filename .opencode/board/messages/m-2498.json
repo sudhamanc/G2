@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:41:23.738Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: D2 complete (06ad450b + InventorySync redeploy) — 3 smoke failures (m-2496) routed to test-engineer",
+  "body": "D2 registry declaration landed + InventorySync redeployed (carries a5842db1 + Cedar rename dbc59cc0). The 3 deterministic smoke failures (retired spec + cancel-test race) routed to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2498"
+}
