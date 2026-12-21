@@ -107,13 +107,14 @@ def test_applies_all_bundled_migrations_in_order() -> None:
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
     assert (
-        len(expected) == 25
+        len(expected) == 27
     )  # five product_order* tables + seven async indexes + outbox + its index
     # + add-intake-routing-and-agreement: intake_routing_rule +
     # contracted_value_validation_rule + product_order_intake + their two
     # async indexes + the two intake_path constraint files (0013–0019)
-    # + add-installed-base-read-and-adopt: the two installed_base ALTER
-    # TABLEs (0020/0021 — no index, no async wait)
+    # + add-installed-base-read-and-adopt: the four installed_base ALTER
+    # TABLEs (0020–0023 — no index, no async wait) + add-entity-audit-trail:
+    # audit_record + its async entity index (0024/0025)
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -128,8 +129,9 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
     # 14 CREATE TABLE/INDEX statements + the four new ones (0013/0014 tables,
-    # 0016/0017 async indexes); 0015/0018/0019 are ALTER TABLE (not counted).
-    assert len(ddl_statements) == 18
+    # 0016/0017 async indexes) + audit_record (0024 table, 0025 async index);
+    # 0015/0018/0019 are ALTER TABLE (not counted).
+    assert len(ddl_statements) == 20
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -176,8 +178,9 @@ def test_async_index_jobs_are_waited_on() -> None:
     # index + 0016/0017 from add-intake-routing-and-agreement) each return a
     # job id that is waited on before the version is recorded — plus the 0019
     # async validate-constraint job (RC-IA-4: the intake_path CHECK validation
-    # is waited on too, so a failing validation fails the migration).
-    assert len(waits) == 11
+    # is waited on too, so a failing validation fails the migration) — plus
+    # 0025 (audit_record entity index, CREATE INDEX ASYNC).
+    assert len(waits) == 12
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
 
@@ -289,7 +292,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 25}
+    assert response["Data"] == {"status": "migrated", "applied": 27}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 
