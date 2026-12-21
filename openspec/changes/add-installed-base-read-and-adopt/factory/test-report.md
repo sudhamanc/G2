@@ -292,3 +292,187 @@ to match the contract's new `minLength: 1`. The seed operation remains excluded
 from the generated conformance suite (harness isolation — its generated
 pathological payloads poison the shared moto table; re-verified during the
 lift). No production code was modified this stage.
+
+---
+
+# Deploy smoke addendum — task 10.2 (installed-base dev suite vs LIVE dev)
+
+Run: 2026-12-21 (UTC) · git 213f34cc (harness fix) on top of the 10.1 deploy
+(6/6 stacks healthy, `factory/deploy-report.md`). Executed with
+`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2` against
+the live dev environment. **This stage modified tests only — no production code.**
+
+## Verdict: FAIL — 7/16 legs pass, 9 fail on three real defects (D1/D2/D3 below)
+
+The two latent harness bugs (board **m-2465**) are **fixed and committed**
+(213f34cc): `_sim_scenario`/`_sim_reset`/`_sim_seed` now pass `base="sim"` (the
+control routes live on the simulator API, not inventory-sync), and `PO_BASE` is
+now `/tmf-api/productOrderingManagement/v5` (the deployed product-ordering API
+is v5). With the fix the module fixture no longer 404s and all 16 legs execute.
+The 9 failures are **not** harness bugs and **not** flaky — each reproduced
+identically on a second run (9 failed / 7 deselected, 257 s). They decompose into
+three defects owned outside this stage's write scope (tests only).
+
+## Per-leg results (16 legs)
+
+| # | Leg | Result | Defect |
+|---|---|---|---|
+| 1 | `…read__filtered_read_returns_seeded_entries_with_totals` | **PASS** | — |
+| 2 | `…read__unassigned_type_is_400` | **PASS** | — |
+| 3 | `…read__timeout_scenario_is_503_and_retry_recovers` | **PASS** | — |
+| 4 | `…adoption__valid_batch_completes_with_no_fulfillment_work` | **FAIL** | D2 |
+| 5 | `…adoption__invalid_entry_rejected_batch_partial` | **FAIL** | D2 |
+| 6 | `…adoption__resubmission_same_key_returns_original` | **PASS** | — |
+| 7 | `…adoption__cancel_dispatched_batch_is_409_past_ponr` | **FAIL** | D2 (batch fails pre-cancel → `StateConflict`, not `PastPointOfNoReturn`) |
+| 8 | `…adoption__reject_scenario_fallout_and_retry_adopts` | **FAIL** | D2 (retry never recovers; batch stays `failed`) |
+| 9 | `…intake__active_entry_accepted_reference_recorded` | **FAIL** | D1 + D3 |
+| 10 | `…intake__unknown_entry_is_400` | **FAIL** | D1 + D3 |
+| 11 | `…intake__terminated_entry_is_400_naming_state` | **FAIL** | D1 + D3 |
+| 12 | `…intake__timeout_is_503_retry_creates_one_order` | **FAIL** | D1 + D3 |
+| 13 | `…om_inv_04__new_lifecycle_order_accepted_original_unchanged` | **FAIL** | D1 + D3 |
+| 14 | `…read__adopted_visible_failed_invisible` | **PASS** (weak — see note 2) | — |
+| 15 | Cedar 1 `…cedar__pm_denied_view_adoption_batch` | **PASS** | — |
+| 16 | Cedar 3 `…cedar__po_m2m_denied_adoption_commands_accepted_read_installed_base` | **PASS** | — |
+
+The **read surface, the assignment/unassigned guards, the timeout scenario,
+idempotent resubmission and both runtime Cedar cases are healthy** against the
+live deploy. The failures are confined to (a) adoption **dispatch** and (b)
+product-ordering **lifecycle intake**.
+
+## Defects
+
+### D1 — `audit_record` table missing in dev DSQL (deploy bundle stale) — BLOCKER
+- **Owner:** devops-engineer.
+- **Evidence:** every product-order create/reject 500s. CloudWatch
+  (`Galaxy-dev-ProductOrdering-ProductOrderingApiFunction…`):
+  `psycopg.errors.UndefinedTable: relation "audit_record" does not exist` in
+  `accept.py::_record_intake_rejection → audit.write_reject →
+  galaxy_common/audit.py::write_if_absent`. The 10.1 deploy ran the
+  ProductOrdering migration custom resource, but the **bundled** SQL is stale.
+- **Root cause:** `infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/`
+  stops at `0023`; `0024_audit_record.sql` + `0025_idx_audit_record_entity.sql`
+  (added by `add-entity-audit-trail`, commit 3f605e11, 2026-12-17) are **missing**
+  — the bundle was last synced at 0e2ad23a (2026-12-16, "product-ordering
+  0020-0023"), one day **before** the audit migrations landed. The parity test
+  that should catch this is currently **RED**:
+  `infra/lambda/product-ordering-migrations/tests/test_migrations.py::test_bundled_sql_is_byte_identical_to_service_migrations`
+  fails (`set(bundled) != set(source)`).
+- **Repro:** `cd infra/lambda/product-ordering-migrations && uv run pytest tests/test_migrations.py -q -k byte_identical` → 1 failed. Live: any `POST /productOrder` → 500.
+- **Expected vs observed:** expected the migration CR to apply 0024/0025 (table
+  created); observed the table absent → every order write/reject 500.
+- **Fix:** re-sync the bundle (`cp services/product-ordering/migrations/*.sql
+  services/product-ordering/outbox/*.sql
+  infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/`),
+  get the parity test green, redeploy `Galaxy-dev-ProductOrdering` (the migration
+  CR then applies 0024/0025). **This alone 500s all five lifecycle legs.**
+
+### D2 — service/resource adoption dispatch fails: single `applyInventoryUpdate` operation vs simulator URL-based routing — BLOCKER
+- **Owner:** backend-developer (simulator/dispatch) **+ design decision needed** (challenge raised).
+- **Evidence:** adoption dispatch for **service** entries calls
+  `POST /tmf-api/productInventory/v4/product` on the simulator, which returns
+  **400** (simulator access log, hub IP 3.22.95.93, 01:04:59–01:05:03; hub router
+  logs `target-call-failed`); the batch rolls up `failed` (`failedCount: 1`,
+  `adoptedCount: 0`).
+- **Root cause:** the registry declares **one** `applyInventoryUpdate` operation
+  with the fixed path `/tmf-api/productInventory/v4/product`
+  (`scripts/register-inventory-simulator.py:156-165`), and inventory-sync
+  dispatches **every** entry through that one operation
+  (`adoption.py::dispatch_adoption_entry` → `operation=APPLY_OPERATION`,
+  regardless of `inventory_type`). The simulator's apply surface keys the
+  inventory type off the **URL** (`router.py::_DATA_HANDLERS[("POST", base)] =
+  _apply_core(_type)`), so a TMF638 **service** body is parsed as a **product**:
+  `parse_adoption_body("product", …)` finds no `productCharacteristic` → not an
+  adoption → falls through to `parse_product_body` → no `productOrderItem` →
+  `ValueError` → **400 InvalidInput "product body carries no productOrderItem
+  reference"** (`apply.py:248-258`). Resource entries fail identically.
+- **Design conflict:** design.md › Integration (line 1375) mandates "the adoption
+  create keeps the delivered `applyInventoryUpdate` operation shape" (singular,
+  same as instruction dispatch) with per-type TMF637/638/639 bodies — which the
+  simulator's URL-based routing **cannot** serve on one product-path operation.
+  The delivered instruction dispatch (`dispatch.py::dispatch_update`) has the same
+  single-operation shape, so this is latent for service/resource instructions too;
+  this change's dev suite is the first to exercise service dispatch against live
+  AWS and surfaced it.
+- **Repro:** `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest
+  tests/integration/test_installed_base_dev.py -k valid_batch` → batch `failed`.
+- **Expected vs observed:** expected a service adoption entry to dispatch to the
+  service-inventory surface and be confirmed; observed a 400 from the product
+  route → entry `failed` → batch `failed`/`partial` never `completed`.
+- **Fix requires a ruling:** either (a) the simulator apply surface resolves the
+  inventory type from the body `@type` (not the URL) so one operation serves all
+  types, or (b) the registry declares per-type apply operations and
+  inventory-sync dispatches per type. **Do not work around** — raised as a
+  challenge for the factory/owner to arbitrate.
+
+### D3 — lifecycle-intake legs reference a product spec that is not seeded in the dev catalog — BLOCKER (owner ruling needed)
+- **Owner:** ruling needed — most likely **test fixture** (this suite is the test
+  artifact), possibly **catalog seeding** (devops/backend). Escalated, not fixed
+  unilaterally.
+- **Evidence:** the catalog API returns **404** for every lifecycle leg's product
+  spec lookup (`Galaxy-dev-ProductCatalog-ProductCatalogApiAccessLogs…`:
+  `GET …/productSpecification/6b1c2d3e-0000-4000-8000-000000000001` → 404 at
+  01:05:07/09/12 and 01:09:32/44/45). The dev suite's `_lifecycle_order_body`
+  hard-codes `6b1c2d3e-0000-4000-8000-000000000001` (the contract-test WSGI-fake
+  id). The **real** catalog seed (`services/product-catalog/src/product_catalog/seed.py`)
+  derives its spec ids as `uuid5(SEED_NAMESPACE, name)` →
+  `DEMO_PRODUCT_SPEC_ID = 2649e528-4c24-5fdf-a6b7-995c8d204650` and
+  `LIFECYCLE_DEMO_PRODUCT_SPEC_ID = ee2ff0aa-fe4d-5c52-a316-25bac14436df` —
+  **neither matches** `6b1c2d3e-…`. The spec the legs reference does not exist in
+  the deployed catalog.
+- **Interaction with D1:** on the re-run the catalog 404 is **masked** by the D1
+  500 (404 → `400 InvalidInput` → `_record_intake_rejection` → `audit_record`
+  crash → 500). On the first run the first two legs surfaced it as 503
+  `CatalogUnavailable` (a transient catalog transport failure — see note 1). With
+  D1 fixed, these legs would return 400 (spec not found), still failing — so D3 is
+  an **independent** blocker for all five lifecycle legs.
+- **Repro:** `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest
+  tests/integration/test_installed_base_dev.py -k active_entry` → not 201.
+- **Expected vs observed:** expected the lifecycle order's product spec to resolve
+  in the catalog (201 / 400-naming-entry); observed a catalog 404 (spec absent).
+- **Ruling needed:** confirm the intended seeded spec for the lifecycle legs —
+  most likely `LIFECYCLE_DEMO_PRODUCT_SPEC_ID` (`ee2ff0aa-…`, the
+  "lifecycle-demo-connectivity" spec, if `active`) — and either update the test
+  fixture to it, or seed `6b1c2d3e-…` into the catalog. **Not fixed unilaterally**
+  (outside the two scoped harness fixes; the correct replacement spec + lifecycle
+  status needs confirmation; "do not work around").
+
+## Cedar (the four pinned §8.4 cases) — status
+
+| Case | Leg | Result |
+|---|---|---|
+| 1 — `customerProjectManager` denied 403 on `viewAdoptionBatch` (SR-TM-1) | `test_dev_cedar__pm_denied_view_adoption_batch` | **PASS** (live) |
+| 2 — VP outage → 503 `PolicyServiceUnavailable`, never access | build-level only (scripted policy client; a live leg needs a destructive VP outage) | build-level PASS |
+| 3 — product-ordering M2M denied on adoption commands, **accepted on `readInstalledBase`** (the new edge; audience wiring proven live) | `test_dev_cedar__po_m2m_denied_adoption_commands_accepted_read_installed_base` | **PASS** (live) |
+| 4 — role-set consistency (`viewAdoptionBatch` grants == `readInstalledBase`; `manageAdoptionBatch` excludes system clients) | devops infra jest policy assertions (task 7.1) — CDK-template assertion, not a runtime leg | devops-owned |
+
+Both **runtime** Cedar cases pass against the live deploy — the read surface, the
+Cedar gates and the product-ordering M2M audience wiring are healthy. Cases 2 and
+4 are not runtime dev legs (build-level / devops jest respectively).
+
+## Notes (no defect owed by this change)
+
+1. **First-run 503 `CatalogUnavailable` (transient):** on the first run, legs 9/10
+   returned 503 `CatalogUnavailable` (a catalog transport failure — `catalog_client`
+   maps any transport exception to 503); on the re-run the catalog returned a clean
+   404 (masked by D1's 500). The 503 was a transient cold-start/transport artifact,
+   **not** reproduced on the re-run; the durable catalog problem is the 404 (D3).
+2. **Weak dev assertion (leg 14):** `…read__adopted_visible_failed_invisible`
+   asserts only `read_status == 200` + `isinstance(read_body, list)` for the
+   "adopted entry is visible" half — it does **not** assert the adopted entry is
+   present, so it passes trivially even while D2 breaks adoption. The scenario is
+   proven strongly at the build level (`test_adoption.py`); the dev leg's assertion
+   is loose. Flagged for a future test-hardening pass, not a blocker (the scenario
+   has a passing build-level test).
+3. **Pre-existing sweeper SSL blip:** `Galaxy-dev-InventorySync-InventorySyncSweeper…`
+   logged one `OperationalError: … SSL error: unexpected eof while reading` — a
+   transient DSQL connection blip, unrelated to the failures above.
+
+## 10.2 verdict for the deploy report
+
+**FAIL** — the installed-base smoke does not pass. 7/16 legs green (read surface,
+guards, timeout scenario, idempotent resubmission, both runtime Cedar cases);
+9 legs blocked by **D1** (devops — stale migration bundle, `audit_record` absent),
+**D2** (backend + design ruling — adoption dispatch single-operation vs simulator
+URL routing), and **D3** (ruling — lifecycle legs reference an unseeded catalog
+spec). All three are outside this stage's tests-only write scope; none was worked
+around. Re-run the full suite after D1/D2/D3 land.
