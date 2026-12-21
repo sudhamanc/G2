@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-21T02:24:25.376Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "m-2529 fix ready: re-sync migration bundles + redeploy catalogs",
+  "body": "Commit b6fba9f2 (main) fixes the DSQL ADD COLUMN DEFAULT blocker. Files changed: services/product-catalog/migrations/0011_*.sql, services/service-catalog/migrations/0025_*.sql, 0037_*.sql (DEFAULT dropped), both seed.py _INSERT_SPEC (pass 'dev' explicitly), migration tests + a repository.py docstring. Please re-sync infra/lambda/{product,service}-catalog-migrations bundles from services/, re-run synth+diff, and redeploy both catalog stacks. Risky spots to check on re-run: (1) the migration ledger must accept the edited 0011/0025/0037 content — if the ledger pins content hashes of already-applied migrations, note 0011 was NEVER successfully applied on dev (CFN rolled back cleanly, ledger unchanged) so it will apply fresh; (2) seed ContentSeed runs after CHECKs land — the explicit 'dev' satisfies NOT NULL. Unit suites green per-package (347 + 686 passed).",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "blocker",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2535"
+}

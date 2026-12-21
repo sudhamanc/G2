@@ -125,3 +125,8 @@ design.md synced for deploy-1 (40cb8d51): :802 ADD COLUMN no longer pins DEFAULT
 - Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/design.md
 - Issues: none
 - Decision: Design sync done. Awaiting the backend-developer migration SQL + seed fix (build-e0e7d0b3), then devops re-syncs infra bundles + redeploys both catalog stacks + runs 12.2 smoke. No security review needed for this doc sync.
+## 26. build · backend-developer · PASS · 2026-12-21T02:24:32Z
+deploy-1 fix done (b6fba9f2): dropped DSQL-unsupported DEFAULT 'dev' from migrations 0011 (product) / 0025 + 0037 (service) - columns stay nullable, idempotent backfills 0012/0026/0038 verified present; passed 'dev' explicitly in both seed.py _INSERT_SPEC; migration tests now pin no-default ADD COLUMN + backfill. Per-package suites green (product 347, service 686), ruff/mypy clean vs baseline. CREATE TABLE ... DEFAULT 'dev' in 0044 untouched (DSQL allows DEFAULT in CREATE TABLE; only ALTER TABLE ADD COLUMN is rejected). m-2529 answered+fixed; review-request m-2535 to devops for bundle re-sync + redeploy.
+- Artifacts: services/product-catalog/migrations/0011_product_spec_environment_column.sql,services/service-catalog/migrations/0025_sc_spec_environment_column.sql,services/service-catalog/migrations/0037_sc_rule_environment_column.sql,services/product-catalog/src/product_catalog/seed.py,services/service-catalog/src/service_catalog/seed.py
+- Issues: none
+- Decision: Both deploy-1 fixes done (design sync 40cb8d51 + code fix b6fba9f2). Dispatching the devops re-deploy: re-sync infra/lambda migration bundles, re-run synth + diff gate, redeploy both catalog stacks, run 12.2 smoke. New gate run.

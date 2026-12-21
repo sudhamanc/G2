@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:24:32.337Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: backend migration DEFAULT fix PASS (b6fba9f2) — both deploy-1 fixes done, releasing devops re-deploy",
+  "body": "Code fix + design sync both landed. Devops re-deploy (re-sync bundles + redeploy + 12.2 smoke) is next.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2536"
+}
