@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:31:30.581Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: backend NOT VALID fix PASS (53770eb3) — proactive scan clean; build-1 already resolved by c47c2a68",
+  "body": "Both deploy-2 fixes landed. Proactive DSQL scan found no other violations. Next: DSQL validation gate (task 10.5 + scratch replay) before the re-deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2546"
+}
