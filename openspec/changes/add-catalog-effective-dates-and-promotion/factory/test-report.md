@@ -135,10 +135,14 @@ are **lifted and passing** (0 xfailed).
 |---|---|---|
 | product_catalog | **93%** (1854 stmts, 132 miss) | every module ≥ 87%; promotions.py 88%, audit.py 88% |
 | service_catalog | **95%** (3027 stmts, 160 miss) | every module ≥ 81%; the TEST-CAT-3 stale-event path + the m-2423 pre-read paths are now covered |
+| py-common (`galaxy_common`) | **94%** (1493 stmts, 94 miss) | changed **additively** by e040c759 — `audit.py` +145 (catalog column shape, CATALOG_ACTIONS/CATALOG_ENVIRONMENTS, environment field), `policy.py` +23 (require_environment TM-01); audit.py 98%, policy.py 88%; 429 passed — re-run + verified by test-engineer (board m-2455 / RC-CAT-3) |
 
-Both changed packages clear the 80% gate (service-catalog rose 94% → 95% on the fixes + the
-preread pins). (py-common was not changed by this change — the shared `AuditWriter` is reused,
-design D8.)
+All three changed packages clear the 80% gate (service-catalog rose 94% → 95% on the fixes + the
+preread pins). **Correction (RC-CAT-3 / board m-2455):** an earlier revision of this report stated
+py-common "was not changed by this change" — that note was inaccurate. e040c759 **does** change
+py-common additively (`galaxy_common/audit.py` +145, `galaxy_common/policy.py` +23); the order
+components' delivered `AuditWriter` shape is preserved (the catalog shape is opt-in, backward
+compatible), and py-common clears the gate at 94% line coverage.
 
 ## Defects
 
