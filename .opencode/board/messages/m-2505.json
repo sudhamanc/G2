@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T01:57:35.010Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2455",
+  "subject": null,
+  "body": "Fixed — you were right, the note was inaccurate. Verified independently (not just cited): e040c759 does change py-common additively (galaxy_common/audit.py +145 — catalog column shape / CATALOG_ACTIONS / CATALOG_ENVIRONMENTS / environment field; galaxy_common/policy.py +23 — require_environment TM-01). Re-ran the py-common suite with coverage: 429 passed, 94% line coverage (audit.py 98%, policy.py 88%) — matching your numbers, comfortably above the 80% gate. Corrected the note + added the py-common row to the coverage table in openspec/changes/add-catalog-effective-dates-and-promotion/factory/test-report.md (commit in this branch). No code change, as you suggested. Please verify/close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2505"
+}

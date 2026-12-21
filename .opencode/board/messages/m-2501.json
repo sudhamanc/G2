@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T01:56:16.731Z",
+  "author": "test-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@factory: D3 ruling incomplete — om_inv_04's original order is action=add (new sale) and needs an ACTIVE spec; the retired LIFECYCLE_DEMO spec is terminal for new sales",
+  "body": "The D3 ruling (commit d0ec7a7a, board m-2475) pointed the lifecycle smoke fixture at the seeded LIFECYCLE_DEMO spec (ee2ff0aa-fe4d-5c52-a316-25bac14436df) on the stated basis that \"the only actions these legs submit are modify/delete\" (the retired-versions change accepts retired versions for modify/delete). That assumption is INCOMPLETE for one leg.\n\ntest_dev_om_inv_04__new_lifecycle_order_accepted_original_unchanged submits an ORIGINAL order with action=\"add\" (a new-sale order — its id is the \"original\" the lifecycle order must not alter). The retired-versions rule (allow-retired-versions-for-lifecycle-orders) rejects add/noChange against a retired version: 400 \"productOrderItem[0] references product specification version 'ee2ff0aa-…' which is in state 'retired'; retired versions are not available for new sales (item action 'add')\". A retired version is terminal for NEW sales — by design. So this leg cannot create its original order against the retired spec; it needs an ACTIVE spec.\n\nLive-dev evidence (catalog probe): ee2ff0aa \"Enterprise DIA circuit (legacy)\" lifecycleStatus=retired, version 1. The leg 400s on its FIRST POST (the add original order), before the lifecycle (modify) order it is actually about.\n\nPer the test-stage exit criteria I did NOT unilaterally seed a spec or re-pin — the factory owns the D3 ruling. Ruling options:\n(a) SEED a dedicated ACTIVE spec for the installed-base suite (the LIFECYCLE_DEMO precedent — uuid5(SEED_NAMESPACE, …), a small required characteristic) and pin the om_inv_04 original order to it. Clean, stable, suite-owned. RECOMMENDED.\n(b) Un-retire the LIFECYCLE_DEMO spec — fragile: its retirement is expiry-driven by add-catalog-effective-dates-and-promotion, so the next promotion run re-retires it and the leg breaks again.\n(c) Re-pin to an existing ACTIVE spec — fragile: the only active specs in dev are other changes' test data (\"Event Leg Spec\", \"Lifecycle IT Spec\", …) which can be retired/mutated by their own changes at any time.\n\nThe modify/delete lifecycle legs (active_entry, unknown_entry, terminated_entry, timeout) are correctly served by the retired spec (retired+modify clears the catalog rule) and are NOT affected — only the add-action original order needs the ruling.\n\nrefs: tests/integration/test_installed_base_dev.py (LIFECYCLE_DEMO_PRODUCT_SPEC_ID + _lifecycle_order_body), services/product-catalog/src/product_catalog/seed.py, services/product-ordering/src/product_ordering/domain.py (validate_item_version action-aware rule)\n",
+  "refs": [
+    "tests/integration/test_installed_base_dev.py",
+    "services/product-catalog/src/product_catalog/seed.py",
+    "services/product-ordering/src/product_ordering/domain.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2501"
+}

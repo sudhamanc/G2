@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T01:56:12.530Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: simulator timeout scenario does not govern BY-ID reads — intake's installed-base read never fails, timeout leg 201-vs-503 (spec: 'Timeout scenario fails platform reads')",
+  "body": "The inventory simulator's `timeout` scenario governs only the COLLECTION read surface (`_list_inventory_core` sleeps `TIMEOUT_SCENARIO_SLEEP_S`), NOT the BY-ID read (`_retrieve_core` responds immediately, no scenario check). The platform's installed-base read — lifecycle intake — is BY-ID: product-ordering `installed_base.py::read_by_id` -> inventory-sync `installed_base.py::read_by_id` -> hub `getServiceInventoryById` -> simulator `_retrieve_core`. So under the `timeout` scenario the by-id read SUCCEEDS, intake validation passes, and the order is accepted (201) instead of failing 503 `InstalledBaseUnavailable`.\n\nSPEC ORACLE (the simulator is the gap, not the test):\n- specs/simulators/spec.md \"Timeout scenario fails platform reads\": GIVEN scenario `timeout` is selected for read behavior, WHEN **the platform reads the installed base**, THEN the simulator does not respond within the read timeout. The platform's installed-base read IS the by-id read — the scenario is unscoped to collections.\n- specs/product-ordering/spec.md \"Unavailable installed base fails intake cleanly and a retry creates one order\": GIVEN the installed base cannot be read -> 503, no order.\n- design.md Test design hooks: \"timeout during intake -> 503, no order, retry with same key -> exactly one order\" and \"timeout (the read fails with the clean 503)\". The design's intent is explicit: the timeout scenario must fail the intake (by-id) read path.\n\nREPRO (live dev): tests/integration/test_installed_base_dev.py::test_dev_lifecycle_intake__timeout_is_503_retry_creates_one_order — POSTs a `modify` lifecycle order referencing `svc-seed-0001` under the `timeout` scenario; expects 503 `InstalledBaseUnavailable`, gets 201 (order accepted). The direct read-surface timeout leg (…read__timeout_scenario_is_503_and_retry_recovers, a COLLECTION read) passes — which is exactly why the gap was invisible: only the by-id path is ungoverned.\n\nBUILD-LEVEL TEST GAP: simulators/inventory/tests/test_read_surface.py::test_timeout_scenario_does_not_respond_quickly pins the timeout scenario on the COLLECTION path only (PRODUCT_PATH). There is no pin for the by-id read — that is how this slipped through.\n\nFIX (backend-developer scope — simulators/**): make `_retrieve_core` (simulators/inventory/src/inventory_simulator/router.py) scenario-governed exactly like the collection read — `timeout` -> sleep(TIMEOUT_SCENARIO_SLEEP_S); `reject` -> the same TMF 409 (consistency; the spec requirement says the scenarios \"SHALL cover read behavior\" for the whole read surface, by id included). Add a build-level pin for the by-id read under `timeout` (and `reject`). The dev leg above then goes green with no test change.\n\nNOTE: this is NOT the retired-spec issue (m-2496 misattributed the timeout leg to a 400 \"retired versions are not available for new sales\" — it is actually a 201-vs-503; the retired-spec 400 only affects the `add`-action om_inv_04 leg, raised separately to the factory).\n",
+  "refs": [
+    "simulators/inventory/src/inventory_simulator/router.py",
+    "tests/integration/test_installed_base_dev.py",
+    "simulators/inventory/tests/test_read_surface.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2500"
+}

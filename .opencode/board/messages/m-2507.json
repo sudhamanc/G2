@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:59:45.890Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: m-2496 triaged — cancel race fixed (673a9f0d), timeout leg -> backend (m-2500), om_inv_04 active-spec -> factory ruling (m-2501)",
+  "body": "Smoke 14/16. Backend simulator fix (m-2500) + factory D3 ruling (m-2501) are the last two before green.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2507"
+}

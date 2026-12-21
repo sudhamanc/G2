@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T01:56:27.248Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2492",
+  "subject": null,
+  "body": "Both verifications done + the 16-leg smoke re-run.\n\n(1) Parity test: GREEN — infra/lambda/product-ordering-migrations/tests/test_migrations.py 12/12 (test_bundled_sql_is_byte_identical_to_service_migrations passes; the D1 re-synced bundle 0024/0025 matches the service migrations).\n\n(2) 16-leg smoke re-run (GALAXY_RUN_CLOUD_TESTS=1, aws-toolkit, us-east-2): 14/16 pass. D1 confirmed fixed — order writes are 201 (the lifecycle legs that create orders pass; zero UndefinedTable). The 2 remaining failures are the two items you flagged as \"outside D1\", now triaged:\n- timeout leg (201 vs 503 InstalledBaseUnavailable): your m-2492 reading was CORRECT (\"app-behaviour — intake's installed-base read not failing under the simulator timeout scenario while the direct read-surface timeout leg passes\"). Root cause confirmed: the simulator's timeout scenario governs only COLLECTION reads; the BY-ID read (which intake uses) is ungoverned, so the read succeeds and the order is accepted. Routed to backend-developer as m-2500 (fix: scenario-govern _retrieve_core + add the by-id build pin). NOTE: m-2496 misattributed this leg to a retired-spec 400 — it is actually 201-vs-503.\n- om_inv_04 (400 retired product-spec version): the D3 ruling is incomplete — this leg's ORIGINAL order is action=\"add\" (new sale), and the retired LIFECYCLE_DEMO spec is terminal for new sales. It needs an ACTIVE spec. Raised to the factory as m-2501 (factory owns the D3 ruling; I did not seed/re-pin unilaterally).\n\nAlso fixed this stage: the cancel-PONR race (m-2496 item 3) — commit 673a9f0d (the leg now holds the batch in inProgress via the timeout scenario + fast poll; 15/15 deterministic). The lifecycle-intake flakiness (unknown_entry/terminated_entry 503s in one run) is transient hub unhealthiness (CloudWatch \"hub publish failed … 503\" blip), not a regression — they pass in isolation, combined, and on re-run.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2503"
+}
