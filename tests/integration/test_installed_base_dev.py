@@ -365,9 +365,16 @@ def _sim_seed(
 
 
 def _wait_for_batch_state(
-    cfg: dict[str, str], token: str, batch_id: str, states: set[str], timeout_s: int
+    cfg: dict[str, str],
+    token: str,
+    batch_id: str,
+    states: set[str],
+    timeout_s: int,
+    poll_s: float = STATE_WAIT_POLL_S,
 ) -> dict[str, Any]:
-    """Poll the adoption batch until its state is in *states*; return it."""
+    """Poll the adoption batch until its state is in *states*; return it.
+    ``poll_s`` tightens the poll interval (the cancel-PONR leg polls fast so
+    the cancel lands inside the dispatch window — m-2496)."""
     deadline = time.monotonic() + timeout_s
     last: Any = None
     while time.monotonic() < deadline:
@@ -378,7 +385,7 @@ def _wait_for_batch_state(
             last = resource
             if str(resource.get("state")) in states:
                 return resource
-        time.sleep(STATE_WAIT_POLL_S)
+        time.sleep(poll_s)
     raise IntegrationError(
         f"adoption batch {batch_id} did not reach state in {sorted(states)} within "
         f"{timeout_s}s — last: {last!r}"
@@ -668,36 +675,75 @@ def test_dev_adoption__cancel_dispatched_batch_is_409_past_ponr(
 ) -> None:
     """Scenario "Cancellation after dispatch is reported past the point of no
     return": once the entries are dispatched, cancel is 409
-    PastPointOfNoReturn (the dispatched entries are not recalled)."""
-    status, created, _ = is_call(
-        ib_config,
-        "POST",
-        f"{API_BASE}/adoptionBatch",
-        token=admin_token,
-        body=_adoption_body(),
-        idempotency_key=f"it-adoption-{uuid.uuid4().hex[:10]}",
-    )
-    assert status == 201, tmf_error_detail(created)
-    batch_id = created["id"]
-    # Wait for the dispatch (the batch leaves ``accepted``).
-    _wait_for_batch_state(
-        ib_config,
-        admin_token,
-        batch_id,
-        {"inProgress", "completed", "partial", "failed"},
-        STATE_WAIT_TIMEOUT_S,
-    )
-    cancel_status, cancel_body, _ = is_call(
-        ib_config,
-        "POST",
-        f"{API_BASE}/adoptionBatch/{batch_id}/cancel",
-        token=admin_token,
-        idempotency_key=f"it-cancel-{uuid.uuid4().hex[:10]}",
-    )
-    _assert_tmf_error(
-        cancel_status, cancel_body, 409, f"POST /adoptionBatch/{batch_id}/cancel"
-    )
-    assert cancel_body.get("reason") == "PastPointOfNoReturn"
+    PastPointOfNoReturn (the dispatched entries are not recalled).
+
+    **Why the ``timeout`` scenario (m-2496).** Under the default sync
+    completion the accept invocation dispatches inline and rolls the batch up
+    in the SAME transaction as the last confirmation — so by the time the
+    ``POST`` returns the batch is already ``completed`` and the contract's
+    rolled-up cancel branch answers ``StateConflict`` (a different guard row),
+    never ``PastPointOfNoReturn``. The ``timeout`` scenario withholds the
+    apply response past the hub read timeout, so the entry stays
+    retryable-pending and the batch **cannot** roll up until the sweeper
+    re-dispatches it (≥ the ~2 s confirm-by backoff + the 1-minute sweeper
+    tick) — a window wide enough to cancel inside. The leg polls fast and
+    cancels the moment the batch leaves ``accepted``."""
+    _sim_scenario(ib_config, admin_token, "timeout")
+    try:
+        status, created, _ = is_call(
+            ib_config,
+            "POST",
+            f"{API_BASE}/adoptionBatch",
+            token=admin_token,
+            body=_adoption_body(),
+            idempotency_key=f"it-adoption-{uuid.uuid4().hex[:10]}",
+        )
+        assert status == 201, tmf_error_detail(created)
+        batch_id = created["id"]
+        # The batch leaves ``accepted`` (the dispatch gate). Under the
+        # timeout scenario it stays ``inProgress`` (the entry is pending, so
+        # there is no inline rollup). Poll fast so the cancel lands inside the
+        # window; if the sweeper ever re-dispatches the entry during the
+        # POST's hub-timeout block the batch rolls up and the leg fails fast
+        # with a clear message rather than hanging.
+        observed = _wait_for_batch_state(
+            ib_config,
+            admin_token,
+            batch_id,
+            {"inProgress", "completed", "partial", "failed"},
+            STATE_WAIT_TIMEOUT_S,
+            poll_s=0.25,
+        )
+        assert observed["state"] == "inProgress", (
+            f"the batch rolled up to {observed['state']!r} before the cancel "
+            "landed — the sweeper re-dispatched the entry during the POST's "
+            "hub-timeout block (the m-2496 race); re-run"
+        )
+        cancel_status, cancel_body, _ = is_call(
+            ib_config,
+            "POST",
+            f"{API_BASE}/adoptionBatch/{batch_id}/cancel",
+            token=admin_token,
+            idempotency_key=f"it-cancel-{uuid.uuid4().hex[:10]}",
+        )
+        _assert_tmf_error(
+            cancel_status, cancel_body, 409, f"POST /adoptionBatch/{batch_id}/cancel"
+        )
+        assert cancel_body.get("reason") == "PastPointOfNoReturn"
+        # The batch is NOT cancelled — it runs to its rollup state and the
+        # dispatched entries are not recalled.
+        read_status, read_body, _ = is_call(
+            ib_config,
+            "GET",
+            f"{API_BASE}/adoptionBatch/{batch_id}",
+            token=admin_token,
+        )
+        assert read_status == 200, tmf_error_detail(read_body)
+        assert read_body.get("state") != "cancelled", (
+            "the batch was cancelled despite being past the point of no return"
+        )
+    finally:
+        _sim_scenario(ib_config, admin_token, "happy-path")
 
 
 # ===========================================================================
