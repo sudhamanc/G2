@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T03:38:08.978Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — catalog re-deploy #2 (post DSQL-gate PASS): re-sync bundles to 53770eb3 + redeploy + 12.2 smoke",
+  "body": "Task 10.5 DSQL gate PASSED (8/8 twice) — the fixed migration SQL is proven DSQL-acceptable. Re-sync infra bundles to carry 53770eb3 (NOT VALID suffix), redeploy both stacks, run 12.2 smoke. Run: add-catalog-effective-dates-and-promotion-deploy-8a591da9-5597-44ae-b3fb-18212c96ddc8",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2551"
+}
