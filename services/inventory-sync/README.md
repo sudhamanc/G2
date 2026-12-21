@@ -190,8 +190,11 @@ redrive picks them up.
 
 - `invoke(system_id, operation, payload, idempotency_key, correlation_id)` →
   `ConnectorResult{status: completed|accepted|failed, external_ref, data,
-  error}` — `operation` is `"applyInventoryUpdate"` (the registry entry's
-  operation id). The hub applies the registry entry's timeout, retry policy,
+  error}` — `operation` is the registry entry's **per-type** apply operation
+  id, selected by the row's `inventory_type` (D2 ruling, board m-2474:
+  `applyInventoryUpdate` / `applyServiceInventoryUpdate` /
+  `applyResourceInventoryUpdate` — the simulator keys the inventory type off
+  the URL). The hub applies the registry entry's timeout, retry policy,
   rate limit and SSRF guard and forwards the caller's idempotency key, so the
   source of truth applies exactly once. **No caller-supplied URL is ever
   fetched** (T-8).
@@ -338,7 +341,8 @@ integration suite).
   same invocation dispatches entries in chunks of `GALAXY_INVENTORY_ADOPTION_CHUNK`
   (default 10), sequential within the invocation, stopping below the hub-timeout
   budget — undispatched entries stay `pending` for the sweeper. Each entry rides
-  the delivered `applyInventoryUpdate` operation/payload shape with the adoption
+  the delivered per-type apply operation/payload shape (D2 ruling, board
+  m-2474 — selected by the entry's `inventory_type`) with the adoption
   stamps (`galaxyCustomerId` + `galaxyAdoptionBatchId` replacing the order
   references). Outcomes: `completed` → guarded `pending → dispatched → adopted`
   in one transaction + projection row (adoption grain, `active`) + per-type

@@ -15,7 +15,7 @@ import pytest
 from hub_stub import RegistryEntry, TestScopedHubStub
 
 from inventory_sync.hub_adapter import (
-    APPLY_OPERATION,
+    APPLY_OPERATIONS,
     HttpHubSeam,
 )
 
@@ -47,6 +47,26 @@ def sim() -> FakeSimulator:
     return FakeSimulator()
 
 
+# ==========================================================================
+# D2 ruling (board m-2474) — per-type apply operation selection
+# ==========================================================================
+
+
+def test_apply_operation_maps_per_type() -> None:
+    from inventory_sync.hub_adapter import apply_operation
+
+    assert apply_operation("product") == "applyInventoryUpdate"
+    assert apply_operation("service") == "applyServiceInventoryUpdate"
+    assert apply_operation("resource") == "applyResourceInventoryUpdate"
+
+
+def test_apply_operation_unknown_type_raises() -> None:
+    from inventory_sync.hub_adapter import UnknownInventoryTypeError, apply_operation
+
+    with pytest.raises(UnknownInventoryTypeError):
+        apply_operation("widget")
+
+
 @pytest.fixture
 def stub(sim: FakeSimulator) -> TestScopedHubStub:
     return TestScopedHubStub(
@@ -76,7 +96,7 @@ def test_invoke_completed(stub: TestScopedHubStub, sim: FakeSimulator) -> None:
     )
     result = stub.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={"@type": "Product", "status": "active"},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -100,7 +120,7 @@ def test_invoke_accepted_records_callback_delivery(
     )
     result = stub.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={"@type": "Product"},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -122,7 +142,7 @@ def test_invoke_failed_retryable_timeout(
     )
     result = stub.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={"@type": "Product"},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -147,7 +167,7 @@ def test_invoke_failed_permanent_reject(
     )
     result = stub.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={"@type": "Product"},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -165,7 +185,7 @@ def test_invoke_unknown_system_fails_into_fallout(
     lookup — never at assignment time)."""
     result = stub.invoke(
         system_id="no-such-system",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={"@type": "Product"},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -204,7 +224,7 @@ def test_poll_confirmed_when_item_matches_target(
     )
     poll = stub.poll_status(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         external_ref="inv-1",
         correlation_id="corr-1",
     )
@@ -221,7 +241,7 @@ def test_poll_pending_when_item_not_at_target(
     )
     poll = stub.poll_status(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         external_ref="inv-1",
         correlation_id="corr-1",
     )
@@ -233,7 +253,7 @@ def test_poll_unknown_item_is_pending(
 ) -> None:
     poll = stub.poll_status(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         external_ref="inv-unknown",
         correlation_id="corr-1",
     )
@@ -257,7 +277,7 @@ def test_http_seam_maps_unreachable_to_retryable(
     monkeypatch.setattr(urllib.request, "urlopen", raise_unreachable)
     result = seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -285,7 +305,7 @@ def test_http_seam_maps_http_error_to_retryable(
     monkeypatch.setattr(urllib.request, "urlopen", raise_http_error)
     result = seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -300,7 +320,7 @@ def test_http_seam_requires_base_url() -> None:
     with pytest.raises(RuntimeError):
         seam.invoke(
             system_id="x",
-            operation=APPLY_OPERATION,
+            operation=APPLY_OPERATIONS["product"],
             payload={},
             idempotency_key="k",
             correlation_id="c",
@@ -339,14 +359,14 @@ def test_http_seam_sends_m2m_bearer_on_invoke_and_poll(
     )
     seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",
     )
     seam.poll_status(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         external_ref="inv-1",
         correlation_id="corr-1",
     )
@@ -364,7 +384,7 @@ def test_http_seam_without_token_provider_sends_no_bearer(
     seam = HttpHubSeam(base_url="https://hub.example.com")
     seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -400,7 +420,7 @@ def test_http_seam_default_timeout_below_function_timeout(
     seam = HttpHubSeam(base_url="https://hub.example.com")
     seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -415,7 +435,7 @@ def test_http_seam_timeout_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     seam = HttpHubSeam(base_url="https://hub.example.com")
     seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",
@@ -470,7 +490,7 @@ def test_deps_get_hub_seam_wires_m2m_token_provider(
     seam = deps.get_hub_seam()
     seam.invoke(
         system_id="inventory-simulator",
-        operation=APPLY_OPERATION,
+        operation=APPLY_OPERATIONS["product"],
         payload={},
         idempotency_key="key-1",
         correlation_id="corr-1",

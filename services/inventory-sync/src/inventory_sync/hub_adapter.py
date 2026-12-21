@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
 __all__ = [
-    "APPLY_OPERATION",
+    "APPLY_OPERATIONS",
     "DEFAULT_HUB_TIMEOUT_S",
     "HUB_TIMEOUT_ENV",
     "ConnectorError",
@@ -40,10 +40,45 @@ __all__ = [
     "HttpHubSeam",
     "HubSeam",
     "PollResult",
+    "UnknownInventoryTypeError",
+    "apply_operation",
 ]
 
-#: The registry entry's operation id for inventory updates (design §4).
-APPLY_OPERATION = "applyInventoryUpdate"
+#: The registry entry's apply operations — **one per inventory type** (D2
+#: ruling, board m-2474 / design › Integration): the simulator (and any
+#: vendor-like TMF system) keys the inventory type off the URL, so a single
+#: product-path operation cannot serve service/resource bodies (a TMF638 body
+#: posted to the product path 400s). The product operation name is preserved
+#: verbatim (the delivered shape); the two new operations carry the same
+#: shape (``transport: rest``, ``completion: sync``, ``externalRefPath:
+#: $.id``) on the TMF638/639 collection paths. Every hub-seam call selects
+#: the operation by the row's ``inventory_type``.
+APPLY_OPERATIONS: dict[str, str] = {
+    "product": "applyInventoryUpdate",
+    "service": "applyServiceInventoryUpdate",
+    "resource": "applyResourceInventoryUpdate",
+}
+
+
+class UnknownInventoryTypeError(ValueError):
+    """A row's ``inventory_type`` has no declared apply operation — a registry
+    configuration error, never retryable (D2 ruling)."""
+
+
+def apply_operation(inventory_type: str) -> str:
+    """The registry operation id for an inventory update, by inventory type
+    (D2 ruling — every hub-seam call selects the per-type apply operation).
+
+    Raises :class:`UnknownInventoryTypeError` for a type with no declared
+    operation (a non-retryable configuration error — the dispatch callers
+    map it to a permanent failure)."""
+    try:
+        return APPLY_OPERATIONS[str(inventory_type)]
+    except KeyError:
+        raise UnknownInventoryTypeError(
+            f"no apply operation declared for inventory type {inventory_type!r}"
+        ) from None
+
 
 #: The seam's read timeout (seconds) and its environment override
 #: (REV-IS-4 — the timeout budget must leave headroom below the calling

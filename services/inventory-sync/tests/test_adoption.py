@@ -448,6 +448,85 @@ def test_adoption_body_carries_the_adoption_stamps(
     assert invocation["idempotency_key"] == f"{result.batch_id}#e0"
 
 
+# --------------------------------------------------------------------------
+# D2 ruling (board m-2474) — per-type apply operations
+# --------------------------------------------------------------------------
+
+
+def test_adoption_dispatch_selects_operation_by_type(
+    provider: Any, seam: Any, seeded_assignments: Any
+) -> None:
+    """Each entry dispatches through its OWN per-type registry operation (the
+    simulator keys the inventory type off the URL — a service body on the
+    product path 400s, the D2 blocker)."""
+    # The fixture seeds the resource assignment as NULL (the migration's
+    # custom-resource seed) — assign it so the resource entry dispatches.
+    for row in provider.conn.tables["inventory_assignment"]:
+        if row["inventory_type"] == "resource":
+            row["system_id"] = "inventory-simulator"
+    seam.invoke_result = _completed()
+    adoption._accept_adoption(
+        _batch_payload(
+            [
+                _entry_payload(0, inventory_type="product"),
+                _entry_payload(1, inventory_type="service"),
+                _entry_payload(2, inventory_type="resource"),
+            ]
+        ),
+        idempotency_key="key-1",
+        correlation_id="corr-1",
+    )
+    operations = [inv["operation"] for inv in seam.invocations]
+    assert operations == [
+        "applyInventoryUpdate",
+        "applyServiceInventoryUpdate",
+        "applyResourceInventoryUpdate",
+    ]
+    # The bodies match the operations' types.
+    assert seam.invocations[1]["payload"]["@type"] == "Service"
+    assert seam.invocations[2]["payload"]["@type"] == "Resource"
+
+
+def test_adoption_dispatch_unknown_type_is_permanent_config_error(seam: Any) -> None:
+    """A type with no declared apply operation is a non-retryable
+    configuration error — no hub call, permanent failure."""
+    result = adoption.dispatch_adoption_entry(
+        {"inventory_type": "widget"}, correlation_id="corr-1"
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is False
+    assert result.error.code == "config-error"
+    assert seam.invocations == []
+
+
+def test_sweeper_poll_selects_operation_by_entry_type(
+    provider: Any, db_conn: Any, seam: Any
+) -> None:
+    """The sweeper's adoption poll-first leg selects the apply operation by
+    the entry's ``inventory_type``."""
+    _seed_batch(
+        db_conn,
+        entries=[
+            ("dispatched", "product"),
+            ("dispatched", "service"),
+            ("dispatched", "resource"),
+        ],
+    )
+    for row in db_conn.tables["adoption_entry"]:
+        row["confirm_by"] = (datetime.now(UTC) - timedelta(seconds=60)).isoformat()
+    seam.poll_result = PollResult(
+        status="confirmed", data={"confirmationId": "conf-poll"}, confirmed_at=None
+    )
+    sweeper.handler({}, None)
+    operations = [poll["operation"] for poll in seam.polls]
+    assert operations == [
+        "applyInventoryUpdate",
+        "applyServiceInventoryUpdate",
+        "applyResourceInventoryUpdate",
+    ]
+
+
 def test_accepted_outcome_dispatches_and_stamps_ponr(
     provider: Any, seam: Any, seeded_assignments: Any
 ) -> None:

@@ -235,6 +235,43 @@ def test_dispatch_update_stamps_key_and_system(seam: Any) -> None:
 
 
 # --------------------------------------------------------------------------
+# D2 ruling (board m-2474) — the apply operation is selected per type
+# --------------------------------------------------------------------------
+
+
+def test_dispatch_update_selects_operation_by_type(seam: Any) -> None:
+    """Every type dispatches through its OWN registry operation (the
+    simulator keys the inventory type off the URL — a service body on the
+    product path 400s)."""
+    dispatch.dispatch_update(_update(), correlation_id="corr-1")
+    dispatch.dispatch_update(_service_update(), correlation_id="corr-1")
+    dispatch.dispatch_update(_resource_update(), correlation_id="corr-1")
+    operations = [inv["operation"] for inv in seam.invocations]
+    assert operations == [
+        "applyInventoryUpdate",
+        "applyServiceInventoryUpdate",
+        "applyResourceInventoryUpdate",
+    ]
+    # The bodies match the operations' types.
+    assert seam.invocations[1]["payload"]["@type"] == "Service"
+    assert seam.invocations[2]["payload"]["@type"] == "Resource"
+
+
+def test_dispatch_update_unknown_type_is_permanent_config_error(seam: Any) -> None:
+    """A type with no declared apply operation is a non-retryable
+    configuration error — no hub call, permanent failure (the caller maps it
+    to failed + fallout)."""
+    result = dispatch.dispatch_update(
+        _update(inventory_type="widget"), correlation_id="corr-1"
+    )
+    assert result.status == "failed"
+    assert result.error is not None
+    assert result.error.retryable is False
+    assert result.error.code == "config-error"
+    assert seam.invocations == []
+
+
+# --------------------------------------------------------------------------
 # apply_dispatch_result — the four outcome transitions
 # --------------------------------------------------------------------------
 

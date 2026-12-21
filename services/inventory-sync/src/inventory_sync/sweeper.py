@@ -51,7 +51,7 @@ from galaxy_common.observability import (
 )
 
 from inventory_sync import adoption, callback, config, deps, dispatch, repository
-from inventory_sync.hub_adapter import APPLY_OPERATION
+from inventory_sync.hub_adapter import apply_operation
 
 __all__ = ["handler"]
 
@@ -76,7 +76,7 @@ def _process_one(update: dict[str, Any], correlation_id: str) -> str:
         if external_ref:
             poll = deps.get_hub_seam().poll_status(
                 system_id=str(update["assigned_system_id"]),
-                operation=APPLY_OPERATION,
+                operation=apply_operation(str(update["inventory_type"])),
                 external_ref=str(external_ref),
                 correlation_id=correlation_id,
             )
@@ -186,7 +186,7 @@ def _process_one_entry(entry: dict[str, Any], correlation_id: str) -> str:
         if external_ref:
             poll = deps.get_hub_seam().poll_status(
                 system_id=str(entry["assigned_system_id"]),
-                operation=APPLY_OPERATION,
+                operation=apply_operation(str(entry["inventory_type"])),
                 external_ref=str(external_ref),
                 correlation_id=correlation_id,
             )

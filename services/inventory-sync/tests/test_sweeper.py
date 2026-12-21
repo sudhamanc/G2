@@ -24,6 +24,7 @@ def _seed_update(
     attempts: int = 1,
     external_ref: str | None = "inv-1",
     confirm_by: datetime | None = PAST,
+    inventory_type: str = "product",
 ) -> str:
     update_id = str(uuid.uuid4())
     db_conn.seed(
@@ -32,7 +33,7 @@ def _seed_update(
             {
                 "id": update_id,
                 "idempotency_key": "key-1",
-                "inventory_type": "product",
+                "inventory_type": inventory_type,
                 "action": "activate",
                 "order_id": "order-1",
                 "order_item_id": "1",
@@ -170,6 +171,34 @@ def test_poll_pending_re_dispatches_same_key(
     assert update["state"] == "sent"
     assert update["attempts"] == 2  # bumped; no event (state unchanged)
     assert publisher.published == []
+
+
+# ==========================================================================
+# D2 ruling (board m-2474) — the poll resolves the per-type apply operation
+# ==========================================================================
+
+
+def test_poll_selects_operation_by_inventory_type(
+    db_conn: Any, provider: Any, seam: Any
+) -> None:
+    """The sweeper's poll-first leg selects the apply operation by the
+    instruction's ``inventory_type`` (the poll path resolves the operation by
+    name — a product-name poll for a service entry would return
+    unknown-operation)."""
+    _seed_update(db_conn, state="sent", inventory_type="product")
+    _seed_update(db_conn, state="sent", inventory_type="service")
+    _seed_update(db_conn, state="sent", inventory_type="resource")
+    seam.poll_result = PollResult(
+        status="confirmed", data={"confirmationId": "conf-poll"}, confirmed_at=None
+    )
+    result = _run_sweeper()
+    assert result["processed"] == 3
+    operations = [poll["operation"] for poll in seam.polls]
+    assert operations == [
+        "applyInventoryUpdate",
+        "applyServiceInventoryUpdate",
+        "applyResourceInventoryUpdate",
+    ]
 
 
 # ==========================================================================

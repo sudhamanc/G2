@@ -21,8 +21,9 @@ violation rolls back, loads the original and returns the original 201-shaped
 result.
 
 **Per-entry outcome transitions** (the delivered ``apply_dispatch_result``
-pattern on the same ``applyInventoryUpdate`` operation/payload shape with the
-adoption stamps): ``completed`` → guarded ``pending → dispatched → adopted``
+pattern on the same per-type apply operation/payload shape — D2 ruling, board
+m-2474 — with the adoption stamps): ``completed`` → guarded ``pending →
+dispatched → adopted``
 in one transaction (projection row, per-type state event with the batch
 reference, rollup); ``accepted`` → ``dispatched`` + external ref + deadline +
 the batch ``dispatched_at`` PONR stamp (first time only); retryable failure →
@@ -76,7 +77,12 @@ from inventory_sync import (
     repository,
 )
 from inventory_sync.config import API_BASE_PATH, auth_config
-from inventory_sync.hub_adapter import APPLY_OPERATION, ConnectorError, ConnectorResult
+from inventory_sync.hub_adapter import (
+    ConnectorError,
+    ConnectorResult,
+    UnknownInventoryTypeError,
+    apply_operation,
+)
 
 __all__ = [
     "MANAGE_ACTION",
@@ -665,13 +671,27 @@ def dispatch_adoption_entry(
     here and sent with the entry's per-entry idempotency key
     (``<batchId>#e<index>`` — stable across resubmission, sweeper re-dispatch
     and operator retry) to the entry's assigned system (stamped at accept —
-    a later assignment switch does not redirect an in-flight entry)."""
+    a later assignment switch does not redirect an in-flight entry). The
+    apply operation is selected by the entry's ``inventory_type`` (D2 ruling
+    — per-type operations; a type with no declared operation is a
+    non-retryable configuration error)."""
+    try:
+        operation = apply_operation(str(entry["inventory_type"]))
+    except UnknownInventoryTypeError as exc:
+        return ConnectorResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=ConnectorError(
+                retryable=False, code="config-error", message=str(exc)
+            ),
+        )
     now_iso = datetime.now(UTC).isoformat()
     body = build_adoption_body(entry, now_iso=now_iso)
     seam = deps.get_hub_seam()
     return seam.invoke(
         system_id=str(entry["assigned_system_id"]),
-        operation=APPLY_OPERATION,
+        operation=operation,
         payload=body,
         idempotency_key=str(entry["idempotency_key"]),
         correlation_id=correlation_id,

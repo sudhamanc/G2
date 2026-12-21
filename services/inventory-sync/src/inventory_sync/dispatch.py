@@ -39,9 +39,10 @@ from galaxy_common.events import OutboxRow
 
 from inventory_sync import callback, config, deps, domain, events, repository
 from inventory_sync.hub_adapter import (
-    APPLY_OPERATION,
     ConnectorError,
     ConnectorResult,
+    UnknownInventoryTypeError,
+    apply_operation,
 )
 
 __all__ = [
@@ -199,13 +200,27 @@ def dispatch_update(update: dict[str, Any], *, correlation_id: str) -> Connector
     """One dispatch attempt through the hub seam: the TMF body is built here
     and sent with the instruction's idempotency key (the SoT applies exactly
     once) to the instruction's assigned system (stamped at submission — a
-    later assignment switch does not redirect an in-flight instruction)."""
+    later assignment switch does not redirect an in-flight instruction). The
+    apply operation is selected by the instruction's ``inventory_type`` (D2
+    ruling — per-type operations; a type with no declared operation is a
+    non-retryable configuration error)."""
+    try:
+        operation = apply_operation(str(update["inventory_type"]))
+    except UnknownInventoryTypeError as exc:
+        return ConnectorResult(
+            status="failed",
+            external_ref=None,
+            data=None,
+            error=ConnectorError(
+                retryable=False, code="config-error", message=str(exc)
+            ),
+        )
     now_iso = datetime.now(UTC).isoformat()
     body = build_tmf_body(update, now_iso=now_iso)
     seam = deps.get_hub_seam()
     return seam.invoke(
         system_id=str(update["assigned_system_id"]),
-        operation=APPLY_OPERATION,
+        operation=operation,
         payload=body,
         idempotency_key=str(update["idempotency_key"]),
         correlation_id=correlation_id,

@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from inventory_sync.hub_adapter import (
-    APPLY_OPERATION,
+    APPLY_OPERATIONS,
     ConnectorError,
     ConnectorResult,
     PollResult,
@@ -165,7 +165,7 @@ class TestScopedHubStub:
         idempotency_key: str,
         correlation_id: str,
     ) -> ConnectorResult:
-        if operation != APPLY_OPERATION:
+        if operation not in APPLY_OPERATIONS.values():
             return ConnectorResult(
                 status="failed",
                 external_ref=None,
