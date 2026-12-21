@@ -13,8 +13,12 @@
   "stage": "build",
   "severity": "major",
   "owner": null,
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2560"
+  "id": "m-2560",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-21T05:11:08.641Z",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-21T05:19:23.927Z"
 }

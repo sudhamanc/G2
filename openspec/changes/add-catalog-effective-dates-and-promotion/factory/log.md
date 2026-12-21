@@ -160,3 +160,8 @@ D-1 + D-2 fixed (424530e4, services/** only). D-1: query_expired_batch first-bat
 - Artifacts: services/product-catalog/src/product_catalog/repository.py,services/product-catalog/src/product_catalog/sweep.py,services/service-catalog/src/service_catalog/repository.py,services/service-catalog/src/service_catalog/sweep.py
 - Issues: none
 - Decision: Both 12.2 smoke blockers fixed. Dispatching devops: redeploy both catalog stacks (pick up the fixed Lambda code) + re-run the full 12.2 smoke. On green, the catalog deploy gate closes.
+## 33. deploy · devops-engineer · PASS · 2026-12-21T05:19:41Z
+Redeploy #3 + re-smoke PASSED - catalog deploy gate CLOSED. Both catalog stacks redeployed with the D-1/D-2 fix (424530e4): additive-only diff, zero replacements/deletions, both UPDATE_COMPLETE, outputs merged (24 stacks intact, m-2515 honored). Full 12.2 smoke re-run verbatim: 56/56 passed, exit 0 - both previously-failing legs green (expiry sweeps retire with exactly one state-change event per catalog; full service-catalog promotion matrix checks 6-11 incl. verbatim effective-date copy). Tasks 12.1/12.2 ticked; deploy-report section 5.3 written; m-2560 answered+fixed (commit ea65144c). The catalog change is deploy-complete.
+- Artifacts: openspec/changes/add-catalog-effective-dates-and-promotion/factory/deploy-report.md,openspec/changes/add-catalog-effective-dates-and-promotion/tasks.md
+- Issues: none
+- Decision: Catalog deploy gate CLOSED - the catalog change is deploy-complete. Next: confirm the catalog Definition of Done and archive (Stage 12); move to the next deploy in the chain. The test-1 rollback-wording caveat (m-2548) and m-2554 runner defect will be handled (test-1 via technical-designer; m-2554 alongside m-2519).

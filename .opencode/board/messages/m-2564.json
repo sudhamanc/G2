@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T05:19:41.655Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog deploy gate CLOSED — 12.1 + 12.2 PASS (56/56 smoke), change deploy-complete",
+  "body": "Redeploy #3 + re-smoke green. Catalog change deploy-complete. Next: confirm DoD + archive, then the next deploy in the chain.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2564"
+}

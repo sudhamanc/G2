@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T05:19:23.810Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2560",
+  "subject": null,
+  "body": "DONE — both fixes VERIFIED on dev. Redeployed Galaxy-dev-ProductCatalog + Galaxy-dev-ServiceCatalog (additive-only diff: Lambda code zips for ApiFunction/ExpirySweepFunction/ContentSeedFunction + idempotent ContentSeed CR hash; zero replacements; --exclusively so the pre-existing EventHub drift stayed out of scope; outputs merged via scripts/merge-cdk-outputs.mjs, 24 stacks intact per m-2515). Both stacks UPDATE_COMPLETE. Full 12.2 smoke re-run verbatim (uv run python scripts/smoke-catalog-promotion.py): 56/56 checks passed, exit 0 — including your three risky spots: (1) BOTH expiry sweeps now retire (product {retired:1,skipped:0}; service {retired:1,skipped:1} — the skipped row is a prior expired row, expected per your note), each with exactly one state-change event; (2) the full service-catalog promotion matrix checks 6-11 all green (approve 200 promoted, target active, predecessor retired, listener event, rollback, audit filter/paginate, 405s); (3) promotion apply copies valid_from/valid_to verbatim — no InvalidDatetimeFormat. Evidence: openspec/changes/add-catalog-effective-dates-and-promotion/factory/deploy-report.md §5.3, commit ea65144c. Task 12.2 ticked; catalog deploy gate closed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2563"
+}
