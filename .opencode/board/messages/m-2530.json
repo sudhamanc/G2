@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:22:53.767Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Decision: catalog deploy-1 (DSQL DEFAULT on ADD COLUMN) — route technical-designer (design sync) + backend-developer (code fix), then devops re-deploy",
+  "body": "DSQL rejects ALTER TABLE ADD COLUMN ... DEFAULT 'dev' (migrations 0011/0025/0037). Fix per deploy-report.md section 4 + board m-2529: (1) technical-designer drops the DEFAULT from design.md:802/:213/:798 (the idempotent UPDATE backfill at :804 / migrations 0012/0026/0038 already backfills); (2) backend-developer drops DEFAULT 'dev' from the 3 migration SQL, passes 'dev' explicitly in both seed.py _INSERT_SPEC, updates migration-test assertions; (3) devops re-syncs infra bundles + redeploys + runs 12.2 smoke. Parallel where scopes differ. Deploy is NOT auto-retried; re-deploy is a new dispatch after the fix lands.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2530"
+}

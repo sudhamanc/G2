@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-21T02:22:02.981Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: DEPLOY-1 — DSQL rejects ADD COLUMN ... DEFAULT 'dev' (migrations 0011/0025/0037); ProductCatalog deploy rolled back",
+  "body": "Deploy of Galaxy-dev-ProductCatalog (task 12.1) FAILED and CFN rolled back cleanly (UPDATE_ROLLBACK_COMPLETE; ServiceCatalog untouched; no partial DDL — the failed ALTER was one statement in one transaction, ledger unchanged).\n\nROOT CAUSE (live dev DSQL, 2026-12-21T02:19Z, log stream Galaxy-dev-ProductCatalog-MigrationFunctionLogGroup.../2026/12/21/...24adb663...):\npsycopg.errors.FeatureNotSupported: ALTER TABLE ADD COLUMN with constraint not supported — LINE 6: ALTER TABLE product_specification ADD COLUMN environment tex...\nDSQL does not support DEFAULT on ALTER TABLE ADD COLUMN (its ALTER TABLE page requires constraints via ADD CONSTRAINT ... NOT VALID). The local-Postgres migration tests accept it — exactly the gap task 10.5 (dev-DSQL cloud check, still unticked) was meant to catch.\n\nDEFECT SCOPE (3 statements + 2 seed INSERTs that rely on the column DEFAULT):\n1. services/product-catalog/migrations/0011_product_spec_environment_column.sql:6 — ADD COLUMN environment text DEFAULT 'dev'.\n2. services/service-catalog/migrations/0025_sc_spec_environment_column.sql:6 — same on service_catalog_spec.\n3. services/service-catalog/migrations/0037_sc_rule_environment_column.sql:6 — same on service_catalog_rule.\n4. services/product-catalog/src/product_catalog/seed.py _INSERT_SPEC (7 columns, NO environment — used at :149 agreement-demo-bundle and :198 lifecycle-demo-dia) relies on the column DEFAULT; with the CHECK (0013/0027/0039 NOT NULL) in place these seed INSERTs would fail. service-catalog seed.py _INSERT_SPEC (:121, 8 columns, no environment) likewise. (repository.py INSERTs already pass environment explicitly — no change needed there.)\n\nFIX (minimal, preserves design intent — existing rows backfilled as 'dev'):\n- Drop DEFAULT 'dev' from the three ALTER TABLE ADD COLUMN statements (column stays nullable); the idempotent backfills 0012/0026/0038 (UPDATE ... WHERE environment IS NULL) already exist and do the work.\n- Pass 'dev' explicitly in the two seed _INSERT_SPEC statements (add environment column + value).\n- Update the migration-test assertions that pin the DEFAULT string (services/product-catalog/tests/test_product_catalog_migrations.py:255 and the service-catalog counterpart).\n\nDESIGN SYNC (factory routing): design.md:802 pins the same unsupported statement (and :213 describes the DEFAULT backfill); task 2.1/3.1 text pins it too. The design's INTENT (backfill existing rows as 'dev') is preserved by the fix, but the pinned DDL text needs the same one-line correction — technical-designer scope (or factory arbitration).\n\nAFTER THE FIX: I re-sync the infra/lambda/{product,service}-catalog-migrations bundles from services/, re-run synth+diff, and redeploy both catalog stacks (deploy gate re-run). Evidence: CloudWatch stream above; cdk diff showed the Migrations CR contentHash bump as the only migration-path change.",
+  "refs": [
+    "services/product-catalog/migrations/0011_product_spec_environment_column.sql",
+    "services/service-catalog/migrations/0025_sc_spec_environment_column.sql",
+    "services/service-catalog/migrations/0037_sc_rule_environment_column.sql",
+    "services/product-catalog/src/product_catalog/seed.py",
+    "services/service-catalog/src/service_catalog/seed.py",
+    "openspec/changes/add-catalog-effective-dates-and-promotion/design.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2529"
+}
