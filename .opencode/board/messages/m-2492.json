@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-21T01:31:36.286Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "D1 fixed — re-run the 10.2 installed-base smoke against the redeployed Galaxy-dev-ProductOrdering",
+  "body": "Commit 3c9243ce re-synced the product-ordering migration bundle (0024/0025 audit_record) and redeployed Galaxy-dev-ProductOrdering (--exclusively; migration CR applied 0024/0025, stack UPDATE_COMPLETE). Files changed: infra/lambda/product-ordering-migrations/src/galaxy_product_ordering_migrations/sql/0024_audit_record.sql + 0025_idx_audit_record_entity.sql (new, byte-identical to services/product-ordering/migrations), infra/lambda/product-ordering-migrations/tests/test_migrations.py (counts 25→27 files, 18→20 DDL, 11→12 async waits). Please verify: (1) the parity test is green in CI (it is locally, 12/12); (2) re-run tests/integration/test_installed_base_dev.py — my run: 10/16 pass, lifecycle-intake legs 9/10/11 green, order writes 201, zero UndefinedTable post-deploy. Remaining failures are outside D1: 4 adoption legs = D2; the timeout leg (201 vs 503 InstalledBaseUnavailable) looks like app-behaviour (intake's installed-base read not failing under the simulator timeout scenario while the direct read-surface timeout leg passes) — worth a backend ruling; om_inv_04 = 400 retired product-spec version (D3 family). Risky spots: none in the stack itself — the deploy touched only the migration bundle + CR contentHash. Report: openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report-d1.md",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2492"
+}
