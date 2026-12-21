@@ -250,7 +250,11 @@ export class ProductCatalogStack extends cdk.Stack {
       entry: path.join(__dirname, '..', 'lambda', 'product-catalog-migrations'),
       handler: 'galaxy_product_catalog_migrations.handler.lambda_handler',
       description: 'Galaxy product-catalog DSQL migration custom resource (add-product-catalog)',
-      timeout: Duration.minutes(5),
+      // 15 min (was 5): symmetric with the service-catalog migration function
+      // — async index/validate jobs take 30-60 s each on the free-plan
+      // cluster, so a growing migration batch can outlive a 5-minute budget
+      // (the service-catalog counterpart timed out mid-batch on 2026-12-21).
+      timeout: Duration.minutes(15),
       environment: {
         GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
         GALAXY_DSQL_REGION: region,

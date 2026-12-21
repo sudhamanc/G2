@@ -37,6 +37,8 @@ __all__ = [
     "SCHEMA_MIGRATIONS_DDL",
     "MigrationConnection",
     "run_migrations",
+    "_created_object_exists",
+    "_is_duplicate_object_error",
 ]
 
 #: Bookkeeping table (one DDL statement, per DSQL rule 9). Mirrors
@@ -99,9 +101,27 @@ def run_migrations(
         if version in applied:
             continue
         sql = path.read_text(encoding="utf-8")
-        with conn.transaction():
-            result = conn.execute(sql)
-            rows = _rows_of(result)
+        try:
+            with conn.transaction():
+                result = conn.execute(sql)
+                rows = _rows_of(result)
+        except Exception as exc:
+            if _is_duplicate_object_error(exc) and _created_object_exists(conn, sql):
+                # Resume safety (deploy-3 finding, 2026-12-21): a previous
+                # partial run COMMITTED this statement — the async index job
+                # created the index (or the constraint was added) — but died
+                # before the version was recorded (e.g. a Lambda timeout
+                # inside the async job wait window). The migration's effect
+                # is already achieved; record the version and continue
+                # instead of failing every retry with DuplicateTable.
+                with conn.transaction():
+                    conn.execute(
+                        "INSERT INTO schema_migrations (version) VALUES (%s)",
+                        (version,),
+                    )
+                applied_now.append(version)
+                continue
+            raise
         if _is_async_ddl(sql):
             _wait_for_async_jobs(
                 conn,
@@ -142,6 +162,67 @@ def _strip_sql_comments(sql: str) -> str:
     """Remove ``--`` comment lines (migration files document themselves)."""
     lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
     return "\n".join(lines).strip()
+
+
+#: PostgreSQL SQLSTATEs for "the object already exists" (psycopg maps them to
+#: DuplicateTable / DuplicateObject / DuplicateColumn).
+_DUPLICATE_OBJECT_SQLSTATES = frozenset(
+    {"42P07", "42710", "42701"}  # duplicate_table / duplicate_object / duplicate_column
+)
+
+_CREATE_INDEX_RE = re.compile(
+    r"(?is)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+    r"(?:ASYNC\s+)?(\w+)\s+ON\s+(\w+)"
+)
+_ADD_CONSTRAINT_RE = re.compile(
+    r"(?is)^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\w+)\s+ADD\s+CONSTRAINT\s+(\w+)"
+)
+
+
+def _is_duplicate_object_error(exc: BaseException) -> bool:
+    """True when the exception is a 'the object already exists' database
+    error (psycopg exposes the SQLSTATE as ``sqlstate``; the type name is the
+    fallback for fakes and other drivers)."""
+    sqlstate = getattr(exc, "sqlstate", None)
+    if sqlstate in _DUPLICATE_OBJECT_SQLSTATES:
+        return True
+    return type(exc).__name__ in ("DuplicateTable", "DuplicateObject", "DuplicateColumn")
+
+
+def _created_object_exists(conn: MigrationConnection, sql: str) -> bool:
+    """True when the object the statement would create already exists — the
+    proof that a previous partial run committed it (the resume-safety check
+    behind :func:`run_migrations`' DuplicateTable branch).
+
+    Covers the two DDL shapes the catalog migrations use:
+    ``CREATE [UNIQUE] INDEX <name> ON <table>`` (checked against
+    ``pg_indexes``) and ``ALTER TABLE <table> ADD CONSTRAINT <name>``
+    (checked against ``pg_constraint``). Any other statement shape returns
+    False — the exception is re-raised untouched.
+    """
+    stripped = _strip_sql_comments(sql)
+    match = _CREATE_INDEX_RE.match(stripped)
+    if match:
+        index_name = match.group(1)
+        rows = _rows_of(
+            conn.execute(
+                "SELECT indexname FROM pg_indexes WHERE indexname = %s",
+                (index_name,),
+            )
+        )
+        return bool(rows)
+    match = _ADD_CONSTRAINT_RE.match(stripped)
+    if match:
+        table_name, constraint_name = match.group(1), match.group(2)
+        rows = _rows_of(
+            conn.execute(
+                "SELECT conname FROM pg_constraint "
+                "WHERE conname = %s AND conrelid = %s::regclass",
+                (constraint_name, table_name),
+            )
+        )
+        return bool(rows)
+    return False
 
 
 def _is_async_ddl(sql: str) -> bool:

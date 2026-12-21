@@ -167,6 +167,109 @@ def test_partial_rerun_resumes_where_it_stopped() -> None:
     assert partial.applied == set(all_versions)
 
 
+# ------------------------------------------------- resume safety (deploy-3)
+
+
+class _DuplicateTableError(Exception):
+    """``psycopg.errors.DuplicateTable`` stand-in (SQLSTATE 42P07)."""
+
+    sqlstate = "42P07"
+
+
+class _DuplicateObjectError(Exception):
+    """``psycopg.errors.DuplicateObject`` stand-in (SQLSTATE 42710)."""
+
+    sqlstate = "42710"
+
+
+def _all_versions() -> list[str]:
+    return sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
+
+
+def test_duplicate_index_resume_records_and_continues() -> None:
+    """Deploy-3 finding (2026-12-21): a previous partial run COMMITTED an
+    async index statement (the job created the index) but died before the
+    version was recorded (a Lambda timeout inside the job wait). The retry
+    gets DuplicateTable, proves the index exists via ``pg_indexes``, records
+    the version and continues — instead of failing every retry forever."""
+    target = "0021_idx_product_spec_environment"
+    applied = {v for v in _all_versions() if v != target}
+
+    class PartialRunConn(FakeConn):
+        def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
+            stripped = _strip_sql_comments(sql)
+            if stripped.startswith("CREATE INDEX ASYNC idx_product_spec_environment"):
+                raise _DuplicateTableError(
+                    'relation "idx_product_spec_environment" already exists'
+                )
+            if sql.startswith("SELECT indexname FROM pg_indexes"):
+                assert params == ("idx_product_spec_environment",)
+                return FakeResult([("idx_product_spec_environment",)])
+            return super().execute(sql, params)
+
+    conn = PartialRunConn(applied=applied)
+    result = run_migrations(conn, BUNDLED_SQL_DIR)
+
+    assert result == [target]
+    assert conn.applied == set(_all_versions())
+    inserts = [
+        p
+        for s, p in zip(conn.statements, conn.params, strict=True)
+        if s.startswith("INSERT INTO schema_migrations")
+    ]
+    assert (target,) in inserts
+
+
+def test_duplicate_object_without_existing_object_reraises() -> None:
+    """DuplicateTable with NO existing object is a genuine error — it must
+    re-raise (the resume path only fires when the object is provably there)."""
+    target = "0021_idx_product_spec_environment"
+    applied = {v for v in _all_versions() if v != target}
+
+    class GhostIndexConn(FakeConn):
+        def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
+            stripped = _strip_sql_comments(sql)
+            if stripped.startswith("CREATE INDEX ASYNC idx_product_spec_environment"):
+                raise _DuplicateTableError(
+                    'relation "idx_product_spec_environment" already exists'
+                )
+            if sql.startswith("SELECT indexname FROM pg_indexes"):
+                return FakeResult([])  # the index is NOT there
+            return super().execute(sql, params)
+
+    conn = GhostIndexConn(applied=applied)
+    with pytest.raises(_DuplicateTableError):
+        run_migrations(conn, BUNDLED_SQL_DIR)
+    assert target not in conn.applied
+
+
+def test_duplicate_constraint_resume_records() -> None:
+    """The same resume path covers ``ADD CONSTRAINT`` (duplicate_object): a
+    previous partial run added the constraint but died before recording the
+    version; ``pg_constraint`` proves it exists."""
+    target = "0013_product_spec_environment_check"
+    applied = {v for v in _all_versions() if v != target}
+
+    class PartialConstraintConn(FakeConn):
+        def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
+            stripped = _strip_sql_comments(sql)
+            if stripped.startswith("ALTER TABLE product_specification"):
+                raise _DuplicateObjectError(
+                    'constraint "ck_product_spec_environment" for relation '
+                    '"product_specification" already exists'
+                )
+            if sql.startswith("SELECT conname FROM pg_constraint"):
+                assert params == ("ck_product_spec_environment", "product_specification")
+                return FakeResult([("ck_product_spec_environment",)])
+            return super().execute(sql, params)
+
+    conn = PartialConstraintConn(applied=applied)
+    result = run_migrations(conn, BUNDLED_SQL_DIR)
+
+    assert result == [target]
+    assert conn.applied == set(_all_versions())
+
+
 def test_async_index_jobs_are_waited_on() -> None:
     conn = FakeConn()
     run_migrations(conn, BUNDLED_SQL_DIR)

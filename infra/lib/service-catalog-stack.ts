@@ -215,7 +215,12 @@ export class ServiceCatalogStack extends cdk.Stack {
       entry: path.join(__dirname, '..', 'lambda', 'service-catalog-migrations'),
       handler: 'galaxy_service_catalog_migrations.handler.lambda_handler',
       description: 'Galaxy service-catalog DSQL migration custom resource (add-service-catalog)',
-      timeout: Duration.minutes(5),
+      // 15 min (was 5): the add-catalog-effective-dates-and-promotion batch
+      // (0025-0054) carries async index/validate jobs (30-60 s each on the
+      // free-plan cluster) plus the rule-head copy-swap; the 5-minute budget
+      // timed out mid-batch on the 2026-12-21 re-deploy (ledger is
+      // version-keyed and idempotent — the retry resumes where it stopped).
+      timeout: Duration.minutes(15),
       environment: {
         GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
         GALAXY_DSQL_REGION: region,
