@@ -1131,9 +1131,11 @@ transition, the same invocation dispatches entries **inline**:
   state guards make the redelivery effect-free — safe, just wasteful (the
   delivered comment's posture).
 - **Per-entry outcome transitions** (mirroring `apply_dispatch_result` on the
-  delivered `HubSeam.invoke`, operation `applyInventoryUpdate` — the adoption
-  create rides the **same** operation/payload shape the instruction dispatch
-  uses, with the entry's TMF637/638/639 body stamped `galaxyCustomerId` +
+  delivered `HubSeam.invoke` — the adoption create rides the **same**
+  per-type apply operations the instruction dispatch uses (D2 ruling, board
+  m-2474: `applyInventoryUpdate` / `applyServiceInventoryUpdate` /
+  `applyResourceInventoryUpdate`, selected by the entry's `inventory_type`),
+  with the entry's TMF637/638/639 body stamped `galaxyCustomerId` +
   `galaxyAdoptionBatchId` instead of the order references, and the per-entry
   key `<batchId>#e<index>`):
   - `completed` → guarded `pending → dispatched → adopted` in one transaction:
@@ -1371,17 +1373,56 @@ action's correlation id.
 ### Integration (hub registry seeding + mappings)
 
 **Connector type:** unchanged — the delivered `rest-sync` transport through
-the hub's `/invoke` seam (ADR-0016); reads are `completion: sync`, the
-adoption create keeps the delivered `applyInventoryUpdate` operation shape
-(and the registry entry's existing callback/poll configuration for the
-confirmation leg). **No new `hub_caller` row** — inventory-sync's existing
-caller row covers the new read operations on the same registry entries (D12).
+the hub's `/invoke` seam (ADR-0016); reads are `completion: sync`, and the
+adoption create rides the delivered apply operation shape — **per type**
+(D2 ruling below) — with the registry entry's existing callback/poll
+configuration for the confirmation leg. **No new `hub_caller` row** —
+inventory-sync's existing caller row covers the new operations on the same
+registry entries (D12).
+
+**D2 ruling (board m-2474) — per-type apply operations, not body-`@type`
+sniffing.** The adoption dispatch (and the delivered instruction dispatch,
+which has the same latent shape) must **not** route every entry through the
+single product-path operation `applyInventoryUpdate`: the simulator keys the
+inventory type off the URL (its three TMF637/638/639 collection routes,
+declared in `contracts/openapi/simulators/inventory.yaml`), so a service or
+resource body posted to the product path 400s (`InvalidInput`). Ruling: the
+registry declares **three apply operations, one per inventory type** —
+`applyInventoryUpdate` (product, `POST
+/tmf-api/productInventory/v4/product`, the delivered operation, preserved
+verbatim), plus `applyServiceInventoryUpdate` (`POST
+/tmf-api/serviceInventory/v4/service`) and `applyResourceInventoryUpdate`
+(`POST /tmf-api/resourceInventoryManagement/v4/resource`) — each with the
+delivered operation's shape (`transport: rest`, `completion: sync`,
+`externalRefPath: $.id`), and inventory-sync selects the operation by the
+row's `inventory_type` on **every** hub-seam call: instruction dispatch
+(`dispatch.py::dispatch_update`), adoption dispatch
+(`adoption.py::dispatch_adoption_entry`), and both sweeper `poll_status`
+calls (the poll path resolves the operation by name — `poll.py` — so a
+product-name poll for a service entry would return `unknown-operation`).
+Rationale: (1) the simulator is already correct and vendor-like — a real
+TMF637 endpoint never accepts a Service body, so option (a) (sniff the body
+`@type` on one path) would make the simulator un-vendor-like, break its own
+OpenAPI contract and its tests, for zero platform gain; (2) the hub's invoke
+contract already supports multiple named operations per registry entry —
+this change's six read operations use exactly that pattern, and the registry
+is configuration (live onboarding re-declares per-type operations anyway —
+a live system has three paths); (3) zero simulator changes — the blast
+radius is the registry seed data + inventory-sync's operation selection;
+(4) consistency — the read surface is already per-type; apply must not be
+the one type-agnostic surface. The product operation name is **not**
+renamed (the delivered shape is preserved; the live dev registry entry keeps
+it; the register script's merge-PATCH appends the two new operations
+idempotently).
 
 **Registry seeding (question 7 — a registry DATA change on the inventory
 system entries, no code; delivered seeding mechanism extended).** The
 `inventory-simulator` registry entry (the one the assignment seed points at)
-gains six declared read operations alongside the delivered
-`applyInventoryUpdate`:
+gains six declared read operations alongside the delivered apply operations
+(`applyInventoryUpdate` for product — preserved verbatim — plus
+`applyServiceInventoryUpdate` and `applyResourceInventoryUpdate` from the D2
+ruling above, the register script's merge-PATCH appending the two new ones
+idempotently):
 
 | Operation | method + path | substitution | payload fields |
 |---|---|---|---|

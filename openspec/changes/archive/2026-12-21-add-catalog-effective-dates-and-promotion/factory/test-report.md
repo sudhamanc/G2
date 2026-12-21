@@ -1,10 +1,11 @@
 # Test report: add-catalog-effective-dates-and-promotion
 
-Verdict: **PASS (local portion)** — all five TEST-CAT defects + the m-2423 env-context fix are
+Verdict: **PASS** — all five TEST-CAT defects + the m-2423 env-context fix are
 verified fixed, both contract suites green, per-package suites green, coverage ≥ 80%, 82/82
-scenarios traced. **Task 10.5 (cloud DSQL check) remains BLOCKED-on-credentials** (recorded
-below, not attempted per the re-test dispatch — the human must run `aws login --profile aws-toolkit`).
-Run: 2026-12-20T08:00Z (re-test) · git `c6e1c136` · agent: test-engineer (group 10 re-test)
+scenarios traced, and **task 10.5 (DSQL subset cloud check) PASSED**: the fixed migration SQL
+(53770eb3) was replayed byte-identical through the actual deploy runners on the dev DSQL
+cluster — 8/8 green (› Cloud check). The re-deploy is unblocked.
+Run: 2026-12-21 (task-10.5 gate) · git `2e130ff6` · agent: test-engineer
 
 **Re-test of the local regression.** The five defects raised in the first pass (TEST-CAT-1…5)
 were fixed by backend-developer (c6e54be0, b3992656, cac86039) and the env-context gap (m-2423)
@@ -123,7 +124,7 @@ test; the deployed listener is a deploy-stage smoke concern.
 | service-catalog (unit+integration) | `uv run pytest services/service-catalog/tests --cov=service_catalog` | 686 | 0 | **0 xfailed** (TEST-CAT-3/5 pins lifted, now passing) | ~16 s |
 | contract suites, both catalogs (Schemathesis) | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py` | **242** | **0** (TEST-CAT-1 ST108 + TEST-CAT-2 ST201 fixed) | 0 | ~54 s |
 | hardening / environment / concurrency / preread | the five group-10 files + `test_sc_environment_preread.py` | 46 | 0 | 0 | <1 s |
-| DSQL-subset cloud (task 10.5) | `GALAXY_RUN_CLOUD_TESTS=1 … pytest tests/integration/test_catalog_dsql_subset_dev.py` | — | — | 3 skipped by default; **BLOCKED-on-credentials, not attempted** | — |
+| DSQL-subset cloud (task 10.5) | `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit … pytest tests/integration/test_catalog_dsql_subset_dev.py` | **8** | **0** | 8 skipped by default | ~19 min (async index jobs are slow on the free-plan cluster) |
 
 The first pass's 2 contract failures (TEST-CAT-1 / TEST-CAT-2) are **fixed** — the contract
 suites are green (242 passed, 0 failed). The service-catalog suite's 2 xfailed (TEST-CAT-3/5)
@@ -167,30 +168,86 @@ confirmation is the dev smoke (task 12.2, "create naming prod → 403"). The m-2
 gap (patch/delete/link + pattern mutations) is fixed in 8c49ca53 and pinned by the 10 tests in
 `test_sc_environment_preread.py` (verified against the four risky spots in board m-2436).
 
-## Cloud check (task 10.5) — BLOCKED on credentials
+## Cloud check (task 10.5) — DSQL subset, PRE-DEPLOY VALIDATION GATE: **PASSED**
 
-`tests/integration/test_catalog_dsql_subset_dev.py` (written, `@pytest.mark.cloud`, skips
-cleanly by default) exercises the change's DSQL-subset statements — `ADD COLUMN … DEFAULT`,
-`ADD CONSTRAINT … NOT VALID`, `ALTER TABLE ASYNC … VALIDATE CONSTRAINT`, `CREATE UNIQUE INDEX
-ASYNC`, `DROP CONSTRAINT`, and the rule-head copy-swap (`CREATE TABLE v2` / `INSERT…SELECT` /
-`DROP TABLE` / `RENAME TO`) — against a **scratch table** on the dev DSQL cluster (so it never
-collides with the task-12.1 deploy), and confirms the widened constraints accept old dev-only
-traffic. The gated run is **blocked**: `GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit` fails
-with `botocore.exceptions.LoginRefreshRequired: Your session has expired … reauthenticate using
-'aws login'`. **The human must run `aws login --profile aws-toolkit`** (AGENTS.md §7), then:
-`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2 uv run pytest
-tests/integration/test_catalog_dsql_subset_dev.py -q`.
+**Purpose.** Two deploy attempts failed on DSQL-incompatible migration SQL (m-2529: `DEFAULT`
+on `ADD COLUMN`; m-2538: `NOT VALID` before `CHECK`). Local Postgres is more permissive than
+Aurora DSQL, so the cloud run is the source of truth (design › Test design hooks › DSQL subset
+check; › Migration Plan). This gate proves the FIXED SQL (53770eb3) is DSQL-acceptable
+end-to-end BEFORE the re-deploy.
 
-### Migration-runner behaviour (recorded for task 1.2, devops)
+**Method (strongly-preferred leg — full replay of the actual SQL).**
+`tests/integration/test_catalog_dsql_subset_dev.py` (rewritten; `@pytest.mark.cloud`) replays
+the **actual migration files byte-identical** — product 0001-0029, service 0001-0054 — through
+the **actual deploy migration runners** (`infra/lambda/{product,service}-catalog-migrations`,
+the exact code the CFN custom resources run, including the 626a55c4 VALIDATE-job waiting)
+against the **dev DSQL cluster** (`25ui3v6nlfd2mtvpbwljdyjvfa`, us-east-2, user `admin`).
+Isolation: DSQL does not support `CREATE DATABASE` (probed: `FeatureNotSupported`), so the
+replay runs in a scratch **schema** (`t105_gate`) pinned via `search_path` — every unqualified
+statement lands there; the live `public` schema is snapshotted before/after and asserted
+untouched. `DROP SCHEMA … CASCADE` removes everything (including the scratch
+`schema_migrations` ledger) in teardown. The service chain is replayed in two phases (0001-0044,
+then 0045-0054) with a rule-head guard row injected between them, so the copy-swap backfill is
+proven to carry live guard state verbatim.
 
-`galaxy_common.db.migrate` (packages/py-common/src/galaxy_common/db.py:460) applies each
-migration in its own transaction and waits for async jobs via `_wait_for_index_jobs`
-(:524) — but `_is_async_index_ddl` (:517) matches **only** `create index async` /
-`create unique index async`. It does **not** match `ALTER TABLE ASYNC … VALIDATE CONSTRAINT`,
-so the runner does **not** currently await VALIDATE-constraint jobs. This is exactly the
-task-1.2 concern (queued separately for devops-engineer): a swap-style migration whose
-subsequent statement depends on a validated constraint could observe an unvalidated constraint.
-Recorded here per the handoff; not fixed (test stage cannot modify production code).
+**Result: 8/8 passed — twice** (run 2026-12-21, ~19 min each — each async index job takes
+~30-60 s on this free-plan cluster; the runners' `CALL sys.wait_for_job` waits were all
+exercised for real). A confirmation re-run (flaky-test rule) passed 8/8 as well; the only diff
+between the two runs is annotation-only type fixes (mypy `--strict` clean, ruff clean,
+behavior-identical). Recorded gate run: 8/8 green:
+
+| Test | Proves |
+|---|---|
+| `test_replay_applies_every_fixed_migration` | every statement of the fixed chain (product 29 + service 54) applies on DSQL through the deploy runners |
+| `test_ledger_records_every_version` | all 83 versions recorded in the scratch ledger |
+| `test_runner_rerun_is_a_noop` | idempotent re-run applies nothing (the re-deploy's migration step is a no-op gate) |
+| `test_runner_waited_on_every_async_job` | every `CREATE [UNIQUE] INDEX ASYNC` **and** `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` job id is waited on with `CALL sys.wait_for_job` (626a55c4) — asserted per statement against the recorded call sequence |
+| `test_widened_constraints_accept_old_dev_traffic` | the widened `(family, environment, version)` uniqueness accepts the old dev-only version numbering unchanged (D2 equivalence); the widening is live (same version in another environment now allowed); the enum/window CHECKs are enforced (`staging`, NULL, `valid_to <= valid_from` all refused) |
+| `test_rule_head_copy_swap_preserved_guard_state` | the guard row injected pre-swap survived `CREATE TABLE v2` / `INSERT…SELECT` / `DROP TABLE` / `RENAME TO` verbatim (environment `dev`, `row_version` 3, `active_rule_id` intact); the widened PK accepts a second environment |
+| `test_new_tables_accept_representative_rows` | promotion-request / family-guard / audit-record tables (both components) accept their representative rows; enum CHECKs + jsonb defaults enforced |
+| `test_public_schema_untouched` | the live `public` tables/indexes and the live ledger are byte-identical to the pre-run snapshot |
+
+**Statement forms exercised** (the ones the migrations actually use): `ALTER TABLE ADD COLUMN`
+with NO DEFAULT + idempotent `UPDATE` backfills; `ADD CONSTRAINT <name> CHECK (…) NOT VALID`
+(**NOT VALID as a suffix** — the m-2538 fix); `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` + the
+runner's job waiting; `CREATE [UNIQUE] INDEX ASYNC` + job waiting; `DROP CONSTRAINT`; the
+rule-head copy-swap; `CREATE TABLE` shapes with enum CHECKs/defaults/jsonb defaults.
+
+**Gate verdict: the fixed migration SQL is DSQL-acceptable end-to-end. The re-deploy is
+unblocked** — no statement in product 0011-0029 / service 0025-0054 was rejected by DSQL.
+
+### Observations recorded by the gate (non-blocking)
+
+1. **Rollback inertness caveat (minor — factory/technical-designer).** Migration Plan step 4
+   claims the new tables/columns are "inert if the code is reverted (the widened constraints
+   accept the old dev-only traffic unchanged)". The **widened unique constraint** claim holds
+   (verified above). But the new `environment` CHECK is **NOT NULL** (`environment IS NOT NULL
+   AND environment IN (…)`), and the pre-change code inserts **without** `environment`
+   (verified: `e040c759^` repository.py `_INSERT_SPEC` column list). So a code revert onto the
+   migrated schema would 500 on every new spec/rule creation until the new code is back. This
+   only bites on a revert (not on the re-deploy, which ships the new code); the design's
+   rollback claim is narrower than it reads. Raised as a board red-flag for the factory to
+   route (design wording or an accepted risk) — **not** a migration-SQL defect.
+2. **py-common `galaxy_common.db.migrate` still waits only for `CREATE [UNIQUE] INDEX ASYNC`**
+   (`packages/py-common/src/galaxy_common/db.py` `_is_async_index_ddl`) — it does **not** await
+   `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` jobs. The **deploy path** is unaffected: the
+   catalog deploys ride the lambda runners, which wait on both forms (626a55c4 — verified by
+   `test_runner_waited_on_every_async_job` above). The py-common runner is used by local test
+   setup and other components; the earlier note (task 1.2, queued for devops) stands as a
+   recorded gap, not a blocker for this change.
+3. **OCC races are real but absorbed.** DSQL async index jobs commit their schema change in
+   their own transaction, so a DDL transaction can transiently lose an OCC race (`OC000`/
+   `OC001`) — observed during gate development. The deploy runner has no retry by design (at
+   deploy time the custom resource is the sole writer; a failed deploy re-runs idempotently).
+   The gate suite retries the idempotent replay (up to 5 attempts) on serialization failures;
+   the final green run completed without exhausting retries.
+
+### Prior blocker (resolved)
+
+The first pass recorded this check as BLOCKED-on-credentials (`aws login --profile aws-toolkit`
+expired). Credentials are valid again; the suite ran and passed. The stale first-pass suite
+(pinned the OLD broken SQL forms — `ADD COLUMN … DEFAULT`, `NOT VALID` before `CHECK` — and was
+never run) was **rewritten** as the replay gate above.
 
 ## Agent evals
 
@@ -210,8 +267,9 @@ service-catalog 686 passed / 0 xfailed (TEST-CAT-3/5 pins lifted and passing), p
 `uvx pip-audit` none). TEST-CAT-4 is verified by the new create-403 pin; the m-2423 env-context
 fix is verified by the 10 preread pins (board m-2436 answered). **82/82 scenarios traced.**
 
-**Remaining:** task 10.5 (cloud DSQL-subset check) — BLOCKED-on-credentials, not attempted per
-the re-test dispatch. Once the human runs `aws login --profile aws-toolkit`, run
-`GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit AWS_REGION=us-east-2 uv run pytest
-tests/integration/test_catalog_dsql_subset_dev.py -q` and record the result here. The change's
-local test criteria are met; the cloud leg is the only open test-stage item.
+**Task 10.5 (cloud DSQL-subset check) — DONE, PASSED** (› Cloud check): the fixed migration SQL
+replayed byte-identical through the deploy runners on the dev DSQL cluster, 8/8 green; the
+re-deploy is unblocked. Two non-blocking observations recorded there (rollback-inertness caveat
+for the environment NOT NULL CHECK — board red-flag to the factory; py-common runner's
+CREATE-INDEX-only job wait — recorded gap, deploy path unaffected). **No open test-stage items
+remain for this change.**
