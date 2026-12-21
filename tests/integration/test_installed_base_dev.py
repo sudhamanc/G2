@@ -757,14 +757,32 @@ def test_dev_adoption__cancel_dispatched_batch_is_409_past_ponr(
 #: (services/product-catalog/src/product_catalog/seed.py,
 #: ``LIFECYCLE_DEMO_PRODUCT_SPEC_ID``). Version 1 with one required integer
 #: ``bandwidthMbps`` (10–1000) — the item below submits ``1000`` (valid). The
-#: spec may be retired in dev; the retired-versions change accepts retired
-#: versions for lifecycle ``modify``/``delete`` orders, which is all these legs
-#: submit (D3 factory ruling on board m-2475 — do NOT seed a new spec).
+#: spec is **retired** in dev; the retired-versions change accepts retired
+#: versions for lifecycle ``modify``/``delete`` orders, so the change/disconnect
+#: legs below submit those actions against it (factory ruling m-2501).
 LIFECYCLE_DEMO_PRODUCT_SPEC_ID = "ee2ff0aa-fe4d-5c52-a316-25bac14436df"
+
+#: The seeded agreement-demo product specification (change
+#: add-intake-routing-and-agreement › catalog-validation seed):
+#: ``uuid5(SEED_NAMESPACE, "product-spec:agreement-demo-bundle")`` =
+#: ``2649e528-4c24-5fdf-a6b7-995c8d204650`` (services/product-catalog/src/
+#: product_catalog/seed.py, ``DEMO_PRODUCT_SPEC_ID``). Seeded **active** at
+#: version 1 (no expiry) with ``bandwidthMbps`` required integer 10–1000 (the
+#: item below submits ``1000`` — valid) + ``ottSecurity`` optional. The
+#: om_inv_04 leg's ORIGINAL order is ``action: add`` (a new sale), and the
+#: retired-versions rule rejects ``add``/``noChange`` against a retired version
+#: ("retired versions are not available for new sales") — so the original order
+#: cites this ACTIVE spec instead of the retired LIFECYCLE_DEMO spec (factory
+#: ruling on board m-2501: use an existing active spec; do NOT seed unilaterally).
+DEMO_PRODUCT_SPEC_ID = "2649e528-4c24-5fdf-a6b7-995c8d204650"
 
 
 def _lifecycle_order_body(
-    external_id: str, *, action: str, ib_reference: dict[str, str] | None
+    external_id: str,
+    *,
+    action: str,
+    ib_reference: dict[str, str] | None,
+    spec_id: str = LIFECYCLE_DEMO_PRODUCT_SPEC_ID,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {
         "id": "1",
@@ -772,7 +790,7 @@ def _lifecycle_order_body(
         "product": {
             "@type": "Product",
             "productSpecification": {
-                "id": LIFECYCLE_DEMO_PRODUCT_SPEC_ID,
+                "id": spec_id,
                 "version": "1",
                 "@type": "ProductSpecificationRef",
             },
@@ -1148,7 +1166,9 @@ def test_dev_om_inv_04__new_lifecycle_order_accepted_original_unchanged(
     flow, not this change's surface.)"""
     _sim_seed(ib_config, admin_token, SEED_ENTRIES)
     # The original order (a new-sale order) — its id is the "original" the
-    # lifecycle order must not alter.
+    # lifecycle order must not alter. It is ``action: add`` (a new sale), so it
+    # cites the ACTIVE agreement-demo spec, not the retired LIFECYCLE_DEMO spec
+    # (the retired-versions rule rejects add+retired; factory ruling m-2501).
     create_status, created, _ = is_call(
         ib_config,
         "POST",
@@ -1159,6 +1179,7 @@ def test_dev_om_inv_04__new_lifecycle_order_accepted_original_unchanged(
             f"ext-om04-{uuid.uuid4().hex[:8]}",
             action="add",
             ib_reference=None,
+            spec_id=DEMO_PRODUCT_SPEC_ID,
         ),
         idempotency_key=f"it-po-{uuid.uuid4().hex[:10]}",
     )
