@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T05:00:20.751Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — D-1 expiry-sweep keyset cursor + D-2 service-catalog promotion param binding (12.2 smoke blockers)",
+  "body": "Two app defects from the 12.2 smoke (31/34), both services/**: D-1 query_expired_batch 'id > %s' with cursor='' -> InvalidTextRepresentation uuid (both catalogs; scheduled sweep never retired anything); D-2 copy_specification binds environment into the valid_from timestamptz param -> InvalidDatetimeFormat. Board m-2556. Run: add-catalog-effective-dates-and-promotion-build-dc6fcf37-2252-4a80-b5d8-bdf0de6e3856",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2558"
+}
