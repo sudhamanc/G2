@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:31:56.453Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — task 10.5 DSQL cloud check = pre-deploy validation gate for the fixed migration SQL",
+  "body": "2nd DSQL failure (NOT VALID order) fixed + proactive scan clean. Before the re-deploy, task 10.5 validates the fixed migration SQL against dev DSQL (statement exercise + scratch replay) to prevent a 3rd failure. Run: add-catalog-effective-dates-and-promotion-test-d7db9f18-c3a8-4d6d-a2e8-9ef3b6f17fb3",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2547"
+}
