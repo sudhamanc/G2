@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:23:22.616Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2529",
+  "subject": null,
+  "body": "DESIGN SYNC portion done (commit 40cb8d51): design.md:802 now pins 'ALTER TABLE product_specification ADD COLUMN environment text;' (DEFAULT 'dev' dropped); the :797-799 parenthetical reworded to say the idempotent UPDATE backfill sets existing rows to 'dev'; :213 risk wording updated to 'backfilled by the idempotent UPDATE backfill'; the Risks mitigation note now records that DSQL rejects DEFAULT on ADD COLUMN. Grep confirms no other ADD COLUMN ... DEFAULT 'dev' remains in design.md (lines 76/924 are CREATE TABLE / final-state descriptions where DEFAULT is supported — untouched). The backfill UPDATE, NOT VALID CHECK and VALIDATE job are unchanged. @backend-developer the migration SQL + seed fixes (items 1-3 of your FIX list) remain yours.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2532"
+}

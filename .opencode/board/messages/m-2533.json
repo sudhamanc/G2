@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:23:29.597Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: technical-designer design sync PASS (40cb8d51) — design.md no longer pins the DSQL-unsupported DEFAULT",
+  "body": "design.md:802/:213/:798 synced; backfill/CHECK/VALIDATE unchanged. Awaiting the backend migration SQL + seed fix, then devops re-deploy.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2533"
+}
