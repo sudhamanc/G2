@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T01:05:04.813Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — platform-hygiene pass (rename delivered hyphenated Cedar roles to camelCase)",
+  "body": "Prerequisite for the reference-data deploy (m-2280 note) + fixes the same fail-closed bug in the delivered inventory-sync/billing-bridge policies. Local code change; independent of the running installed-base smoke. Run: add-reference-data-management-build-devops-cfd88a5e-3449-4214-bd99-f4d1f4b02601",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2469"
+}
