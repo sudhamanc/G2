@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:05:29.493Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops — task 1.2 (migration-runner VALIDATE-job check)",
+  "body": "Small devops build task; prerequisite for the catalog deploy (migration runner must await VALIDATE CONSTRAINT jobs). Devops slot used while the installed-base smoke re-run (m-2501) is in flight. Run: add-catalog-effective-dates-and-promotion-build-devops-f339268c-149c-4168-a1d0-f4c009da0b5a",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2514"
+}
