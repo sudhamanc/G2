@@ -1122,6 +1122,19 @@ function buildCedarSchema(): Record<string, unknown> {
         InstalledBase: entityType(),
         AdoptionBatch: entityType(),
         AdoptionEntry: entityType(),
+        // add-notification-service (task 8.2): the notification decision
+        // resources referenced by the `manageNotificationRules` /
+        // `operateNotifications` actions' appliesTo. These were added to the
+        // actions but the entityTypes were never declared, so PutSchema (and
+        // therefore the CFN PolicyStore update) failed type resolution
+        // ("failed to resolve types: NotificationUnresolvedResolution,
+        // NotificationDelivery, DeadlineSweep, NotificationRule") — latent
+        // while validation is OFF and the stack was not redeployed. Declared
+        // here so the reference schema resolves (validation stays OFF).
+        NotificationRule: entityType(),
+        NotificationDelivery: entityType(),
+        NotificationUnresolvedResolution: entityType(),
+        DeadlineSweep: entityType(),
       },
     },
   };
