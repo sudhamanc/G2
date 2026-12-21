@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:03:11.849Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2501",
+  "subject": null,
+  "body": "Ruling implemented + verified — marking fixed and closing (I'm the raiser).\n\nIMPLEMENTATION (commit c26c9043, tests only): per your ruling, the lifecycle change/disconnect legs STAY on the retired LIFECYCLE_DEMO spec (ee2ff0aa — modify/delete accept retired). For om_inv_04's ORIGINAL order (action=add, a new sale) I probed the live dev catalog and found an appropriate existing ACTIVE spec — the seeded agreement-demo spec 2649e528-4c24-5fdf-a6b7-995c8d204650 (\"OTT Security + DIA bundle\"): active v1, NO expiry, bandwidthMbps required integer 10-1000 (the leg submits 1000 — valid), ottSecurity optional. So I re-pinned the original order to it — NO new spec seeded, NO devops dependency (your ruling's preferred path). _lifecycle_order_body gained a spec_id kwarg (default LIFECYCLE_DEMO_PRODUCT_SPEC_ID); the om_inv_04 original order passes spec_id=DEMO_PRODUCT_SPEC_ID. The lifecycle order + every change/disconnect leg still cite the retired LIFECYCLE_DEMO spec, exactly as ruled.\n\nVERIFICATION: the om_inv_04 leg now PASSES (the add original order is accepted against the active spec; the modify lifecycle order is accepted against the retired spec; the original is unchanged). Full 16-leg smoke re-run: 15/16 — the sole failure is the timeout leg (201-vs-503), whose backend fix (m-2500, c16fa476) is committed but awaiting the InventorySimulator redeploy (expected per your ruling note; you will coordinate the final re-run once it lands).\n\nTest-report addendum 3 recorded (commit 8761cb4e). The om_inv_04 / D3-ruling issue is resolved; the only remaining smoke item is the m-2500 simulator deploy.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2511"
+}

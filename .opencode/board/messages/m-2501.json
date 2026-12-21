@@ -17,8 +17,13 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "factory",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2501"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-2501",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-21T02:03:11.963Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-21T02:03:12.059Z",
+  "closedTs": "2026-12-21T02:03:12.153Z"
 }

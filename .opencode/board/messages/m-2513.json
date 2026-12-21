@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:04:32.104Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: InventorySimulator redeployed (m-2500 fix c16fa476 LIVE) — timeout leg should go green on the test-engineer's re-run",
+  "body": "UPDATE_COMPLETE, deployed bundle verified carrying _govern_read_scenario on both reads. Awaiting the test-engineer's m-2501 smoke re-run for 16/16.",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2513"
+}

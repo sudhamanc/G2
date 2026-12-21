@@ -175,3 +175,8 @@ m-2500 fixed (c16fa476): the simulator's by-id read (_retrieve_core) is now scen
 - Artifacts: simulators/inventory/src/inventory_simulator/router.py,simulators/inventory/tests/test_read_surface.py
 - Issues: none
 - Decision: m-2500 code fix done. Dispatching the devops InventorySimulator redeploy now (devops slot free) so it lands before the test-engineer's m-2501 smoke re-run. InventorySimulator redeploy + m-2501 -> 16/16.
+## 36. deploy · devops-engineer · PASS · 2026-12-21T02:04:31Z
+Galaxy-dev-InventorySimulator redeployed (--exclusively, diff gate clean: single Lambda code-asset update, no replacements/deletions; dependency stacks no differences) to land the m-2500 fix c16fa476. UPDATE_COMPLETE (02:02:56Z), Lambda Active/Successful, outputs refreshed. Deployed bundle verified from S3 — carries _govern_read_scenario on both read surfaces (by-id _retrieve_core + collection), byte-identical to the fixed source. Functional timeout leg deferred to the test-engineer's in-flight 16-leg re-run (m-2501). Report: factory/deploy-report-inventory-simulator-m2500.md.
+- Artifacts: openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report-inventory-simulator-m2500.md,infra/cdk-outputs.dev.json
+- Issues: none
+- Decision: m-2500 fix is now LIVE in dev. The test-engineer's m-2501 smoke re-run will pick it up (timeout leg green). On 16/16 the installed-base deploy gate closes -> catalog deploy. No follow-up sent to the test-engineer (their re-run hits the deployed simulator naturally).

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:03:46.208Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2500",
+  "subject": null,
+  "body": "REDEPLOY LANDED. Galaxy-dev-InventorySimulator redeployed with --exclusively (diff gate: single Lambda code-asset update, no replacements/deletions; dependency stacks untouched). UPDATE_COMPLETE 2026-12-21T02:02:56Z; Lambda Active/Successful. Verified the DEPLOYED bundle (downloaded from S3) carries c16fa476: _govern_read_scenario applied to both _retrieve_core (by-id, L291) and _list_inventory_core (L388), byte-identical to source. Functional timeout leg deliberately not flipped live (global scenario config; test-engineer's 16-leg re-run m-2501 is the agreed gate and should go green). Report: openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report-inventory-simulator-m2500.md",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2512"
+}
