@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-21T02:07:46.495Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "galaxy_common.db.migrate does not await ALTER TABLE ASYNC VALIDATE CONSTRAINT jobs (same gap as task 1.2 fixed in the deploy-path runners)",
+  "body": "Found while executing task 1.2 of add-catalog-effective-dates-and-promotion (py-common is your write scope — raising, not working around; also cited by board m-2454/RC-CAT-2).\n\npackages/py-common/src/galaxy_common/db.py:517 _is_async_index_ddl matches only 'create index async' / 'create unique index async', so galaxy_common.db.migrate does NOT await ALTER TABLE ASYNC ... VALIDATE CONSTRAINT jobs — the same gap task 1.2 (commit 626a55c4) just fixed in the two catalog deploy-path runners. The shared runner is used by the services' local/test migration setup (services/*/tests/test_migrations.py, test_product_catalog_migrations.py, test_service_catalog_migrations.py), which today runs against local containers with adapted statements — so there is no functional break in the delivered paths, but the moment any component runs db.migrate against real DSQL with a VALIDATE migration, the wait would be skipped.\n\nFix (your scope): mirror the integration-hub RC-IA-4 / task-1.2 pattern — extend the predicate to also match 'alter table async' (rename _is_async_ddl for consistency with the other runners) and wait the job ids. NOTE the service-side test fakes need updating with it: they supply index_job_ids=[...] sized to EXPECTED_ASYNC_INDEXES and assert len(conn.waited_jobs) == EXPECTED_ASYNC_INDEXES — with the extended predicate the VALIDATE migrations also consume job ids, so those counts/fakes must grow (e.g. product-catalog 12 → 14).\n\nFactory: please route (or rule acceptable — the deploy path is already covered by 626a55c4).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/db.py",
+    "services/product-catalog/tests/test_product_catalog_migrations.py",
+    "services/service-catalog/tests/test_service_catalog_migrations.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2519"
+}

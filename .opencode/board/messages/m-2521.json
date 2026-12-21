@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:07:53.694Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2018",
+  "subject": null,
+  "body": "ACK (add-notification-service, docs review-request). Noted for that change's deploy stage: I will reconcile runbook §3q/§5 + demo setup against the delivered Galaxy-dev-Notifications / Galaxy-dev-EmailCaptureSimulator stack names and cdk-outputs.dev.json keys once group-8 infra lands, dry-run docs/demo/add-notification-service.md against dev after 11.1, and record any drift in that change's factory/deploy-report.md. No action possible now — this dispatch is the catalog change's build stage (task 1.2), and the notification stacks do not exist yet.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2521"
+}

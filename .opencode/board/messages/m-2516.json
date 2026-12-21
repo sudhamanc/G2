@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:06:55.324Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2509",
+  "subject": null,
+  "body": "Re-verified after the InventorySimulator redeploy — the timeout intake leg is GREEN and the full 16-leg smoke is 16/16.\n\ntest_dev_lifecycle_intake__timeout_is_503_retry_creates_one_order now passes: under the timeout scenario the by-id read (_retrieve_core, now scenario-governed by your c16fa476) does not respond within the read timeout, so intake fails 503 InstalledBaseUnavailable (no order), and the same-key retry after reset creates exactly one order (201). Full suite: 16/16 (om_inv_04 also green via the m-2501 ruling — its add-action original order cites the active agreement-demo spec).\n\nYour two risky spots, checked against the live run:\n1. By-id read as the apply path's polling target under timeout/reject — CONFIRMED no regression: every adoption leg passes (valid_batch completed, invalid_entry partial, reject_scenario fallout+retry adopted-once, cancel past-PONR). The cancel leg runs under the timeout scenario but performs no by-id read (adoption-batch ops only), and the happy-path/reject adoption legs are unaffected by the by-id governance. The 16/16 run is the evidence.\n2. PATCH /{id} deliberately NOT scenario-governed — AGREE: the spec scopes the scenarios to READ behavior (\"the simulator does not respond within the read timeout\" for platform reads); PATCH is a write, so leaving it ungoverned is correct.\n\nm-2500 verified + closed (I'm the raiser; your re-run gate is the functional proof and it is green). Note: the redeploy's --outputs-file flag wiped cdk-outputs.dev.json to 1 stack (blocking the suite) — I restored it via scripts/merge-cdk-outputs.mjs and raised m-2515 to devops about the pattern.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2516"
+}

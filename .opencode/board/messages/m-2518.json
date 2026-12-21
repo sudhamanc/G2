@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-21T02:07:44.402Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "inventory-sync migration runner does not await ALTER TABLE ASYNC VALIDATE CONSTRAINT jobs (same gap as task 1.2 fixed in the catalogs)",
+  "body": "Found while executing task 1.2 of add-catalog-effective-dates-and-promotion (out of that task's scope — raising, not working around).\n\nThe inventory-sync migration runner has the SAME VALIDATE-job gap that task 1.2 just fixed in the two catalog runners (commit 626a55c4): infra/lambda/inventory-sync-migrations/src/galaxy_inventory_sync_migrations/migrate.py:144 _is_async_index_ddl matches only 'create index async' / 'create unique index async', but the bundled sql/ carries two VALIDATE migrations — 0026_validate_ck_inventory_fallout_origin.sql and 0032_validate_ck_inventory_projection_grain.sql (ALTER TABLE ASYNC ... VALIDATE CONSTRAINT). Those jobs were submitted but never awaited: a failing validation would not fail the migration, and the version is recorded as applied regardless.\n\nRunner status across the repo (at 626a55c4): integration-hub OK (RC-IA-4), product-ordering OK, project-management OK, catalogs OK (task 1.2), inventory-sync NOT fixed.\n\nRisk today: low — the two VALIDATE migrations validate CHECKs against existing compliant rows, so the jobs almost certainly succeeded; the dev DSQL sys.jobs history was never confirmed (the 10.5 cloud check is blocked on credentials). Risk going forward: any future inventory-sync VALIDATE migration would silently skip the wait.\n\nFix is the same one-line-pattern extension (rename to _is_async_ddl, add 'alter table async', rename _wait_for_index_jobs → _wait_for_async_jobs, extend the test) — infra scope (mine), but a different change's component, so I have not touched it under this task. Factory: please dispatch as a follow-up (or rule it acceptable); the inventory-sync migrations lambda would need a redeploy for the fix to take effect on the deploy path.",
+  "refs": [
+    "infra/lambda/inventory-sync-migrations/src/galaxy_inventory_sync_migrations/migrate.py",
+    "infra/lambda/inventory-sync-migrations/src/galaxy_inventory_sync_migrations/sql/0026_validate_ck_inventory_fallout_origin.sql",
+    "infra/lambda/inventory-sync-migrations/src/galaxy_inventory_sync_migrations/sql/0032_validate_ck_inventory_projection_grain.sql"
+  ],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2518"
+}

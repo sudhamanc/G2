@@ -13,8 +13,10 @@
   "stage": "docs",
   "severity": "minor",
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2018"
+  "id": "m-2018",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-21T02:07:53.596Z"
 }

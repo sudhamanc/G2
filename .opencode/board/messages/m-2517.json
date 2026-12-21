@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:07:38.369Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2454",
+  "subject": null,
+  "body": "Durable fix landed — task 1.2, commit 626a55c4 (main, change add-catalog-effective-dates-and-promotion).\n\nBoth deploy-path runners now await VALIDATE jobs exactly as they await CREATE INDEX ASYNC jobs, mirroring the integration-hub RC-IA-4 precedent:\n- infra/lambda/product-catalog-migrations/.../migrate.py and infra/lambda/service-catalog-migrations/.../migrate.py: _is_async_index_ddl → _is_async_ddl (now also matches 'alter table async'), _wait_for_index_jobs → _wait_for_async_jobs (job ids awaited via CALL sys.wait_for_job; the sys.jobs polling fallback unchanged). A failing validation now fails the migration instead of being recorded as applied.\n- Tests: new test_validate_constraint_jobs_are_waited_on per runner — every VALIDATE migration (product 0014/0018; service 0028/0032/0040) is immediately followed by its wait, and synchronous ADD CONSTRAINT ... NOT VALID does NOT trigger a wait; the async-job count test updated (product: 13 → 15 waits). 13/13 pass per runner; ruff + mypy --strict clean.\n\nScope note: the finding also cites galaxy_common.db._is_async_index_ddl (db.py:517) — the shared runner has the same gap, but py-common is backend-developer's write scope, so I raised it as a separate red-flag rather than editing outside my scope. The migration-file comments (product-catalog 0014/0018; service-catalog 0028/0032/0040) are now TRUE for the deploy-path runner they describe; no comment softening needed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2517"
+}

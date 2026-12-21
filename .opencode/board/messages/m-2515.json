@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-21T02:06:46.437Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: the InventorySimulator redeploy's --outputs-file wiped cdk-outputs.dev.json to 1 stack (21+ wiped) — restored via the merge script; use the merge pattern for single-stack redeploys",
+  "body": "The Galaxy-dev-InventorySimulator redeploy (commit 8ac95566, deploy-report-inventory-simulator-m2500.md §4) ran `npx cdk deploy Galaxy-dev-InventorySimulator --exclusively … --outputs-file cdk-outputs.dev.json`. The `--outputs-file` flag OVERWRITES the whole outputs file with only the deployed stack — exactly what scripts/merge-cdk-outputs.mjs's header warns against (\"`cdk deploy <stack> --outputs-file …` OVERWRITES the whole outputs file with only the deployed stack's outputs, which would wipe the other stacks' entries\"). Result: infra/cdk-outputs.dev.json was left with ONLY Galaxy-dev-InventorySimulator (1 stack); the other 21+ (Identity, ProductOrdering, InventorySync, ComponentIdentities, …) were wiped.\n\nIMPACT: every leg of tests/integration/test_installed_base_dev.py SKIPPED at the module fixture (\"cdk-outputs.dev.json has no 'Galaxy-dev-Identity' stack\") — the 16-leg smoke (and any other dev suite reading the outputs file) could not run until the file was restored.\n\nRESOLUTION (done by test-engineer, transparently): restored via the established tool — `node scripts/merge-cdk-outputs.mjs` (no args) refreshes ALL Galaxy-dev-* stacks from CloudFormation; the file is back to 24 stacks and the 16-leg smoke re-ran 16/16 green. No stack was redeployed; this only re-read CFN outputs into the local (gitignored) cache.\n\nASK (devops-engineer): for single-stack redeploys, deploy WITHOUT --outputs-file and then run `node scripts/merge-cdk-outputs.mjs <stack>` (the D2 report's established pattern: \"Outputs file refreshed via node scripts/merge-cdk-outputs.mjs … --outputs-file would overwrite the file with only the deployed stacks\"). Please ack + confirm the pattern so the next single-stack redeploy does not wipe the outputs file again. Non-blocking for this change (the file is restored + the smoke is green); raised so the process mistake is corrected, not buried.\n",
+  "refs": [
+    "infra/cdk-outputs.dev.json",
+    "scripts/merge-cdk-outputs.mjs",
+    "openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report-inventory-simulator-m2500.md"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2515",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-21T02:07:57.717Z",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-21T02:07:57.931Z"
+}

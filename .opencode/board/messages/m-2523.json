@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T02:08:37.175Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: catalog task 1.2 PASS (626a55c4) — migration runners await VALIDATE jobs",
+  "body": "Catalog deploy (12.1) migration runner is now safe. Same-class gaps m-2518 (inventory-sync runner) + m-2519 (galaxy_common.db.migrate) routed as follow-ups.",
+  "refs": [],
+  "to": [],
+  "change": "add-catalog-effective-dates-and-promotion",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2523"
+}
