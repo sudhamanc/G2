@@ -91,7 +91,7 @@ COMPONENT_IDENTITIES_STACK = "Galaxy-dev-ComponentIdentities"
 FOUNDATION_STACK = "Galaxy-dev-Foundation"
 
 API_BASE = "/tmf-api/inventorySyncManagement/v5"
-PO_BASE = "/tmf-api/productOrderingManagement/v1"
+PO_BASE = "/tmf-api/productOrderingManagement/v5"
 SIM_CONTROL = "/_sim/inventory"
 
 #: TM-03 URL guard (same policy as the delivered dev suites).
@@ -327,7 +327,12 @@ def _assert_tmf_error(status: int, body: Any, expected: int, label: str) -> None
 
 def _sim_scenario(cfg: dict[str, str], token: str, scenario: str) -> dict[str, Any]:
     status, body, _ = is_call(
-        cfg, "PUT", f"{SIM_CONTROL}/scenario", token=token, body={"scenario": scenario}
+        cfg,
+        "PUT",
+        f"{SIM_CONTROL}/scenario",
+        token=token,
+        body={"scenario": scenario},
+        base="sim",
     )
     assert status == 200, (
         f"PUT /_sim/inventory/scenario returned HTTP {status}: {body!r}"
@@ -336,7 +341,9 @@ def _sim_scenario(cfg: dict[str, str], token: str, scenario: str) -> dict[str, A
 
 
 def _sim_reset(cfg: dict[str, str], token: str) -> dict[str, Any]:
-    status, body, _ = is_call(cfg, "POST", f"{SIM_CONTROL}/reset", token=token)
+    status, body, _ = is_call(
+        cfg, "POST", f"{SIM_CONTROL}/reset", token=token, base="sim"
+    )
     assert status in (200, 204), f"POST /_sim/inventory/reset returned HTTP {status}"
     return body if isinstance(body, dict) else {}
 
@@ -346,7 +353,12 @@ def _sim_seed(
 ) -> dict[str, Any]:
     """Seed pre-existing entries into the simulator (the admin control)."""
     status, body, _ = is_call(
-        cfg, "POST", f"{SIM_CONTROL}/seed", token=token, body={"entries": entries}
+        cfg,
+        "POST",
+        f"{SIM_CONTROL}/seed",
+        token=token,
+        body={"entries": entries},
+        base="sim",
     )
     assert status == 200, f"POST /_sim/inventory/seed returned HTTP {status}: {body!r}"
     return body if isinstance(body, dict) else {}
