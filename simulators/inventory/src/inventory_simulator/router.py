@@ -284,8 +284,12 @@ def _callback_sender(payload: dict[str, Any], delay_s: float) -> None:
 def _retrieve_core(inventory_type: str) -> Callable[[TmfRequest], TmfResponse]:
     def core(request: TmfRequest) -> TmfResponse:
         _require_api_key(request)
-        item_id = _path_id(request, inventory_type)
         store = deps.get_store()
+        # m-2500: the by-id read is the platform's installed-base read (the
+        # lifecycle intake path) — the scenario governs it exactly like the
+        # collection read (spec › "Timeout scenario fails platform reads").
+        _govern_read_scenario(store)
+        item_id = _path_id(request, inventory_type)
         item = store.get_item(inventory_type, item_id)
         if item is None:
             raise TmfApiError(TmfErrorKind.NOT_FOUND)
@@ -356,26 +360,32 @@ def _bounded_filter(request: TmfRequest, name: str) -> str | None:
     return raw
 
 
+def _govern_read_scenario(store: InventorySimulatorStore) -> None:
+    """The scenario governs the **whole** read surface — collections AND
+    by-id reads (m-2500: the platform's installed-base read is by id, so an
+    ungoverned by-id path would let intake succeed under ``timeout``).
+    ``reject`` answers a TMF-shaped 409 (nothing returned); ``timeout`` does
+    not respond within the read timeout; ``happy-path`` and ``late-confirm``
+    serve the held items."""
+    config = _load_config(store)
+    scenario = str(config.get("scenario", "happy-path"))
+    if scenario == "reject":
+        raise TmfApiError(
+            TmfErrorKind.STATE_CONFLICT,
+            reason="StateConflict",
+            message="Read rejected: the inventory system is in the reject scenario",
+        )
+    if scenario == "timeout":
+        # The read does not respond within the platform's read timeout
+        # (the platform's 503 path); the read itself is side-effect-free.
+        time.sleep(TIMEOUT_SCENARIO_SLEEP_S)
+
+
 def _list_inventory_core(inventory_type: str) -> Callable[[TmfRequest], TmfResponse]:
     def core(request: TmfRequest) -> TmfResponse:
         _require_api_key(request)
         store = deps.get_store()
-        config = _load_config(store)
-        scenario = str(config.get("scenario", "happy-path"))
-        # The scenario governs read behavior (the contract › info):
-        # ``reject`` answers a TMF-shaped 409 (nothing returned); ``timeout``
-        # does not respond within the read timeout; ``happy-path`` and
-        # ``late-confirm`` serve the held items.
-        if scenario == "reject":
-            raise TmfApiError(
-                TmfErrorKind.STATE_CONFLICT,
-                reason="StateConflict",
-                message="Read rejected: the inventory system is in the reject scenario",
-            )
-        if scenario == "timeout":
-            # The read does not respond within the platform's read timeout
-            # (the platform's 503 path); the read itself is side-effect-free.
-            time.sleep(TIMEOUT_SCENARIO_SLEEP_S)
+        _govern_read_scenario(store)
         offset, limit = _paging(request)
         items, total = store.read_items(
             inventory_type,

@@ -573,6 +573,90 @@ def test_timeout_scenario_does_not_respond_quickly(
     assert slept and slept[0] >= 30.0  # past the platform's read timeout
 
 
+def test_timeout_scenario_governs_by_id_reads(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    as_caller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-2500 build pin: the ``timeout`` scenario governs the BY-ID read —
+    the platform's installed-base read (the lifecycle intake path) is by id,
+    so it must not respond within the read timeout either (spec › "Timeout
+    scenario fails platform reads" is unscoped to collections)."""
+    from inventory_sim_testkit import ADMIN
+
+    from inventory_simulator.apply import TIMEOUT_SCENARIO_SLEEP_S
+
+    as_caller(ADMIN)
+    _seed_item(store, "product", "inv-1", customer_id="cust-1")
+    router.handler(
+        make_api_event(method="PUT", path=SCENARIO_PATH, body={"scenario": "timeout"}),
+        None,
+    )
+    slept: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda seconds: slept.append(seconds))
+    result = router.handler(
+        make_api_event(
+            method="GET", path=f"{PRODUCT_PATH}/inv-1", headers=API_KEY_HEADERS
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200  # the read itself is side-effect-free
+    assert slept and slept[0] >= TIMEOUT_SCENARIO_SLEEP_S  # past the read timeout
+
+
+def test_reject_scenario_answers_409_on_by_id_reads(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    as_caller: Any,
+) -> None:
+    """m-2500 build pin: the ``reject`` scenario answers a TMF-shaped 409 on
+    the BY-ID read too (the scenarios cover the whole read surface)."""
+    from inventory_sim_testkit import ADMIN
+
+    as_caller(ADMIN)
+    _seed_item(store, "product", "inv-1", customer_id="cust-1")
+    router.handler(
+        make_api_event(method="PUT", path=SCENARIO_PATH, body={"scenario": "reject"}),
+        None,
+    )
+    result = router.handler(
+        make_api_event(
+            method="GET", path=f"{PRODUCT_PATH}/inv-1", headers=API_KEY_HEADERS
+        ),
+        None,
+    )
+    assert result["statusCode"] == 409
+    assert _body(result)["code"] == "409"
+
+
+def test_late_confirm_serves_by_id_reads_normally(
+    store: InventorySimulatorStore,
+    secrets: Any,
+    as_caller: Any,
+) -> None:
+    """``late-confirm`` serves the BY-ID read normally (like the collection
+    read — no new control surface)."""
+    from inventory_sim_testkit import ADMIN
+
+    as_caller(ADMIN)
+    _seed_item(store, "product", "inv-1", customer_id="cust-1")
+    router.handler(
+        make_api_event(
+            method="PUT", path=SCENARIO_PATH, body={"scenario": "late-confirm"}
+        ),
+        None,
+    )
+    result = router.handler(
+        make_api_event(
+            method="GET", path=f"{PRODUCT_PATH}/inv-1", headers=API_KEY_HEADERS
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["id"] == "inv-1"
+
+
 def test_late_confirm_serves_reads_normally(
     store: InventorySimulatorStore,
     secrets: Any,
