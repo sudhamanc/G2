@@ -21,6 +21,14 @@ The registry entry's ``auth.secretArn`` must live in the hub-managed namespace
 mirrors the simulator's own ``galaxy/dev/inventory-simulator/api-key`` so the
 hub and the simulator agree on ``X-Api-Key`` (TM-IS-01 split-secret topology).
 
+For entries that already exist the script idempotently merge-PATCHes the
+missing operations onto them: the six installed-base read operations (task
+7.4) and the two per-type apply operations ``applyServiceInventoryUpdate`` /
+``applyResourceInventoryUpdate`` (add-installed-base-read-and-adopt D2, board
+m-2486 — the backend's ``hub_adapter.APPLY_OPERATIONS`` selects the apply
+operation by ``inventory_type`` on every hub-seam call). ``--dry-run`` is
+strictly read-only on BOTH the create and the PATCH paths (board m-2335).
+
 Config is read from the **live** CloudFormation stack outputs (not a possibly
 stale ``cdk-outputs.dev.json``): Galaxy-dev-Identity (the web client id for the
 admin sign-in), Galaxy-dev-IntegrationHub (the management API base), and
@@ -161,7 +169,23 @@ def entry_for(system_id: str, base_url: str, region: str) -> dict[str, object] |
                 "path": "/tmf-api/productInventory/v4/product",
                 "completion": "sync",
                 "externalRefPath": "$.id",
-            }
+            },
+            {
+                "name": "applyServiceInventoryUpdate",
+                "transport": "rest",
+                "method": "POST",
+                "path": "/tmf-api/serviceInventory/v4/service",
+                "completion": "sync",
+                "externalRefPath": "$.id",
+            },
+            {
+                "name": "applyResourceInventoryUpdate",
+                "transport": "rest",
+                "method": "POST",
+                "path": "/tmf-api/resourceInventoryManagement/v4/resource",
+                "completion": "sync",
+                "externalRefPath": "$.id",
+            },
         ],
         "health": {"path": "/_sim/inventory/config", "intervalMinutes": 5},
     }
@@ -258,42 +282,97 @@ def hub_call(url: str, token: str, method: str, body: dict | None,
             return exc.code, raw
 
 
-def _ensure_read_operations(sid: str, token: str, mgmt: str, existing: dict) -> int:
-    """Declare the six installed-base read operations on an existing entry.
+def _patch_operations(sid: str, token: str, mgmt: str, existing: dict,
+                      ops: list[dict[str, object]], label: str,
+                      dry_run: bool) -> int:
+    """Idempotent merge-PATCH of ``ops`` onto an existing registry entry.
 
-    add-installed-base-read-and-adopt task 7.4 (design › Integration): the
-    delivered entry (created by an earlier run of this script) carries only
-    ``applyInventoryUpdate``. The management API's PATCH replaces the
-    ``operations`` array wholesale against a closed mutable-field allow-list, so
-    the patch carries the entry's existing operations (``applyInventoryUpdate``
-    preserved verbatim) plus the six read operations. Idempotent: skips when all
-    six are already declared. **No new ``hub_caller`` row** — inventory-sync's
-    existing caller row covers the new operations on the same registry entries
-    (D12). Returns the process exit-code contribution (0 on success).
+    The management API's PATCH replaces the ``operations`` array wholesale
+    against a closed mutable-field allow-list, so the patch carries the
+    entry's existing operations (preserved verbatim) plus the missing ones
+    from ``ops`` (``application/merge-patch+json``). Skips when every name
+    in ``ops`` is already declared.
+
+    ``dry_run`` (m-2335): the ``--dry-run`` contract is "no side effects" —
+    in dry-run mode the would-PATCH body is printed instead of sent, so a
+    dry-run never mutates the live registry. Returns the process exit-code
+    contribution (0 on success).
     """
     current_ops = existing.get("operations") or []
     current_names = {op.get("name") for op in current_ops if isinstance(op, dict)}
-    read_ops = _read_operations()
-    read_names = {op["name"] for op in read_ops}
-    if read_names.issubset(current_names):
-        print(f"[skip] {sid}: the six read operations are already declared")
+    names = {op["name"] for op in ops}
+    if names.issubset(current_names):
+        print(f"[skip] {sid}: the {label} are already declared")
         return 0
-    # Preserve the existing operations and append the missing read operations
-    # (PATCH replaces the array wholesale — application/merge-patch+json).
     merged = list(current_ops)
-    merged.extend(op for op in read_ops if op["name"] not in current_names)
+    merged.extend(op for op in ops if op["name"] not in current_names)
+    body = {"operations": merged}
+    if dry_run:
+        print(f"[dry-run] would patch {sid} ({label}): {json.dumps(body, indent=2)}")
+        return 0
     status, result = hub_call(
         f"{mgmt}/integrationSystem/{sid}",
         token,
         "PATCH",
-        {"operations": merged},
+        body,
         content_type="application/merge-patch+json",
     )
     if status == 200:
-        print(f"[patch] {sid}: declared the six read operations (HTTP 200)")
+        print(f"[patch] {sid}: declared the {label} (HTTP 200)")
         return 0
     print(f"[fail] PATCH {sid} returned HTTP {status}: {result}", file=sys.stderr)
     return 1
+
+
+def _ensure_read_operations(sid: str, token: str, mgmt: str, existing: dict,
+                            dry_run: bool = False) -> int:
+    """Declare the six installed-base read operations on an existing entry.
+
+    add-installed-base-read-and-adopt task 7.4 (design › Integration): the
+    delivered entry (created by an earlier run of this script) carries only
+    the apply operations. **No new ``hub_caller`` row** — inventory-sync's
+    existing caller row covers the new operations on the same registry
+    entries (D12).
+    """
+    return _patch_operations(sid, token, mgmt, existing, _read_operations(),
+                             "six read operations", dry_run)
+
+
+def _ensure_apply_operations(sid: str, token: str, mgmt: str, existing: dict,
+                             dry_run: bool = False) -> int:
+    """Declare the two per-type apply operations on an existing entry.
+
+    add-installed-base-read-and-adopt D2 (board m-2486, design › Integration
+    D2 ruling): the backend selects the apply operation by ``inventory_type``
+    on every hub-seam call (``hub_adapter.APPLY_OPERATIONS`` — product →
+    ``applyInventoryUpdate`` preserved verbatim, service →
+    ``applyServiceInventoryUpdate``, resource →
+    ``applyResourceInventoryUpdate``), but live entries created before D2
+    declare only the product operation, so service/resource dispatch fails
+    with the hub's unknown-operation error until the registry carries the
+    two new operations. Same idempotent merge as the read operations (the
+    PATCH replaces the array wholesale — existing ops preserved verbatim).
+    """
+    ops = [
+        {
+            "name": "applyServiceInventoryUpdate",
+            "transport": "rest",
+            "method": "POST",
+            "path": "/tmf-api/serviceInventory/v4/service",
+            "completion": "sync",
+            "externalRefPath": "$.id",
+        },
+        {
+            "name": "applyResourceInventoryUpdate",
+            "transport": "rest",
+            "method": "POST",
+            "path": "/tmf-api/resourceInventoryManagement/v4/resource",
+            "completion": "sync",
+            "externalRefPath": "$.id",
+        },
+    ]
+    return _patch_operations(sid, token, mgmt, existing, ops,
+                             "two per-type apply operations", dry_run)
 
 
 def main() -> int:
@@ -301,7 +380,10 @@ def main() -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print the entries that would be created; change nothing",
+        help=(
+            "print the entries/patches that would be applied; change nothing "
+            "(m-2335: the registry PATCH path is guarded too — no side effects)"
+        ),
     )
     args = parser.parse_args()
 
@@ -337,7 +419,11 @@ def main() -> int:
             # add-installed-base-read-and-adopt task 7.4: the entry already
             # exists — ensure the six installed-base read operations are
             # declared on it (idempotent PATCH; no new hub_caller row — D12).
-            rc |= _ensure_read_operations(sid, token, mgmt, existing)
+            # D2 (board m-2486): also ensure the two per-type apply operations
+            # (service/resource) so the backend's per-type dispatch resolves.
+            # Both PATCH paths honour --dry-run (m-2335).
+            rc |= _ensure_read_operations(sid, token, mgmt, existing, args.dry_run)
+            rc |= _ensure_apply_operations(sid, token, mgmt, existing, args.dry_run)
             continue
         if status != 404:
             print(f"[fail] GET {sid} returned HTTP {status}: {existing}", file=sys.stderr)
