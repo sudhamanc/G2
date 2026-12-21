@@ -298,8 +298,8 @@ def test_sc_spec_environment_and_effective_dates() -> None:
         for s in sql
     )
     assert any(
-        "add constraint ck_sc_spec_environment not valid check (environment is not null and "
-        "environment in ('dev', 'test', 'prod'));" in s
+        "add constraint ck_sc_spec_environment check (environment is not null and "
+        "environment in ('dev', 'test', 'prod')) not valid;" in s
         for s in sql
     )
     assert any(
@@ -316,8 +316,8 @@ def test_sc_spec_environment_and_effective_dates() -> None:
         for s in sql
     )
     assert any(
-        "add constraint ck_sc_spec_valid_window not valid check (valid_from is null or valid_to "
-        "is null or valid_to > valid_from);" in s
+        "add constraint ck_sc_spec_valid_window check (valid_from is null or valid_to "
+        "is null or valid_to > valid_from) not valid;" in s
         for s in sql
     )
     assert any(
@@ -375,8 +375,8 @@ def test_sc_rule_environment_and_rekey() -> None:
         for s in sql
     )
     assert any(
-        "add constraint ck_sc_rule_environment not valid check (environment is not null and "
-        "environment in ('dev', 'test', 'prod'));" in s
+        "add constraint ck_sc_rule_environment check (environment is not null and "
+        "environment in ('dev', 'test', 'prod')) not valid;" in s
         for s in sql
     )
     assert any(

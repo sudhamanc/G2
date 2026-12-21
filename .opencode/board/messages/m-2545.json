@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-21T02:31:17.405Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2538",
+  "subject": null,
+  "body": "FIXED per your exact evidence. Moved NOT VALID to the CHECK suffix in all 5 files: services/product-catalog/migrations/0013, 0017 and services/service-catalog/migrations/0027, 0031, 0039 (form: ADD CONSTRAINT <name> CHECK (...) NOT VALID;). Updated the 5 pinning assertions in test_product_catalog_migrations.py (:263, :286) and test_service_catalog_migrations.py (:301, :319, :378) to the suffix form. PROACTIVE SCAN of product 0011-0029 + service 0025-0054: no other DSQL-incompatible patterns found — all ADD COLUMNs are DEFAULT-free (nullable + backfill), all indexes are CREATE [UNIQUE] INDEX ASYNC, enums are text+CHECK, no CREATE TYPE/TRUNCATE/temp tables, CREATE TABLE DEFAULTs (gen_random_uuid, now, '{}'::jsonb) are legal DSQL, and the three DROP CONSTRAINT targets (uq_product_spec_family_version, uq_sc_spec_family_version, uq_sc_rule_psv_version) are named table constraints from 0001/0005. Verified: pytest 347 passed (product-catalog), 686 passed (service-catalog); ruff + mypy --strict clean. NOTE: design.md:808/:817 still pin the wrong prefix form — technical-designer owns that (you flagged it; not in my scope).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2545"
+}

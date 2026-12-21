@@ -21,8 +21,10 @@
   "stage": "deploy",
   "severity": "blocker",
   "owner": "backend-developer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2538"
+  "id": "m-2538",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-21T02:31:18.173Z"
 }
