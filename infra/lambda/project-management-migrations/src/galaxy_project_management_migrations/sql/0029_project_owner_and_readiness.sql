@@ -4,7 +4,11 @@
 -- same convention as project_task.owner and identity_user.user_id — no
 -- cross-component FK); ``execution_readiness`` is the new typed attribute
 -- (the delivered state enum is untouched — D6 keeps the change strictly
--- additive). The pending|ready convention CHECK is the optional M22 (0050).
+-- additive). DSQL does NOT support NOT NULL/DEFAULT on ALTER TABLE ADD COLUMN
+-- (FeatureNotSupported — the b6fba9f2 catalog precedent, m-2589), so both
+-- columns are added nullable and the idempotent backfill 0051 sets existing
+-- rows to 'pending'. The pending|ready convention CHECK is the optional M22
+-- (0050).
 ALTER TABLE project_customer_project
   ADD COLUMN owner_user_id text,
-  ADD COLUMN execution_readiness text NOT NULL DEFAULT 'pending';
+  ADD COLUMN execution_readiness text;
