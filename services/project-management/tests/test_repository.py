@@ -613,6 +613,21 @@ def test_insert_appointment_pins_initialized_and_roundtrips_jsonb(
     assert row["cancelled_at"] is None
 
 
+def test_insert_appointment_writes_source_native_explicitly(
+    conn: FakeDSQL,
+) -> None:
+    """m-2589/m-2594 (DSQL-compatible 0115): the ADD COLUMN dropped its
+    DEFAULT, so the native insert must carry ``source='native'`` explicitly —
+    new rows never rely on the dropped column default (the backfill 0122 only
+    covers rows that existed at migration time). The flowback attribution
+    columns stay NULL for native rows."""
+    project_id = _seed_project(conn)
+    row = _book(conn, project_id=project_id)
+    assert row["source"] == "native"
+    assert row["source_system_id"] is None
+    assert row["source_external_ref"] is None
+
+
 def test_get_appointment_by_id_found_and_missing(conn: FakeDSQL) -> None:
     project_id = _seed_project(conn)
     row = _book(conn, project_id=project_id)
