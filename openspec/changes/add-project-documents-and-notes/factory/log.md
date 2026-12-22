@@ -130,3 +130,13 @@ DSQL migration fix for deploy blocker m-2589 landed (7c8cf348): 0029/0115 ADD CO
 - Artifacts: services/project-management/migrations/0029_project_owner_and_readiness.sql,services/project-management/migrations/0115_project_appointment_source_columns.sql,services/project-management/src/project_management/repository.py
 - Issues: none
 - Decision: Build fix verified landed. Next: test-engineer verifies the fix (regression), then devops re-syncs the migration bundle + redeploys + runs the 10.1 smoke.
+## 27. test · test-engineer · PASS · 2026-12-22T09:43:09Z
+Migration fix 7c8cf348 verified: all six touched migrations DSQL-compliant (verified against official ALTER TABLE syntax), backfills 0051/0122 idempotent + correctly ranged (m-1647), source='native' write confirmed (test gap fixed in-scope, 17a7d6d0). Suite 779 + contract 193 + integration 11 green, no regression vs the 41-scenario pd matrix. Bundle parity fails by design (stale bundle — devops re-sync is the next step). Board m-2594 answered (m-2596), closed as arbitration.
+- Artifacts: openspec/changes/add-project-documents-and-notes/factory/test-report.md,services/project-management/tests/test_repository.py
+- Issues: none
+- Decision: Test gate satisfied for the fix. Next: devops re-syncs the migration bundle, redeploys Galaxy-dev-ProjectManagement, runs the 10.1 smoke + demo.
+## 28. deploy · devops-engineer · BLOCKED · 2026-12-22T09:46:21Z
+Deploy BLOCKED on expired AWS credentials (profile aws-toolkit — every call returns 'session expired'). All local prerequisites DONE: migration bundle re-synced byte-identically from services/ (commit 47b3fc33, drift set = the 6 files fixed in 7c8cf348 + backfills 0051/0122), parity test green 11/11, cdk synth nag-clean. Remaining (preflight -> diff -> deploy Galaxy-dev-ProjectManagement --exclusively -> migration verify -> outputs merge m-2515 -> task-10.1 smoke + demo -> tick 10.1 -> deploy-report) ready to run the moment credentials are restored. Board m-2589 verified+closed as raiser.
+- Artifacts: none
+- Issues: none
+- Decision: Escalate to human: run aws login --profile aws-toolkit, then re-dispatch the deploy (new run; local prereqs already done so the retry goes straight to preflight). NOTE: this blocks the ENTIRE serialized devops chain (installed-base finalization, catalog deploy, entity-audit-trail, reference-data deploy, pm-assignment group 11, flowback/simulators/notifications).

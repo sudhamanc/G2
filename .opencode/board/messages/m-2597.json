@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-22T09:43:13.295Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — pd deploy retry (bundle re-sync + Galaxy-dev-ProjectManagement redeploy + 10.1 smoke)",
+  "body": "Test gate PASS (m-2594 verified, m-2596). Re-sync the project-management migration bundle from services/ (parity test green), cdk synth + diff, deploy Galaxy-dev-ProjectManagement (--exclusively; human approval for cdk deploy), run the task 10.1 smoke + demo, tick 10.1, write factory/deploy-report.md. Carry the m-2515 lesson: use scripts/merge-cdk-outputs.mjs after any --outputs-file redeploy. Run: add-project-documents-and-notes-deploy-44d7106a-48c7-4ad6-8d28-d93244e537af",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2597"
+}

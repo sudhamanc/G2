@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-22T09:46:21.487Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Report: pd deploy BLOCKED — expired AWS credentials; entire devops chain stalled",
+  "body": "Local prereqs done (bundle re-sync 47b3fc33, parity 11/11 green, synth nag-clean). Every AWS call fails 'session expired'. Escalated to human to run aws login --profile aws-toolkit. This blocks the whole serialized devops deploy chain. The reference-data frontend track (local-only) is unaffected and continues.",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2600"
+}
