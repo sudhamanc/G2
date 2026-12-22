@@ -539,7 +539,7 @@ export interface paths {
         put?: never;
         /**
          * Request a presigned upload for a document version
-         * @description The **intent** leg of the two-step presigned upload (ADR-0023): the caller submits the document metadata with the **declared** MIME type and size. The server runs the `manageProjectData` authorization first (fail closed — **no upload URL is ever issued before the decision**), validates the scope (site/order must belong to the project) and the `documentType` against the configured vocabulary, then enforces the upload policy (declared size ≤ configured maximum; declared MIME type on the allow-list) — a violation is a TMF `400` naming the violated restriction (reasons `FileTooLarge`, `UnsupportedMimeType`, `UnknownDocumentType`, `ScopeTargetNotInProject`) with nothing stored and no S3 object created. On success the response carries a **presigned PUT URL** for a server-generated staging key (`project-documents-staging/{projectId}/{uploadId}`) with S3 conditions pinning the exact `Content-Type` and bounding `Content-Length` (0..max), so S3 itself rejects any upload deviating from what was approved. The browser PUTs the bytes straight to S3 and then calls `POST /document` (confirm) with the returned `uploadId`. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result (the same offer).
+         * @description The **intent** leg of the two-step presigned upload (ADR-0023): the caller submits the document metadata with the **declared** MIME type and size. The server runs the `manageProjectData` authorization first (fail closed — **no upload URL is ever issued before the decision**), validates the scope (site/order must belong to the project) and the `documentType` against the configured vocabulary, then enforces the upload policy (declared size ≤ configured maximum; declared MIME type on the allow-list) — a violation is a TMF `400` naming the violated restriction (reasons `FileTooLarge`, `UnsupportedMimeType`, `UnknownDocumentType`, `ScopeTargetNotInProject`) with nothing stored and no S3 object created. On success the response carries a **presigned PUT URL** for a server-generated staging key (`project-documents-staging/{projectId}/{uploadId}`); the signature pins the exact `Content-Type` (a presigned PUT cannot carry a `content-length-range` condition — that is a POST-object-policy feature), and the size bound is enforced at intent (the declared `sizeBytes`) and at confirm (stored-object HEAD, actual size ≤ max). The browser PUTs the bytes straight to S3 and then calls `POST /document` (confirm) with the returned `uploadId`. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result (the same offer).
          */
         post: operations["createDocumentUploadIntent"];
         delete?: never;
@@ -2406,12 +2406,12 @@ export interface components {
             orderId?: string;
             /** @description The declared MIME type (pinned in the presigned PUT conditions; re-checked at confirm). */
             mimeType: string;
-            /** @description The declared size in bytes (bounded by the presigned `content-length-range`; re-checked at confirm). */
+            /** @description The declared size in bytes (enforced here against the configured maximum; re-checked at confirm via the stored object's HEAD). */
             sizeBytes: number;
             /** @description The original file name (stored on the version row; applied at download). C0/C1 control characters are rejected at the Pydantic boundary (400 `InvalidInput`) — threat model TM-2; the server-side RFC 5987 encoding at download is defense in depth, not the guard. */
             fileName: string;
         };
-        /** @description The upload offer: a presigned PUT URL for the server-generated staging key, valid 15 minutes, with S3 conditions pinning the exact `Content-Type` and bounding `Content-Length` (0..max) — S3 itself rejects any upload deviating from what was approved. The URL is a short-lived bearer credential for one unpublished staging object; it is never logged. */
+        /** @description The upload offer: a presigned PUT URL for the server-generated staging key, valid 15 minutes; the signature pins the exact `Content-Type`, and the size bound is enforced at intent (declared `sizeBytes`) and at confirm (stored-object HEAD, actual size ≤ max). The URL is a short-lived bearer credential for one unpublished staging object; it is never logged. */
         DocumentUploadIntentResult: {
             /**
              * Format: uuid
