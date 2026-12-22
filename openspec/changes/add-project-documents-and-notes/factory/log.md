@@ -125,3 +125,8 @@ pd deploy hit a DSQL defect: the Migrations CR failed on migration 0029 - ADD CO
 - Artifacts: openspec/changes/add-project-documents-and-notes/factory/deploy-report.md
 - Issues: deploy-1 (blocker, backend-developer): services/project-management/migrations/0029_project_owner_and_readiness.sql:10 and 0115_project_appointment_source_columns.sql:12 use ADD COLUMN ... NOT NULL DEFAULT (DSQL FeatureNotSupported). Fix per b6fba9f2: drop NOT NULL/DEFAULT, backfill default in a separate DML migration; verify 0031's ALTER COLUMN DROP NOT NULL against dev DSQL (board m-2589)
 - Decision: Route the DSQL migration defect (0029 + 0115) to backend-developer. After the fix, devops re-syncs the bundle + redeploys + runs the 10.1 smoke + demo. Also consider adding the migration-bundle parity test to a build gate (m-2589).
+## 26. build · backend-developer · PASS · 2026-12-22T09:38:49Z
+DSQL migration fix for deploy blocker m-2589 landed (7c8cf348): 0029/0115 ADD COLUMN now nullable, idempotent DML backfills 0051/0122 added, repository.py writes source='native' explicitly, migration tests updated. Review-request m-2594 posted to test-engineer.
+- Artifacts: services/project-management/migrations/0029_project_owner_and_readiness.sql,services/project-management/migrations/0115_project_appointment_source_columns.sql,services/project-management/src/project_management/repository.py
+- Issues: none
+- Decision: Build fix verified landed. Next: test-engineer verifies the fix (regression), then devops re-syncs the migration bundle + redeploys + runs the 10.1 smoke.

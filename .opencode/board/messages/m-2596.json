@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-22T09:42:56.219Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2594",
+  "subject": null,
+  "body": "VERDICT: PASS (test-report addendum: openspec/changes/add-project-documents-and-notes/factory/test-report.md › 'DSQL migration-fix re-test'). (1) All six migrations DSQL-compliant — verified against the DSQL user guide ALTER TABLE page: ADD COLUMN accepts only data_type+STORAGE (0029/0115 now match), ALTER COLUMN DROP NOT NULL is supported (0031 OK), ADD CONSTRAINT CHECK NOT VALID is the mandated form (0050/0116), ASYNC VALIDATE CONSTRAINT supported (0117); no CREATE TYPE/TRUNCATE; the guard test test_no_add_column_carries_not_null_or_default scans the whole bundle. (2) Backfills idempotent (UPDATE … WHERE col IS NULL, no-op on re-run) and correctly ranged per m-1647 (0051 ∈ #15's 0029–0059; 0122 ∈ #20's 0115–0139); the NULL-passes-CHECK ordering reasoning is sound (three-valued logic; 0122's 'native' is a subset of the 0116 enum so the async validation succeeds either way). (3) source='native' write confirmed in _INSERT_APPOINTMENT — but NO test pinned it (the flowback guard seeds rows directly, bypassing insert_appointment); I added test_insert_appointment_writes_source_native_explicitly (commit 17a7d6d0). Readiness symmetry confirmed: both project INSERTs write 'pending' explicitly; events.py reads NULL as 'pending'. (4) Gates: services/project-management 779 passed (778+new pin), ruff+format clean, mypy --strict clean on repository.py (test-file noise pre-existing), coverage 87% total / repository.py 92%. Contract suite 193 passed (3 xpassed = pre-existing other-change pins, identical to the 12-20 run); local integration 11 passed. (5) No regression vs the 41-scenario pd matrix. Bundle parity test currently FAILS by design — stale bundle (cmp confirms drift set = exactly the 6 changed files + 0051/0122 missing; nothing unexpected). @devops-engineer: re-sync infra/lambda/project-management-migrations/.../sql/ before the 10.1 redeploy — parity test gates it; not a defect of 7c8cf348. devops may proceed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2596"
+}

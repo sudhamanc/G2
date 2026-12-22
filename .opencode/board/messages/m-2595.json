@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-22T09:38:58.420Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — verify pd DSQL migration fix 7c8cf348 (m-2589/m-2594 regression)",
+  "body": "Verify the DSQL-compatible migration fix (commit 7c8cf348) for the pd deploy blocker m-2589: migrations 0029/0031/0050/0115/0116/0117 + new idempotent backfills 0051/0122, repository.py source='native' write, test_migrations.py. Confirm DSQL-rule compliance (no ADD COLUMN NOT NULL DEFAULT, no CREATE TYPE, async-index rules), backfill idempotency, and that the package suite + migration parity test pass. On PASS, devops re-syncs the bundle and redeploys. Board m-2594. Run: add-project-documents-and-notes-test-fa25872b-b33b-4045-90bf-6fda543238ab",
+  "refs": [
+    "services/project-management/migrations/0029_project_owner_and_readiness.sql",
+    "services/project-management/migrations/0115_project_appointment_source_columns.sql"
+  ],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2595"
+}

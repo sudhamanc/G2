@@ -214,3 +214,41 @@ eval obligation is untouched.
   the operation-count pin re-pinned to the contract's final 72 (the router
   implements every document/note path). The remaining pins belong to other
   pending changes.
+---
+
+# Addendum: DSQL migration-fix re-test (board m-2589 / m-2594, commit 7c8cf348)
+
+Verdict: **PASS** (verification of the pd deploy-blocker fix only — the
+original verdict above stands unchanged)
+Run: 2026-12-22T10:05Z · git 17a7d6d0 (fix under test: 7c8cf348) · test-engineer
+
+Scope: regression verification of the DSQL-compatible migration fix in
+`services/project-management` — migrations 0029/0031/0050/0115/0116/0117 +
+new backfills 0051/0122, `repository.py` `source='native'` write,
+`tests/test_migrations.py`. No pd spec scenario changed; the 41-scenario
+matrix above is re-proven by the green unit + contract + integration suites.
+
+## Exit-criteria results
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Six migrations DSQL-compliant | PASS | 0029/0115 ADD COLUMN nullable (no NOT NULL/DEFAULT — matches the DSQL user guide ALTER TABLE page: ADD COLUMN accepts only `data_type [STORAGE …]`); 0031 `ALTER COLUMN … DROP NOT NULL` is listed supported on the same page; 0050/0116 `ADD CONSTRAINT … CHECK … NOT VALID` is the mandated DSQL form; 0117 `ALTER TABLE ASYNC … VALIDATE CONSTRAINT` supported. No CREATE TYPE, no TRUNCATE, one DDL per file, DML-only backfills (DSQL rule 9). Guard test `test_no_add_column_carries_not_null_or_default` scans every ALTER TABLE ADD COLUMN clause in the whole bundle. |
+| 2 | Backfills idempotent + correct ranges | PASS | 0051 `UPDATE … SET execution_readiness='pending' WHERE execution_readiness IS NULL` and 0122 `UPDATE … SET source='native' WHERE source IS NULL` — no-ops on re-run. Ranges per factory decision m-1647: 0051 ∈ #15's 0029–0059, 0122 ∈ #20's 0115–0139; no collision with #16 (0060–0089) / #18 (0090–0114). Ordering sound: NULL rows pass the NOT VALID CHECKs (NULL IN (…) is UNKNOWN — standard SQL three-valued logic, DSQL is PostgreSQL-compatible), so 0051-after-0050 and 0122-after-0117 are safe; 0122's backfill is a subset of the 0116 enum so the async validation succeeds either way. |
+| 3 | `source='native'` written explicitly + pinned | PASS (gap fixed by test-engineer) | `repository.py:_INSERT_APPOINTMENT` writes the literal `'native'` (14-column VALUES); flowback path writes `'external'` explicitly (pinned by `test_flowback_consumer.py::…` line 160). **Gap found:** no test pinned the native insert (the flowback guard seeds rows directly, bypassing `insert_appointment`). Added `test_insert_appointment_writes_source_native_explicitly` (commit 17a7d6d0) — asserts source='native', attribution columns NULL. Readiness symmetry confirmed: both project INSERTs write 'pending' explicitly; `events.py` reads NULL as 'pending'. |
+| 4 | Package gates | PASS | `uv run pytest services/project-management/tests -q` → **779 passed** (778 + the new pin), 0 failed; `ruff check` + `ruff format --check` clean; `mypy --strict src/project_management/repository.py` clean (test-file mypy noise pre-existing, unchanged by the new test). Coverage: package TOTAL 87% lines; `repository.py` 92%. **Migration-bundle parity:** `infra/lambda/project-management-migrations` parity test FAILS by design right now — the bundle is stale (6 drifted files + 0051/0122 missing; `cmp` confirms the drift set is exactly the changed files, nothing unexpected). Re-sync is the devops-engineer's next step per the handoff (deploy retry plan §8); it turns green on re-sync and is NOT a defect of 7c8cf348. |
+| 5 | No regression vs traced pd scenarios | PASS | Contract suite `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` → 193 passed, 9 xfailed, 3 xpassed (the xpassed are the pre-existing other-change pins, identical to the 2026-12-20 run); local integration `tests/integration/test_project_documents_local.py` → 11 passed, 1 skipped. All 41 matrix scenarios' unit legs live in the green 779-test suite. |
+
+## Defects
+
+None against backend-developer. One test-side gap found and fixed in-scope
+(criterion 3, commit 17a7d6d0). One pending item for **devops-engineer**
+(not a defect): re-sync `infra/lambda/project-management-migrations/…/sql/`
+from `services/project-management/{migrations,outbox}` before the redeploy —
+the parity test gates it. Reinforces m-2589's process ask: the parity test
+belongs in a build gate for any change touching `services/*/migrations/`.
+
+## Verdict
+
+**PASS** — devops may re-sync the bundle and redeploy Galaxy-dev-ProjectManagement
+(task 10.1 retry). Final confirmation that DSQL accepts every statement form
+comes from the live redeploy (the 10.5-style gate precedent).
