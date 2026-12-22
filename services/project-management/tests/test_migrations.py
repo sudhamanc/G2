@@ -475,9 +475,9 @@ def test_outbox_files_are_one_statement_each() -> None:
 
 
 def test_flowback_migrations_apply_in_order() -> None:
-    """Task 3.1 verify: the seven files apply through the delivered runner in
-    version order (the allocated range 0115–0121; the next free number is
-    verified at merge — any drift renumbers the block, a board item)."""
+    """Task 3.1 verify: the eight files apply through the delivered runner in
+    version order (the allocated range 0115–0122; 0122 is the m-2589 DSQL-
+    compatible backfill — any drift renumbers the block, a board item)."""
     files = sorted(p.name for p in MIGRATIONS_DIR.glob("01*.sql"))
     assert files == [
         "0115_project_appointment_source_columns.sql",
@@ -487,12 +487,16 @@ def test_flowback_migrations_apply_in_order() -> None:
         "0119_project_flowback_rejection.sql",
         "0120_idx_project_flowback_rejection_event_uq.sql",
         "0121_idx_project_flowback_rejection_created.sql",
+        "0122_backfill_project_appointment_source.sql",
     ]
 
 
 def test_appointment_source_columns_exist() -> None:
-    """Task 3.1: the additive typed columns with the DEFAULT 'native'
-    backfill (no data migration)."""
+    """Task 3.1 / m-2589: the additive typed columns — ``source`` is added
+    **nullable** (DSQL does not support NOT NULL/DEFAULT on ADD COLUMN,
+    FeatureNotSupported — the b6fba9f2 catalog precedent) and the idempotent
+    backfill 0122 sets existing rows to 'native' (no data migration beyond
+    that)."""
     alters = [
         s
         for s in _statements()
@@ -501,9 +505,26 @@ def test_appointment_source_columns_exist() -> None:
     ]
     assert len(alters) == 1
     flat = " ".join(alters[0].lower().split())
-    assert "add column source text not null default 'native'" in flat
+    assert "add column source text" in flat
+    assert "not null" not in flat, "ADD COLUMN must not carry NOT NULL (DSQL)"
+    assert "default" not in flat, "ADD COLUMN must not carry DEFAULT (DSQL)"
     assert "add column source_system_id text" in flat
     assert "add column source_external_ref text" in flat
+
+
+def test_appointment_source_backfill_is_idempotent_dml() -> None:
+    """m-2589: the DSQL-compatible form — 0122 backfills 'native' with an
+    idempotent ``UPDATE … WHERE source IS NULL`` (a no-op on re-run and once
+    every row carries a value; DML-only file, DSQL rule 9)."""
+    body = _strip_comments(
+        (MIGRATIONS_DIR / "0122_backfill_project_appointment_source.sql").read_text(
+            encoding="utf-8"
+        )
+    )
+    flat = " ".join(body.lower().split())
+    assert flat.startswith("update project_appointment")
+    assert "set source = 'native'" in flat
+    assert "where source is null" in flat
 
 
 def test_source_check_follows_the_not_valid_pattern() -> None:
@@ -557,23 +578,45 @@ def _alter_statements(table: str) -> list[str]:
 
 
 def test_owner_and_readiness_alter_is_one_statement_two_actions() -> None:
-    """Task 2.1 / M01: one ALTER adds both columns — ``owner_user_id``
+    """Task 2.1 / M01 / m-2589: one ALTER adds both columns — ``owner_user_id``
     (nullable, the OCC-conditional claim key) and ``execution_readiness``
-    (NOT NULL DEFAULT 'pending'); the delivered state enum is untouched (D6)."""
+    (added **nullable** — DSQL does not support NOT NULL/DEFAULT on ADD COLUMN,
+    FeatureNotSupported, the b6fba9f2 catalog precedent — with the idempotent
+    backfill 0051); the delivered state enum is untouched (D6)."""
     alters = _alter_statements("project_customer_project")
     m01 = [s for s in alters if "add column owner_user_id" in s.lower()]
     assert len(m01) == 1, "M01 must add owner_user_id exactly once"
     flat = " ".join(m01[0].lower().split())
     assert "add column owner_user_id text" in flat
-    assert "add column execution_readiness text not null default 'pending'" in flat
+    assert "add column execution_readiness text" in flat
+    assert "not null" not in flat, "ADD COLUMN must not carry NOT NULL (DSQL)"
+    assert "default" not in flat, "ADD COLUMN must not carry DEFAULT (DSQL)"
     # The delivered state CHECK is not modified by this change (additive-only).
     assert "ck_project_customer_project_state" not in flat
+
+
+def test_readiness_backfill_is_idempotent_dml() -> None:
+    """m-2589: the DSQL-compatible form — 0051 backfills 'pending' with an
+    idempotent ``UPDATE … WHERE execution_readiness IS NULL`` (a no-op on
+    re-run; DML-only file, DSQL rule 9; the number sits inside the allocated
+    0029–0059 range)."""
+    body = _strip_comments(
+        (MIGRATIONS_DIR / "0051_backfill_project_execution_readiness.sql").read_text(
+            encoding="utf-8"
+        )
+    )
+    flat = " ".join(body.lower().split())
+    assert flat.startswith("update project_customer_project")
+    assert "set execution_readiness = 'pending'" in flat
+    assert "where execution_readiness is null" in flat
 
 
 def test_task_status_check_drop_then_readd_with_bypassed() -> None:
     """Task 2.1 / M02+M03: the delivered status CHECK is dropped (M02) then
     re-added extended with 'bypassed' (M03), and ``owner`` is relaxed to
-    nullable — one ALTER, two actions, NOT VALID (the enum is a superset)."""
+    nullable — one ALTER, two actions, NOT VALID (the enum is a superset).
+    ``ALTER COLUMN … DROP NOT NULL`` is DSQL-supported syntax (DSQL user guide
+    › ALTER TABLE — verified for the m-2589 deploy blocker)."""
     # M02 — the drop.
     drops = [
         s
@@ -597,8 +640,9 @@ def test_task_status_check_drop_then_readd_with_bypassed() -> None:
 
 def test_readiness_convention_check_is_optional_and_not_valid() -> None:
     """Task 2.3 / M22 (optional, allocation allows): the readiness convention
-    CHECK is added NOT VALID (the column was just added with DEFAULT
-    'pending', so existing rows satisfy it)."""
+    CHECK is added NOT VALID (the column was added nullable in 0029 — DSQL has
+    no DEFAULT on ADD COLUMN — and the idempotent backfill 0051 sets existing
+    rows to 'pending'; NULL rows pass the CHECK until it lands)."""
     alters = _alter_statements("project_customer_project")
     readiness = [
         s for s in alters if "ck_project_customer_project_readiness" in s.lower()
@@ -607,6 +651,26 @@ def test_readiness_convention_check_is_optional_and_not_valid() -> None:
     flat = " ".join(readiness[0].lower().split())
     assert "check (execution_readiness in ('pending', 'ready'))" in flat
     assert "not valid" in flat
+
+
+def test_no_add_column_carries_not_null_or_default() -> None:
+    """m-2589 (DSQL FeatureNotSupported — the deploy blocker): Aurora DSQL
+    rejects ``ALTER TABLE ADD COLUMN`` with a NOT NULL or DEFAULT clause
+    (``ADD COLUMN with constraint not supported``). Defaults land via an
+    idempotent DML backfill and NOT NULL via ``ADD CONSTRAINT … NOT VALID
+    CHECK`` (the b6fba9f2 catalog precedent). CREATE TABLE column defaults are
+    fine — only the ALTER TABLE ADD COLUMN form is rejected."""
+    for stmt in _statements():
+        lowered = stmt.lower()
+        if not lowered.startswith("alter table"):
+            continue
+        for clause in re.findall(r"add\s+column\b[^,;]*", lowered):
+            assert "not null" not in clause, (
+                f"ADD COLUMN with NOT NULL is rejected by DSQL: {clause.strip()!r}"
+            )
+            assert "default" not in clause, (
+                f"ADD COLUMN with DEFAULT is rejected by DSQL: {clause.strip()!r}"
+            )
 
 
 def test_pm_workspace_new_table_schema_guarantees_exist() -> None:

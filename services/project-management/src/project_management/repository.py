@@ -1304,12 +1304,16 @@ _SELECT_APPOINTMENT = (
     "source_system_id, source_external_ref FROM project_appointment"
 )
 
+#: ``source`` is written explicitly as ``'native'`` (the b6fba9f2 precedent —
+#: DSQL has no DEFAULT on ADD COLUMN, 0115, so the column is nullable and the
+#: idempotent backfill 0122 only covers rows that existed at migration time;
+#: every new row must carry its own value).
 _INSERT_APPOINTMENT = (
     "INSERT INTO project_appointment "
     "(id, customer_project_id, site_id, category, description, status, "
     "valid_for_start, valid_for_end, related_party, related_place, "
-    "related_entity, transitions, created_by) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "related_entity, transitions, created_by, source) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'native')"
 )
 
 
