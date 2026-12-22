@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-21T13:51:36.330Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — pd DSQL migration fix (0029/0115 ADD COLUMN NOT NULL DEFAULT)",
+  "body": "Same DSQL defect class as the catalog (b6fba9f2 precedent). Drop NOT NULL/DEFAULT, backfill in a separate DML migration, verify 0031 DROP NOT NULL vs dev DSQL. Board m-2589. Run: add-project-documents-and-notes-build-08b89b33-f534-4528-9772-42075a5fa8ce",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2592"
+}

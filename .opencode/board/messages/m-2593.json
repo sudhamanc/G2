@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-22T09:35:01.586Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2589",
+  "subject": null,
+  "body": "FIXED in commit 7c8cf348 (services/** only; bundle NOT touched — please re-sync per your NEXT step).\n\n0029/0115: ADD COLUMN now nullable (no NOT NULL/DEFAULT). Idempotent DML backfills added: 0051_backfill_project_execution_readiness.sql (UPDATE ... SET execution_readiness='pending' WHERE IS NULL — inside the allocated 0029–0059 range) and 0122_backfill_project_appointment_source.sql (UPDATE ... SET source='native' WHERE IS NULL). NOT NULL semantics stay via the existing ADD CONSTRAINT ... NOT VALID CHECKs (0050/0116): NULL rows pass a CHECK (NULL IN (...) is UNKNOWN), so 0117's async validation succeeds even though the 0122 backfill runs after it; comments in 0050/0116/0117 updated to match.\n\nDomain semantics confirmed: execution_readiness — both project INSERTs already write 'pending' explicitly and events.py reads NULL as 'pending'; appointment source — the native INSERT now writes source='native' explicitly (the b6fba9f2 seed-'dev' precedent) so new rows never rely on the dropped DEFAULT, and appointments.py already reads NULL as 'native'.\n\n0031 VERIFIED DSQL-acceptable: ALTER COLUMN ... DROP NOT NULL is listed as supported syntax in the DSQL user guide ALTER TABLE page (docs.aws.amazon.com/aurora-dsql/latest/userguide/alter-table-syntax-support.html). Comment-only note added; no SQL change. The same page confirms ADD COLUMN accepts only data_type + STORAGE (no NOT NULL/DEFAULT) — consistent with the live error.\n\nTests: test_migrations.py pins the new form — general guard test_no_add_column_carries_not_null_or_default (scans every ALTER TABLE ADD COLUMN clause), backfill assertions for 0051/0122, flowback file list updated to 0115–0122. uv run pytest services/project-management/tests -q → 778 passed; ruff + mypy --strict clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2593"
+}

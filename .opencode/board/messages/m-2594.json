@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-22T09:35:05.181Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review-request: DSQL-compatible migration fix 0029/0115 (m-2589, commit 7c8cf348)",
+  "body": "Commit 7c8cf348 fixes the pd deploy blocker m-2589 in services/project-management. Files: migrations 0029/0031/0050/0115/0116/0117 (comment + form changes), NEW 0051_backfill_project_execution_readiness.sql + 0122_backfill_project_appointment_source.sql (idempotent DML backfills), src/project_management/repository.py (_INSERT_APPOINTMENT writes source='native' explicitly), tests/test_migrations.py (pins the DSQL-compatible form: general guard test_no_add_column_carries_not_null_or_default, backfill assertions, flowback list 0115–0122).\n\nRisky spots to check: (1) ordering — 0051 runs AFTER 0050's NOT VALID CHECK and 0122 AFTER 0117's ASYNC VALIDATE; both rely on NULL passing a CHECK (NULL IN (...) is UNKNOWN) — confirm that reasoning against DSQL semantics; (2) the native appointment INSERT now hard-codes 'native' — confirm no test/flow assumed the old 13-column VALUES list; (3) 0031's ALTER COLUMN ... DROP NOT NULL verified supported per the DSQL user guide ALTER TABLE page — spot-check.\n\nGate already green per-package: uv run pytest services/project-management/tests -q → 778 passed; ruff check + format --check + mypy --strict clean on touched files. NOTE for devops: the infra migration bundle is stale again (two new files) — re-sync before redeploy (out of my scope per the handoff).",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2594"
+}
