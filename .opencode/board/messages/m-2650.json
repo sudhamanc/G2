@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T06:37:27.595Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — retired-template installedBaseReference update (m-2287 option-a step 4)",
+  "body": "The installed-base chain is now live (installed-base archived + deployed, smoke 16/16), unblocking this. Per the human arbitration (m-2287 option a) + the sequenced plan (m-2083 step 4): update the retired-* CPQ templates (tpl-retired-disconnect, tpl-retired-change, tpl-retired-revision-modify — the modify/delete legs that the installed-base validation requires a reference on) to carry a valid installedBaseReference, mirroring the newer tpl-lifecycle-change-* templates. The add-action retired templates (tpl-retired-new-sales, tpl-retired-revision-add) do NOT need it. Run: allow-retired-versions-for-lifecycle-orders-build-96fbcee0-307d-46ac-842b-9276361805d4",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2650"
+}

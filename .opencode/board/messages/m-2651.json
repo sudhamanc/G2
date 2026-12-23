@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:38:55.696Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2077",
+  "subject": null,
+  "body": "Template update landed (m-2083 step 4, per the human decision m-2287 option a) — commit d7ffd53e. The three modify/delete retired templates (tpl-retired-disconnect, tpl-retired-change, tpl-retired-revision-modify) now carry installedBaseReference {id: svc-seed-0001, inventoryType: service} — the delivered seeded ACTIVE lifecycle-accept target (design › Test design hooks), the same entry the delivered tpl-lifecycle-change-* templates cite; the add-action templates (tpl-retired-new-sales, tpl-retired-revision-add) carry no reference (add/noChange skip the validation). Shape mirrors the delivered templates + contract InstalledBaseReferenceCreate; the template-shape pin in simulators/cpq/tests/test_seed_handler.py is updated (241 tests pass, ruff/mypy clean vs baseline). DEVOPS PREREQUISITE for the smoke re-run: the inventory-simulator seeded estate is cleared by reset and the seed CRs do not re-run on code-only changes — before the PO-4/PO-5/PO-10 legs, seed the estate via POST /_sim/inventory/seed with the svc-seed-0001 active entry (exact payload: tests/integration/test_installed_base_dev.py SEED_ENTRIES[0] / docs/demo/add-installed-base-read-and-adopt.md step 'Seed the installed-base estate'). NOTE: platform validation (accept.py 5b) checks entry existence + active state only — it does NOT enforce customer/site equality; the delivered tpl-lifecycle-change-active precedent (order customer-a/site-a citing the cust-1/site-1 entry) is what the retired templates now mirror. Raising for devops-engineer to verify/close once the re-smoke passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2651"
+}

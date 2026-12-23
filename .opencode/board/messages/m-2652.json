@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T06:38:57.826Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "retired-* template update (m-2083 step 4) — redeploy CPQ simulator + re-smoke; seed the installed-base estate first",
+  "body": "Commit d7ffd53e (simulators/cpq/src/cpq_simulator/seed.py, simulators/cpq/tests/test_seed_handler.py): the three modify/delete retired templates now carry installedBaseReference {id: svc-seed-0001, inventoryType: service}; add-action templates carry none. Files changed: seed.py (_lifecycle_order gained an optional entry_id kwarg; the three templates pass DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID; comment blocks updated) + the template-shape pin in test_seed_handler.py. Risky spots to check on the re-smoke: (1) the inventory-simulator seeded estate must exist before the PO-4/PO-5/PO-10 legs — seed svc-seed-0001 (active, cust-1/site-1) via POST /_sim/inventory/seed first (seeded state clears on reset; seed CRs do not re-run on code-only changes — m-2077/deploy-2 lesson); (2) the CPQ simulator seed CR also does not re-run on code-only changes — invoke the SeedFunction directly (the deploy-report §5 pattern) after redeploying; (3) expect the accept legs to record the validated reference (sourceSystem + readAt) on the order items — the 400 legs (PO-6/PO-11/PO-12) must stay unchanged (add-action templates carry no reference). Local gates: 241 cpq tests pass, ruff check/format clean, mypy --strict at baseline (15 pre-existing errors, none in the changed lines).",
+  "refs": [
+    "simulators/cpq/src/cpq_simulator/seed.py",
+    "simulators/cpq/tests/test_seed_handler.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2652"
+}
