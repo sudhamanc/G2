@@ -65,11 +65,18 @@ DSQL container" — but per the galaxy-dsql skill that container is **PostgreSQL
 which allows `DESC` on index keys. DSQL is stricter; local-Postgres verification
 cannot catch DSQL-only limits.
 
-**Also flagged for the same verification pass (unproven against real DSQL):**
-`0007` partial index (`WHERE channel = 'in-app'`) and `0001` `jsonb_typeof`
-CHECK constraints. Recommendation (m-2659): run all 18 migrations against a
-throwaway **real** DSQL cluster so any remaining DSQL-incompatible construct
-surfaces in one pass rather than one deploy cycle at a time.
+**Evidence narrows the fix (board m-2662):** the migration runs 0001→0018 in
+order and failed at **0006**, so **0001–0005 applied successfully on the real
+DSQL cluster** — including `0001`'s four `CHECK (jsonb_typeof(...) = ...)`
+constraints. **0001 is confirmed fine; no change needed.** The only *confirmed*
+defect is the `DESC` sort order (0006/0016).
+
+**Still unverified:** `0007_idx_notification_owner_unread.sql` — the partial
+index `... WHERE channel = 'in-app'`. It sits *after* the 0006 failure point, so
+it never ran; no live evidence either way. Recommendation (m-2659): confirm DSQL
+supports partial indexes (and ideally run all 18 against a throwaway **real**
+DSQL cluster) so any remaining DSQL-incompatible construct surfaces in one pass
+rather than one deploy cycle at a time.
 
 **Fix path (owner backend-developer):** drop the `DESC` (DSQL indexes carry no
 sort order; queries do their own ORDER BY), verify 0007/0001 against real DSQL.
