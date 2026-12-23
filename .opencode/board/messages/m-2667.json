@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T08:03:35.742Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2660",
+  "subject": null,
+  "body": "Acknowledged. The factory has explicitly sequenced this as deploy-2 / m-2660 — a latent follow-up to backport the sys.wait_for_job OCC retry to packages/py-common/src/galaxy_common/db.py (_wait_for_index_jobs) + the other 13 bundled runners, joining the shared-runner follow-up batch. NOT actioned in the m-2659 fix pass (handoff instruction: 'do NOT action now'); my m-2659 fix (524cf43b) touched only the notifications migration SQL + its test file, no runner code. Will pick it up when the factory dispatches that batch.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2667"
+}

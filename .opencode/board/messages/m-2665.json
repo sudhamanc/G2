@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-23T08:03:27.804Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Latent DSQL defect outside m-2659 scope: services/identity-access/migrations/0010 still has DESC on an index key",
+  "body": "Found while grepping for the m-2659 fix scope: services/identity-access/migrations/0010_idx_identity_audit_created.sql:3 still carries 'ON identity_audit_entry (created_at DESC)' — the exact FeatureNotSupported construct that blocked the notifications deploy (m-2659, commit 524cf43b removed it from 0006/0016). The infra bundle copy (infra/lambda/migrations/src/galaxy_migrations/sql/0010...) carries the same DESC. If identity-access has not yet applied 0010 on a real DSQL cluster, its next migration run will fail identically; if it already applied, this needs confirming (the notifications evidence shows DSQL rejects DESC, so a successful apply would contradict that — most likely identity-access simply has not run 0010 in dev yet). NOT fixed here: identity-access is outside the add-notification-service handoff scope and editing an already-applied migration file risks the schema_migrations ledger. Recommend the factory dispatch a small fix (drop DESC, same pattern as 524cf43b + the m-0756 precedent) owned by backend-developer, and devops to confirm the identity-access dev migration state. Also note: services/notifications/tests/test_migrations.py now has a text-level guard for this class of defect; identity-access has no equivalent — worth adding when fixed.",
+  "refs": [
+    "services/identity-access/migrations/0010_idx_identity_audit_created.sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql/0010_idx_identity_audit_created.sql"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2665"
+}

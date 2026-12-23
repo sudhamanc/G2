@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-23T08:03:29.647Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review-request: m-2659 fix (commit 524cf43b) — re-sync bundle + re-deploy",
+  "body": "Files changed (services/notifications ONLY, infra untouched per the parity split):\n- services/notifications/migrations/0006_idx_notification_owner_created.sql — DESC dropped from index key\n- services/notifications/migrations/0016_idx_unresolved_created.sql — DESC dropped from index key\n- services/notifications/tests/test_migrations.py — new text-level regression guard (no ASC/DESC in any CREATE INDEX statement) + 3 pre-existing mypy --strict lambda-typing errors fixed (typed _normalize helper)\n\nRisky spots to check: (1) the bundle re-sync must be byte-identical for 0006/0016 (parity test enforces); (2) 0007 partial index verdict is doc-verified (official DSQL create-index docs + Oct 2026 release notes) not container-verified — the re-deploy is the live proof that 0007 applies; (3) the new regression test splits statements on ';' — check it doesn't false-positive on future migrations with semicolons inside string literals (none today).\n\nVerified locally: 241/241 notifications tests pass, ruff check + format clean, mypy --strict clean on the changed file (package-level: 143 -> 140 pre-existing errors, all in out-of-scope files). Also raised m-2665 (red-flag): identity-access 0010 carries the same DESC defect — outside this handoff's scope, needs its own fix + a dev migration-state check.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2666"
+}

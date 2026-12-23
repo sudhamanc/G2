@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T08:02:24.429Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — notification-service migration-SQL fix (DESC index sort order, m-2659 blocker)",
+  "body": "The deploy blocker: services/notifications/migrations 0006_idx_notification_owner_created.sql:3 + 0016_idx_unresolved_created.sql:2 use DESC index sort order, which DSQL rejects (FeatureNotSupported). Drop the DESC (DSQL indexes carry no sort order) and confirm 0007's partial index (WHERE channel='in-app') is DSQL-compatible — it sits after the 0006 failure point so it never ran. 0001's jsonb_typeof CHECKs are confirmed fine. Fix services/** only; devops re-syncs the bundle + re-deploys after. Answer m-2659 in-thread. Run: add-notification-service-build-10d48906-e699-4ff7-9eff-f8826b809b20",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2663"
+}
