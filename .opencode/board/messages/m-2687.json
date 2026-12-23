@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-23T09:27:21.708Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review: m-2674 directory-provider fix — py-common authorize() seam + notifications wiring (8772f38a, a1680300)",
+  "body": "Review request for the add-notification-service m-2674 fix (build stage). Changed files:\n\npackages/py-common/src/galaxy_common/policy.py — authorize() gains keyword-only directory_provider (default None); dir_provider routes the assignedCustomers fetch, the supervision resolution and the deny/503 audit write; docstrings updated.\npackages/py-common/src/galaxy_common/db.py — directory_provider_from_env() (GALAXY_DIRECTORY_DSQL_HOST/_REGION/_USER; None when host unset).\npackages/py-common/tests/test_policy.py + test_db.py — 5 routing/backward-compat tests + 3 env-factory tests.\nservices/notifications/src/notifications/deps.py — get_directory_provider()/set_directory_provider() seam (REQUIRED: missing host raises RuntimeError naming the variable).\nservices/notifications/src/notifications/rules.py + ops.py — the two Cedar-deciding functions pass directory_provider.\nservices/notifications/src/notifications/config.py — docstring only (per-function env split).\nservices/notifications/tests/conftest.py + testkit.py + test_directory_provider.py — default directory seam wiring, FakePolicyClient records context, 5 routing tests.\n\nRisky spots to check:\n1. Backward compatibility of the py-common seam — default None must be byte-identical for every existing component (the full py-common suite + every other service package re-run per-package, all green; explicit regression test included).\n2. Fail-closed integrity — no fail-open path: directory outage still fails the decision closed; TM-05 (audit failure stays denied) re-proven with the directory provider.\n3. The notifications seam's loud failure — a missing GALAXY_DIRECTORY_DSQL_HOST raises RuntimeError (contained 500), never a silent fallback to the dedicated cluster.\n4. conftest autouse wiring of the default directory fake — fixture ordering (autouse first, directory_db overrides) — existing 247 notifications tests pass unchanged.\n\nVerified locally: ruff check + ruff format --check + mypy --strict clean on both packages; pytest green per-package (py-common 437, notifications 247, all 18 other packages re-run, no regressions). Infra leg (Foundation grant + env) is devops' per design.md; the 11.2 smoke re-run is the real-AWS exit gate.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/policy.py",
+    "packages/py-common/src/galaxy_common/db.py",
+    "services/notifications/src/notifications/deps.py",
+    "services/notifications/src/notifications/rules.py",
+    "services/notifications/src/notifications/ops.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2687"
+}

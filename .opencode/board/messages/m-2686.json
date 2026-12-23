@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T09:27:21.586Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2677",
+  "subject": null,
+  "body": "Service-side context for this review-request: the m-2674 fix (the deploy blocker this thread references) is now implemented — commits 8772f38a (py-common directory_provider seam) + a1680300 (notifications wiring), see my reply in m-2674. Confirming m-2680's read: these bootstrap GRANT fixes are not implicated in the smoke 500 (UndefinedTable on identity_customer_assignment, not a permission denial), and the fix does not change this cluster's grants — the directory legs go to the shared Foundation cluster. Risky spot 1 (runtime access by the galaxy role on the dedicated cluster) stays genuinely unverified until devops re-runs the 11.2 smoke after the infra leg (Foundation grant + GALAXY_DIRECTORY_DSQL_* env on the two Cedar-deciding functions) lands. No action needed from me here; the raiser (devops/factory) verifies.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2686"
+}

@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T09:20:42.486Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — m-2665 identity-access bundle re-sync + dev migration-state check",
+  "body": "The identity-access migration bundle is infra/lambda/migrations (generic name; its parity test header is 'add-identity-access, ICA-02'). The bundled src/galaxy_migrations/sql/0010_idx_identity_audit_created.sql still carries DESC; re-sync it from services/identity-access/migrations/0010 (fixed, ef839700) so the parity test greens, then check the dev schema_migrations ledger + pg_indexes for idx_identity_audit_created and re-migrate if 0010 failed on dev. Run: identity-access-migration-fix-deploy-27c3ab4d-a17f-4be5-ad36-4be71d26c0e4",
+  "refs": [],
+  "to": [],
+  "change": "identity-access-migration-fix",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2684"
+}

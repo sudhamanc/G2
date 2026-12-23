@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T09:20:42.372Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — implement the m-2674 directory-provider fix (design.md decision record)",
+  "body": "technical-designer decided option (b): py-common authorize() gains an optional directory_provider routing the three identity-directory interactions (assignedCustomers fetch, supervision resolution, identity_audit_entry audit write) to the shared Foundation cluster; notifications wires it on its two Cedar-deciding functions; default None = byte-identical for every existing component. design.md › 'Dedicated-cluster directory access' has the file-level implementation guidance + test strategy. Implement + unit/integration test; the deploy verification (smoke no longer 500s) is devops after. Run: add-notification-service-build-0f096966-af23-41a7-a995-dc7d00c2076a",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2683"
+}
