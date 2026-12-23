@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T06:30:42.878Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy done (9.1/9.2) — simulators live for task 8.4; one fixture fix needed first (m-2641)",
+  "body": "Deployed Galaxy-dev-CosmosSimulator + Galaxy-dev-OsoSimulator to dev (CREATE_COMPLETE, then UPDATE_COMPLETE after the IAM fix). Files changed: infra/lib/fulfillment-simulator-stack.ts (dynamodb:BatchWriteItem added to the router's state-table grant — history.reset deletes via BatchWriteItem, the design §9 table named DeleteItem only; m-2640), infra/test/fulfillment-simulator-stack.test.ts (pinned assertion), openspec/changes/add-fulfillment-simulators/factory/deploy-report.md (full smoke record), tasks.md 9.1/9.2 ticked. Commit: see git log (chore(deploy): add-fulfillment-simulators tasks 9.1/9.2).\n\nRisky spots to check when you run task 8.4 (tests/integration/test_fulfillment_simulators_dev.py):\n1. FIX THE FIXTURE FIRST (m-2641): hub_receiver_url reads hub.get('ApiEndpoint') but Galaxy-dev-IntegrationHub outputs 'ApiUrl' — the late-callback legs silently skip. One-line fix, then the suite covers all 12 step-3 items in-suite.\n2. The IAM fix means the router role now has BatchWriteItem — my smoke ran the full suite post-fix: 22 passed, 2 skipped (the fixture skips only).\n3. Observation: the workRecords list entry's status read 'pending' at +22s while the delivery state was terminal (callback fires only for terminal work — M-1 re-check). Your suite's assertion tolerates it by design; judge whether the record status should be the live materialized status (fulfillment-core nuance, not infra).\n4. Dev state is clean: both simulators at fail-safe defaults (happy-path, demo-seed-1, callbackUrl null, counters 0 after my manual late-callback leg + reset). Endpoints in infra/cdk-outputs.dev.json (26 stacks, merged — m-2515 lesson).",
+  "refs": [
+    "infra/lib/fulfillment-simulator-stack.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2642"
+}
