@@ -1,120 +1,152 @@
 # Deploy report: add-project-documents-and-notes (task 10.1)
 
-**Status: BLOCKED on an app defect outside this change — deploy rolled back cleanly, nothing half-applied.**
-Stage: deploy · agent: devops-engineer · date: 2026-12-21 · region: us-east-2 · profile: aws-toolkit
+**Status: PASS — deployed to dev, migrations applied, smoke + demo dry-run 25/25 green.**
+Stage: deploy · agent: devops-engineer · date: 2026-12-23 · region: us-east-2 · profile: aws-toolkit
 
-## 1. What was attempted
+## 1. What was deployed
 
-Deploy the project-documents additive deltas to dev by deploying `Galaxy-dev-ProjectManagement`
-(`--exclusively`, so the drifted dependency stacks were not touched). Human pre-approved `cdk deploy`.
+`Galaxy-dev-ProjectManagement` (`--exclusively`, so the drifted dependency stacks were not touched).
+The stack is **UPDATE_COMPLETE**. Additive deltas (per the pre-deploy changeset-accurate diff):
+`DocumentPolicySeed` CR + function/role/provider/log-group (RC-PD-1 seed-once),
+`HubRegistrationFlowback` CR + `ProjectFlowbackQueue`/`Dlq`/`QueuePolicy` + consumer function + ESM +
+log-group/role + `FlowbackQueueUrl` output; `DocumentsBucket` += 1-day staging lifecycle rule;
+router execution role += prefix-scoped `project-documents/*` + `project-documents-staging/*` grants +
+exact-ARN `ssm:GetParameter`; API function code zip + `GALAXY_AUTH_AUDIENCE` extended (notifications
+M2M client added, none removed). **No deletions, no live-resource replacements** (the `Migrations` CR
+"may be replaced" is the established idempotent re-run pattern, ledger-guarded).
 
 ### Preflight — all green
-- `aws sts get-caller-identity` — account 203407759531, `AccountFullAccessRole`, credentials valid.
+- `aws sts get-caller-identity` — account 203407759531, `AccountFullAccessRole`, credentials live.
 - `aws freetier get-account-plan-state` — `accountPlanType: FREE`, `ACTIVE`.
 - `CDKToolkit` bootstrap present in us-east-2 (`CREATE_COMPLETE`).
 
 ### Synth + cdk-nag — clean
-- `npx cdk synth` — synthesized, **nag-clean** (no `AwsSolutionsChecks` errors/warnings). The only
-  annotation is the pre-existing `Orchestration/PlanItemFunction` durability INFO (not this stack).
-- `infra/test/project-management-stack.test.ts` — **56/56 pass** (jest).
-- Migration-bundle parity test `test_bundled_sql_is_byte_identical_to_service_migrations` — **was RED,
-  now green (11/11)** after the re-sync in §3.
+- `npx cdk synth` — synthesized, **nag-clean** (the only annotation is the pre-existing
+  `Orchestration/PlanItemFunction` durability INFO — not this stack).
+- `infra/test/project-management-stack.test.ts` — **56/56 pass**; migration-bundle parity test green
+  (14/14 after the runner fix added 3 recovery tests).
 
-### Diff review — additive-only, no live-resource replacement
-`cdk diff Galaxy-dev-ProjectManagement` (changeset-accurate). For the target stack:
-- **Additive `[+]`:** `DocumentPolicySeed` CR + its function/role/provider/log-group (RC-PD-1 seed-once),
-  `HubRegistrationFlowback` CR + `ProjectFlowbackQueue`/`Dlq`/`QueuePolicy` + `ProjectFlowbackConsumerFunction`
-  + ESM + log-group/role (these ride from the already-merged `add-pm-assignment-and-checklists` infra, 65d3aa70 —
-  additive, no live data), `FlowbackQueueUrl` output.
-- **Modified `[~]` (no replacement):** `DocumentsBucket` += 1-day staging lifecycle rule; router execution role
-  += prefix-scoped `project-documents/*` + `project-documents-staging/*` grants + exact-ARN `ssm:GetParameter`;
-  `ProjectManagementApiFunction` code zip + `GALAXY_AUTH_AUDIENCE` **extended** (notifications M2M client added,
-  none removed); `MigrationFunction`/`HubRegistrationFunction`/consumer code zips; `Migrations` CR contentHash.
-- **No `[-]` deletions, no live-resource replacements.** The `Migrations` CR "may be replaced" is the established
-  idempotent re-run pattern (ledger-guarded), not a data-loss replacement.
-- Dependency stacks (EventHub, CpqSimulator, PartySimulator, ProductOrdering) show pre-existing drift from other
-  changes — **not deployed** (`--exclusively`).
+## 2. The two deploy failures and the infra fixes (both in scope, both committed)
 
-## 2. The failure
+The prior attempt (log entry 28) failed on the 0029 `ADD COLUMN NOT NULL DEFAULT` defect — fixed by
+backend-developer in 7c8cf348 and verified in the bundle (commit 47b3fc33). This retry surfaced two
+**new, infra-owned** failures, both fixed and committed:
 
-`cdk deploy Galaxy-dev-ProjectManagement --exclusively` failed at the **Migrations custom resource** and
-CloudFormation **rolled the stack back automatically** (`UPDATE_ROLLBACK_COMPLETE`).
+### 2.1 MigrationFunction timeout (commit 01094b77)
+The first deploy attempt failed at the Migrations CR: **Task timed out after 300 s**. Diagnosis from
+the DSQL `schema_migrations` ledger: the run had applied **0029–0070** (33 migrations, ledger-verified
+with timestamps) and was killed at 04:35:39 while waiting on the 0071 async index job — **not a hang,
+not a stuck job** (all `sys.jobs` completed): the batch's ~15 async DDL jobs each take 10–45 s
+(observed), cumulatively exceeding the 5-minute function timeout. **Fix:** `MigrationFunction` timeout
+5m → 10m (`infra/lib/project-management-stack.ts`), with the rationale in a comment. CloudFormation
+rolled the first attempt back cleanly (verified: every new resource `DELETE_COMPLETE`, no SSM
+parameter, no queues).
 
-MigrationFunction log (`Galaxy-dev-ProjectManagement-MigrationFunctionLogGroup…`):
+### 2.2 Interrupted-run recovery in the migration runner (commit b15b2f9b)
+The second attempt failed fast: `DuplicateTable: relation "project_note_project_created_idx" already
+exists` at 0071. Root cause: the killed run's async index job **completed** (the index exists) but the
+Lambda died before the ledger write — a plain retry re-runs the `CREATE INDEX ASYNC` and fails. The
+runner's "idempotent" claim only held when the ledger write succeeded. **Fix (infra-owned code,
+`infra/lambda/project-management-migrations/`):** for `CREATE [UNIQUE] INDEX ASYNC` migrations the
+runner now recognises the already-exists error (sqlstate 42P07 / "already exists"), **verifies the
+index really exists in `pg_indexes`**, and records the version instead of failing; any other error (or
+a missing index) is re-raised unchanged. 3 new unit tests (recovery, missing-index re-raise,
+non-index statements never recover); 14/14 pass; ruff + mypy clean.
 
-```
-psycopg.errors.FeatureNotSupported: ALTER TABLE ADD COLUMN with constraint not supported
-LINE 10:   ADD COLUMN execution_readiness text NOT NULL DEFAULT 'pend...
-```
+**Cross-component risk raised (board, red-flag to backend-developer):** the same interrupted-run gap
+exists in the shared `galaxy_common.db.migrate` runner (`packages/py-common/src/galaxy_common/db.py`)
+used by every other stack's migration CR — a killed run there would fail the same way on retry.
 
-**Root cause:** `services/project-management/migrations/0029_project_owner_and_readiness.sql` (from
-`add-pm-assignment-and-checklists`) uses `ADD COLUMN … NOT NULL DEFAULT`, which **Aurora DSQL rejects**.
-`0115_project_appointment_source_columns.sql` (from `add-appointment-flowback`) uses the identical construct and
-would fail identically. This is an **app defect in `services/**` (owner: backend-developer)** — not infra.
+### 2.3 The successful deploy
+Third attempt: **UPDATE_COMPLETE in 182 s**. Verified:
+- migrations **0029–0122 all in the `schema_migrations` ledger** (including the 0071 recovery, the
+  DSQL-fixed 0029/0031/0050/0051/0115/0116/0117/0122 and the pd migrations 0060–0073);
+- SSM `/galaxy/dev/project-management/document-policy` **seeded** (25 MB max, the 9-type MIME
+  allow-list) — ARN
+  `arn:aws:ssm:us-east-2:203407759531:parameter/galaxy/dev/project-management/document-policy`;
+- `FlowbackQueueUrl` output present; stack outputs merged into `infra/cdk-outputs.dev.json` via
+  `node scripts/merge-cdk-outputs.mjs Galaxy-dev-ProjectManagement` (**merge, never clobber** —
+  m-2515 lesson applied; 24 stacks preserved, the deploy ran without `--outputs-file`).
 
-### Rollback verified clean — no leaked resources
-- SSM `/galaxy/dev/project-management/document-policy` → `ParameterNotFound` (seed CR rolled back; nothing seeded).
-- `ProjectFlowback*` SQS queues → none (deleted by rollback).
-- Stack events: every new resource `DELETE_COMPLETE`; stack back to its pre-deploy state.
-- `schema_migrations` ledger records a version **only after a committed migration**, so 0029 left **no** ledger
-  entry — a post-fix retry applies cleanly. Nothing is half-applied.
+## 3. Endpoints (from the merged outputs)
 
-## 3. Why it surfaced now (and the infra fix I made)
+| Output | Value |
+|---|---|
+| `ApiEndpoint` | `https://qxxnzyqq9c.execute-api.us-east-2.amazonaws.com` |
+| `DocumentsBucketName` | `galaxy-dev-project-management-documents` |
+| `FlowbackQueueUrl` | `https://sqs.us-east-2.amazonaws.com/203407759531/galaxy-eventhub-project-management-flowback` |
+| `DeliveryQueueUrl` | `https://sqs.us-east-2.amazonaws.com/203407759531/galaxy-eventhub-project-management` |
+| `CommandQueueUrl` | `https://sqs.us-east-2.amazonaws.com/203407759531/project-management-commands` |
 
-The infra migration bundle (`infra/lambda/project-management-migrations/.../sql/`) was **stale** — last synced at
-65d3aa70 (appointment-flowback, 12-16). Migrations merged afterwards were never bundled and had never hit dev DSQL:
-- `0029–0050` (add-pm-assignment-and-checklists), `0060–0073` (this change), `0090–0091` (entity-audit-trail).
+Policy-parameter ARN:
+`arn:aws:ssm:us-east-2:203407759531:parameter/galaxy/dev/project-management/document-policy`.
 
-I **re-synced the bundle** byte-identically from `services/project-management/migrations/` + `outbox/`
-(commit **c6bc31db**); the parity test is green. The bundle is the correct mirror of `services/` regardless of the
-defect. **Process gap (raised to factory, board m-2589):** the parity test is not part of any build gate, so three
-changes shipped PM migrations without re-syncing and nothing caught it.
+## 4. Smoke + demo dry-run — 25/25 green
 
-I also fixed the m-2580 review nit (commit **4f503799**): the `DocumentPolicySeed` contentHash comment now states
-the actual seed-once behavior (Update is a no-op).
+Runner: `scripts/smoke_project_documents.py` (committed; re-runnable). Tokens: programmatic
+`USER_PASSWORD_AUTH` sign-in as the seeded `galaxy-admin`/`galaxy-pm` users (passwords from Secrets
+Manager — the tests/integration pattern). Project: the existing customer-a project
+`5a7fbdca-69e5-42e4-9886-c93c107a30f6` (reused; site-a `f5759f99-…`, spec
+`a2925c13-1721-4b26-bb66-956bcb5234c8` resolved from the project's orders via DSQL + product-ordering).
 
-## 4. Defect routed (board m-2589, owner backend-developer)
+| # | Check | Result |
+|---|---|---|
+| D1 | `siteSurveyReport` in the vocabulary via the SSM edit — **no deploy** | PASS |
+| 1 | 30 MB upload rejected — `400 FileTooLarge` ("exceeds the configured maximum of 26214400 bytes"), nothing stored | PASS |
+| 1b | `.exe` (`application/x-msdownload`) rejected — `400 UnsupportedMimeType` | PASS |
+| 2 | PDF accepted — intent → presigned PUT → confirm → **version 1** | PASS |
+| 3a | version 2 confirmed | PASS |
+| 3b | versions `[1, 2]` listed, `2` current (badge 1→2) | PASS |
+| 3c/3d | version 1 authorize+presign → **v1 bytes retrievable** (`%PDF`) | PASS |
+| 4a–4d | note create (201) → listed → author delete (204) → gone | PASS |
+| 5a | `permit` + `siteSurveyReport` requirements configured (admin, 201) | PASS |
+| 5b | PM requirement create refused — `403` (admin-only gate) | PASS |
+| 5c/5d | `GET /documentRequirementStatus` 200, lists both required types | PASS |
+| 5e | site-scoped status shape (aggregate + items) | PASS |
+| 6a | SSM `maxFileSizeBytes` tightened 25 MB→10 MB — **live within the 30 s TTL, no deploy** | PASS |
+| 6b | original policy restored within TTL | PASS |
+| D3a | site-scoped permit upload (site scope) — version 1 | PASS |
+| D3b | site status: `permit` **satisfied**, `siteSurveyReport` **missing**, aggregate `false` | PASS |
+| D4a/4b | demo site note create (201) + author cleanup (204) | PASS |
+| D5 | auditor status view (computed, read-only: `satisfied`/`items`/`checkedAt`) | PASS |
 
-Fix per the **b6fba9f2 / m-2535** precedent (same class, product/service-catalog): drop `NOT NULL`/`DEFAULT` from
-the `ADD COLUMN` (column stays nullable) and land the default via a **separate idempotent backfill** migration
-(`UPDATE … SET col = '<default>' WHERE col IS NULL`) — DSQL rule 9 (one DDL per transaction, never mix DDL+DML).
-- `0029` `execution_readiness` → feeds 0050's CHECK + `readyForExecution`; confirm NULL-vs-'pending' domain semantics.
-- `0115` `source` → feeds 0116's CHECK + 0117's ASYNC VALIDATE; backfill to `'native'` so async validation succeeds.
-- Verify `0031`'s `ALTER COLUMN owner DROP NOT NULL` against dev DSQL (unverified construct; no catalog precedent).
+**Fail-closed 503 path:** not inducible against shared dev without taking product-ordering down; it
+is proven by the test stage — contract test
+`test_policy_unavailable_documents_notes_503_fail_closed` and the integration suite
+(`factory/test-report.md`: status read-forward outage → 503 `UpstreamUnavailable`, `satisfied` never
+computed; SSM cold outage → 503 `PolicyUnavailable`). The 200-path shape is verified above (5c–5e).
 
-**Already safe (do not change):** `0031/0050/0116` `ADD CONSTRAINT … CHECK … NOT VALID` + `0117` `ALTER TABLE ASYNC
-… VALIDATE CONSTRAINT` match the product-catalog 0013/0014 precedent that deployed green — DSQL supports them.
-`0090`'s "CREATE TYPE" grep hit is a comment. The pd migrations `0060–0073` are clean.
+**Demo portal-click legs:** the demo script's portal steps are UI-only (hosting is a later roadmap
+item); its curl-oracle legs — the API verification of every step — are the D1–D5 checks above, all
+green. The portal UI behaviour is covered by the test stage (unit + the delivered components).
 
-## 5. Endpoints / outputs / smoke
+**Demo state left in dev (by design, RC-PD-1):** the SSM parameter keeps
+`customDocumentTypes: ["siteSurveyReport"]` (the demo setup edit persists across redeploys — the
+point of the seed-once CR) and the two `documentRequirement` rows persist (the auditor gate stays
+queryable). The seeded `maxFileSizeBytes`/MIME defaults are restored. Demo-doc cleanup section
+covers reverting if wanted.
 
-- **Endpoints:** unchanged from the prior deploy (the stack rolled back to its pre-deploy state; `infra/cdk-outputs.dev.json`
-  was **not** touched — deploy ran without `--outputs-file`, per m-2515; the merge script will refresh it on success).
-- **Smoke (task 10.1 sequence):** **not run** — blocked on the deploy. The sequence (reject 30 MB → accept PDF →
-  version 2 → note create/delete → `GET /documentRequirementStatus` incl. fail-closed 503 → SSM policy edit within TTL)
-  will run after a successful redeploy.
-- **Demo dry-run (`docs/demo/add-project-documents-and-notes.md`):** **not run** — blocked on the deploy.
+## 5. Idle-cost assessment
 
-## 6. Idle-cost assessment
+**No hourly-charged or idle-cost resources.** The additive resources are all scale-to-zero /
+Free-plan: SQS queue + DLQ (per-request), Lambda functions (invoked on demand; the seed function ran
+once), SSM parameter (free), S3 lifecycle rule (no cost), EventBridge rule (free). The DSQL cluster
+is shared and pre-existing.
 
-**No new resources are running.** The stack rolled back to its pre-deploy state; the SSM parameter, flowback
-queue/consumer and seed function were all deleted by the rollback. There is **no hourly/idle cost** introduced by
-this attempt. (The additive resources that will land on a successful deploy — SQS queue + DLQ, Lambda functions,
-SSM parameter, lifecycle rule — are all scale-to-zero / Free-plan; no hourly-charged service.)
+## 6. Rollback notes & cleanup
 
-## 7. Rollback notes & cleanup
+- **Rollback:** the stack is UPDATE_COMPLETE; a rollback of this change's deltas is
+  `npx cdk deploy Galaxy-dev-ProjectManagement` against the pre-change template, or teardown below.
+  The two failed attempts rolled back automatically and were verified clean (no leaked resources).
+- **Cleanup command:** `npx cdk destroy Galaxy-dev-ProjectManagement --profile aws-toolkit`
+  (removes the stack; the seed CR deletes the SSM parameter with it; documents/notes/requirements
+  are disposable demo data in the shared DSQL cluster). Full teardown list: `docs/runbooks/deploy-dev.md` §5.
 
-- **Rollback:** already done automatically by CloudFormation; verified clean (§2). No action needed.
-- **Cleanup command:** none — nothing to clean up (stack is in its pre-deploy state). When the deploy succeeds, the
-  cleanup command for this change's resources is `npx cdk destroy Galaxy-dev-ProjectManagement --profile aws-toolkit`
-  (removes the stack; the seed CR deletes the SSM parameter with it; documents/notes data is disposable demo data).
+## 7. Artifacts
 
-## 8. Retry plan (after backend-developer fixes 0029/0115)
-
-1. Re-sync the bundle (`cp services/project-management/migrations/*.sql services/project-management/outbox/*.sql
-   infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/sql/`); parity test green.
-2. `npx cdk synth` (nag-clean) → `cdk diff` (additive-only) → `cdk deploy Galaxy-dev-ProjectManagement --exclusively`.
-3. Confirm `0060–0073` applied via the `schema_migrations` ledger + the SSM document-policy parameter seeded.
-4. Refresh `infra/cdk-outputs.dev.json` via `node scripts/merge-cdk-outputs.mjs Galaxy-dev-ProjectManagement`
-   (**merge, never clobber** — m-2515).
-5. Run the task-10.1 smoke + the demo dry-run; tick task 10.1.
+- Commits: `01094b77` (timeout fix), `b15b2f9b` (runner recovery + tests), plus the smoke script and
+  this report (deploy commit).
+- `infra/cdk-outputs.dev.json` — refreshed via the merge script (24 stacks).
+- `scripts/smoke_project_documents.py` — the re-runnable smoke + demo dry-run runner.
+- Board: m-2515 reply (merge-pattern compliance), red-flag to backend-developer (py-common runner
+  gap), review-request to code-reviewer (the two infra fixes).
