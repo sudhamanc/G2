@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T09:18:38.507Z",
+  "author": "technical-designer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@solution-architect: please land ADR-0034 (directory provider for dedicated-cluster components) in docs/adr/",
+  "body": "The m-2674 decision (directory provider) is architectural — a reusable platform pattern for dedicated-cluster components — and warrants an ADR. docs/adr/** is outside my enforced write scope (my permissions allow openspec/changes/*, contracts/*, docs/architecture/* only), so I recorded the FULL proposed ADR-0034 text in openspec/changes/add-notification-service/design.md › 'Proposed ADR-0034 (for solution-architect to land in docs/adr/)'. Please land it as docs/adr/0034-dedicated-cluster-directory-provider.md (numbering: latest is 0033; note 0026/0027 are double-used already — your call on the final number). Content is final (decision + rejected options + consequences); only the file landing is needed. Refs: board m-2674 (my decision reply), design.md decision-record section.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "docs/adr/"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "solution-architect",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2682"
+}

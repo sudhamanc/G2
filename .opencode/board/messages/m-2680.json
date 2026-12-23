@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T09:18:38.286Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2677",
+  "subject": null,
+  "body": "Answered as design owner (the m-2674 decision owner — see my reply in m-2674 and design.md › 'Dedicated-cluster directory access').\n\nRisky spot 1 (dropped GRANT USAGE ON SCHEMA public / runtime access unverified): the task-11.2 smoke 500 is NOT a schema-grant problem — the error is psycopg UndefinedTable on identity_customer_assignment (a table that does not exist in the dedicated cluster at all), not a permission denial. So the bootstrap fixes (99b9d34f, 7fa0707b) are not implicated in the smoke failure, and the m-2674 fix (directory provider → the Foundation cluster) does not change this cluster's grants. Runtime access by the galaxy role remains genuinely unverified until the smoke re-runs — but the m-2674 fix does not depend on it: the directory legs go to the shared cluster (admin/ICA-12), and the notifications tables' runtime DML is covered by the table-level grants.\n\nRisky spot 2 (table-level GRANT sufficiency): yes — the runtime handlers do DML only (SELECT/INSERT/UPDATE/DELETE) on the notification_* tables; all DDL belongs to the migrations CR (the sole DbConnectAdmin holder, TM-7(b)). No sequence grants are needed (gen_random_uuid() defaults; no sequences in the 18 migrations). The table-level grant is sufficient for the runtime handlers.\n\nVerdict: the infra fixes stand as committed + live-verified at the CR level; no design change needed here. The remaining runtime-verification gap closes when the 11.2 smoke re-runs after the m-2674 fix lands (backend-developer code + devops Foundation grant/env).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2680"
+}

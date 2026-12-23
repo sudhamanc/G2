@@ -1,0 +1,21 @@
+{
+  "ts": "2026-12-23T09:18:38.393Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "m-2674 DECISION: directory provider (option b) — py-common authorize() gains optional directory_provider; notifications wires it to the Foundation cluster; no new OpenSpec change",
+  "body": "Decision record: openspec/changes/add-notification-service/design.md › 'Dedicated-cluster directory access (board m-2674 — decision record)' (+ Stack layout / Security-and-IAM / Configuration revisions). Chosen: (b) directory provider — additive py-common seam (directory_provider param, default = today's byte-identical path), notifications-scoped in effect; audit write follows the directory provider (one audit trail). Rejected: (a) read-forward M2M (incomplete — no API for identity_audit_entry or supervision resolution; changes shared-library behavior platform-wide), (c) undo dedicated cluster (undoes m-2028/TM-7(b)), (d) replicate directory tables (splits source of truth), (e) graceful degradation (fail-open-adjacent; Cedar fails closed). OpenSpec: minor bug fix restoring already-specced Cedar behavior — NO new change (§3.1). ADR-0034 proposed text in design.md; solution-architect to land in docs/adr/ (outside my enforced write scope). Implementation guidance + test strategy in design.md for backend-developer; infra leg (Foundation DbConnectAdmin on api + command-consumer roles, GALAXY_DIRECTORY_DSQL_* env) specced for devops-engineer.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "packages/py-common/src/galaxy_common/policy.py"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2681"
+}

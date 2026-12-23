@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T09:17:01.804Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: technical-designer — m-2674 fix-approach decision (notifications dedicated cluster vs py-common Cedar directory model)",
+  "body": "The re-deploy is infra-green but the smoke 500s on every Cedar-authorized request: py-common _fetch_assigned_customers (policy.py:176-191) queries identity_customer_assignment via the component DSQL provider, absent from the notifications dedicated cluster (m-2028). Decide the fix approach + whether it needs an OpenSpec change. Confirmed: identity_customer_assignment lives in identity-access (migration 0004); the identity-access contract exposes listCustomerAssignment (M2M read). Run: add-notification-service-lld-a6aacf10-16a0-42a8-8d3f-a370dbbf4d0f",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2678"
+}

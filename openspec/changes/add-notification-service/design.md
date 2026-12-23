@@ -1472,14 +1472,22 @@ users, tagged `project=galaxy`, `env=<env>`, `component=notifications`):**
 
 | Role | Grants |
 |---|---|
-| `notifications-api` execution | DSQL **`DbConnect` only** (TM-7: runtime handlers never hold `DbConnectAdmin` — that grant is reserved for the migrations custom-resource role); `dynamodb:GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem` on `galaxy-idempotency` (the shared gateway's exact five-verb grant — m-0928); `dynamodb:GetItem/PutItem` (conditional) on `galaxy-notifications-run-lock` (the sweep overlap guard the on-demand trigger checks); `lambda:InvokeFunction` on `notifications-sweep` only (the on-demand trigger); `secretsmanager:GetSecretValue` on the AppSync events key secret (read-only, if configured); `x-ray:WriteTrace`/`TraceSegment` + CloudWatch Logs (platform defaults) |
+| `notifications-api` execution | DSQL **`DbConnect` only** (TM-7: runtime handlers never hold `DbConnectAdmin` **on the dedicated cluster** — that grant is reserved for the migrations custom-resource role); **plus `dsql:DbConnectAdmin` on the Foundation cluster ARN** (cross-stack import from `FoundationStack`) for the identity-directory leg only — the platform's existing ICA-12 shared-cluster pattern, identical to every other component's directory access (board m-2674; ADR-0034; › Dedicated-cluster directory access); `dynamodb:GetItem/PutItem/UpdateItem/ConditionCheckItem/DeleteItem` on `galaxy-idempotency` (the shared gateway's exact five-verb grant — m-0928); `dynamodb:GetItem/PutItem` (conditional) on `galaxy-notifications-run-lock` (the sweep overlap guard the on-demand trigger checks); `lambda:InvokeFunction` on `notifications-sweep` only (the on-demand trigger); `secretsmanager:GetSecretValue` on the AppSync events key secret (read-only, if configured); `x-ray:WriteTrace`/`TraceSegment` + CloudWatch Logs (platform defaults) |
 | `notifications-event-consumer` execution | DSQL `DbConnect` (component cluster); `dynamodb:PutItem` (conditional) + `GetItem` on `galaxy-notifications-consumed-events` (post-commit marker write — TM-2); `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on the **three** delivery queues + their DLQs only (no `SendMessage` anywhere); the consumer publishes through `HubPublisher` (HTTPS to the hub publish endpoint with its M2M token), so it holds **no direct `events:PutEvents` grant** — the outbox sweeper owns bus publishes for recovery; `ses:SendEmail` (only when `GALAXY_EMAIL_TRANSPORT=ses` — scoped to the single verified source identity); `secretsmanager:GetSecretValue` on the AppSync key secret **and the capture API key secret** (`galaxy/dev/email-capture-simulator/api-key`, TM-1 — read-only, only when transport=capture); logs/tracing |
 | `notifications-sweep` execution | DSQL connect (the dedicated cluster, plain `DbConnect`); `dynamodb:GetItem/PutItem` (conditional) + `DeleteItem` on the run-lock table; `secretsmanager:GetSecretValue` scoped to the notifications M2M client-secret path (the sweep's project-management task reads **and** the outbox-recovery mode's HubPublisher publish both authenticate with it — the design's earlier role table omitted this grant; recorded on board m-2028); the hub publish is via `GALAXY_HUB_PUBLISH_URL` (HTTPS + M2M bearer), so **no `events:PutEvents`**; `logs/tracing` |
-| `notifications-command-consumer` execution | DSQL connect; `dynamodb:*` five-verb grant on `galaxy-idempotency`; `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on `notifications-rule-commands` + DLQ only; `verifiedpermissions:IsAuthorized` (platform default policy endpoint); logs/tracing |
+| `notifications-command-consumer` execution | DSQL connect (dedicated cluster, plain `DbConnect`); **plus `dsql:DbConnectAdmin` on the Foundation cluster ARN** for the identity-directory leg (the consumer runs the **same** Cedar decisions on rule commands — board m-2674; ADR-0034); `dynamodb:*` five-verb grant on `galaxy-idempotency`; `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on `notifications-rule-commands` + DLQ only; `verifiedpermissions:IsAuthorized` (platform default policy endpoint); logs/tracing |
 | Deploy-time CR functions (`notifications-seed`, `notifications-listener-registration`, **and the migrations custom resource**) | Same minimal set as the API role minus `lambda:InvokeFunction`/SES/AppSync; the registration function additionally holds **no** hub secret beyond the M2M client secret reference. **The migrations CR role is the sole holder of DSQL `DbConnectAdmin`** (it runs DDL); every runtime role holds plain `DbConnect` (TM-7) |
 
 **Cedar / authorization (fail closed — 503 on policy outage, never access):**
 
+- **Directory leg (board m-2674; ADR-0034):** the policy helper's
+  identity-directory interactions — the `assignedCustomers` fetch, the
+  programManager supervision resolution and the `identity_audit_entry` deny/503
+  audit write — run through the **directory provider** (`GALAXY_DIRECTORY_DSQL_*`
+  → the shared Foundation cluster), not the component's dedicated cluster. The
+  component's own domain data keeps the dedicated-cluster provider. Fail-closed
+  is unchanged: a directory outage fails the decision closed (503
+  `PolicyServiceUnavailable` via the existing audit path), never open.
 - `manageNotificationRules` (admin) — rule create/patch/read;
 - `operateNotifications` (order-operations; admins pass) — delivery list,
   resend, unresolved list, sweep trigger;
@@ -1543,7 +1551,8 @@ function's env):**
 | Variable | api | consumer | sweep | command-consumer | Notes |
 |---|---|---|---|---|---|
 | `GALAXY_ENV` / stack name | ● | ● | ● | ● | platform standard |
-| `GALAXY_DSQL_CLUSTER_ENDPOINT` + secret/connector config | ● | ● | ● | ● | platform DSQL wiring (IAM auth, no passwords) |
+| `GALAXY_DSQL_CLUSTER_ENDPOINT` + secret/connector config | ● | ● | ● | ● | platform DSQL wiring (IAM auth, no passwords) — the **dedicated** cluster (`GALAXY_DSQL_HOST`) |
+| `GALAXY_DIRECTORY_DSQL_HOST` / `_REGION` / `_USER` | ● | — | — | ● | the **identity-directory** provider (board m-2674; ADR-0034): the shared **Foundation** cluster endpoint (`GALAXY_DIRECTORY_DSQL_HOST`), `us-east-2`, `admin` — where the identity-access directory tables (`identity_customer_assignment`, `identity_program_assignment`, `identity_audit_entry`) live. Required on the two functions that make Cedar decisions (api, command-consumer); absent ⇒ loud `RuntimeError` naming the variable, never a silent fallback to the dedicated cluster. See › Dedicated-cluster directory access |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | ● | — | — | ● | API + command-consumer verify tokens (command-consumer verifies the **envelope principal's** token per the pm pattern); consumer/sweep are machine-only |
 | `GALAXY_POLICY_ENDPOINT` (Verified Permissions) | ● | — | — | ● | fail-closed decisions |
 | `GALAXY_M2M_CLIENT_ID` / `GALAXY_M2M_SECRET_ARN` | — | ● | ● | — | the notifications M2M identity (hub publish, upstream reads) |
@@ -1589,6 +1598,19 @@ entry), the seed + listener-registration CRs, and the `addStackDependency`
 edges (ComponentIdentities, EventHub for the hub URLs, ProductOrdering/
 ProjectManagement/IdentityAccess for the read URLs — **no cycle**: the
 component stack consumes their outputs, they never consume this stack's).
+
+**Identity-directory access is a directory provider (board m-2674;
+ADR-0034).** The dedicated cluster does not host — and must not host — the
+identity-access directory tables (`identity_customer_assignment`,
+`identity_program_assignment`, `identity_audit_entry`), which live on the
+shared Foundation cluster. The shared policy helper's directory legs therefore
+run through a **second connection provider** (`GALAXY_DIRECTORY_DSQL_*` env →
+the Foundation cluster endpoint, ICA-12 `admin` pattern — the platform's
+existing shared-cluster directory posture) on the two functions that make
+Cedar decisions (`notifications-api`, `notifications-command-consumer`); the
+component's domain data keeps the dedicated-cluster provider, and TM-7(b)
+isolation is unchanged. Full decision record, options weighed and
+implementation guidance: › Dedicated-cluster directory access.
 
 **Announcement recovery is component-local (board m-2028).** Because the
 component owns a dedicated cluster, the shared event-hub sweeper (which
@@ -1876,3 +1898,226 @@ refs are within this `## Detailed design`):
     stores the `date` part; window-edge, re-open and determinism tests
     pinned; rationale recorded (spec scenarios are date-granular; the
     platform stores UTC; no per-user timezone exists).
+
+---
+
+## Dedicated-cluster directory access (board m-2674 — decision record)
+
+**Root cause (devops-narrowed, deploy report 2026-12-23).** The shared policy
+helper `galaxy_common.policy.authorize()` performs three identity-directory
+interactions through the caller's DSQL `ConnectionProvider`: (1) the
+`assignedCustomers` fetch (`SELECT customer_key FROM identity_customer_assignment
+WHERE user_id = %s`, `policy.py:176-191`); (2) the programManager supervision
+resolution (`identity_program_assignment` + the supervised PMs' customer union,
+ADR-0024); (3) the deny/503 audit write (`INSERT INTO identity_audit_entry`,
+TM-05). All four tables are identity-access directory tables that live on the
+**shared Foundation cluster**. This component owns a **dedicated** cluster
+(› Stack layout; m-2028) that does not — and must not — contain them, so every
+Cedar-authorized request 500s with `UndefinedTable` (and the audit write would
+fail the same way on the deny/503 path even if the read were fixed). This is a
+shared-library/architecture interaction, not an infra defect — the deploy is
+sound.
+
+### Options weighed
+
+- **(a) Read-forward via the identity-access M2M API**
+  (`listCustomerAssignment?user=<sub>` — the operation exists and supports the
+  `user` filter). **Rejected:** incomplete (the `identity_audit_entry` audit
+  write has **no API** — the deny/503 path would still 500; the supervision
+  resolution would need its own surface too); and it changes shared-library
+  behavior for **every** component — an HTTP hop, a new availability dependency
+  (identity-access outage → every component's authorization fails) and audience
+  wiring platform-wide, to fix one component's topology. This is exactly what
+  the add-pm-assignment HLD question 6 rejected (mirror over read-forward —
+  `galaxy_common/directory.py` module docstring).
+- **(b) Directory provider** — the component supplies a second connection
+  provider pointing at the cluster that holds the identity directory tables.
+  **Chosen.** Keeps the DSQL path (no network hop, no new API surface, no
+  contract change); notifications-scoped in effect (only this component sets
+  the new env / passes the new parameter); the py-common change is additive and
+  backward-compatible (the new parameter defaults to today's path — every
+  existing component's behavior is byte-identical).
+- **(c) Undo the dedicated cluster** (notifications joins the shared cluster).
+  **Rejected:** undoes the m-2028 arbitration and the TM-7(b) posture this
+  change's threat model deliberately improved on (`DbConnectAdmin` on every
+  runtime role); strictly more devops rework than (b).
+- **(d) Replicate the directory tables in the dedicated cluster.** **Rejected:**
+  splits the source of truth (PM assignments are managed through the
+  identity-access API and would drift) and fragments the TM-05 audit trail.
+- **(e) Graceful degradation** (catch `UndefinedTable` → `assignedCustomers=[]`).
+  **Rejected by construction:** fail-open-adjacent — a missing directory would
+  silently deny every user (or, worse, a future policy that ignores
+  `assignedCustomers` would silently allow), and it masks a misconfiguration
+  instead of surfacing it. Cedar authorization stays fail closed: a 500/deny is
+  correct; silently authorizing is not.
+
+### Decision (ADR-0034 — proposed text below; `docs/adr/**` is outside this
+agent's enforced write scope, so **solution-architect** lands the ADR file)
+
+1. **py-common:** `authorize()` gains a keyword-only
+   `directory_provider: ConnectionProvider | None = None`. When `None` (the
+   default — every existing component), behavior is byte-identical. When
+   supplied, the **identity-directory interactions only** — the
+   `assignedCustomers` fetch, the supervision resolution (`supervised_pm_ids`,
+   `customers_for_users`) and the `identity_audit_entry` audit write — run
+   through `directory_provider`; the component's domain data keeps `provider`.
+   The audit write follows the directory provider deliberately: the platform
+   keeps **one** audit trail on the shared cluster.
+2. **py-common `db.py`:** a `directory_provider_from_env()` factory reading
+   `GALAXY_DIRECTORY_DSQL_HOST` / `_REGION` / `_USER` (same shape as the
+   existing `GALAXY_DSQL_*` default-provider factory); returns `None` when the
+   host is unset so callers fall back to the component provider.
+3. **notifications:** `deps.get_directory_provider()` seam (injectable for
+   tests; in production built from the env and **required** for this component
+   — a missing host fails loudly with a clear `RuntimeError` naming the
+   variable, never a silent fallback that reproduces the `UndefinedTable`);
+   `rules.py` / `ops.py` pass `directory_provider=deps.get_directory_provider()`
+   to `authorize()`. The `notifications-api` and `notifications-command-consumer`
+   functions (the two that make Cedar decisions) carry the env; `sweep` and
+   `event-consumer` make no Cedar decisions and need neither.
+4. **Infra (devops):** the two functions' roles gain `dsql:DbConnectAdmin` on
+   the **Foundation** cluster ARN (the stack already consumes Foundation values
+   — the shared idempotency table prop — so follow that existing pattern for
+   the cluster ARN + endpoint), and the two functions get
+   `GALAXY_DIRECTORY_DSQL_HOST` (Foundation endpoint),
+   `GALAXY_DIRECTORY_DSQL_REGION=us-east-2`,
+   `GALAXY_DIRECTORY_DSQL_USER=admin` (ICA-12 — the platform's existing
+   shared-cluster directory posture, identical to every other component). The
+   dedicated cluster's TM-7(b) isolation is unchanged: the component's own
+   domain data still requires plain `DbConnect` only, and the migrations CR
+   remains the sole `DbConnectAdmin` holder **on the dedicated cluster**.
+5. **Future dedicated-cluster components** reuse this pattern verbatim.
+
+**Accepted trade (recorded for security review):** the notifications `api` and
+`command-consumer` roles gain `DbConnectAdmin` on the shared Foundation
+cluster — the same privilege every other component's functions already hold,
+scoped to the two functions that make Cedar decisions. A least-privilege
+refinement (a restricted `galaxy` directory role bootstrapped on the shared
+cluster: `SELECT` on the assignment tables + `INSERT` on
+`identity_audit_entry`) is **rejected for now** — no stack performs a
+`CREATE ROLE` bootstrap on the shared cluster today (m-2028 option 1
+established this), and introducing one for a single component adds
+shared-cluster DDL and a new bootstrap mechanism disproportionate to the gain
+at showcase scale.
+
+### OpenSpec determination
+
+**No new OpenSpec change — this is a minor bug fix restoring already-specced
+behavior (AGENTS.md §3.1).** Rationale: (1) no contract change (no
+OpenAPI/AsyncAPI delta); (2) no observable-behavior change — the
+notification-service specs require Cedar fail-closed authorization and
+PM-to-customer scoping, and the fix delivers exactly that on a
+dedicated-cluster topology; (3) the py-common change is additive/internal (a
+new optional parameter whose default preserves current behavior for every
+existing component) — not a cross-component behavior change or refactor;
+(4) the dedicated cluster itself was already arbitrated (m-2028) and documented
+in this change's design. The fix rides with the in-flight
+`add-notification-service` change (design revised here; tasks for
+backend-developer below). The architectural pattern gets an ADR (item above).
+
+### Implementation guidance (backend-developer; then devops for the infra leg)
+
+**`packages/py-common/src/galaxy_common/policy.py`:**
+- Add `directory_provider: ConnectionProvider | None = None` to `authorize()`
+  (keyword-only, after `provider`).
+- Compute `dir_provider = directory_provider if directory_provider is not None
+  else provider`; pass it to `_fetch_assigned_customers`, `supervised_pm_ids`,
+  `customers_for_users` and `_write_audit_entry` (the audit write is a
+  directory interaction — see Decision 1).
+- Update the module docstring (the flow list) to name the directory-provider
+  split.
+
+**`packages/py-common/src/galaxy_common/db.py`:**
+- Add `directory_provider_from_env() -> DsqlConnectionProvider | None`: reads
+  `GALAXY_DIRECTORY_DSQL_HOST` (unset → `None`), `_REGION` (default
+  `us-east-2`), `_USER` (default `galaxy`); mirrors `_default_provider`.
+
+**`services/notifications/src/notifications/deps.py`:**
+- Add the `get_directory_provider()` / `set_directory_provider()` seam (the
+  existing `get_provider` pattern): production builds from
+  `directory_provider_from_env()`; **if `None`, raise `RuntimeError`** naming
+  `GALAXY_DIRECTORY_DSQL_HOST` (the dedicated cluster cannot host the directory
+  tables — a silent fallback reproduces the defect).
+
+**`services/notifications/src/notifications/rules.py` + `ops.py`:**
+- `_authorize_rules()` / `_authorize_ops()` pass
+  `directory_provider=deps.get_directory_provider()`.
+
+**`services/notifications/src/notifications/config.py`:** nothing new needed
+beyond documenting the vars (the seam reads env directly, as `get_provider`
+does) — keep the config docstring's per-function split accurate.
+
+**Infra (devops-engineer, `infra/lib/notifications-stack.ts`):**
+- Import the Foundation cluster ARN + endpoint (follow the existing Foundation
+  prop pattern — the stack already takes the shared idempotency table name).
+- `notifications-api` + `notifications-command-consumer` roles: add
+  `dsql:DbConnectAdmin` on the Foundation cluster ARN (least privilege: these
+  two functions only; jest asserts the grant split + the dedicated-cluster
+  `DbConnect`-only grants are untouched).
+- Same two functions' env: `GALAXY_DIRECTORY_DSQL_HOST` (Foundation endpoint),
+  `GALAXY_DIRECTORY_DSQL_REGION`, `GALAXY_DIRECTORY_DSQL_USER=admin`.
+- `sweep` + `event-consumer`: **no** change (no Cedar decisions).
+
+**Test strategy:**
+- **py-common unit:** with a `directory_provider` fake supplied, the three
+  directory reads + the audit write hit the directory fake and the component
+  provider is untouched; with it `None`, every query hits the component
+  provider (backward-compat guard — the **existing** suite must pass
+  unchanged).
+- **notifications unit:** `rules`/`ops` pass the directory seam (assert via
+  the injected fake); `get_directory_provider()` builds from env and raises a
+  clear error when the host is missing.
+- **No contract tests change** (no contract delta).
+- **Real AWS (the exit gate):** devops re-runs the task-11.2 smoke —
+  Cedar-authorized routes return 200/403 (never 500); a denied request lands
+  an `identity_audit_entry` row on the shared cluster; then test-engineer's
+  task-9.3 real-AWS suite.
+
+### Proposed ADR-0034 (for solution-architect to land in `docs/adr/`)
+
+> # ADR-0034: Directory provider for dedicated-cluster components
+>
+> **Status:** Accepted · **Date:** 2026-12-23 · **Deciders:**
+> technical-designer (factory LLD stage), arbitration of board m-2674 ·
+> **Change:** `add-notification-service`
+>
+> **Context.** `galaxy_common.policy.authorize()` performs three
+> identity-directory interactions through the caller's DSQL provider: the
+> `assignedCustomers` fetch (`identity_customer_assignment`), the
+> programManager supervision resolution (`identity_program_assignment`,
+> ADR-0024) and the deny/503 audit write (`identity_audit_entry`, TM-05). All
+> are identity-access directory tables on the shared Foundation cluster.
+> `add-notification-service` introduced the first component with a dedicated
+> DSQL cluster (m-2028 — TM-7(b) isolation), which does not contain them:
+> every Cedar-authorized request 500s with `UndefinedTable` (board m-2674).
+>
+> **Decision.** (1) `authorize()` gains an optional `directory_provider`
+> parameter; when set, the directory interactions (reads **and** the audit
+> write) run through it, and the component's domain data keeps its own
+> provider; when `None` (the default), behavior is byte-identical for every
+> existing component. (2) `galaxy_common.db` gains a
+> `directory_provider_from_env()` factory (`GALAXY_DIRECTORY_DSQL_*`).
+> (3) Dedicated-cluster components wire it — notifications is the first:
+> the two authorizing functions (`api`, `command-consumer`) carry the env and
+> gain `dsql:DbConnectAdmin` on the Foundation cluster ARN (the platform's
+> existing ICA-12 shared-cluster directory posture); the dedicated cluster's
+> TM-7(b) isolation is unchanged. (4) Future dedicated-cluster components
+> reuse the pattern.
+>
+> **Rejected.** Read-forward via the identity-access M2M API (incomplete — no
+> API for the audit write or the supervision resolution; changes shared-library
+> behavior for every component; the add-pm-assignment HLD question 6 already
+> chose mirror over read-forward). Undoing the dedicated cluster (undoes
+> m-2028 / TM-7(b)). Replicating the directory tables per component (splits
+> the source of truth, fragments the audit trail). Graceful degradation (fails
+> open-adjacent; Cedar must fail closed).
+>
+> **Consequences.** The fix is notifications-scoped in effect; no contract
+> change; no network hop; the audit trail stays unified. Accepted trade: the
+> two authorizing notifications roles hold `DbConnectAdmin` on the shared
+> cluster — the platform-wide ICA-12 status quo, scoped to the functions that
+> make Cedar decisions; a least-privilege restricted directory role on the
+> shared cluster is recorded as a future refinement (no stack performs a
+> `CREATE ROLE` bootstrap there today). A directory outage fails decisions
+> closed (503), never open.
+
