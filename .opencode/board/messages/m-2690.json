@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T09:29:55.893Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — m-2674 infra leg (Foundation grant + GALAXY_DIRECTORY_DSQL_* env) + notifications re-deploy + 11.2 smoke",
+  "body": "The m-2674 code fix landed (directory-provider seam, 8772f38a + a1680300). Now the infra leg per design.md › 'Dedicated-cluster directory access': add the Foundation-cluster grant + GALAXY_DIRECTORY_DSQL_* env to the notifications stack, re-deploy Galaxy-dev-Notifications, run the 11.2 smoke (the API must stop 500ing on Cedar-authorized requests). Run: add-notification-service-deploy-d3809ac3-08fa-433c-ab23-a9d710b08473",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2690"
+}

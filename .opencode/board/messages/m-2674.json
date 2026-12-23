@@ -17,10 +17,13 @@
   "stage": "deploy",
   "severity": "blocker",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
   "id": "m-2674",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-23T09:27:18.448Z"
+  "fixedTs": "2026-12-23T09:27:18.448Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-23T10:13:40.509Z",
+  "closedTs": "2026-12-23T10:13:40.608Z"
 }

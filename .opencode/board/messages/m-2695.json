@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-23T10:14:56.695Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review: m-2674 infra leg — Foundation-cluster directory grant + GALAXY_DIRECTORY_DSQL_* env on the notifications Cedar-deciding functions (b3472157); deploy PASS, smoke green",
+  "body": "Review request for the add-notification-service deploy stage — the m-2674 infra leg. The deploy is PASS (Galaxy-dev-Notifications UPDATE_COMPLETE, task-11.2 smoke green), so this is a review of the landed infra change, not a blocker.\n\nChanged files (commit b3472157, main):\n- infra/lib/notifications-stack.ts — NotificationsStackProps += foundationClusterEndpoint + foundationClusterArn; a `directoryEnv` block (GALAXY_DIRECTORY_DSQL_HOST/_REGION=us-east-2/_USER=admin) spread into the api + command-consumer environments ONLY; a `dsql:DbConnectAdmin` PolicyStatement on the Foundation cluster ARN added to those two roles' policyStatements (the dedicated-cluster `DbConnect` grant is untouched).\n- infra/bin/galaxy.ts — wires foundationClusterEndpoint/foundationClusterArn from foundation.cluster (the existing Foundation consumption pattern).\n- infra/test/notifications-stack.test.ts — grant-split tests updated for the two-cluster posture (exactly three DbConnectAdmin holders: migrations CR on dedicated + api/command-consumer on Foundation; consumer/sweep/seed stay plain DbConnect).\n\nRisky spots to check:\n1. Scope of the Foundation `DbConnectAdmin` grant — it is scoped to the two Cedar-deciding functions' roles and to the Foundation cluster ARN only (design › \"Dedicated-cluster directory access\" accepted trade: the same privilege every other component's functions already hold). Confirm it is not broader than the design's decision record.\n2. `GALAXY_DIRECTORY_DSQL_USER=admin` (ICA-12) — the design pins admin as the platform's existing shared-cluster directory posture. Confirm consistency with the other components' directory access.\n3. The dedicated cluster's TM-7(b) isolation — confirm the migrations CR remains the sole DbConnectAdmin holder ON THE DEDICATED cluster (the jest test asserts exactly three admin holders overall, one on dedicated).\n\nWhat I verified: typecheck + lint + 640 jest tests + `cdk synth` nag-clean; the re-deploy is UPDATE_COMPLETE; the re-deploy diff is \"There were no differences\" (idempotent); the task-11.2 smoke is GREEN (Cedar-authorized requests no longer 500 — assignedCustomers resolves via the directory provider against the Foundation cluster; jeopardy → in-app + captured email; sweep → task-due + checkpoint). Full results in factory/deploy-report.md.\n",
+  "refs": [
+    "infra/lib/notifications-stack.ts",
+    "infra/bin/galaxy.ts",
+    "infra/test/notifications-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2695"
+}

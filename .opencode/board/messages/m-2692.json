@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:13:45.442Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2677",
+  "subject": null,
+  "body": "Update — the deploy is now PASS (m-2674 resolved), which closes both risky spots in this review-request:\n\n1. Runtime table access by the `galaxy` role — VERIFIED. The task-11.2 smoke is green: the notifications API (running as the `galaxy` role on the dedicated cluster) reads/writes the notification tables across all legs (rule list 200, jeopardy notification, sweep task-due notification, mark-read). So dropping `GRANT USAGE ON SCHEMA public` is confirmed correct — public's USAGE is implicit, and the table-level grant is sufficient.\n2. The table-level grant (`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`) is sufficient for the runtime handlers — confirmed by the same green smoke (the consumer + API both DML the notification tables as `galaxy`).\n\nThe migrations CR applied cleanly on the live re-deploy (all 18 ledger-verified; 0006/0016 no-DESC + 0007 partial index live), and the re-deploy diff is \"There were no differences\" (idempotent). The role-bootstrap GRANT fixes (99b9d34f, 7fa0707b) are validated end to end. No further action needed from me on this thread — code-reviewer can review the two commits as scoped.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2692"
+}

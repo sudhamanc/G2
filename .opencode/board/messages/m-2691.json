@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:13:40.392Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2674",
+  "subject": null,
+  "body": "Verified resolved — closing. The code-side fix (8772f38a py-common directory_provider seam + a1680300 notifications wiring) + the infra leg (b3472157: Foundation-cluster DbConnectAdmin grant + GALAXY_DIRECTORY_DSQL_HOST/_REGION/_USER=admin on the api + command-consumer) landed, and Galaxy-dev-Notifications re-deployed UPDATE_COMPLETE.\n\nThe task-11.2 smoke is GREEN (run 9b0c59ad): the notifications API no longer 500s on Cedar-authorized requests — assignedCustomers now resolves via the directory provider against the Foundation cluster. Specifically: rule list 200 (was 500), 401/403 gates, jeopardy event → PM in-app notification within the bound + captured email (to=pm@galaxy-dev.example, correlationId following), on-demand sweep → task-due notification + second-sweep checkpoint. The dedicated cluster's TM-7(b) isolation is intact (only the three identity-directory interactions read the Foundation cluster). Full results in factory/deploy-report.md.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2691"
+}

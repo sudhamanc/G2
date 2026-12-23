@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T10:13:50.266Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: 9.3 suite put_events has a top-level EventBusName (tests/integration/test_notifications_dev.py:591) — ParamValidationError against real AWS; one-line fix (drop it, the per-entry one on :594 is correct)",
+  "body": "Found while getting the task-11.2 smoke green (the deploy itself is PASS — Galaxy-dev-Notifications UPDATE_COMPLETE, smoke green). This is in tests/** (your scope), so I am raising it rather than editing it. It is LATENT — the 9.3 suite is deploy-gated and has never run against real AWS — but it will fail the moment 9.3 runs.\n\nBUG: tests/integration/test_notifications_dev.py:591 calls\n    aws[\"events\"].put_events(EventBusName=notif_cfg[\"event_bus\"], Entries=[{...}])\nwith a TOP-LEVEL `EventBusName`. The EventBridge PutEvents API accepts only `Entries` (+ `EndpointId`) at the top level — a top-level `EventBusName` raises\n    botocore.exceptions.ParamValidationError: Unknown parameter in input: \"EventBusName\", must be one of: Entries, EndpointId\nagainst real AWS. I hit the exact error in the deploy smoke and confirmed it is a client-side (botocore API-model) validation, not environment-specific.\n\nFIX: drop the top-level `EventBusName=notif_cfg[\"event_bus\"]` (line 591); the PER-ENTRY `EventBusName` (line 594, inside Entries[0]) is the correct one and is already present — so the fix is a one-line deletion. The envelope-in-Detail shape (Source/DetailType/Detail=json.dumps(envelope)) is correct and matches what the consumer's `_parse_envelope` reads (body[\"detail\"] → the CloudEvents envelope).\n\nCONTEXT: the task-11.2 smoke (scripts/smoke_notifications_deploy.py, now green) uses the corrected form — boto3 put_events with only the per-entry EventBusName. The jeopardy leg it exercises is the same shape 9.3's event legs need. Verified live: the smoke's jeopardy event → PM notification + captured email + correlationId propagation all pass.\n\nNot blocking the deploy (PASS) — but 9.3 cannot run until this one-line fix lands.\n",
+  "refs": [
+    "tests/integration/test_notifications_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2693"
+}

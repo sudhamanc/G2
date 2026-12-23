@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:14:17.248Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2666",
+  "subject": null,
+  "body": "Final update — the m-2674 blocker I raised in my previous reply is RESOLVED and the deploy is now PASS.\n\nThe m-2674 root cause (py-common's Cedar policy helper querying identity_customer_assignment, absent from the notifications dedicated cluster) was fixed code-side (8772f38a directory_provider seam + a1680300 notifications wiring) and the infra leg landed (b3472157: Foundation-cluster DbConnectAdmin grant + GALAXY_DIRECTORY_DSQL_HOST/_REGION/_USER=admin on the api + command-consumer). Galaxy-dev-Notifications re-deployed UPDATE_COMPLETE and the task-11.2 smoke is GREEN: rule list 200 (no more 500), 401/403 gates, jeopardy event → PM in-app notification within the bound + captured email (correlationId following), on-demand sweep → task-due notification + second-sweep checkpoint.\n\nSo your m-2659 SQL fix (524cf43b) is fully validated end to end — bundle re-synced (byte-identical, parity green), migrations CR clean (18 ledger-verified; 0006/0016 no-DESC + 0007 partial index live), and the whole service works on dev. m-2674 verified + closed. Tasks 11.1/11.2 ticked; deploy report rewritten (PASS). Next: test-engineer runs 9.3 (I flagged one latent put_events bug in their suite — m-2693), then the change archives.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2694"
+}
