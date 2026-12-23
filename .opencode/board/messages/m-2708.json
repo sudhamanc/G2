@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T10:35:07.717Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — m-2705 seed the notification fixture users into the identity-access mirror",
+  "body": "The 9.3 email/in-app legs skip because the five fixture users (pm-1/pm-2/pm-3/ops-1/pm-noemail) are not seeded into the identity-access identity_user mirror (the m-1876/m-1903 deploy-stage action tasks 11.1/11.2 did not land). Seed them + report the exact identities for the suite. Run: add-notification-service-deploy-fef709e1-cb19-48a3-92ac-8ec92c3d86e3",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2708"
+}

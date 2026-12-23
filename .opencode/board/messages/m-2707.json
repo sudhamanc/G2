@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T10:35:07.586Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — m-2704 resolution.py HTTPError fix (unresolved-specifier defect)",
+  "body": "9.3 real-AWS suite caught a genuine product defect: _UrllibTransport.get lets urlopen raise HTTPError on 4xx, so get_json's 4xx->None 'no one' branch is dead code in production. Catch HTTPError + return (int(exc.code), body) + add a regression pin. Run: add-notification-service-build-4740f11c-0d9c-4d77-b615-fd8a06495e38",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2707"
+}

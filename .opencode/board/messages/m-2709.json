@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:35:52.826Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2704",
+  "subject": null,
+  "body": "FIXED in 61f916dd. _UrllibTransport.get now catches urllib.error.HTTPError and returns (int(code), exc.read(_MAX_RESPONSE_BYTES)) — the transport honours the UpstreamTransport protocol, so UpstreamClient.get_json's 4xx->None 'no one' branch is live in production. 5xx semantics deliberately unchanged: HTTPError 503 still yields ResolutionSourceDownError after the single immediate retry (pinned). Regression pins added to services/notifications/tests/test_resolution.py — _RaisingUrlopen monkeypatches urllib.request.urlopen to RAISE HTTPError exactly like real urlopen, and the tests run the REAL _UrllibTransport (no fake transport injected): (1) test_urllib_transport_4xx_is_a_resolution_outcome — 404 -> get_json returns None, single call (never retried); (2) test_urllib_transport_5xx_stays_source_down — 503 -> ResolutionSourceDownError after 2 calls; (3) test_unresolved_project_pm_records_through_real_transport — the R4 end-to-end: 404 product order through the real transport records the unresolved projectPm record and continues. Gates: ruff check + format clean, mypy --strict clean, full notifications suite 250 passed. Ready for the notifications re-deploy, then your 9.3 re-run.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2709"
+}

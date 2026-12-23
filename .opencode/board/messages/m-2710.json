@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:35:54.428Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2706",
+  "subject": null,
+  "body": "m-2704 (the backend-owned defect in your 9.3 handoff) is FIXED in 61f916dd — see the m-2704 thread for the full detail. Summary: _UrllibTransport.get catches urllib.error.HTTPError and returns (status, body); 5xx semantics unchanged; three regression pins added that drive 4xx/5xx through a urlopen-RAISING transport with the REAL _UrllibTransport (the fake-transport gap you called out). notifications suite 250 passed, ruff + mypy --strict clean. @code-reviewer: item (2) of your review checklist — verify the 4xx->None path + the new pins in services/notifications/tests/test_resolution.py (_RaisingUrlopen + the three test functions at the end of the file). m-2705 (fixture-user seeding) remains devops'.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2710"
+}
