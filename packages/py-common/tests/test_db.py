@@ -356,3 +356,42 @@ def test_migrate_commits_each_statement_in_its_own_transaction(
     )
     # Nothing was left uncommitted/rolled back.
     assert conn.rolled_back == []
+
+
+# --------------------------------------------------------------------------
+# Directory provider factory (board m-2674; ADR-0034): the identity-directory
+# provider from GALAXY_DIRECTORY_DSQL_* — None when the host is unset so
+# callers fall back to the component provider.
+# --------------------------------------------------------------------------
+
+
+def test_directory_provider_from_env_unset_returns_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GALAXY_DIRECTORY_DSQL_HOST", raising=False)
+    assert db.directory_provider_from_env() is None
+
+
+def test_directory_provider_from_env_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Host set → a DsqlConnectionProvider with the documented defaults
+    (region us-east-2, user galaxy) — the same shape as the GALAXY_DSQL_*
+    default-provider factory."""
+    monkeypatch.setenv("GALAXY_DIRECTORY_DSQL_HOST", "dir.cluster.amazonaws.com")
+    monkeypatch.delenv("GALAXY_DIRECTORY_DSQL_REGION", raising=False)
+    monkeypatch.delenv("GALAXY_DIRECTORY_DSQL_USER", raising=False)
+    provider = db.directory_provider_from_env()
+    assert isinstance(provider, DsqlConnectionProvider)
+    assert provider.cache_key == ("dir.cluster.amazonaws.com", "us-east-2", "galaxy")
+
+
+def test_directory_provider_from_env_region_and_user_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GALAXY_DIRECTORY_DSQL_HOST", "dir.cluster.amazonaws.com")
+    monkeypatch.setenv("GALAXY_DIRECTORY_DSQL_REGION", "eu-west-1")
+    monkeypatch.setenv("GALAXY_DIRECTORY_DSQL_USER", "admin")
+    provider = db.directory_provider_from_env()
+    assert isinstance(provider, DsqlConnectionProvider)
+    assert provider.cache_key == ("dir.cluster.amazonaws.com", "eu-west-1", "admin")

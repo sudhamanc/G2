@@ -551,3 +551,155 @@ def test_m2m_client_gets_no_supervision_even_if_role_listed() -> None:
     context = vp.calls[0]["context"]
     assert "supervisedPMs" not in context
     assert not any("identity_program_assignment" in sql for sql, _ in conn.executed)
+
+
+# --------------------------------------------------------------------------
+# Directory provider (board m-2674; ADR-0034): a dedicated-cluster component
+# routes the identity-directory interactions to the shared-cluster provider;
+# the component's domain data keeps its own provider.
+# --------------------------------------------------------------------------
+
+
+class _IdentityGuardExecutor(FakeExecutor):
+    """The component's (dedicated-cluster) fake connection: records every
+    statement and **fails loudly** if an identity-directory query ever reaches
+    it — the exact defect m-2674 (``UndefinedTable`` on the dedicated cluster)."""
+
+    def execute(self, sql: str, params: Any = None) -> FakeResult:
+        if "identity_" in sql:
+            raise AssertionError(
+                f"identity-directory query hit the component provider: {sql!r}"
+            )
+        return super().execute(sql, params)
+
+
+def test_directory_provider_routes_the_assignment_fetch() -> None:
+    """The ``assignedCustomers`` fetch runs through the directory provider; the
+    component provider sees no identity query and the context carries the
+    directory's rows."""
+    vp = FakePolicyClient(decision="ALLOW")
+    dir_conn = AssignmentsExecutor(assignments=["customer-dir"])
+    component_conn = _IdentityGuardExecutor()
+
+    with use_caller(_user()):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(component_conn),
+            directory_provider=FakeProvider(dir_conn),
+        )
+
+    assert any(
+        sql.startswith("SELECT customer_key FROM identity_customer_assignment")
+        for sql, _ in dir_conn.executed
+    )
+    # The component provider never saw an identity query (the guard above
+    # would have raised); the context carries the directory's assignments.
+    assert vp.calls[0]["context"]["assignedCustomers"] == {
+        "set": [{"string": "customer-dir"}]
+    }
+
+
+def test_directory_provider_routes_the_supervision_resolution() -> None:
+    """The programManager supervision reads (``identity_program_assignment`` +
+    the supervised-PM customer union) run through the directory provider."""
+    vp = FakePolicyClient(decision="ALLOW")
+    dir_conn = SupervisionExecutor(
+        own_assignments=["c-own"],
+        supervised=["pm-1"],
+        pm_customers={"pm-1": ["c-1"]},
+    )
+    component_conn = _IdentityGuardExecutor()
+
+    with use_caller(_pgm()):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(component_conn),
+            directory_provider=FakeProvider(dir_conn),
+        )
+
+    context = vp.calls[0]["context"]
+    assert context["supervisedPMs"] == {"set": [{"string": "pm-1"}]}
+    assert context["assignedCustomers"] == {
+        "set": [{"string": "c-own"}, {"string": "c-1"}]
+    }
+    assert any("identity_program_assignment" in sql for sql, _ in dir_conn.executed)
+
+
+def test_directory_provider_routes_the_deny_audit_write() -> None:
+    """The deny/503 audit write is a directory interaction: it lands on the
+    directory provider (one audit trail on the shared cluster), never on the
+    component's dedicated cluster."""
+    vp = FakePolicyClient(decision="EXPLICIT_DENY")
+    dir_conn = AssignmentsExecutor()
+    component_conn = _IdentityGuardExecutor()
+
+    with use_caller(_user()), pytest.raises(TmfApiError):
+        authorize(
+            action="readDemoRecord",
+            resource="DemoRecord",
+            resource_id="record-1",
+            vp_client=vp,
+            provider=FakeProvider(component_conn),
+            directory_provider=FakeProvider(dir_conn),
+        )
+
+    audits = [
+        (sql, params)
+        for sql, params in dir_conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(audits) == 1
+    assert audits[0][1] is not None
+    assert audits[0][1][4] == "denied"
+
+
+def test_directory_audit_failure_stays_denied() -> None:
+    """TM-05 holds with the directory provider: a failing directory audit write
+    propagates as a contained error — the request stays denied, never allowed."""
+    vp = FakePolicyClient(decision="EXPLICIT_DENY")
+    dir_conn = AssignmentsExecutor(audit_fails=True)
+    with use_caller(_user()), pytest.raises(RuntimeError, match="stays denied"):
+        authorize(
+            action="readDemoCollection",
+            resource="DemoCollection",
+            vp_client=vp,
+            provider=FakeProvider(AssignmentsExecutor()),
+            directory_provider=FakeProvider(dir_conn),
+        )
+
+
+def test_default_directory_provider_routes_everything_through_the_component() -> None:
+    """The backward-compatibility guard (m-2674 exit criterion 1): with
+    ``directory_provider`` unset, every identity-directory interaction — the
+    assignment fetch AND the audit write — hits the component provider, exactly
+    as before the seam existed."""
+    vp = FakePolicyClient(decision="EXPLICIT_DENY")
+    conn = AssignmentsExecutor(assignments=["customer-a"])
+    with use_caller(_user()), pytest.raises(TmfApiError):
+        authorize(
+            action="readDemoRecord",
+            resource="DemoRecord",
+            resource_id="record-1",
+            vp_client=vp,
+            provider=FakeProvider(conn),
+        )
+    assignment_reads = [
+        sql
+        for sql, _ in conn.executed
+        if sql.startswith("SELECT customer_key FROM identity_customer_assignment")
+    ]
+    audits = [
+        sql
+        for sql, _ in conn.executed
+        if sql.startswith("INSERT INTO identity_audit_entry")
+    ]
+    assert len(assignment_reads) == 1
+    assert len(audits) == 1
+    # The VP context still carries the component provider's assignments.
+    assert vp.calls[0]["context"]["assignedCustomers"] == {
+        "set": [{"string": "customer-a"}]
+    }

@@ -53,6 +53,7 @@ __all__ = [
     "RetryPolicy",
     "column_list",
     "count_from",
+    "directory_provider_from_env",
     "insert_into",
     "is_retryable",
     "migrate",
@@ -221,6 +222,33 @@ def _default_provider() -> DsqlConnectionProvider:
             host=host,
             region=os.environ.get("GALAXY_DSQL_REGION", "us-east-2"),
             user=os.environ.get("GALAXY_DSQL_USER", "galaxy"),
+        )
+    )
+
+
+def directory_provider_from_env() -> DsqlConnectionProvider | None:
+    """The identity-directory provider from ``GALAXY_DIRECTORY_DSQL_*`` env.
+
+    The identity-access directory tables (``identity_customer_assignment``,
+    ``identity_program_assignment``, ``identity_audit_entry``) live on the
+    shared Foundation cluster. A component that owns a **dedicated** DSQL
+    cluster (board m-2674; ADR-0034) passes this provider to
+    :func:`galaxy_common.policy.authorize` as ``directory_provider`` so the
+    directory interactions never hit its own cluster.
+
+    Returns ``None`` when ``GALAXY_DIRECTORY_DSQL_HOST`` is unset, so callers
+    fall back to the component provider — the default behaviour for every
+    shared-cluster component (byte-identical, backward compatible). Same shape
+    as the ``GALAXY_DSQL_*`` default-provider factory above.
+    """
+    host = os.environ.get("GALAXY_DIRECTORY_DSQL_HOST")
+    if not host:
+        return None
+    return DsqlConnectionProvider(
+        DbConfig(
+            host=host,
+            region=os.environ.get("GALAXY_DIRECTORY_DSQL_REGION", "us-east-2"),
+            user=os.environ.get("GALAXY_DIRECTORY_DSQL_USER", "galaxy"),
         )
     )
 

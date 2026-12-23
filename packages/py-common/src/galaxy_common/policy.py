@@ -21,6 +21,16 @@ Flow (design › ``galaxy_common.policy``):
    → ``denied`` audit + TMF 403; VP timeout/throttling/error → ``failed``
    audit + TMF 503.
 
+**Directory provider (board m-2674; ADR-0034):** a component that owns a
+**dedicated** DSQL cluster passes ``directory_provider`` (a provider for the
+shared Foundation cluster that holds the identity-access directory tables).
+When set, the three identity-directory interactions — the ``assignedCustomers``
+fetch, the programManager supervision resolution and the deny/503 audit write —
+run through it, while the component's domain data keeps its own ``provider``.
+The default ``None`` routes everything through ``provider`` — byte-identical
+behaviour for every shared-cluster component. Cedar stays fail closed either
+way: a directory outage fails the decision closed (503), never open.
+
 **TM-05:** if the deny/503 audit write itself fails, the failure propagates as
 a contained TMF 500 — the request **stays denied** (the helper never returns
 "allow" on an audit failure); only the audit entry is lost in that case. The
@@ -225,6 +235,7 @@ def authorize(
     policy_store_id: str | None = None,
     vp_client: PolicyClient | None = None,
     provider: ConnectionProvider | None = None,
+    directory_provider: ConnectionProvider | None = None,
 ) -> None:
     """Decide one request; return only on an explicit ALLOW, else raise.
 
@@ -242,6 +253,15 @@ def authorize(
     ``PolicyServiceUnavailable`` **before** the VP call, rather than relying on
     the policy-level missing-key deny alone. The order components (which have no
     environment dimension) leave it False.
+
+    ``directory_provider`` (board m-2674; ADR-0034): for a component with a
+    **dedicated** DSQL cluster, the provider of the shared Foundation cluster
+    that holds the identity-access directory tables. When set, the
+    identity-directory interactions only — the ``assignedCustomers`` fetch, the
+    supervision resolution and the deny/503 audit write — run through it; the
+    component's domain data keeps ``provider``. ``None`` (the default) routes
+    everything through ``provider`` — byte-identical behaviour for every
+    existing component.
     """
     # 1. The verified caller (the handler authenticated first).
     caller = current_caller()
@@ -274,10 +294,14 @@ def authorize(
         ]
 
     # 3. Assignments (user principals only) → assignedCustomers context.
+    # The directory provider (board m-2674; ADR-0034): the identity-directory
+    # interactions run through it when set; the component's domain data keeps
+    # ``provider``. Default None → byte-identical to the pre-split behaviour.
+    dir_provider = directory_provider if directory_provider is not None else provider
     assigned_customers: list[str] = []
     supervised_pms: list[str] = []
     if caller.kind == "user":
-        assigned_customers = _fetch_assigned_customers(caller.subject, provider)
+        assigned_customers = _fetch_assigned_customers(caller.subject, dir_provider)
         # ADR-0024 decision 3 (add-pm-assignment-and-checklists): decision-time
         # supervision resolution — ONLY for callers whose verified roles contain
         # programManager. A program manager's per-customer scoping is exactly
@@ -288,9 +312,9 @@ def authorize(
         # (and every M2M client) gets a byte-identical context and ZERO extra
         # queries — the py-common guard (design › Handlers › Py-common).
         if _PROGRAM_MANAGER_ROLE in caller.roles:
-            supervised_pms = supervised_pm_ids(caller.subject, provider)
+            supervised_pms = supervised_pm_ids(caller.subject, dir_provider)
             if supervised_pms:
-                supervised_customers = customers_for_users(supervised_pms, provider)
+                supervised_customers = customers_for_users(supervised_pms, dir_provider)
                 # Union, deduplicated, order-preserving (the caller's own
                 # assignments first).
                 assigned_customers = list(
@@ -368,14 +392,16 @@ def authorize(
     target = resource if resource_id is None else f"{resource}:{resource_id}"
 
     # TM-05: the audit write is never swallowed — a failure propagates as a
-    # contained 500 and the request stays denied.
+    # contained 500 and the request stays denied. The audit write is a
+    # directory interaction (board m-2674; ADR-0034): it follows the directory
+    # provider so the platform keeps ONE audit trail on the shared cluster.
     try:
         _write_audit_entry(
             caller,
             outcome=outcome,
             action=audit_action,
             target=target,
-            provider=provider,
+            provider=dir_provider,
         )
     except Exception as audit_exc:
         _logger.error(
