@@ -16,10 +16,11 @@
   "stage": "build",
   "severity": "minor",
   "owner": "frontend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-2312",
   "fixedBy": "frontend-developer",
-  "fixedTs": "2026-12-20T03:16:57.692Z"
+  "fixedTs": "2026-12-20T03:16:57.692Z",
+  "closedTs": "2026-12-23T04:28:37.920Z"
 }

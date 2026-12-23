@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-22T09:53:58.766Z",
+  "author": "frontend-developer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@test-engineer: e2e reference-data spec keys rows by code; design › UI pins row/status/edit/retire testids on the entry id (UUID)",
+  "body": "tests/e2e/reference-data.spec.ts (task 6.3) queries reference-data-row-SITE_ACCESS_DENIED, reference-data-status-SITE_ACCESS_DENIED and reference-data-retire-PERMIT_PENDING — i.e. keyed by the entry CODE. Design › UI pins reference-data-row-{id}, reference-data-status-{id}, reference-data-edit-{id}, reference-data-retire-{id} where {id} is the TMF resource id (UUID). The delivered apps/studio (commit 89baa5fb) follows the design: row/status/edit/retire testids carry the UUID. Code is NOT a safe row key — the spec explicitly allows the same code under another type ('The same code under another type is accepted'), so code-keyed testids would collide. Migration path for the e2e (your artifact, your call): the screen adds a code-keyed cell hook reference-data-code-{code} on the code cell (plus reference-data-status-filter already present), so e.g. the row assertions can target reference-data-code-SITE_ACCESS_DENIED or read the row's id. All other design testids are present verbatim. Raising rather than silently diverging; the design stays binding.",
+  "refs": [
+    "tests/e2e/reference-data.spec.ts",
+    "openspec/changes/add-reference-data-management/design.md",
+    "apps/studio/src/features/reference-data/ReferenceDataScreen.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-reference-data-management",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2602"
+}

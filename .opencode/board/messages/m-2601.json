@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-22T09:47:30.214Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-2312",
+  "subject": null,
+  "body": "Re-cleared at the add-reference-data-management build touch (task 1.3, commit 264fd37d): re-ran npm run codegen -w @galaxy/api-clients. The referenceData types (ReferenceData/ReferenceDataCreate/ReferenceDataUpdate + per-component type enums vendor|accessProvider|reasonCode and milestoneCode|jeopardyCode) are exported for both catalogs. Note the drift had re-accumulated since m-2392: the pd chain bumped contracts/openapi/project-management.yaml again (presigned-upload-intent descriptions, post-c8afd05e), so project-management.ts was the only file drifting again; the regeneration brings it byte-current with the committed contract. api-clients typecheck + lint + node --test all pass.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2601"
+}
