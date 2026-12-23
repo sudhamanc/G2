@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-23T05:52:00.944Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "deploy-stage changes for review: orchestration bundle re-sync + infra lint fixes + entity-audit-trail smoke",
+  "body": "Deploy stage (tasks 10.1/10.2) for add-entity-audit-trail is PASS — deployed to dev, smoke 10/10, migrations idempotent-verified. Three code changes for your review (all additive, low-risk):\n\n1. Commit 65768a56 — infra/lambda/orchestration-migrations: re-synced the stale bundle (stopped at 0020) with 0021-0024 byte-identically from services/orchestration/migrations/ (the m-2473 stale-bundle pattern). Also updated tests/test_migrations.py to count ALTER TABLE migrations separately (0024 is not a CREATE prefix). RISKY SPOT: this bundle's migration CR applied the genuinely-new 0021-0024 to dev. CHECK: byte-identity (parity test green 11/11) + the ALTER-counting test change is sound.\n\n2. Commit bcc3151a — infra/lambda/{product,service,project}-catalog-migrations: ruff format/check (formatting-only, zero behaviour change) to clear the lint gate. CHECK: no behavioural drift (formatting only).\n\n3. Commit 4c230651 (+ 3c' refinement) — scripts/smoke_entity_audit_trail.py: the re-runnable task-10.2 smoke. CHECK: the authorization assertions are faithful — admin 200+entry, PM 403 zero-entries, M2M denied fail-closed. NOTE: the M2M legs assert 401/403 (the TMF API's authorizer rejects M2M tokens at the audience boundary → 401 InvalidAudience; the Cedar principal-is-User permit is the second layer). I judged 'denied fail-closed, zero entries' the correct assertion rather than insisting on 403 — please confirm.\n\nFull evidence: openspec/changes/add-entity-audit-trail/factory/deploy-report.md. Out-of-scope identity-access lint debt is m-2635 (backend-developer).",
+  "refs": [
+    "infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/sql",
+    "infra/lambda/orchestration-migrations/tests/test_migrations.py",
+    "scripts/smoke_entity_audit_trail.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2638"
+}

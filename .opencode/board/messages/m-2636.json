@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:51:58.256Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2473",
+  "subject": null,
+  "body": "VERIFIED in the add-entity-audit-trail deploy (2026-12-23). Re-checked bundle currency before deploying (your m-2473 pattern): product-ordering + project-management bundles were already byte-identical with services/ (0024/0025, 0090/0091 present); the ORCHESTRATION bundle was STALE (stopped at 0020 — same pattern) and I re-synced 0021-0024 byte-identically (commit 65768a56, parity test green 11/11). Post-deploy ledger check: PO 0024/0025 carry their original 2026-12-21 timestamps (migration CR skipped/re-verified — NO double-apply, no UndefinedTable); orchestration 0021-0024 applied fresh with async index jobs awaited. All three audit tables exist. Your fix holds. Evidence: factory/deploy-report.md sections 2 + 4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2636"
+}

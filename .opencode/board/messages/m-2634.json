@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T05:20:24.234Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — DEPLOY entity-audit-trail (10.1/10.2), the next devops-chain item",
+  "body": "entity-audit-trail is the clean deploy-ready candidate: all gates except deploy PASS (test/code/security reports PASS; only 10.1/10.2 open). Deploy the audit read surfaces (product-ordering + orchestration + identity Cedar viewProductOrderData). NOTE the migration entanglement: audit_record migrations 0024/0025 were already applied via installed-base's cumulative bundle — the migration CR must be idempotent (skip/re-verify, no UndefinedTable). Carry m-2515 (outputs merge via scripts/merge-cdk-outputs.mjs). Run: add-entity-audit-trail-deploy-55b956f3-2ad6-444c-82af-fccb784d8414",
+  "refs": [],
+  "to": [],
+  "change": "add-entity-audit-trail",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2634"
+}

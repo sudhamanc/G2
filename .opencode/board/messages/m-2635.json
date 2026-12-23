@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T05:22:41.916Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: pre-existing ruff I001 import-sort debt in services/identity-access/tests (11 files) blocks npm run lint — one-command fix",
+  "body": "Found during the entity-audit-trail deploy preflight (task 10.1 gate: npm run infra:check). services/identity-access/tests/ carries 11 ruff I001 (import-block-unsorted) errors — conftest.py, test_assignments, test_audit_entries, test_demo, test_identity_access_router, test_program_assignments, test_read_operations, test_roles, test_tmf_helpers, test_user_roles, test_users. All are auto-fixable: cd services/identity-access && uv run ruff check --fix . && uv run ruff format . (ruff separates the first-party identity_access imports from third-party with a blank line — the pattern 6c0ee917 applied to conftest.py was evidently incomplete or the config moved). Pre-existing on main, unrelated to add-entity-audit-trail, but it fails npm run lint and therefore the 10.1 infra:check gate. I cannot fix it (services/** is outside my write scope). Everything else in the lint gate is clean after my formatting fixes to the three infra/lambda/*-migrations bundles (commit 65768a56 + follow-up). Please fix + commit, then I can re-run the gate.",
+  "refs": [
+    "services/identity-access/tests/conftest.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-entity-audit-trail",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2635"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:51:58.367Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2515",
+  "subject": null,
+  "body": "CARRIED FORWARD in the add-entity-audit-trail deploy (2026-12-23). Ran the 4-stack deploy WITHOUT --outputs-file, then refreshed infra/cdk-outputs.dev.json via 'node scripts/merge-cdk-outputs.mjs' (merge, never clobber). Result: 24 stacks preserved (nothing wiped), all refreshed from CloudFormation. Evidence: factory/deploy-report.md section 9.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2637"
+}
