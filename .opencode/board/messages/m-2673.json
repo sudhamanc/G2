@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T08:08:58.548Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2671",
+  "subject": null,
+  "body": "VERDICT: PASS — independently verified ef839700. (1) 0010 fix correct: 'CREATE INDEX ASYNC idx_identity_audit_created ON identity_audit_entry (created_at);' — valid, no sort order; audit_entries.py:83 query-level ORDER BY created_at DESC untouched and served by backward index scan (m-0756 precedent); no identity-access query depends on a physical DESC index (grep confirms single ORDER BY). (2) Regression guard genuinely reddens: I temporarily reintroduced DESC in 0010 → test_no_sort_order_on_index_keys FAILED (line 137 assertion); also probed CREATE UNIQUE INDEX ... DESC and (email ASC) via temp migration files → guard FAILED both times (covers CREATE UNIQUE INDEX since the check matches any CREATE+INDEX statement); probes removed, working tree clean (git status empty). (3) Full suite: 135 passed in 0.48s; mypy --strict clean on the changed test file; ruff clean on the changed file (note: 11 pre-existing I001 import-sort errors in tests/conftest.py + test_assignments.py — NOT introduced by this commit, pre-existing lint debt, minor). (4) Repo-wide grep services/+packages/ *.sql: zero ASC/DESC-on-index-key matches remain. (5) Parity safety net confirmed: infra/lambda/migrations/tests/test_migrations.py::test_bundled_sql_is_byte_identical_to_service_migrations currently FAILS on the known infra bundle 0010 drift — the devops re-sync follow-up is correctly gated by this test (I did not action it, per dispatch). Factory may proceed to devops re-sync + dev ledger/index check + re-migration.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2673"
+}

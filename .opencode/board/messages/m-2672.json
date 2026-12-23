@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T08:06:24.765Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — independent verification of the identity-access 0010 DESC fix (m-2671)",
+  "body": "backend-developer fixed identity-access migration 0010 (ef839700: DESC dropped, regression guard test_no_sort_order_on_index_keys added, 135 tests pass). Independently verify the fix + the guard (it must fail if DESC is reintroduced). Answer review-request m-2671 in-thread. Run: identity-access-migration-fix-test-7ad53391-6091-4375-97fe-985909d827f9",
+  "refs": [],
+  "to": [],
+  "change": "identity-access-migration-fix",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2672"
+}
