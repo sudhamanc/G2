@@ -22,10 +22,12 @@ from galaxy_seed.seed import (
     ADMIN_SECRET_NAME,
     ADMIN_USERNAME,
     CUSTOMERS,
+    FIXTURE_USERS,
     GROUPS,
     PM_SECRET_NAME,
     PM_USERNAME,
     USER_GROUPS,
+    fixture_secret_name,
     run_seed,
 )
 
@@ -62,13 +64,10 @@ class FakeCognito:
         if username not in self.users:
             raise ValueError("UserNotFoundException: user not found")
         user = self.users[username]
-        return {
-            "UserAttributes": [
-                {"Name": "sub", "Value": user["sub"]},
-                {"Name": "email", "Value": user["email"]},
-            ],
-            "UserStatus": user["status"],
-        }
+        attributes: list[dict[str, str]] = [{"Name": "sub", "Value": user["sub"]}]
+        if user["email"] is not None:
+            attributes.append({"Name": "email", "Value": user["email"]})
+        return {"UserAttributes": attributes, "UserStatus": user["status"]}
 
     def admin_create_user(self, **kwargs: Any) -> dict[str, Any]:
         username = str(kwargs["Username"])
@@ -87,7 +86,7 @@ class FakeCognito:
         # user FORCE_CHANGE_PASSWORD (the activation call completes it).
         self.users[username] = {
             "sub": sub,
-            "email": str(email),
+            "email": email,
             "status": "FORCE_CHANGE_PASSWORD",
         }
         return {"User": {"Attributes": [{"Name": "sub", "Value": sub}]}}
@@ -159,7 +158,7 @@ class FakeStore:
         self.assignments.setdefault((user_id, customer_key), True)
 
     def mirror_user_status(self, user_id: str, email: str | None, status: str) -> None:
-        self.users[user_id] = {"email": str(email), "status": status}
+        self.users[user_id] = {"email": email, "status": status}
 
 
 def _seed(
@@ -187,12 +186,17 @@ def test_seed_creates_all_entities() -> None:
     assert {c["Username"] for c in cognito.create_user_calls} == {
         ADMIN_USERNAME,
         PM_USERNAME,
+        *(username for username, _, _ in FIXTURE_USERS),
     }
-    assert set(sm.secrets) == {ADMIN_SECRET_NAME, PM_SECRET_NAME}
+    assert set(sm.secrets) == {
+        ADMIN_SECRET_NAME,
+        PM_SECRET_NAME,
+        *(fixture_secret_name(username) for username, _, _ in FIXTURE_USERS),
+    }
     assert set(store.customers) == {key for key, _ in CUSTOMERS}
     assert len(store.records) == len(CUSTOMERS)
     assert len(store.assignments) == 1
-    assert len(store.users) == 2
+    assert len(store.users) == 2 + len(FIXTURE_USERS)
 
 
 def test_rerun_creates_no_duplicates() -> None:
@@ -225,16 +229,24 @@ def test_seed_adds_users_to_role_groups() -> None:
     cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
     _seed(cognito, sm, store)
 
-    assert cognito.memberships == {
+    expected_memberships: dict[str, set[str]] = {
         "admin": {ADMIN_USERNAME},
         "customerProjectManager": {PM_USERNAME},
     }
-    # Exactly one add per seeded user, matching the USER_GROUPS mapping.
+    for username, _, group in FIXTURE_USERS:
+        expected_memberships.setdefault(group, set()).add(username)
+    assert cognito.memberships == expected_memberships
+    # Exactly one add per seeded user, matching the USER_GROUPS mapping plus
+    # the fixture-user groups (board m-2705).
+    expected_pairs = {(username, group) for username, group in USER_GROUPS.items()}
+    expected_pairs |= {(username, group) for username, _, group in FIXTURE_USERS}
     assert {
         (call["Username"], call["GroupName"])
         for call in cognito.add_user_to_group_calls
-    } == {(username, group) for username, group in USER_GROUPS.items()}
-    assert len(cognito.add_user_to_group_calls) == len(USER_GROUPS)
+    } == expected_pairs
+    assert len(cognito.add_user_to_group_calls) == (
+        len(USER_GROUPS) + len(FIXTURE_USERS)
+    )
 
 
 def test_seed_activates_users_for_direct_signin() -> None:
@@ -248,17 +260,18 @@ def test_seed_activates_users_for_direct_signin() -> None:
     cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
     _seed(cognito, sm, store)
 
-    assert len(cognito.set_user_password_calls) == 2
+    assert len(cognito.set_user_password_calls) == 2 + len(FIXTURE_USERS)
     assert {call["Username"] for call in cognito.set_user_password_calls} == {
         ADMIN_USERNAME,
         PM_USERNAME,
+        *(username for username, _, _ in FIXTURE_USERS),
     }
     assert all(call["Permanent"] is True for call in cognito.set_user_password_calls)
     # The password set permanently is the generated one (already in Secrets
     # Manager) — the fake records it; never assert on its value in logs.
     for call in cognito.set_user_password_calls:
         assert call["Password"]  # non-empty
-    # Both users end CONFIRMED: direct sign-in, tokens carry cognito:groups.
+    # All users end CONFIRMED: direct sign-in, tokens carry cognito:groups.
     assert cognito.users[ADMIN_USERNAME]["status"] == "CONFIRMED"
     assert cognito.users[PM_USERNAME]["status"] == "CONFIRMED"
 
@@ -279,7 +292,9 @@ def test_rerun_no_duplicate_memberships_or_reactivation() -> None:
     assert len(cognito.set_user_password_calls) == activation_calls_after_first
     # The add is still issued (idempotent no-op in Cognito), never duplicated
     # as state.
-    assert len(cognito.add_user_to_group_calls) == 2 * len(USER_GROUPS)
+    assert len(cognito.add_user_to_group_calls) == (
+        2 * (len(USER_GROUPS) + len(FIXTURE_USERS))
+    )
 
 
 def test_rerun_activates_user_left_unconfirmed() -> None:
@@ -324,6 +339,73 @@ def test_rerun_unconfirmed_without_secret_warns_and_continues(
     assert summary == {"status": "seeded"}
     assert len(cognito.set_user_password_calls) == activation_calls_after_first
     assert "cannot activate" in caplog.text
+
+
+# --------------------------------------------- notification fixture users (m-2705)
+
+
+def test_fixture_users_mirrored_with_emails() -> None:
+    """The five fixture users land active in the identity_user mirror.
+
+    The notifications recipient resolution reads emails from the
+    identity-access ``user`` resource (the DSQL mirror) only — the mirror is
+    what unblocks the 9.3 email/in-app legs (board m-2705). ``pm-noemail``
+    mirrors with email = NULL (the in-app-only scenario).
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+
+    for username, email, _ in FIXTURE_USERS:
+        sub = cognito.users[username]["sub"]
+        assert sub in store.users, f"{username} is not mirrored"
+        assert store.users[sub]["status"] == "active"
+        assert store.users[sub]["email"] == email
+
+
+def test_pm_noemail_created_without_email_attribute() -> None:
+    """``pm-noemail`` is created WITHOUT an email attribute.
+
+    The pool marks ``email`` required, but AdminCreateUser may omit a required
+    standard attribute when a temporary password is supplied (the seed always
+    supplies one — verified against the AdminCreateUser API docs). The mirror
+    carries email = NULL, which is the resolution's "no address on file" state.
+    """
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+
+    create_calls = {str(call["Username"]): call for call in cognito.create_user_calls}
+    noemail_call = create_calls["pm-noemail"]
+    assert noemail_call["UserAttributes"] == []
+    # A temporary password is always supplied (the required-attribute omission
+    # is only valid with one).
+    assert noemail_call["TemporaryPassword"]
+    # The other four fixture users carry their emails.
+    for username, email, _ in FIXTURE_USERS:
+        if email is None:
+            continue
+        assert any(
+            a["Name"] == "email" and a["Value"] == email
+            for a in create_calls[username]["UserAttributes"]
+        )
+
+
+def test_rerun_fixture_users_no_duplicates() -> None:
+    """Re-runs never duplicate fixture users, secrets, memberships or mirrors."""
+    cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
+    _seed(cognito, sm, store)
+    users_after_first = len(cognito.users)
+    secrets_after_first = len(sm.secrets)
+    mirrors_after_first = len(store.users)
+
+    _seed(cognito, sm, store)  # second run — everything already exists
+
+    assert len(cognito.users) == users_after_first
+    assert len(sm.create_calls) == secrets_after_first
+    assert len(store.users) == mirrors_after_first
+    # Every fixture user is still mirrored active with its email.
+    for username, email, _ in FIXTURE_USERS:
+        sub = cognito.users[username]["sub"]
+        assert store.users[sub] == {"email": email, "status": "active"}
 
 
 # ------------------------------------------------------------- secret hygiene

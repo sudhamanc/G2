@@ -1,11 +1,12 @@
 """Seed orchestration (add-identity-access task 5.6).
 
 Idempotent (get-or-create everywhere — re-runs never duplicate): provisions the
-``admin`` and ``customerProjectManager`` groups, an admin user and a PM user
-(generated passwords → Secrets Manager, **group membership** so tokens carry
-the ``cognito:groups`` claim, **activated for direct sign-in**, status mirrored
-in DSQL), customers A and B, demo records for both, and the PM→customer-A
-assignment.
+``admin``, ``customerProjectManager`` and ``orderOperations`` groups, an admin
+user and a PM user (generated passwords → Secrets Manager, **group membership**
+so tokens carry the ``cognito:groups`` claim, **activated for direct sign-in**,
+status mirrored in DSQL), the five notification-suite fixture users
+(add-notification-service; board m-1876 / m-1903 / m-2705 — see FIXTURE_USERS),
+customers A and B, demo records for both, and the PM→customer-A assignment.
 
 Review fix ICA-01: without group membership the access tokens carry no
 ``cognito:groups`` claim and every role-keyed Cedar policy denies; without
@@ -43,13 +44,50 @@ logger = logging.getLogger(__name__)
 __all__ = ["SeedError", "run_seed"]
 
 #: The seeded role set (the TMF672 ``role`` resources map 1:1 to these groups).
-GROUPS = ("admin", "customerProjectManager")
+#: ``orderOperations`` is get-or-created here too (the Identity stack also
+#: declares it — both are idempotent): the seed must not race the stack's
+#: declarative group when it adds the ops fixture user (board m-2705).
+GROUPS = ("admin", "customerProjectManager", "orderOperations")
 
 #: Seeded user usernames and the galaxy secret paths their passwords live at.
 ADMIN_USERNAME = "galaxy-admin"
 PM_USERNAME = "galaxy-pm"
 ADMIN_SECRET_NAME = "galaxy/dev/identity/admin-user-password"
 PM_SECRET_NAME = "galaxy/dev/identity/pm-user-password"
+
+#: The five notification-suite fixture users (add-notification-service; board
+#: m-1876 / m-1903 / m-2705 — the deploy-stage seeding the test suite's 9.3
+#: email/in-app legs depend on). Seeded at deploy time so their emails land in
+#: the identity-access ``identity_user`` mirror: the notifications recipient
+#: resolution reads emails from the identity-access ``user`` resource only
+#: (never Cognito attributes), and identity-access has no user-creation API —
+#: the seed is the delivered user-creation path.
+#:
+#: Each entry is ``(username, email, group)``. ``pm-noemail`` is deliberately
+#: WITHOUT an email (the in-app-only scenario): the user pool marks ``email``
+#: required, but AdminCreateUser may omit a required standard attribute when a
+#: temporary password is supplied (the seed always supplies one — verified
+#: against the AdminCreateUser API docs), so the user is created without the
+#: email attribute and mirrored with ``email = NULL``. The mirror is the
+#: resolution's source of truth, so a NULL mirrored email is exactly the
+#: "recipient without an address on file" state the suite's in-app leg pins.
+#:
+#: Passwords are generated and stored at ``galaxy/dev/identity/fixture-
+#: <username>-password`` (the same secret-hygiene path as the demo users);
+#: the test suite reads them back at runtime, never hard-codes them.
+FIXTURE_USERS: tuple[tuple[str, str | None, str], ...] = (
+    ("pm-1", "pm-1@example.internal", "customerProjectManager"),
+    ("pm-2", "pm-2@example.internal", "customerProjectManager"),
+    ("pm-3", "pm-3@example.internal", "customerProjectManager"),
+    ("ops-1", "ops-1@example.internal", "orderOperations"),
+    ("pm-noemail", None, "customerProjectManager"),
+)
+
+
+def fixture_secret_name(username: str) -> str:
+    """The galaxy secret path a fixture user's password lives at."""
+    return f"galaxy/dev/identity/fixture-{username}-password"
+
 
 #: Seeded user → Cognito group (ICA-01). Group membership is what populates the
 #: ``cognito:groups`` claim on the access token; without it every role-keyed
@@ -178,6 +216,34 @@ def run_seed(
     store.mirror_user_status(admin.sub, admin_email, "active")
     store.mirror_user_status(pm.sub, pm_email, "active")
 
+    # Notification-suite fixture users (board m-2705): the same get-or-create /
+    # membership / activation / mirror path as the demo users. The mirror is
+    # what the notifications recipient resolution reads (identity-access
+    # ``user`` resource); ``pm-noemail`` mirrors with email = NULL (the
+    # in-app-only scenario — see FIXTURE_USERS).
+    for username, email, group in FIXTURE_USERS:
+        secret_name = fixture_secret_name(username)
+        user = _get_or_create_user(
+            cognito,
+            secretsmanager,
+            user_pool_id=user_pool_id,
+            username=username,
+            email=email,
+            secret_name=secret_name,
+        )
+        cognito.admin_add_user_to_group(
+            UserPoolId=user_pool_id, Username=username, GroupName=group
+        )
+        _ensure_signin_ready(
+            cognito,
+            secretsmanager,
+            user_pool_id=user_pool_id,
+            username=username,
+            secret_name=secret_name,
+            user=user,
+        )
+        store.mirror_user_status(user.sub, email, "active")
+
     for customer_key, name in CUSTOMERS:
         store.get_or_create_customer(customer_key, name)
         store.get_or_create_demo_record(
@@ -189,7 +255,10 @@ def run_seed(
     store.get_or_create_assignment(pm.sub, ASSIGNED_CUSTOMER_KEY)
 
     logger.info(
-        "seed complete: groups=%s users=%s customers=%s", GROUPS, 2, len(CUSTOMERS)
+        "seed complete: groups=%s users=%s customers=%s",
+        GROUPS,
+        2 + len(FIXTURE_USERS),
+        len(CUSTOMERS),
     )
     # Fail-closed guard: the summary returned to CloudFormation carries no secret.
     summary = {"status": "seeded"}
@@ -220,7 +289,7 @@ def _get_or_create_user(
     *,
     user_pool_id: str,
     username: str,
-    email: str,
+    email: str | None,
     secret_name: str,
 ) -> SeededUser:
     """Get-or-create a seeded user; return the directory user record.
@@ -231,6 +300,12 @@ def _get_or_create_user(
     completes the activation right after (ICA-01). On a re-run the user is found
     with its current status; if the secret were missing the password is
     unrecoverable (Cognito does not return it) and a warning is logged.
+
+    ``email`` may be ``None`` (the ``pm-noemail`` fixture user — board m-2705):
+    the user pool marks ``email`` required, but AdminCreateUser may omit a
+    required standard attribute when a temporary password is supplied (verified
+    against the AdminCreateUser API docs), so the user is created without the
+    email attribute.
     """
     try:
         response = cognito.admin_get_user(UserPoolId=user_pool_id, Username=username)
@@ -252,15 +327,18 @@ def _get_or_create_user(
         return SeededUser(sub=sub, status=status)
 
     password = _generate_password()
+    attributes: list[dict[str, str]] = []
+    if email is not None:
+        attributes = [
+            {"Name": "email", "Value": email},
+            {"Name": "email_verified", "Value": "true"},
+        ]
     created = cognito.admin_create_user(
         UserPoolId=user_pool_id,
         Username=username,
         TemporaryPassword=password,
         MessageAction="SUPPRESS",
-        UserAttributes=[
-            {"Name": "email", "Value": email},
-            {"Name": "email_verified", "Value": "true"},
-        ],
+        UserAttributes=attributes,
     )
     sub = _extract_sub(created)
     _create_secret(secretsmanager, secret_name=secret_name, password=password)
