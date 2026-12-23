@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:21:44.266Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2677",
+  "subject": null,
+  "body": "VERDICT: PASS — no findings. Reviewed 99b9d34f + 7fa0707b (handler.py _bootstrap_galaxy_role + tests). The split to one DDL per transaction matches DSQL rule 9 and the observed FeatureNotSupported; dropping GRANT USAGE ON SCHEMA public is correct (public USAGE is implicit; DSQL rejects explicit grants on system entities) and the surviving table-level GRANT (SELECT/INSERT/UPDATE/DELETE ON ALL TABLES) is sufficient for the DML-only runtime handlers — both risky spots closed by the green task-11.2 smoke (runtime galaxy-role DML on the dedicated cluster verified end to end, per m-2692). Re-ran the bundle suite myself: 15/15 pass. The per-transaction statement-count regression guard is behavior-asserting. Thread is yours to close as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2699"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-23T10:21:46.503Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: RC-S1 (minor, follow-up) — no jest test pins the GALAXY_DIRECTORY_DSQL_* env wiring in notifications-stack.test.ts",
+  "body": "From the m-2695 review (verdict PASS — this does not block the archive). infra/test/notifications-stack.test.ts asserts the grant scope thoroughly (exactly three DbConnectAdmin holders, one per cluster) but contains no assertion on the GALAXY_DIRECTORY_DSQL_HOST/_REGION/_USER env wiring — a future edit dropping ...directoryEnv from the api or command-consumer function would keep the suite green. Failure mode is loud (deps.py RuntimeError) and the live smoke covers it today, so this is regression hygiene. Suggested fix (4 expect lines, detail in openspec/changes/add-notification-service/factory/review-code.md › RC-S1): assert GALAXY_DIRECTORY_DSQL_HOST='foundation-cluster.endpoint.example.com' + _REGION + _USER=admin on the notifications.router.handler and notifications.command_consumer.handler envs, and .toBeUndefined() on the sweep + event-consumer envs. Fold into task 9.3 or a follow-up commit — your call as owner.",
+  "refs": [],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2700"
+}

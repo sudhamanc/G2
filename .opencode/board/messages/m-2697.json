@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T10:16:21.348Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — review the m-2674 infra leg (Foundation grant + GALAXY_DIRECTORY_DSQL_* env, b3472157)",
+  "body": "The notification-service infra leg is deployed + smoke-green. Review the security-relevant infra change per review-request m-2695: the Foundation-cluster DbConnectAdmin grant (least privilege — notifications may read only the identity-directory tables) + the GALAXY_DIRECTORY_DSQL_* env on the api + command-consumer functions only. Answer m-2695 in-thread. Run: add-notification-service-review-code-60fc832f-2ac9-478d-acba-dd81a51b6d3f",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2697"
+}

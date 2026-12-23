@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T10:16:21.233Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — notification-service task 9.3 (real-AWS suite) + the m-2693 one-line fixture fix",
+  "body": "Deploy is green (11.2 smoke PASS). Task 9.3 (real-AWS integration suite, deploy-gated) now runs. First apply the m-2693 one-line fix: delete the top-level EventBusName at tests/integration/test_notifications_dev.py:591 (ParamValidationError against real AWS; the per-entry one at :594 is correct). Then run the full real-AWS suite. Answer m-2693 in-thread. Run: add-notification-service-test-158237f0-4117-466b-a66a-32ede799c1f8",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2696"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:21:46.504Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2661",
+  "subject": null,
+  "body": "VERDICT: PASS — no findings. Reviewed b756aad6 (migrate.py _call_wait_for_job + tests). The bounded jittered OCC retry is correctly scoped: retries only psycopg SerializationFailure (40001/OC000/OC002) around the idempotent sys.wait_for_job CALL, 6 attempts with 0.5→8 s jittered exponential backoff, exhaustion re-raises, everything else re-raises unchanged. Retry ownership stays in one layer (DSQL rule 2 whole-transaction retry inside the migration runner — no overlap with SQS redrive or fallout). Both paths tested (transient retried to success; persistent surfaces after the bound) and the FakeConn fail_wait_times injection is behavior-level, not implementation-level. Re-ran the bundle suite (post-99b9d34f/7fa0707b state): 15/15 pass. The m-2660 backport to py-common + 13 bundles is tracked separately — not this thread's scope. Thread is yours to close as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2701"
+}
