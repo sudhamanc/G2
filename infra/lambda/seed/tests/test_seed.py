@@ -24,6 +24,7 @@ from galaxy_seed.seed import (
     CUSTOMERS,
     FIXTURE_USERS,
     GROUPS,
+    PM_NOEMAIL_COGNITO_EMAIL,
     PM_SECRET_NAME,
     PM_USERNAME,
     USER_GROUPS,
@@ -362,24 +363,33 @@ def test_fixture_users_mirrored_with_emails() -> None:
         assert store.users[sub]["email"] == email
 
 
-def test_pm_noemail_created_without_email_attribute() -> None:
-    """``pm-noemail`` is created WITHOUT an email attribute.
+def test_pm_noemail_mirrors_null_with_placeholder_cognito_email() -> None:
+    """``pm-noemail``: placeholder Cognito email attribute, NULL mirror.
 
-    The pool marks ``email`` required, but AdminCreateUser may omit a required
-    standard attribute when a temporary password is supplied (the seed always
-    supplies one — verified against the AdminCreateUser API docs). The mirror
-    carries email = NULL, which is the resolution's "no address on file" state.
+    The pool marks ``email`` required AND immutable, so AdminCreateUser cannot
+    omit the attribute even with a temporary password (the API-docs omission
+    clause covers mutable required attributes only — verified against the live
+    pool, board m-2705 deploy failure). The directory carries a placeholder
+    attribute; the MIRROR carries NULL, which is the resolution's "no address
+    on file" state (resolution reads the mirror only, never Cognito).
     """
     cognito, sm, store = FakeCognito(), FakeSecretsManager(), FakeStore()
     _seed(cognito, sm, store)
 
     create_calls = {str(call["Username"]): call for call in cognito.create_user_calls}
     noemail_call = create_calls["pm-noemail"]
-    assert noemail_call["UserAttributes"] == []
-    # A temporary password is always supplied (the required-attribute omission
-    # is only valid with one).
+    # The directory attribute is the documented placeholder (never NULL — the
+    # pool rejects a missing required immutable attribute).
+    assert any(
+        a["Name"] == "email" and a["Value"] == PM_NOEMAIL_COGNITO_EMAIL
+        for a in noemail_call["UserAttributes"]
+    )
+    # A temporary password is always supplied (activation completes it).
     assert noemail_call["TemporaryPassword"]
-    # The other four fixture users carry their emails.
+    # The mirror — the resolution's source of truth — carries NULL.
+    sub = cognito.users["pm-noemail"]["sub"]
+    assert store.users[sub]["email"] is None
+    # The other four fixture users mirror their real emails.
     for username, email, _ in FIXTURE_USERS:
         if email is None:
             continue

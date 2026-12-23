@@ -63,14 +63,17 @@ PM_SECRET_NAME = "galaxy/dev/identity/pm-user-password"
 #: (never Cognito attributes), and identity-access has no user-creation API —
 #: the seed is the delivered user-creation path.
 #:
-#: Each entry is ``(username, email, group)``. ``pm-noemail`` is deliberately
-#: WITHOUT an email (the in-app-only scenario): the user pool marks ``email``
-#: required, but AdminCreateUser may omit a required standard attribute when a
-#: temporary password is supplied (the seed always supplies one — verified
-#: against the AdminCreateUser API docs), so the user is created without the
-#: email attribute and mirrored with ``email = NULL``. The mirror is the
-#: resolution's source of truth, so a NULL mirrored email is exactly the
-#: "recipient without an address on file" state the suite's in-app leg pins.
+#: Each entry is ``(username, mirror_email, group)``. ``pm-noemail`` is
+#: deliberately WITHOUT a mirrored email (the in-app-only scenario): the
+#: identity-access mirror (``email = NULL``) is the resolution's source of
+#: truth, so a NULL mirrored email is exactly the "recipient without an
+#: address on file" state the suite's in-app leg pins. The Cognito directory
+#: still carries a placeholder email attribute for this user — the pool marks
+#: ``email`` required AND immutable, and AdminCreateUser cannot omit a
+#: required immutable attribute even with a temporary password (the API-docs
+#: omission clause covers mutable required attributes only; verified against
+#: the live pool, board m-2705 deploy failure). The placeholder is never read
+#: for delivery (resolution reads the mirror only).
 #:
 #: Passwords are generated and stored at ``galaxy/dev/identity/fixture-
 #: <username>-password`` (the same secret-hygiene path as the demo users);
@@ -82,6 +85,11 @@ FIXTURE_USERS: tuple[tuple[str, str | None, str], ...] = (
     ("ops-1", "ops-1@example.internal", "orderOperations"),
     ("pm-noemail", None, "customerProjectManager"),
 )
+
+#: The placeholder Cognito email attribute for ``pm-noemail`` (the pool marks
+#: ``email`` required + immutable, so the directory attribute cannot be
+#: omitted; the MIRROR carries NULL — see FIXTURE_USERS).
+PM_NOEMAIL_COGNITO_EMAIL = "pm-noemail@example.internal"
 
 
 def fixture_secret_name(username: str) -> str:
@@ -220,15 +228,20 @@ def run_seed(
     # membership / activation / mirror path as the demo users. The mirror is
     # what the notifications recipient resolution reads (identity-access
     # ``user`` resource); ``pm-noemail`` mirrors with email = NULL (the
-    # in-app-only scenario — see FIXTURE_USERS).
+    # in-app-only scenario — see FIXTURE_USERS). The Cognito directory carries
+    # a placeholder email attribute for pm-noemail (the pool marks email
+    # required + immutable — the attribute cannot be omitted), but the mirror
+    # is the resolution's source of truth, so the NULL mirror is what makes
+    # the user in-app-only.
     for username, email, group in FIXTURE_USERS:
         secret_name = fixture_secret_name(username)
+        cognito_email = email if email is not None else PM_NOEMAIL_COGNITO_EMAIL
         user = _get_or_create_user(
             cognito,
             secretsmanager,
             user_pool_id=user_pool_id,
             username=username,
-            email=email,
+            email=cognito_email,
             secret_name=secret_name,
         )
         cognito.admin_add_user_to_group(
@@ -301,11 +314,11 @@ def _get_or_create_user(
     with its current status; if the secret were missing the password is
     unrecoverable (Cognito does not return it) and a warning is logged.
 
-    ``email`` may be ``None`` (the ``pm-noemail`` fixture user — board m-2705):
-    the user pool marks ``email`` required, but AdminCreateUser may omit a
-    required standard attribute when a temporary password is supplied (verified
-    against the AdminCreateUser API docs), so the user is created without the
-    email attribute.
+    ``email`` may be ``None`` (no email attribute on the directory user). The
+    fixture path never passes ``None`` today: the pool marks ``email`` required
+    + immutable, so ``pm-noemail`` gets a placeholder Cognito attribute
+    (``PM_NOEMAIL_COGNITO_EMAIL``) while its MIRROR carries NULL — the mirror
+    is the resolution's source of truth (board m-2705).
     """
     try:
         response = cognito.admin_get_user(UserPoolId=user_pool_id, Username=username)
