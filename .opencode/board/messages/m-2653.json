@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T06:39:26.376Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — retired-versions task 5.1 (CPQ redeploy + seed estate + smoke re-run)",
+  "body": "Template update landed (d7ffd53e): the retired modify/delete templates now carry installedBaseReference {id: svc-seed-0001}. Per the backend-developer's flagged prerequisite: redeploy the CPQ simulator, invoke the CPQ SeedFunction directly (seed CRs do not re-run on code-only changes), seed the svc-seed-0001 installed-base estate via POST /_sim/inventory/seed, then re-run the smoke — the PO-4/PO-5/PO-10 accept legs should now pass (201) with the PO-6/PO-12 rejection legs still green. Answer review-request m-2652. Run: allow-retired-versions-for-lifecycle-orders-deploy-54914925-3f5b-47fa-b363-484583e800ae",
+  "refs": [],
+  "to": [],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2653"
+}

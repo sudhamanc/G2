@@ -97,7 +97,7 @@ Every successful lifecycle transition MUST publish exactly one `ProductSpecifica
 
 ### Requirement: Product specification lifecycle transitions are enforced
 
-Each product specification version MUST move through the lifecycle states draft → test → active → retired. The only allowed transitions are draft → test, test → active and active → retired; any other transition MUST be rejected with status 409 and a TMF-shaped error body, leaving the state unchanged. Every version MUST expose its `lifecycleStatus` so that order intake can validate references; only versions in state `active` MAY be referenced by orders.
+Each product specification version MUST move through the lifecycle states draft → test → active → retired. The only allowed transitions are draft → test, test → active and active → retired; any other transition MUST be rejected with status 409 and a TMF-shaped error body, leaving the state unchanged. Every version MUST expose its `lifecycleStatus` so that order intake can validate references.
 
 #### Scenario: Valid lifecycle progression
 
@@ -502,3 +502,13 @@ Every successful configuration change (creation, update, transition, deletion, p
 
 - **WHEN** an unauthenticated client requests the audit collection
 - **THEN** the response has status 401 with a TMF-shaped error body
+
+### Requirement: Catalog version references by order items follow the lifecycle state
+
+A product specification version in state `active` MAY be referenced by any order item. A version in state `retired` MUST remain readable with its content unchanged and its `lifecycleStatus` exposed, and MAY be referenced only by lifecycle order items — items whose action is `modify` or `delete` against the installed base — never by new-sales items whose action is `add` or `noChange`. Versions in any other state MUST NOT be referenced by any order item.
+
+#### Scenario: A retired version remains readable with its state exposed
+
+- **GIVEN** a product specification version that has been retired
+- **WHEN** a client reads that version
+- **THEN** the response has status 200, the version returns its full stored content unchanged, and it reports `lifecycleStatus` `retired` so that order intake can decide whether a reference to it is a lifecycle action or a new sale
