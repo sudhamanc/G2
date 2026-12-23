@@ -26,6 +26,7 @@ versions are skipped, so the retry resumes where it stopped).
 
 from __future__ import annotations
 
+import random
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -185,10 +186,7 @@ def _wait_for_async_jobs(
     job_ids = [str(row[0]) for row in rows if row and row[0] is not None]
     if job_ids:
         for job_id in job_ids:
-            # ``sys.wait_for_job`` is a procedure, so it is called with CALL
-            # (not SELECT), and DSQL does not allow CALL inside a transaction
-            # block — it runs in autocommit mode (no transaction wrapper).
-            conn.execute("CALL sys.wait_for_job(%s)", (job_id,))
+            _call_wait_for_job(conn, job_id, sleep=sleep)
         return
     waited = 0.0
     while waited < max_wait_s:
@@ -202,3 +200,46 @@ def _wait_for_async_jobs(
         sleep(poll_interval_s)
         waited += poll_interval_s
     raise RuntimeError(f"async index jobs still in progress after {max_wait_s}s")
+
+
+#: Bounded jittered OCC retry for the idempotent ``sys.wait_for_job`` wait
+#: (galaxy-dsql rule 2 — whole-transaction retry on serialization conflicts).
+#: The async job mutates ``sys.jobs`` concurrently while ``wait_for_job`` reads
+#: it, so the wait's read can hit a *transient* serialization conflict — DSQL
+#: ``OC002`` "system setting has changed" (observed on the notifications
+#: deploy) or ``OC000`` — which psycopg raises as
+#: :class:`psycopg.errors.SerializationFailure` (SQLSTATE ``40001``). Retrying
+#: the wait is safe: it only blocks until the job finishes, and the job id is
+#: already committed. A deterministic error still surfaces after the bound.
+_WAIT_MAX_ATTEMPTS = 6
+_WAIT_BASE_DELAY_S = 0.5
+_WAIT_MAX_DELAY_S = 8.0
+
+
+def _call_wait_for_job(
+    conn: MigrationConnection,
+    job_id: str,
+    *,
+    sleep: Callable[[float], None],
+) -> None:
+    """``CALL sys.wait_for_job(job_id)`` with bounded jittered OCC retry.
+
+    ``sys.wait_for_job`` is a procedure, so it is called with CALL (not
+    SELECT), and DSQL does not allow CALL inside a transaction block — it runs
+    in autocommit mode (no transaction wrapper). A transient serialization
+    conflict (``OC000``/``OC002``, SQLSTATE ``40001``) is retried with jittered
+    exponential backoff; anything else (and exhaustion of the bound) re-raises.
+    """
+    from psycopg import errors as pg_errors
+
+    delay = _WAIT_BASE_DELAY_S
+    for attempt in range(1, _WAIT_MAX_ATTEMPTS + 1):
+        try:
+            conn.execute("CALL sys.wait_for_job(%s)", (job_id,))
+            return
+        except pg_errors.SerializationFailure:
+            if attempt >= _WAIT_MAX_ATTEMPTS:
+                raise
+            # Jittered exponential backoff (galaxy-dsql rule 2).
+            sleep(delay + random.random() * delay * 0.25)
+            delay = min(delay * 2, _WAIT_MAX_DELAY_S)

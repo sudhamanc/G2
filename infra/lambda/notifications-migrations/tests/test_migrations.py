@@ -64,7 +64,10 @@ class FakeConn:
     """
 
     def __init__(
-        self, applied: set[str] | None = None, role_exists: bool = False
+        self,
+        applied: set[str] | None = None,
+        role_exists: bool = False,
+        fail_wait_times: int = 0,
     ) -> None:
         self.applied: set[str] = set(applied or ())
         self.role_exists = role_exists
@@ -73,6 +76,10 @@ class FakeConn:
         self.transaction_depth = 0
         self.max_transaction_depth = 0
         self.job_seq = 0
+        # Number of upcoming ``CALL sys.wait_for_job`` invocations that raise a
+        # transient DSQL serialization conflict (OC002) before succeeding.
+        self.fail_wait_times = fail_wait_times
+        self.wait_calls = 0
 
     @contextmanager
     def transaction(self) -> Any:
@@ -106,6 +113,17 @@ class FakeConn:
         if _is_async_ddl(sql):
             self.job_seq += 1
             return FakeResult([(f"job-{self.job_seq}",)])
+        if sql.startswith("CALL sys.wait_for_job"):
+            self.wait_calls += 1
+            if self.wait_calls <= self.fail_wait_times:
+                from psycopg import errors as pg_errors
+
+                # A transient DSQL OCC conflict (OC002) — psycopg models it as
+                # SerializationFailure (SQLSTATE 40001).
+                raise pg_errors.SerializationFailure(
+                    "system setting has changed (OC002)"
+                )
+            return FakeResult([])
         return FakeResult([])
 
 
@@ -188,6 +206,40 @@ def test_async_index_jobs_are_waited_on() -> None:
     async_ddl = [s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))]
     assert len(waits) == len(async_ddl)
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
+
+
+def test_wait_for_job_retries_transient_occ_conflict() -> None:
+    """A transient DSQL serialization conflict (OC002) on the idempotent
+    ``sys.wait_for_job`` wait is retried, not fatal (the notifications deploy
+    failure: ``SerializationFailure: system setting has changed (OC002)``).
+
+    The first two wait invocations raise the conflict; the migration still
+    completes (every version applied) and the waits are retried until they
+    succeed. ``sleep`` is a no-op so the jittered backoff does not stall the
+    test.
+    """
+    conn = FakeConn(fail_wait_times=2)
+    applied = run_migrations(conn, BUNDLED_SQL_DIR, sleep=lambda _s: None)
+
+    expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
+    assert applied == expected
+    assert conn.applied == set(expected)
+    # More wait invocations than async DDL statements: the two transient
+    # failures were retried (each retried wait eventually succeeded).
+    async_ddl = [s for s in conn.statements if _is_async_ddl(_strip_sql_comments(s))]
+    assert conn.wait_calls > len(async_ddl)
+
+
+def test_wait_for_job_gives_up_after_the_retry_bound() -> None:
+    """A *persistent* serialization conflict is not retried forever: once the
+    bounded attempts are exhausted the error surfaces (the migration fails
+    loudly rather than hanging)."""
+    from galaxy_notifications_migrations.migrate import _WAIT_MAX_ATTEMPTS
+
+    # Fail every wait invocation -> the bound is exhausted and the error raises.
+    conn = FakeConn(fail_wait_times=_WAIT_MAX_ATTEMPTS + 5)
+    with pytest.raises(Exception, match="OC002"):
+        run_migrations(conn, BUNDLED_SQL_DIR, sleep=lambda _s: None)
 
 
 def test_non_migration_sql_files_are_ignored(tmp_path: Path) -> None:
