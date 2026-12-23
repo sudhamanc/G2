@@ -33,6 +33,12 @@ def _strip_comments(sql: str) -> str:
     return "\n".join(lines).strip()
 
 
+def _normalize(sql: str) -> str:
+    """Whitespace-normalized comparison (the migration files carry line
+    breaks the DDL tuple does not)."""
+    return re.sub(r"\s+", " ", sql).strip()
+
+
 def test_migrations_apply_cleanly() -> None:
     """The 18 migrations apply via the platform runner (idempotent re-run)."""
     conn = FakeExecutor()
@@ -119,6 +125,19 @@ def test_no_truncate_and_async_indexes() -> None:
             assert "ASYNC" in sql, path.name
 
 
+def test_no_sort_order_on_index_keys() -> None:
+    """DSQL rejects ASC/DESC sort order on index keys (FeatureNotSupported —
+    the m-2659 deploy blocker). Local Postgres ALLOWS it, so only a text-level
+    guard catches the regression before a deploy. `ORDER BY ... DESC` in query
+    code is fine and untouched; this checks the DDL only."""
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        sql = _strip_comments(path.read_text(encoding="utf-8"))
+        for statement in sql.split(";"):
+            if "CREATE" not in statement.upper() or "INDEX" not in statement.upper():
+                continue
+            assert not re.search(r"\b(ASC|DESC)\b", statement, re.IGNORECASE), path.name
+
+
 def test_outbox_migration_parity_with_py_common() -> None:
     """The notification_outbox migration is derived statement-for-statement
     from py-common's OUTBOX_DDL with the table renamed (the m-0027
@@ -132,10 +151,7 @@ def test_outbox_migration_parity_with_py_common() -> None:
     ]
     assert len(expected) == len(actual)
     for want, got in zip(expected, actual, strict=True):
-        # Whitespace-normalized comparison (the migration files carry line
-        # breaks the DDL tuple does not).
-        normalize = lambda sql: re.sub(r"\s+", " ", sql).strip()
-        assert normalize(want) == normalize(got)
+        assert _normalize(want) == _normalize(got)
 
 
 def test_outbox_parity_test_fails_when_a_statement_is_altered() -> None:
@@ -144,6 +160,5 @@ def test_outbox_parity_test_fails_when_a_statement_is_altered() -> None:
     altered = _strip_comments(_read("0017_notification_outbox.sql")).replace(
         "published_at timestamptz", "published_at timestamptz DEFAULT now()"
     )
-    normalize = lambda sql: re.sub(r"\s+", " ", sql).strip()
-    expected = normalize(OUTBOX_DDL[0].replace("outbox", events.OUTBOX_TABLE))
-    assert normalize(altered) != expected
+    expected = _normalize(OUTBOX_DDL[0].replace("outbox", events.OUTBOX_TABLE))
+    assert _normalize(altered) != expected
