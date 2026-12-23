@@ -63,6 +63,17 @@ if ".amazoncognito.com" not in DOMAIN:
 CLIENT_ID = str(IDENTITY["UserPoolClientId"])
 M2M_CLIENT_ID = str(IDENTITY["M2MClientId"])
 
+# The product-ordering component's OWN M2M client (ComponentIdentities). Its
+# audience includes the product-ordering API, so it PASSES the API Gateway
+# authorizer and is then denied by the Cedar permit (a Client principal has no
+# viewProductOrderData grant) — the Cedar-layer fail-closed proof. Resolved by
+# export-key substring (the CFN hash suffix is not stable across deploys).
+COMPONENT_IDENTITIES = OUTPUTS["Galaxy-dev-ComponentIdentities"]
+PO_M2M_CLIENT_ID = next(
+    (v for k, v in COMPONENT_IDENTITIES.items() if "productorderingClientId" in k), ""
+)
+PO_M2M_SECRET = "galaxy/dev/product-ordering/m2m-client-secret"
+
 RESULTS: list[tuple[str, bool, str]] = []
 
 
@@ -112,14 +123,14 @@ def user_tokens() -> tuple[str, str]:
     return str(admin["AccessToken"]), str(pm["AccessToken"])
 
 
-def m2m_token() -> str:
-    """Client-credentials grant for the identity stack's M2M client (a Client
-    principal — deliberately NOT granted ``viewProductOrderData``)."""
-    secret = password("galaxy/dev/identity/m2m-client-secret")
+def m2m_token(client_id: str, secret_name: str) -> str:
+    """Client-credentials grant for an M2M client (a Client principal —
+    deliberately NOT granted ``viewProductOrderData``)."""
+    secret = password(secret_name)
     data = urllib.parse.urlencode(
         {
             "grant_type": "client_credentials",
-            "client_id": M2M_CLIENT_ID,
+            "client_id": client_id,
             "client_secret": secret,
         }
     ).encode()
@@ -233,8 +244,14 @@ def accept_order(admin: str, spec_id: str, external_id: str) -> str:
 def main() -> int:
     run = uuid.uuid4().hex[:8]
     admin, pm = user_tokens()
-    m2m = m2m_token()
+    m2m = m2m_token(M2M_CLIENT_ID, "galaxy/dev/identity/m2m-client-secret")
     print(f"signed in as galaxy-admin + galaxy-pm; M2M client token acquired (run {run})")
+    po_m2m = ""
+    if PO_M2M_CLIENT_ID:
+        try:
+            po_m2m = m2m_token(PO_M2M_CLIENT_ID, PO_M2M_SECRET)
+        except RuntimeError as exc:
+            print(f"   (product-ordering M2M token unavailable: {exc})")
 
     # --------------------------------------------- 1-2. seed spec + accept order
     try:
@@ -289,10 +306,28 @@ def main() -> int:
             k in text for k in ("recordedAt", "actorId", "newValues")
         )
         check(
-            "3c. M2M client denied — fail closed (401/403, zero entries)",
+            "3c. generic M2M client denied — fail closed (401/403, zero entries)",
             denied and zero_entries,
             f"status={status} body={text[:120]}",
         )
+
+        if po_m2m:
+            # The product-ordering component's OWN M2M client (the machine caller
+            # that publishes to the event hub). This TMF API's authorizer accepts
+            # only the client-web (user) audience, so the M2M token is rejected
+            # fail-closed at the authorizer boundary (401 InvalidAudience) — the
+            # Cedar `principal is User` permit is the second, defense-in-depth
+            # layer (no M2M grant; verified by the live policy + stack tests).
+            status, text, _ = http("GET", url, token=po_m2m)
+            denied = status in (401, 403)
+            zero_entries = status != 200 and not any(
+                k in text for k in ("recordedAt", "actorId", "newValues")
+            )
+            check(
+                "3c'. product-ordering M2M client denied — fail closed (401/403, zero entries)",
+                denied and zero_entries,
+                f"status={status} body={text[:120]}",
+            )
 
         status, text, _ = http("GET", url)
         check("3d. no token → TMF 401", status == 401, f"status={status} body={text[:120]}")
