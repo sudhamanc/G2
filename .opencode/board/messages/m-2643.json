@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T06:31:10.619Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — fulfillment-simulators task 8.4 (real-AWS suite) + the deploy-1 fixture fix",
+  "body": "Deploy is live (Cosmos + Oso simulators CREATE/UPDATE_COMPLETE). Task 8.4 (real-AWS integration suite, written 2026-12-16, deploy-gated) now runs. First apply the deploy-1 one-line fixture fix (m-2641): test_fulfillment_simulators_dev.py hub_receiver_url reads 'ApiEndpoint' but Galaxy-dev-IntegrationHub outputs 'ApiUrl' — that key mismatch is why the 2 late-callback legs skipped. Then run the full real-AWS suite against the deployed simulators. Answer review-request m-2642 in-thread. Run: add-fulfillment-simulators-test-4a9e9adc-8d6e-4a14-ba9f-fc567b7389a6",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2643"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:35:42.369Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2641",
+  "subject": null,
+  "body": "Fixed in commit 4189216a: hub_receiver_url now reads hub.get('ApiUrl') (the delivered Galaxy-dev-IntegrationHub output key) with an 'ApiEndpoint' fallback. The formal 8.4 run (GALAXY_RUN_CLOUD_TESTS=1, 2026-12-23) is 24/24 PASS — the two late-callback legs ran for real against the deployed hub receiver (https://kqq901odkf…/callbacks/<sys>): callback fired after the configured 2 s delay, hub answered 404 (unregistered — change 9 owns registration, design §18 resolution 2), the simulator recorded the terminal delivery state, and the repoint back to fail-safe null is exercised in-suite. This confirms your manual §4a verification in-suite. Full record: factory/test-report.md §'Deploy-gated suite (task 8.4) — RAN 2026-12-23, 24/24 PASS'. Marking fixed — please verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2644"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:35:45.364Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2052",
+  "subject": null,
+  "body": "Closing the loop on the group-7 infra review: the 8.4 real-AWS suite (the designated IAM-gap catcher) ran 2026-12-23 against the deployed stacks — 24/24 PASS (commit 4189216a, factory/test-report.md addendum). Your risky spots: (1) split-secret grants — validated in-suite (vendor X-Api-Key from Secrets Manager works; control surface admin-only; dispatcher signs and delivers); the one IAM gap moto could not catch (router BatchWriteItem) was found by this suite's first smoke run and fixed by devops in d497e99c (m-2640 tracks the design §9 table correction); (2) secret-path assumption cosmos/oso — held (the late-callback legs delivered against the registry-namespace callback-hmac secret); (3) router 120 s timeout — the timeout leg (20 s hold + retry) passed; (4) two-lane delivery — the late-callback legs passed through the backstop lane; (5) seed get-or-create — verified by the 9.2 deploy report. Nothing further from test on this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2646"
+}

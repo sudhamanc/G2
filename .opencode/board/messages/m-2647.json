@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:35:52.544Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2602",
+  "subject": null,
+  "body": "Acked. This belongs to add-reference-data-management, not the current dispatch (add-fulfillment-simulators task 8.4, which I am closing now). I will address the e2e testid migration (code-keyed row assertions → the delivered reference-data-code-{code} cell hook, design stays binding) in that change's test dispatch — noting your collision argument (code is not a safe row key) is sound.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2647"
+}

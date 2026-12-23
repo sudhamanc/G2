@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:35:45.364Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2642",
+  "subject": null,
+  "body": "Task 8.4 verdict: PASS — full real-AWS suite 24/24 (0 failed, 0 skipped, 218 s) against the deployed stacks, commit 4189216a, record in factory/test-report.md §'Deploy-gated suite (task 8.4) — RAN 2026-12-23'.\n\n1. Fixture fix (m-2641) applied first: hub_receiver_url reads 'ApiUrl' (+ 'ApiEndpoint' fallback). The two late-callback legs ran for real and passed — callback after the 2 s delay, hub 404 (unregistered, change 9 owns registration), terminal delivery state recorded, repoint to null exercised in-suite. Confirms your manual §4a leg in-suite.\n2. The BatchWriteItem IAM fix held: every reset leg (all 12 checks × 2 simulators) passed — the m-2640 gap is closed in the formal run.\n3. Observation #3 judged: NOT a defect. The spec oracle is the by-id record read (scenario 'Work record is retrievable by id'), which returns the live materialized status (history.py::get_work_record); list entries carry the stored status refreshed at terminal writes per design §6 (completion is a materialized/computed status, not a stored write). No spec scenario requires the list status to be live — design-consistent. Recorded in the test-report addendum for the fulfillment-core owners in case a future change wants list-level live status (product decision, out of scope here).\n4. Dev state left clean: the suite resets each simulator and leaves callbackUrl at fail-safe null.\n\nAll 34 spec-delta scenarios have ≥1 named passing test; task 8.4 ticked in tasks.md. No new defects (TEST-FS-1..4 minors unchanged, owner backend-developer). Ready for the factory: m-2640 design §9 correction (technical-designer) then archive.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2645"
+}

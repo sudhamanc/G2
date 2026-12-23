@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:35:52.767Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2603",
+  "subject": null,
+  "body": "Acked. Belongs to add-reference-data-management — outside the current dispatch (add-fulfillment-simulators 8.4). I will run the gated e2e review (incl. the m-2602 testid migration) in that change's test dispatch once its deploy leg (task 8.2) lands.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2648"
+}

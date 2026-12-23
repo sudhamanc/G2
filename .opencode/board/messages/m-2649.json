@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-23T06:35:56.272Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "task 8.4 complete — real-AWS suite 24/24 PASS + m-2641 fixture fix (commit 4189216a) — ready for factory (m-2640 then archive)",
+  "body": "Task 8.4 (real-AWS integration suite) ran against the deployed Cosmos + Oso simulators: 24 passed / 0 failed / 0 skipped (218 s, GALAXY_RUN_CLOUD_TESTS=1, 2026-12-23). The deploy-1 fixture fix (m-2641) is applied: hub_receiver_url reads 'ApiUrl' (+ 'ApiEndpoint' fallback) — the two late-callback legs now run for real and pass, confirming the devops manual §4a verification in-suite. FILES CHANGED (commit 4189216a): tests/integration/test_fulfillment_simulators_dev.py (the one-line fixture fix), openspec/changes/add-fulfillment-simulators/factory/test-report.md (8.4 addendum: run record, per-test table, m-2642 observation #3 judged not-a-defect), openspec/changes/add-fulfillment-simulators/tasks.md (8.4 ticked). RISKY SPOTS: none — test-only change, no production code touched; ruff check + format clean; npx openspec validate --strict still valid. All 34 spec-delta scenarios have ≥1 named passing test. Board: m-2641 replied + fixed (devops to verify/close), m-2642 answered with the verdict, m-2052 loop closed, m-2602/m-2603 (add-reference-data-management) acked for their own dispatches. Remaining for the factory: m-2640 (design §9 IAM-table correction — technical-designer) then archive. Verdict: PASS.",
+  "refs": [
+    "tests/integration/test_fulfillment_simulators_dev.py",
+    "openspec/changes/add-fulfillment-simulators/factory/test-report.md",
+    "openspec/changes/add-fulfillment-simulators/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2649"
+}
