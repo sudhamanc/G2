@@ -317,6 +317,51 @@ def test_already_exists_on_a_non_index_statement_is_raised(tmp_path: Path) -> No
         run_migrations(TableDupConn(), tmp_path)
 
 
+class _MessageOnlyDuplicateError(Exception):
+    """An ``already exists`` error WITHOUT a ``sqlstate`` attribute (RC-3b)."""
+
+
+def test_message_only_duplicate_error_recovers_when_index_exists(tmp_path: Path) -> None:
+    # _already_exists also matches on the message when no sqlstate is present:
+    # a driver that raises a plain exception carrying "already exists" still
+    # triggers the interrupted-run recovery (index verified -> version recorded).
+    (tmp_path / "0001_idx.sql").write_text(
+        "CREATE INDEX ASYNC t_idx\n  ON t (id);", encoding="utf-8"
+    )
+
+    class MessageOnlyConn(FakeConn):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            if _is_async_ddl(sql) and "t_idx" in sql:
+                raise _MessageOnlyDuplicateError('relation "t_idx" already exists')
+            if sql.startswith("SELECT indexname FROM pg_indexes"):
+                return FakeResult([("t_idx",)])
+            return super().execute(sql, params)
+
+    applied = run_migrations(MessageOnlyConn(), tmp_path)
+
+    assert applied == ["0001_idx"]
+
+
+def test_unique_index_recovery_form(tmp_path: Path) -> None:
+    # CREATE UNIQUE INDEX ASYNC is the same recovery shape as CREATE INDEX
+    # ASYNC (_is_create_index_async matches both forms).
+    (tmp_path / "0001_uidx.sql").write_text(
+        "CREATE UNIQUE INDEX ASYNC t_uidx\n  ON t (id);", encoding="utf-8"
+    )
+
+    class UniqueOrphanConn(FakeConn):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            if _is_async_ddl(sql) and "t_uidx" in sql:
+                raise _DuplicateTableError('relation "t_uidx" already exists')
+            if sql.startswith("SELECT indexname FROM pg_indexes"):
+                return FakeResult([("t_uidx",)])
+            return super().execute(sql, params)
+
+    applied = run_migrations(UniqueOrphanConn(), tmp_path)
+
+    assert applied == ["0001_uidx"]
+
+
 # ------------------------------------------------------------------- parity
 
 

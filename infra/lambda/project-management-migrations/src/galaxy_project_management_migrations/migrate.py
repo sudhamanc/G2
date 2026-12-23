@@ -85,12 +85,14 @@ def run_migrations(
 ) -> list[str]:
     """Apply unapplied ``NNNN_<name>.sql`` migrations; return the versions applied.
 
-    Each statement commits in its **own** transaction via ``conn.transaction()``
-    (the connector defaults to ``autocommit=False`` — psycopg3 autobegins — so
-    without an explicit transaction the DDL would never commit against a real
-    DSQL connection). This also honours DSQL rule 9: one DDL per transaction,
-    never mixing DDL and DML (the ``schema_migrations`` insert is DML and runs
-    in its own transaction). Async DDL (``CREATE [UNIQUE] INDEX ASYNC`` and
+    Each statement commits in its **own** transaction via ``conn.transaction()``.
+    The handler opens the connection with ``autocommit=True`` (DSQL does not
+    support SAVEPOINT; under the connector's default ``autocommit=False`` a
+    nested ``transaction()`` would issue a SAVEPOINT that DSQL rejects — see
+    ``handler._connect``), so each explicit ``transaction()`` block becomes a
+    real BEGIN/COMMIT. This honours DSQL rule 9: one DDL per transaction, never
+    mixing DDL and DML (the ``schema_migrations`` insert is DML and runs in its
+    own transaction). Async DDL (``CREATE [UNIQUE] INDEX ASYNC`` and
     ``ALTER TABLE ASYNC … VALIDATE CONSTRAINT``) returns a ``job_id`` which is
     waited on with the DSQL ``sys.wait_for_job`` procedure before returning,
     so callers never see a half-built index or an unvalidated constraint.
@@ -202,12 +204,22 @@ def _already_exists(exc: BaseException) -> bool:
 
 
 def _index_exists(conn: MigrationConnection, index_name: str) -> bool:
-    """True when ``pg_indexes`` lists the index (parameterized, read-only)."""
+    """True when ``pg_indexes`` lists the index in the current schema.
+
+    Parameterized, read-only. The ``schemaname = current_schema()`` guard
+    (RC-5) stops a same-named index in another schema from satisfying the
+    interrupted-run recovery check. The migration bundle is the only DDL writer
+    and index names are unique per schema, so this is belt-and-braces today —
+    but the py-common port runs against every component's schema, so the check
+    is scoped deliberately.
+    """
     if not index_name:
         return False
     rows = _rows_of(
         conn.execute(
-            "SELECT indexname FROM pg_indexes WHERE indexname = %s", (index_name,)
+            "SELECT indexname FROM pg_indexes"
+            " WHERE indexname = %s AND schemaname = current_schema()",
+            (index_name,),
         )
     )
     return bool(rows)
