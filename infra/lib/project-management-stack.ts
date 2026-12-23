@@ -333,7 +333,15 @@ export class ProjectManagementStack extends cdk.Stack {
       entry: path.join(__dirname, '..', 'lambda', 'project-management-migrations'),
       handler: 'galaxy_project_management_migrations.handler.lambda_handler',
       description: 'Galaxy project-management DSQL migration custom resource (add-project-management-core)',
-      timeout: Duration.minutes(5),
+      // 10 minutes, not 5: the runner waits on every async DDL job
+      // (CREATE INDEX ASYNC / ALTER TABLE ASYNC VALIDATE) via sys.wait_for_job,
+      // and DSQL async jobs have been observed at 10-45 s each. A large batch
+      // (e.g. the 40-migration add-project-documents-and-notes set, ~15 async
+      // jobs) cumulatively exceeds 300 s even though each statement is fast —
+      // the 2026-12-23 deploy timed out at 0071 after applying 0029-0070.
+      // The runner is resumable (ledger-guarded), so a timeout only wastes the
+      // attempt; the headroom makes a single invocation finish the batch.
+      timeout: Duration.minutes(10),
       environment: {
         GALAXY_DSQL_HOST: props.dsqlClusterEndpoint,
         GALAXY_DSQL_REGION: region,
