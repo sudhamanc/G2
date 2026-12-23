@@ -5,6 +5,9 @@ the down-source-raises vs no-one-records split."""
 
 from __future__ import annotations
 
+import io
+import urllib.error
+import urllib.request
 from typing import Any
 
 import pytest
@@ -387,3 +390,81 @@ def test_upstream_client_sends_correlation_header() -> None:
 def test_upstream_client_rejects_non_https_base() -> None:
     with pytest.raises(ValueError):
         resolution.UpstreamClient(base_url="identity.example.internal")
+
+
+class _RaisingUrlopen:
+    """Mimics ``urllib.request.urlopen``'s raise-on-4xx/5xx behaviour (m-2704):
+    the REAL ``_UrllibTransport`` must translate the raised ``HTTPError`` into
+    a ``(status, body)`` tuple. The fake-transport unit tests never exercised
+    this — this pin does, so the 4xx → None "no one" path cannot regress into
+    dead code."""
+
+    def __init__(self, code: int, body: bytes = b'{"code":"404.REL4"}') -> None:
+        self.code = code
+        self.body = body
+        self.calls = 0
+
+    def __call__(self, request: Any, timeout: Any = None) -> Any:
+        self.calls += 1
+        raise urllib.error.HTTPError(
+            getattr(request, "full_url", "https://upstream.example.internal"),
+            self.code,
+            "simulated",
+            {},
+            io.BytesIO(self.body),
+        )
+
+
+def test_urllib_transport_4xx_is_a_resolution_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-2704 regression pin: a 4xx through the REAL transport (urlopen
+    raising HTTPError) reaches get_json's 4xx → None "no one" branch — the
+    branch was dead code in production before the fix."""
+    raiser = _RaisingUrlopen(404)
+    monkeypatch.setattr(urllib.request, "urlopen", raiser)
+    client = resolution.UpstreamClient(
+        base_url="https://order.example.internal",
+        token_provider=lambda: "token",
+    )  # no transport injected — the REAL _UrllibTransport
+    assert client.get_json("/productOrder/po-noassign") is None
+    assert raiser.calls == 1  # a 4xx is an outcome — never retried
+
+
+def test_urllib_transport_5xx_stays_source_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The m-2704 fix must NOT change 5xx semantics: still
+    ResolutionSourceDownError after the single immediate retry (D4)."""
+    raiser = _RaisingUrlopen(503, body=b"{}")
+    monkeypatch.setattr(urllib.request, "urlopen", raiser)
+    client = resolution.UpstreamClient(
+        base_url="https://order.example.internal",
+        token_provider=lambda: "token",
+    )
+    with pytest.raises(resolution.ResolutionSourceDownError):
+        client.get_json("/productOrder/po-1")
+    assert raiser.calls == 2  # one attempt + the single immediate retry
+
+
+def test_unresolved_project_pm_records_through_real_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End-to-end of the m-2704 defect (spec scenario R4): a 404 product
+    order through the REAL transport records the unresolved resolution and
+    continues — instead of failing the message as ResolutionSourceDownError."""
+    raiser = _RaisingUrlopen(404)
+    monkeypatch.setattr(urllib.request, "urlopen", raiser)
+    order_client = resolution.UpstreamClient(
+        base_url="https://order.example.internal", token_provider=lambda: "token"
+    )
+    result = resolution.resolve_specifiers(
+        [{"kind": "projectPm"}],
+        _context(),
+        order_client=order_client,
+        identity_client=_FakeUpstream({}),  # type: ignore[arg-type]
+    )
+    assert result.recipients == []
+    assert len(result.unresolved) == 1
+    assert result.unresolved[0].specifier_kind == "projectPm"
+    assert result.unresolved[0].specifier_value == "po-1"

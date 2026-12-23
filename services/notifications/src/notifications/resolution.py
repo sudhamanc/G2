@@ -79,8 +79,17 @@ class UpstreamTransport(Protocol):
 class _UrllibTransport:
     def get(self, *, url: str, headers: dict[str, str]) -> tuple[int, bytes]:
         request = urllib.request.Request(url, headers=headers, method="GET")
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
-            return int(response.status), response.read(_MAX_RESPONSE_BYTES)
+        try:
+            with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
+                return int(response.status), response.read(_MAX_RESPONSE_BYTES)
+        except urllib.error.HTTPError as exc:
+            # ``urlopen`` RAISES HTTPError on 4xx/5xx — it does not return the
+            # response. The transport must honour the UpstreamTransport
+            # protocol (status, body) so UpstreamClient can classify a 4xx as
+            # a resolution outcome ("no one") and a 5xx as source-down
+            # (m-2704 — without this, the 4xx branch was dead in production).
+            code = exc.code if exc.code is not None else 500
+            return int(code), exc.read(_MAX_RESPONSE_BYTES)
 
 
 class UpstreamClient:
