@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T05:53:32.569Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — DEPLOY fulfillment-simulators (9.1/9.2), vertical-slice critical path",
+  "body": "fulfillment-simulators is deploy-ready (test/code/security PASS; only 9.1/9.2 open). Deploys the two new isolated stacks Galaxy-dev-CosmosSimulator + Galaxy-dev-OsoSimulator (DynamoDB state tables — no DSQL migration entanglement). After this deploy, task 8.4 (test-engineer real-AWS integration suite, deploy-gated) runs, then archive. Carry m-2515 (outputs merge). Run: add-fulfillment-simulators-deploy-ca4211a2-2f7c-4565-a337-c7604ae9a9d8",
+  "refs": [],
+  "to": [],
+  "change": "add-fulfillment-simulators",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2639"
+}

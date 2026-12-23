@@ -256,7 +256,11 @@ export class FulfillmentSimulatorStack extends cdk.Stack {
         // DynamoDB on the run-state table + its GSIs (design › §9 IAM table —
         // no DSQL, no VP). The full verb set: the accept transaction
         // (TransactWriteItems), the config merge (UpdateItem), the record
-        // listing (Query on GSI1), the reset (Scan + DeleteItem), the
+        // listing (Query on GSI1), the reset (Scan + BatchWriteItem — the
+        // delivered history.reset deletes run items in chunks of 25 via
+        // BatchWriteItem, store.py delete_run_items; the design's §9 table
+        // named DeleteItem, the implementation diverged — deploy smoke
+        // 2026-12-23 caught the AccessDeniedException), the
         // workType/scenario lookups (GetItem).
         new iam.PolicyStatement({
           actions: [
@@ -266,6 +270,7 @@ export class FulfillmentSimulatorStack extends cdk.Stack {
             'dynamodb:Query',
             'dynamodb:Scan',
             'dynamodb:DeleteItem',
+            'dynamodb:BatchWriteItem',
             'dynamodb:TransactWriteItems',
           ],
           resources: [stateTableArn, `${stateTableArn}/index/*`],

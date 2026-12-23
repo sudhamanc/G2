@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T06:29:31.266Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "task 8.4 fixture: hub_receiver_url reads 'ApiEndpoint' but Galaxy-dev-IntegrationHub outputs 'ApiUrl' — late-callback leg silently skips",
+  "body": "During the 9.2 smoke (design › Migration Plan step 3) the suite tests/integration/test_fulfillment_simulators_dev.py passed 22/24 with 2 skips: test_dev_late_callback_recorded_delivery_state[cosmos|oso] skip at line 676 'Galaxy-dev-IntegrationHub is not deployed'. The hub IS deployed — the fixture (hub_receiver_url, ~line 187-196) reads hub.get('ApiEndpoint') but the stack's actual output key is 'ApiUrl' (infra/cdk-outputs.dev.json → Galaxy-dev-IntegrationHub: ApiUrl, ExportsOutputFnGetAtt…, OpenApiBucketName). One-line fixture fix: read 'ApiUrl' (or fall back across both keys). Please fix before running task 8.4 formally — otherwise the late-callback leg (a step-3 smoke item: callback arrives after the configured delay, signed, repoint takes effect) never exercises in your formal run either. I ran the late-callback leg manually for the 9.2 smoke against the deployed hub receiver (results in factory/deploy-report.md §4a) — your 8.4 run can then confirm it in-suite.",
+  "refs": [
+    "tests/integration/test_fulfillment_simulators_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2641"
+}

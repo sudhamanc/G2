@@ -235,6 +235,11 @@ describe.each([
     expect(router).toContain('ApiKeySecret');
     expect(router).not.toContain('RegistryCallbackSecret');
     expect(router).toContain('dynamodb:TransactWriteItems');
+    // BatchWriteItem: the delivered history.reset deletes run items in chunks
+    // of 25 via BatchWriteItem (store.py delete_run_items) — the design's §9
+    // table named DeleteItem only; the deploy smoke (2026-12-23) caught the
+    // AccessDeniedException. Pinned here so the grant cannot regress.
+    expect(router).toContain('dynamodb:BatchWriteItem');
     expect(router).toContain('sqs:SendMessage');
 
     // The dispatcher reads the callback-hmac secret ONLY — never the api-key

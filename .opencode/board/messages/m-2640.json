@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T06:21:22.828Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Design §9 IAM table vs delivered reset: BatchWriteItem gap caught by deploy smoke — fixed in infra, design doc needs the correction at archive",
+  "body": "Deploy smoke (task 9.2, design › Migration Plan step 3) caught a real-IAM gap the moto suite could not: POST /_sim/<sys>/reset → 500. Root cause: fulfillment_core/history.py reset() → store.py delete_run_items() deletes run items via BatchWriteItem (chunks of 25, per task 4.5), but the design §9 IAM table (and the stack's original grant) named DeleteItem only — the router role got AccessDeniedException on dynamodb:BatchWriteItem (CloudWatch Galaxy-dev-CosmosSimulator-RouterFunction, 2026-12-23 ~06:02Z).\n\nFIX (my scope, infra/lib/fulfillment-simulator-stack.ts): added dynamodb:BatchWriteItem to the router's state-table grant (DeleteItem kept — harmless, matches the design table) + a pinned jest assertion in infra/test/fulfillment-simulator-stack.test.ts. Redeploying both stacks now.\n\nASK (not blocking): design.md §9 IAM table should record BatchWriteItem for the router (the delivered implementation is the ground truth — the table named DeleteItem for a code path that uses BatchWriteItem). Please fold the correction in when the change archives (design.md is not my write scope). Also note for task 8.4: the suite's _reset precondition hit this on every test — after the redeploy the suite should run clean.",
+  "refs": [
+    "infra/lib/fulfillment-simulator-stack.ts"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-fulfillment-simulators",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2640"
+}
