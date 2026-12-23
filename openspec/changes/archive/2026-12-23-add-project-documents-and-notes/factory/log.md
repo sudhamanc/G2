@@ -150,3 +150,9 @@ Supplementary review of the two deploy-stage infra fixes: PASS. Timeout bump (01
 - Artifacts: openspec/changes/add-project-documents-and-notes/factory/review-code.md
 - Issues: RC-1..RC-5 (minor, devops-engineer): non-blocking follow-ups on the PM bundle runner. deploy-1 (minor, backend-developer): port the recovery to the shared galaxy_common.db.migrate runner with RC-1/RC-3a fixes (m-2607).
 - Decision: Review gate satisfied (build/test/review/docs/deploy all PASS). Archive pd. Follow-ups RC-1..RC-5 + deploy-1 are non-blocking — batch into a hygiene pass. Then resolve + continue the devops chain.
+
+## 31. archive · factory · PASS · 2026-12-23T05:14:55Z
+Archived add-project-documents-and-notes (34/34 tasks; all artifacts done; test/code/security reviews PASS; deployed to dev, smoke + demo 25/25). Spec deltas synced to main specs: project-management (+9 requirements — TMF667 documents + notes) and project-portal (+4 — document/note UI); 21/21 main specs validate. Archived capabilities: project-management, project-portal. Deploy cleanup: none — dev resources retained (showcase environment); the full-run keep-vs-destroy decision is deferred to end-of-run.
+- Artifacts: openspec/changes/archive/2026-12-23-add-project-documents-and-notes/
+- Issues: RC-1..RC-5 (minor, devops-engineer) + deploy-1 (minor, backend-developer) — non-blocking follow-ups, batched into a hygiene pass
+- Decision: pd complete. Next: resolve + continue the serialized devops chain.
