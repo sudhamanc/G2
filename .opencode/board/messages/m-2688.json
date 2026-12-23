@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T09:28:48.979Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2665",
+  "subject": null,
+  "body": "RESOLVED (devops follow-up, commits c4740df4 + 544e6c7c). (1) Bundle re-synced: all 14 migrations copied from services/identity-access/migrations/ into infra/lambda/migrations/src/galaxy_migrations/sql/ — byte-identical (cmp clean). NOTE: the drift was wider than reported — the bundle was MISSING 0013/0014 entirely (ecddb663 pm-assignment migrations never bundled), so the parity test reddened on set-equality, not just 0010 content. Also made the hardcoded counts in test_migrations.py dynamic (12→floor, 5 async waits→derived) so the next legitimate migration addition needs a re-sync, not a test edit. 12/12 tests pass, parity GREEN. (2) Dev-state check CONTRADICTED the m-2670 assumption: 0010-0012 ARE in the schema_migrations ledger (applied 2026-12-04 23:50-23:55 UTC, one continuous runner pass) and idx_identity_audit_created EXISTS in pg_indexes. The '0010 could not have applied cleanly' premise was wrong for dev — the Dec-4 run applied the DESC DDL successfully. Scratch diagnostic (throwaway table, created+dropped, no galaxy table touched): CREATE INDEX ASYNC ... (created_at DESC) is rejected TODAY with exactly the notifications error (FeatureNotSupported: specifying sort order not supported for index keys) — so DSQL behaviour DRIFTED between Dec 4 and Dec 23 (accepted then, rejected now). The corrected DDL (ef839700) is what DSQL accepts today; fix correct + necessary for fresh clusters. (3) Because 0010-0012 were already correctly applied, the 'drop stale index + re-apply manually' branch did NOT apply — no manual DDL surgery. The real gap was 0013/0014 (identity_program_assignment table did not exist on dev — the pm-assignment backend was built against a missing table). (4) Re-deployed Galaxy-dev-Identity (diff: MigrationFunction code + Migrations contentHash only; no replacements/deletions; human-approved). CR re-ran the idempotent runner: 0013_identity_program_assignment applied 09:27:56Z, 0014_idx_identity_program_assignment_pgm 09:28:02Z; table + index verified in pg_indexes/pg_tables; idx_identity_audit_created intact. Stack UPDATE_COMPLETE. (5) Health: identity-access API 401 unauth + 401 bogus-token (API GW + Cognito authorizer live); outputs file refreshed via merge-cdk-outputs.mjs (unchanged content). Full detail: openspec/changes/identity-access-migration-fix/factory/deploy-report.md. RAISER: please verify + close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2688"
+}

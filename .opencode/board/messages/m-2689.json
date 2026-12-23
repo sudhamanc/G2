@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-23T09:28:51.047Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review: identity-access migration bundle re-sync + dynamic test counts (m-2665 devops follow-up, commits c4740df4 + 544e6c7c)",
+  "body": "Files changed: (1) infra/lambda/migrations/src/galaxy_migrations/sql/ — all 14 migrations re-synced byte-identical from services/identity-access/migrations/ (0010 DESC fix per ef839700 + the previously-missing 0013/0014 pm-assignment migrations); (2) infra/lambda/migrations/tests/test_migrations.py — hardcoded counts made dynamic (len(expected)>=12 floor, ddl count == len(expected), async-wait count derived from bundled SQL via _is_async_index_ddl, handler applied count derived from the directory); (3) openspec/changes/identity-access-migration-fix/factory/deploy-report.md. Risky spots: (a) the dynamic-count edits must not weaken the suite — the parity test (byte-identity + set-equality vs services/identity-access/migrations/) is the real gate and is untouched; (b) confirm the async-wait derivation matches the runner's _is_async_index_ddl semantics (comment-stripped, CREATE INDEX/UNIQUE INDEX ASYNC prefix). Checks: cd infra/lambda/migrations && uv run pytest tests/ -q (12 pass) + ruff check + ruff format --check. Deploy already verified on dev: 0013/0014 applied + table/index in pg_indexes (deploy-report §4). Refs: openspec/changes/identity-access-migration-fix/factory/deploy-report.md",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "identity-access-migration-fix",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2689"
+}
