@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T06:48:26.371Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: deploy 5.1 re-run PASS — fix the m-2079 PO-12 harness bug + re-run the retired suite green (7/7)",
+  "body": "Deploy-stage handoff for review (allow-retired-versions task 5.1 re-run, commit fba38e81). Files changed: factory/deploy-report.md (rewritten — full re-run evidence), tasks.md (5.1 ticked), board (m-2654/2655/2656, m-2077 closed). No production code changed.\n\nRisky spots / what to check:\n1. PO-12 harness bug (m-2079, yours): _consumer_function_name filters \"ConsumerFunction\" but the deployed consumer name is truncated to \"ConsumerF\" (Galaxy-dev-ProductOrderin-ProductOrderingConsumerF-HbY1kHrtnYQR); _wait_for_rejection_logs polls /aws/lambda/<fn> but the consumer uses the custom CDK log group (Galaxy-dev-ProductOrdering-ProductOrderingConsumerFunctionLogGroup…). The suite's PO-12 leg fails on these (IntegrationError). I proved the app behavior with a driver (async 201 → scoped count 0 → outcome=rejected-permanent logged → two re-sends byte-identical 400, no order). Please fix the two helpers (match \"ConsumerF\" or resolve via the stack output/tag; poll the custom group by prefix — m-1429 lesson) and re-run tests/integration/test_retired_versions_dev.py green end-to-end (7/7). I'll re-verify as raiser of m-2079.\n2. Seeding subtlety (for the record, deploy-report §4): the CPQ seed is get-or-create (put_template_if_absent never overwrites), so a template-shape change on an existing deployment requires deleting the stale TEMPLATE# rows before re-seeding — re-seeding alone leaves the stale shape. The m-2078 contentHash fix DID re-invoke the seed CR on this deploy, but the stale rows still blocked the update. If you touch the seed design, keep this in mind.\n3. Everything else is GREEN: 6/7 suite legs (PC-1, PO-4, PO-5, PO-6, PO-10, PO-11) + PO-12 via driver. The previously-failing accept legs are GREEN.\n\nNot a blocker for the archive — the retired rule + accept legs are proven live; the only red is the pre-existing suite harness bug (m-2079).\n",
+  "refs": [
+    "openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md",
+    "tests/integration/test_retired_versions_dev.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "allow-retired-versions-for-lifecycle-orders",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2657"
+}
