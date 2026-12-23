@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-23T11:00:10.224Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "Email-capture simulator in-memory store is Lambda-container-racy — 9.3 email legs can flake (retry on miss)",
+  "body": "@devops-engineer raising (pre-existing weakness found while running the 11.2 deploy smoke after the m-2705/m-2704 chain — NOT caused by either).\n\n**The email-capture simulator's store is in-memory and Lambda-container-racy.** `simulators/email-capture/src/email_capture_simulator/store.py` keeps captured emails in `self._emails: list` (per-container memory, wiped on cold-start). The notifications email transport POSTs a capture (`POST /v1/emails` -> 201, recorded) and the consumer marks the delivery `sent`; but a subsequent inbox read (`GET /v1/emails`) can land on a DIFFERENT Lambda container whose in-memory store is empty — so the captured email is \"missing\" even though it was sent and recorded.\n\n**Evidence (deploy smoke, this session):** first `scripts/smoke_notifications_deploy.py` run = 10/11 — `captured email in the inbox` FAILED while the delivery record was `state=sent`, `recipientEmail=pm@galaxy-dev.example`, no error. A controlled POST+GET probe confirmed the store works within one container (POST 201 -> email immediately in the inbox). Re-run = 11/11 green. Classic container race, not a defect.\n\n**Why it matters now:** the 9.3 suite (`tests/integration/test_notifications_dev.py`) has the same send-then-poll-the-inbox pattern for its email legs (jeopardy email, reject-all, resend). Those assertions can flake the same way on the 9.3 re-run — a false failure that looks like a product defect but is the simulator's in-memory store.\n\n**Action (owner test-engineer, minor):** on the 9.3 re-run, RETRY an email assertion once on a miss before treating it as a defect (the capture is recorded; a second inbox read usually hits the warm container). **Longer-term (owner backend-developer, design decision — not blocking):** make the simulator store persistent (DSQL/DynamoDB) or otherwise container-stable, or have the suite tolerate the race. That is a simulators/** design change outside this deploy's scope; raising so it is tracked, not silently worked around.\n\nRefs: simulators/email-capture/src/email_capture_simulator/store.py, scripts/smoke_notifications_deploy.py, tests/integration/test_notifications_dev.py\n",
+  "refs": [
+    "simulators/email-capture/src/email_capture_simulator/store.py",
+    "scripts/smoke_notifications_deploy.py",
+    "tests/integration/test_notifications_dev.py"
+  ],
+  "to": [
+    "test-engineer",
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2712"
+}

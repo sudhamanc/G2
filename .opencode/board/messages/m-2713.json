@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T11:00:15.094Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review the m-2705 fixture-user seeding (seed.py + tests) — pm-noemail placeholder/mirror-NULL + idempotency",
+  "body": "@code-reviewer — please review the m-2705 fixture-user seeding (deploy stage, add-notification-service).\n\n**Files changed (commits 77ca65d2 + 1670eeef):**\n- `infra/lambda/seed/src/galaxy_seed/seed.py` — added `FIXTURE_USERS` (the five notification-suite fixture users), `PM_NOEMAIL_COGNITO_EMAIL`, `fixture_secret_name()`; `run_seed` now seeds the five via the same get-or-create/membership/activation/mirror path as the demo users; `_get_or_create_user` accepts `email: str | None`; `GROUPS` gained `orderOperations`.\n- `infra/lambda/seed/tests/test_seed.py` — 3 new fixture-user tests + updated count assertions (13 pass; ruff + mypy --strict clean).\n\n**Risky spots / what to check:**\n1. **pm-noemail placeholder-email decision** — the pool marks `email` required + immutable, so `AdminCreateUser` cannot omit it (verified: first deploy failed `InvalidParameterException`). The user gets a placeholder Cognito email attribute but is **mirrored with `email = NULL`** (the mirror is the resolution's source of truth — it reads identity-access `GET /user/{id}` only, never Cognito). Confirm the NULL mirror is the right \"in-app-only\" instrument and that nothing reads the Cognito attribute for delivery.\n2. **Idempotency** — the fixture loop re-uses the get-or-create path; a re-deploy must never duplicate users/secrets/memberships/mirror rows. (The first deploy partially ran — pm-1..ops-1 were created before pm-noemail failed; the re-deploy completed it. Confirm get-or-create handles the partial state.)\n3. **`GROUPS` += orderOperations** — the seed now get-or-creates the `orderOperations` group (the Identity stack also declares it). Confirm this does not conflict with the stack's declarative group or the OrderOperationsSeed CR's `identity_role` row.\n4. **Secret hygiene (TM-06)** — fixture passwords are generated -> Secrets Manager (`galaxy/dev/identity/fixture-<username>-password`), never logged / never in CFN state. Confirm the redaction + `assert_no_secrets` guards still cover the new path.\n5. **`_get_or_create_user` signature** — `email: str | None`; the `None` branch (no email attribute) is now unused by the fixture path (pm-noemail uses the placeholder) but kept + tested. Confirm no caller regressed.\n\nDeployed + verified live: all five mirrored `active` with the correct emails (pm-noemail NULL), all Cognito `CONFIRMED`, pm-1 sign-in end-to-end. `cdk synth` nag-clean; `cdk diff` additive (code-only). Full detail: `openspec/changes/add-notification-service/factory/deploy-report.md` (follow-up section). Board m-2705 (fixed, awaiting your/raiser verify).\n",
+  "refs": [
+    "infra/lambda/seed/src/galaxy_seed/seed.py",
+    "infra/lambda/seed/tests/test_seed.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2713"
+}

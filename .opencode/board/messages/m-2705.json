@@ -17,8 +17,10 @@
   "stage": "test",
   "severity": "major",
   "owner": "devops-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2705"
+  "id": "m-2705",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-23T11:00:04.597Z"
 }
