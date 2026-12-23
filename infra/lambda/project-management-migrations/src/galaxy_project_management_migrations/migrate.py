@@ -21,6 +21,15 @@ OCC retry here: at deploy time this custom resource is the only writer of
 conflict means a concurrent manual change — the custom resource fails,
 CloudFormation rolls back, and the operator re-deploys (already-applied
 versions are skipped, so the retry resumes where it stopped).
+
+**Interrupted-run recovery (2026-12-23 deploy):** the ledger is written *after*
+the DDL commits, so a run killed between the two (e.g. a Lambda timeout while
+waiting on an async index job whose job has since completed) leaves the object
+in place but the version unrecorded — a plain retry would then fail with
+``DuplicateTable``. For ``CREATE [UNIQUE] INDEX ASYNC`` migrations the runner
+therefore recognises the already-exists error, verifies the index really exists
+in ``pg_indexes``, and records the version as applied instead of failing. Any
+other error (or a missing index) is re-raised unchanged.
 """
 
 from __future__ import annotations
@@ -48,6 +57,14 @@ SCHEMA_MIGRATIONS_DDL = (
 
 #: Migration file names: ``NNNN_<name>.sql`` (one DDL statement per file).
 _MIGRATION_FILE_RE = re.compile(r"^\d{4}_.+\.sql$")
+
+#: Index name inside a ``CREATE [UNIQUE] INDEX [CONCURRENTLY] [ASYNC]
+#: [IF NOT EXISTS] <name>`` statement (comment-stripped SQL).
+_INDEX_NAME_RE = re.compile(
+    r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:ASYNC\s+)?"
+    r"(?:IF\s+NOT\s+EXISTS\s+)?\"?([A-Za-z_][A-Za-z0-9_$]*)\"?",
+    re.IGNORECASE,
+)
 
 
 class MigrationConnection(Protocol):
@@ -97,9 +114,25 @@ def run_migrations(
         if version in applied:
             continue
         sql = path.read_text(encoding="utf-8")
-        with conn.transaction():
-            result = conn.execute(sql)
-            rows = _rows_of(result)
+        try:
+            with conn.transaction():
+                result = conn.execute(sql)
+                rows = _rows_of(result)
+        except Exception as exc:
+            if not _is_create_index_async(sql) or not _already_exists(exc):
+                raise
+            # Interrupted-run recovery: a previous run committed the async
+            # index job but was killed before the ledger write (e.g. a Lambda
+            # timeout). Verify the index really exists, then record the
+            # version instead of failing the deploy on a duplicate object.
+            if not _index_exists(conn, _index_name_of(sql)):
+                raise
+            with conn.transaction():
+                conn.execute(
+                    "INSERT INTO schema_migrations (version) VALUES (%s)", (version,)
+                )
+            applied_now.append(version)
+            continue
         if _is_async_ddl(sql):
             _wait_for_async_jobs(
                 conn,
@@ -140,6 +173,44 @@ def _strip_sql_comments(sql: str) -> str:
     """Remove ``--`` comment lines (migration files document themselves)."""
     lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
     return "\n".join(lines).strip()
+
+
+def _is_create_index_async(sql: str) -> bool:
+    """True for the ``CREATE [UNIQUE] INDEX … ASYNC`` form (index-returning job)."""
+    stripped = _strip_sql_comments(sql).lstrip("(").lower()
+    return stripped.startswith(("create index async", "create unique index async"))
+
+
+def _index_name_of(sql: str) -> str:
+    """The index name a ``CREATE … INDEX`` statement creates ("" if unparseable)."""
+    match = _INDEX_NAME_RE.search(_strip_sql_comments(sql))
+    return match.group(1) if match else ""
+
+
+def _already_exists(exc: BaseException) -> bool:
+    """True when a psycopg/DSQL error says the object already exists.
+
+    Duck-typed on purpose (the runner never imports psycopg): the PostgreSQL
+    ``duplicate_table`` SQLSTATE (42P07, which ``psycopg.errors.DuplicateTable``
+    carries) or an "already exists" message. The caller still verifies the
+    object's existence before treating the migration as applied, so a false
+    positive here can never mask a real failure.
+    """
+    if getattr(exc, "sqlstate", None) == "42P07":
+        return True
+    return "already exists" in str(exc).lower()
+
+
+def _index_exists(conn: MigrationConnection, index_name: str) -> bool:
+    """True when ``pg_indexes`` lists the index (parameterized, read-only)."""
+    if not index_name:
+        return False
+    rows = _rows_of(
+        conn.execute(
+            "SELECT indexname FROM pg_indexes WHERE indexname = %s", (index_name,)
+        )
+    )
+    return bool(rows)
 
 
 def _is_async_ddl(sql: str) -> bool:

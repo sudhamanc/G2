@@ -250,6 +250,73 @@ def test_non_migration_sql_files_are_ignored(tmp_path: Path) -> None:
     assert applied == ["0001_ok"]
 
 
+# ------------------------------------------------- interrupted-run recovery
+
+
+class _DuplicateTableError(Exception):
+    """Duck-typed psycopg ``DuplicateTable`` (sqlstate 42P07)."""
+
+    sqlstate = "42P07"
+
+
+def test_interrupted_run_recovers_an_orphaned_async_index(tmp_path: Path) -> None:
+    # One plain table migration + one CREATE INDEX ASYNC migration whose index
+    # a previous (killed) run already created: the statement fails with the
+    # duplicate error, pg_indexes confirms the index, so the version is
+    # recorded and the run continues.
+    (tmp_path / "0001_tbl.sql").write_text("CREATE TABLE t (id int);", encoding="utf-8")
+    (tmp_path / "0002_idx.sql").write_text(
+        "CREATE INDEX ASYNC t_idx\n  ON t (id);", encoding="utf-8"
+    )
+
+    class OrphanConn(FakeConn):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            if _is_async_ddl(sql) and "t_idx" in sql:
+                raise _DuplicateTableError('relation "t_idx" already exists')
+            if sql.startswith("SELECT indexname FROM pg_indexes"):
+                return FakeResult([("t_idx",)])
+            return super().execute(sql, params)
+
+    conn = OrphanConn()
+    applied = run_migrations(conn, tmp_path)
+
+    assert applied == ["0001_tbl", "0002_idx"]
+    assert conn.applied == {"0001_tbl", "0002_idx"}
+    assert not any(s.startswith("CALL sys.wait_for_job") for s in conn.statements)
+
+
+def test_duplicate_error_without_the_index_is_raised(tmp_path: Path) -> None:
+    (tmp_path / "0001_idx.sql").write_text(
+        "CREATE INDEX ASYNC t_idx\n  ON t (id);", encoding="utf-8"
+    )
+
+    class MissingIndexConn(FakeConn):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            if _is_async_ddl(sql) and "t_idx" in sql:
+                raise _DuplicateTableError('relation "t_idx" already exists')
+            if sql.startswith("SELECT indexname FROM pg_indexes"):
+                return FakeResult([])  # the index is NOT there — a real failure
+            return super().execute(sql, params)
+
+    with pytest.raises(_DuplicateTableError):
+        run_migrations(MissingIndexConn(), tmp_path)
+
+
+def test_already_exists_on_a_non_index_statement_is_raised(tmp_path: Path) -> None:
+    # The recovery applies ONLY to CREATE … INDEX ASYNC: a CREATE TABLE that
+    # hits "already exists" (e.g. a half-applied table migration) must fail.
+    (tmp_path / "0001_tbl.sql").write_text("CREATE TABLE t (id int);", encoding="utf-8")
+
+    class TableDupConn(FakeConn):
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
+            if sql.startswith("CREATE TABLE"):
+                raise _DuplicateTableError('relation "t" already exists')
+            return super().execute(sql, params)
+
+    with pytest.raises(_DuplicateTableError):
+        run_migrations(TableDupConn(), tmp_path)
+
+
 # ------------------------------------------------------------------- parity
 
 
