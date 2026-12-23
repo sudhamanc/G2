@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T04:28:43.124Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — pd deploy RETRY (credentials restored)",
+  "body": "Human re-authenticated AWS (aws login --profile aws-toolkit); sts get-caller-identity verified live. Local prereqs already committed: bundle re-sync 47b3fc33, parity 11/11 green, synth nag-clean. Go straight to preflight -> cdk diff -> deploy Galaxy-dev-ProjectManagement --exclusively -> migration verify -> outputs merge (m-2515) -> task-10.1 smoke + demo -> tick 10.1 -> deploy-report. Run: add-project-documents-and-notes-deploy-529cf757-d9aa-4e5c-8b86-378bfbcf9f58",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2604"
+}

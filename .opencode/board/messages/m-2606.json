@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-23T04:32:38.966Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Roadmap hygiene: disambiguate trailing 'Depends on' refs in consolidate-requirements-and-close-stakeholder-gaps (#9, #13, #19)",
+  "body": "Replaced the trailing bare local numbers after foreign references with explicit change ids, per the factory handoff: #9 add-party-enrichment-and-snapshots 'full-platform 2, full-platform 6, 4' -> '..., add-project-hierarchy-model' (sequencing note: 'Enrichment/snapshots (9) need the hierarchy (4) for site readiness and release gating'; demo: readiness gates release). #13 add-billing-governance 'full-platform 4 (in-progress), 2' -> '..., add-archetype-milestones-and-lead-times' (sequencing note: 'needs the billing bridge and archetype billing-start config (2)'; #2 owns billing-start alignment). #19 add-cross-order-site-dependencies 'skeleton 6, 4' -> 'skeleton 6, add-project-hierarchy-model' (site dependency gates ride the hierarchy model). Verified against the roadmap's own sequencing notes, demo values and the target rows' titles; both replacement ids exist as row ids (rows 4 and 2). Verified with scripts/board/plan.mjs rows()+dependencies(): all six previously flagged cards (9, 13, 19 direct; 10, 14, 26 via 'Check prerequisite' chain) now resolve with zero issues repo-wide. No other rows touched; plan.mjs untouched. Alternatives rejected: editing the resolver (explicitly out of scope — the no-inference behavior is deliberate) and leaving shorthand (resolver refuses to guess, permanently flagging six cards).",
+  "refs": [
+    "docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md"
+  ],
+  "to": [],
+  "change": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2606"
+}

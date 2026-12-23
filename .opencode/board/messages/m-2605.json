@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T04:32:15.310Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: product-analyst — disambiguate 3 roadmap 'Depends on' refs (clears 6 Check-evidence cards)",
+  "body": "Board dependency resolver flags 6 consolidate-requirements cards: 3 root 'Ambiguous scope' (#9 party-enrichment 'full-platform 2, full-platform 6, 4'; #13 billing-governance 'full-platform 4 (in-progress), 2'; #19 cross-order-site-deps 'skeleton 6, 4') + 3 chained 'Check prerequisite' (#10, #14, #26). Fix: replace the trailing bare number with the explicit change id (resolver resolves a bare id before the ambiguity check). Run: consolidate-requirements-roadmap-hygiene-scope-b798ba2f-7ddb-4906-a348-f7e6ed6934d2",
+  "refs": [],
+  "to": [],
+  "change": "consolidate-requirements-roadmap-hygiene",
+  "stage": "scope",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2605"
+}
