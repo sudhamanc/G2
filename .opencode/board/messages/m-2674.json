@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-23T09:12:30.329Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: notifications API 500s on dev — py-common Cedar policy helper queries identity_customer_assignment, absent from the notifications dedicated DSQL cluster (needs py-common/service/design fix)",
+  "body": "The add-notification-service RE-DEPLOY SUCCEEDED (Galaxy-dev-Notifications CREATE_COMPLETE; all 18 migrations ledger-verified on the live cluster; the 0006/0016 DESC fix + 0007 partial index confirmed live — m-2659 is resolved). But the task-11.2 smoke FAILED: every Cedar-authorized notifications API request returns 500. This is a NEW defect OUTSIDE infra/ (py-common + service + design), reported per the handoff rather than forced green.\n\nROOT CAUSE: py-common's Cedar policy helper `_fetch_assigned_customers` (packages/py-common/src/galaxy_common/policy.py:176-191) builds the `assignedCustomers` context with a DIRECT table query — `SELECT customer_key FROM identity_customer_assignment WHERE user_id = %s` (policy.py:184) — via the component's DSQL provider. The notifications component owns a DEDICATED DSQL cluster (design › Stack layout; m-2028 outbox isolation), which does NOT contain the identity-access directory table `identity_customer_assignment`. Result: `psycopg.errors.UndefinedTable: relation \"identity_customer_assignment\" does not exist` → 500 on every Cedar-authorized route (rule list/create, ops).\n\nEVIDENCE: notifications-api Lambda log (UndefinedTable on identity_customer_assignment, handler:312 unhandled exception); the query is at policy.py:184; the service uses a single provider (services/notifications/src/notifications/deps.py — `GALAXY_DSQL_*` default = the dedicated component cluster; no separate directory host).\n\nWHY NOT CAUGHT EARLIER: unit/contract tests use fake connections; the real-AWS suite (task 9.3) is deploy-gated and has not run. This smoke is the first real-AWS exercise of the notifications API.\n\nFIX PATHS (owner backend-developer; a DESIGN decision may be needed — factory arbitration):\n(a) fetch assignedCustomers via the identity-access API (M2M) instead of a direct table query — consistent with the design's existing M2M customerAssignment read;\n(b) give the notifications service a directory connection provider pointing at the cluster that holds the identity-access tables;\n(c) have the policy helper degrade gracefully (assignedCustomers=[]) when the directory table is absent;\n(d) reconsider the dedicated-cluster vs. shared-directory-table design.\n\nNOTE: the notifications consumer/sweep authenticate via M2M (not user Cedar) and were not exercised by this smoke; the user-facing API is confirmed affected. The deploy itself (CREATE_COMPLETE + migrations + seed/registration CRs) is sound — this is purely the runtime Cedar/directory interaction.\n",
+  "refs": [
+    "packages/py-common/src/galaxy_common/policy.py",
+    "services/notifications/src/notifications/deps.py"
+  ],
+  "to": [
+    "backend-developer",
+    "factory"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2674"
+}

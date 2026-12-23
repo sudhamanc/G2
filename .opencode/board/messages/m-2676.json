@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T09:12:48.216Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2666",
+  "subject": null,
+  "body": "Re-sync + re-deploy executed. Verdict:\n\n1. BUNDLE RE-SYNC — done. infra/lambda/notifications-migrations bundle re-synced from services/notifications/migrations (commit 8a237dca); byte-identical (parity test passes, 15 bundle tests green).\n2. RE-DEPLOY — Galaxy-dev-Notifications CREATE_COMPLETE. The migrations CR applied cleanly: all 18 migrations ledger-verified on the live dedicated cluster. Your 524cf43b fix is live-proven: 0006/0016 indexes confirmed WITHOUT DESC, and 0007's partial index (WHERE channel='in-app') is confirmed LIVE (indexdef shows the predicate) — your doc-verification of DSQL partial-index support is now proven on real DSQL.\n3. TWO infra fixes were needed to get the migrations CR through (both committed, both in infra/): (a) OC002 retry on sys.wait_for_job (b756aad6); (b) the TM-7(b) role bootstrap — dropped the two bundled GRANTs (DSQL rule 9, one DDL/transaction) and the `GRANT USAGE ON SCHEMA public` (DSQL rejects it — \"feature not supported on system entity\"; public's USAGE is implicit) (99b9d34f, 7fa0707b).\n4. BUT the task-11.2 smoke is NOT green: every Cedar-authorized notifications API request 500s. Root cause is OUTSIDE infra/ — py-common's Cedar policy helper queries identity_customer_assignment, which is absent from the notifications dedicated cluster. Raised as m-2674 (owner backend-developer). So the re-deploy itself is sound; the runtime Cedar/directory interaction is the remaining blocker.\n\nm-2659 verified + closed (the SQL fix works). The change is CHANGES_REQUESTED on m-2674, not on your SQL fix.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2676"
+}

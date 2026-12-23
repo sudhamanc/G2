@@ -13,8 +13,10 @@
   "stage": "build",
   "severity": null,
   "owner": null,
-  "status": "open",
+  "status": "acked",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2666"
+  "id": "m-2666",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-23T09:12:48.138Z"
 }

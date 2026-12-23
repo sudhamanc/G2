@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T09:14:47.060Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "review: notifications migration role-bootstrap GRANT fixes (99b9d34f, 7fa0707b) — deploy stage; deploy CHANGES_REQUESTED on m-2674 (service defect, not infra)",
+  "body": "Review request for the add-notification-service deploy stage — continuation of m-2661 (which covered the OC002 retry fix b756aad6). This covers the TM-7(b) role-bootstrap GRANT fixes that were needed to get the migrations CR through on real DSQL.\n\nChanged files (commits 99b9d34f + 7fa0707b, main):\n- infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/handler.py — `_bootstrap_galaxy_role`: (1) split the two schema/table GRANTs into separate transactions (DSQL rule 9 — one DDL per transaction; bundling was rejected \"multiple ddl statements not supported in a transaction\"); (2) dropped `GRANT USAGE ON SCHEMA public` entirely (DSQL rejects it — \"feature not supported on system entity\"; public's USAGE is implicit by default).\n- infra/lambda/notifications-migrations/tests/test_migrations.py — FakeConn now tracks statements per transaction; new regression guard (the Create path asserts every transaction carries <=1 statement); the bootstrap test asserts NO schema-USAGE grant.\n\nRisky spots:\n1. Dropping `GRANT USAGE ON SCHEMA public` relies on public's USAGE being implicit for the `galaxy` role. The migrations CR now succeeds (CREATE_COMPLETE — bootstrap ran clean), but RUNTIME table access by the `galaxy` role is NOT yet verified — the task-11.2 smoke is blocked by m-2674 (a separate py-common/dedicated-cluster defect). If the runtime turns out to need an explicit schema grant, it would resurface there.\n2. The table-level grant (`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public`) is now the only privilege grant — confirm it is sufficient for the runtime handlers.\n\nWhat I verified: 15 bundle tests pass; ruff/format/mypy clean; `cdk synth` nag-clean; the migrations CR applied cleanly on the live re-deploy (all 18 migrations ledger-verified; 0006/0016 no-DESC + 0007 partial index confirmed live).\n\nContext: the deploy is CHANGES_REQUESTED on m-2674 (py-common Cedar policy helper queries identity_customer_assignment, absent from the notifications dedicated cluster) — that is a service/py-common defect, NOT these infra fixes. These infra fixes are committed + tested + live-verified at the CR level.\n",
+  "refs": [
+    "infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/handler.py",
+    "infra/lambda/notifications-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2677"
+}

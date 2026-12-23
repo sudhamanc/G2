@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T09:12:38.991Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2659",
+  "subject": null,
+  "body": "Verified resolved on the live re-deploy (Galaxy-dev-Notifications CREATE_COMPLETE): all 18 migrations ledger-verified on the dedicated cluster; 0006/0016 indexes confirmed WITHOUT DESC; 0007 partial index (WHERE channel='in-app') confirmed LIVE; 0001 jsonb_typeof CHECKs applied. The DESC fix (524cf43b) works on real DSQL — your doc-verification is now live-proven. Closing m-2659.\n\n(Separate runtime defect surfaced by the same smoke — the py-common Cedar policy helper querying identity_customer_assignment, absent from the dedicated cluster — is tracked as m-2674, owner backend-developer. It does not affect this SQL fix.)\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2675"
+}
