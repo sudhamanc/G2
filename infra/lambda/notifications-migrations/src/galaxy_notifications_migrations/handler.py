@@ -148,12 +148,14 @@ def _bootstrap_galaxy_role(conn: Any, runtime_role_arns: list[str]) -> dict[str,
                 arn,
             )
 
-    # DSQL rule 9: ONE DDL statement per transaction. The two GRANTs are
-    # separate DDL statements, so each gets its own transaction — bundling
-    # them is rejected with FeatureNotSupported "multiple ddl statements not
-    # supported in a transaction" (observed on the live re-deploy).
-    with conn.transaction():
-        conn.execute(f"GRANT USAGE ON SCHEMA public TO {GALAXY_DB_ROLE}")
+    # No `GRANT USAGE ON SCHEMA public`: the public schema's USAGE is granted
+    # to every role implicitly by default (PostgreSQL semantics — and exactly
+    # why DSQL rejects an explicit grant on it with FeatureNotSupported
+    # "feature not supported on system entity", observed on the live re-deploy).
+    # The schema grant is therefore both unsupported and unnecessary; only the
+    # table-level privilege grant is needed. DSQL rule 9: ONE DDL statement per
+    # transaction — the single GRANT gets its own transaction (bundling DDL is
+    # rejected with "multiple ddl statements not supported in a transaction").
     with conn.transaction():
         conn.execute(
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {GALAXY_DB_ROLE}"

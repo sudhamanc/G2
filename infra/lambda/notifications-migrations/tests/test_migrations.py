@@ -317,7 +317,9 @@ def test_bootstrap_creates_role_grants_and_privileges(
     assert "CREATE ROLE galaxy WITH LOGIN" in conn.statements
     for arn in _ROLE_ARNS:
         assert f"AWS IAM GRANT galaxy TO '{arn}'" in conn.statements
-    assert "GRANT USAGE ON SCHEMA public TO galaxy" in conn.statements
+    # No `GRANT USAGE ON SCHEMA public` — DSQL rejects it ("feature not
+    # supported on system entity"); public's USAGE is implicit by default.
+    assert not any(s.startswith("GRANT USAGE ON SCHEMA") for s in conn.statements)
     assert (
         "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO galaxy"
         in conn.statements
