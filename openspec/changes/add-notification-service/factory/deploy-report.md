@@ -115,3 +115,118 @@ Raised as a board red-flag (owner test-engineer).
 
 1. **test-engineer** runs the task-9.3 real-AWS suite (after fixing the
    `put_events` top-level-`EventBusName` bug above), then the change archives.
+
+---
+
+# Follow-up deploy — m-2705 fixture-user seeding + m-2704 notifications re-deploy
+
+**Stage:** deploy · **Agent:** devops-engineer · **Date:** 2026-12-23 (later)
+**Account:** 203407759531 · **Region:** us-east-2 · **Profile:** aws-toolkit
+**Verdict:** **PASS** — the five notification-suite fixture users are seeded and
+verified in the identity-access `identity_user` mirror; the notifications stack
+re-deployed with the m-2704 fix live; the 11.2 smoke is green on re-run.
+
+## 1. Fixture-user seeding (m-2705 — the deploy-stage action of m-1876 / m-1903)
+
+**Problem.** The 9.3 real-AWS suite's email/in-app legs skip (8 skips) because
+the five fixture users were never in the identity-access `identity_user` mirror
+(only `admin` + `pm` were seeded). identity-access has no user-creation API —
+`GET /user/{sub}` reads only the DSQL mirror — so the suite's per-run Cognito
+users were never resolvable, and the notifications recipient resolution (which
+reads emails from the identity-access `user` resource only, never Cognito
+attributes) could not resolve them.
+
+**Mechanism.** The delivered seeding path is the Identity stack's **seed custom
+resource** (`infra/lambda/seed/`). Commit **77ca65d2** + **1670eeef** added the
+five fixture users to `run_seed` (get-or-create Cognito user → group membership
+→ activation → DSQL mirror), re-using the exact idempotent path as the demo
+users. No `identity-stack.ts` change was needed — the seed CR's `contentHash`
+trigger (board m-2078) re-invokes the idempotent seed on re-deploy.
+
+**The five seeded fixture users** (verified live via identity-access
+`GET /user?limit=100` — all `active`; all Cognito `CONFIRMED`):
+
+| username | mirror email | Cognito `sub` (the API `id`) | Cognito group | password secret |
+|---|---|---|---|---|
+| `pm-1` | `pm-1@example.internal` | `b15b55b0-a051-70cb-7d1e-78487753dc77` | customerProjectManager | `galaxy/dev/identity/fixture-pm-1-password` |
+| `pm-2` | `pm-2@example.internal` | `41cb1510-90f1-7080-9c42-36674fc8e5ec` | customerProjectManager | `galaxy/dev/identity/fixture-pm-2-password` |
+| `pm-3` | `pm-3@example.internal` | `912b1520-e051-70cc-e0f5-2836cb87b45a` | customerProjectManager | `galaxy/dev/identity/fixture-pm-3-password` |
+| `ops-1` | `ops-1@example.internal` | `41db7510-90c1-7030-3d61-91ba0f2bf60c` | orderOperations | `galaxy/dev/identity/fixture-ops-1-password` |
+| `pm-noemail` | **NULL** (in-app-only) | `51fb8520-1061-709b-af1a-4c0458fde400` | customerProjectManager | `galaxy/dev/identity/fixture-pm-noemail-password` |
+
+**`pm-noemail` design note.** The user pool marks `email` **required +
+immutable**, so `AdminCreateUser` cannot omit the attribute even with a
+temporary password (the API-docs omission clause covers *mutable* required
+attributes only — verified against the live pool: the first deploy attempt
+failed with `InvalidParameterException: emails: The attribute emails is
+required`). The user is therefore created with a **placeholder Cognito email
+attribute** (`pm-noemail@example.internal`) and **mirrored with `email = NULL`**
+— the mirror is the resolution's source of truth (it reads identity-access
+`GET /user/{id}` only, never Cognito), so the NULL mirror is exactly the
+"recipient without an address on file" state the 9.3 in-app leg pins.
+
+**Passwords.** Generated per user, written straight to Secrets Manager at the
+paths above (never logged, never in CFN state — the seed's TM-06 hygiene). The
+9.3 suite must read them back at runtime (the same pattern it already uses for
+the capture API key) — it must NOT keep the hard-coded `FIXTURE_PASSWORD`.
+
+**For the test-engineer (tests/** — NOT edited here).** Point the suite's
+`fixture_users` at these seeded users: reference them by the `sub` values above
+(the API `id` for `GET /user/{sub}` mirror checks and the recipient
+specifiers), use the mirror emails above, and sign in with the password read
+from each `galaxy/dev/identity/fixture-<username>-password` secret. The five
+per-run `notif-<username>-<run_id>` Cognito users the suite currently creates
+are no longer needed (they cannot be mirrored).
+
+## 2. Notifications re-deploy (m-2704 live) + smoke
+
+The notifications stack re-deployed (commit **61f916dd** — the m-2704
+`_UrllibTransport` HTTPError fix — now live), together with the dependency
+stacks' code-only asset updates. `cdk diff` before the deploy showed **only
+code-only `.S3Key` updates** (no adds / removes / replacements; no hourly or
+idle-cost resource).
+
+**11.2 smoke (`scripts/smoke_notifications_deploy.py`):**
+- **First run:** 10/11 — `captured email in the inbox` FAILED (the jeopardy
+  email was sent — the delivery record is `state=sent`, `recipientEmail=
+  pm@galaxy-dev.example`, no error — but the inbox GET returned empty).
+- **Diagnosis:** the email-capture simulator's store is **in-memory**
+  (`simulators/email-capture/.../store.py` — `self._emails: list`), wiped on
+  Lambda cold-start. The consumer's capture-POST and the smoke's inbox-GET are
+  near-simultaneous invocations of the same Lambda; Lambda ran the GET on a
+  second (fresh) container whose in-memory store is empty, so the 45 s poll
+  missed the captured email. A controlled POST+GET probe confirmed the store
+  works within one container (POST 201 → email immediately in the inbox).
+- **Re-run:** **11/11 green** (`SMOKE PASS`) — confirming a transient
+  container race, not a defect. **Not caused by the m-2705 seeding or the
+  m-2704 fix** (both pre-date / are independent of the simulator's store).
+
+**Raised as a board red-flag (minor):** the in-memory-store container race is a
+pre-existing weakness that can also flake the 9.3 suite's email assertions —
+the test-engineer should **retry** an email assertion once on a miss rather
+than debug a non-existent defect. Longer-term the simulator store should be
+persistent (or the suite tolerate the race); that is a design decision outside
+this deploy's scope.
+
+## 3. Idle-cost assessment
+
+No new hourly or idle-cost resource. The seed added Cognito users (free),
+Secrets Manager secrets (negligible, dev), and DSQL mirror rows (the cluster
+already exists). The notifications re-deploy is a code-only Lambda update.
+
+## 4. Rollback / cleanup
+
+- The seed is idempotent (get-or-create); a re-deploy never duplicates. The
+  fixture users + mirror rows are removed with the DSQL cluster / user pool on
+  teardown; the runbook deletes the `galaxy/dev/identity/fixture-*-password`
+  secret paths explicitly (TM-06).
+- Cleanup (only on the human's decision):
+  `npx cdk destroy Galaxy-dev-Notifications Galaxy-dev-EmailCaptureSimulator
+  Galaxy-dev-Identity --profile aws-toolkit` (the Identity teardown also removes
+  the seeded fixture users + their secrets).
+
+## Next (follow-up)
+
+1. **test-engineer** adjusts the 9.3 suite's `fixture_users` to the seeded
+   users above (tests/** — their scope) and re-runs 9.3 to green (retry an
+   email assertion once on a container-race miss), then the change archives.
