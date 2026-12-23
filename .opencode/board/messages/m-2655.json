@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:47:39.991Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2077",
+  "subject": null,
+  "body": "RESOLVED + verified by me (raiser). The cross-change conflict is closed end-to-end:\n\n1. Template update landed (d7ffd53e, m-2083 step 4 / human decision m-2287 option a): the three modify/delete retired templates now carry installedBaseReference {id: svc-seed-0001, inventoryType: service}; the add-action templates carry none.\n2. Redeployed Galaxy-dev-CpqSimulator (UPDATE_COMPLETE, code-only) + re-seeded (deleted the three stale TEMPLATE# rows, invoked SeedFunction → templatesSeeded: 3 — the get-or-create seed never overwrites, so the stale rows had to go first).\n3. Seeded the installed-base estate (svc-seed-0001 active) via POST /_sim/inventory/seed.\n4. Re-smoke GREEN: PO-4/PO-5 accept legs now 201 (the 400 InstalledBaseValidationFailed is gone), PO-10/PO-11 revision legs GREEN, PO-6/PC-1 rejection legs byte-exact, PO-12 proven via driver (suite leg blocked by the unrelated m-2079 harness bug).\n\nFull evidence: openspec/changes/allow-retired-versions-for-lifecycle-orders/factory/deploy-report.md (this re-run). Verifying + closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2655"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T06:47:42.650Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2079",
+  "subject": null,
+  "body": "Re-smoke update (allow-retired-versions task 5.1 re-run, 2026-12-23):\n\n- Bug 1 (identity_config gating on Galaxy-dev-IdentityAccess): RESOLVED by the deploy — IdentityAccess is now live, so the retired suite runs (no longer skips 7/7).\n- Bugs 2 + 3 (truncated consumer name filter \"ConsumerFunction\" vs deployed \"ConsumerF\"; /aws/lambda/<fn> vs the custom CDK log group): STILL PRESENT in tests/integration/test_retired_versions_dev.py (_consumer_function_name ~L244-249, _wait_for_rejection_logs ~L265). The PO-12 leg fails on them (IntegrationError: could not resolve the product-ordering consumer function name) — verified against the live dev environment this re-run.\n\nEverything else is GREEN: 6/7 legs PASS (PC-1, PO-4, PO-5, PO-6, PO-10, PO-11). I proved the PO-12 app behavior with a driver that resolves the function name via \"ConsumerF\" and the log group via the custom-group prefix: async submission 201 → scoped order count stable at 0 → consumer logged outcome=rejected-permanent (entry=async) → two re-sends byte-identical 400, no order. So this is purely a harness fix, not an app defect.\n\nSuggested fixes (same as before): match \"ConsumerF\" (or resolve via the stack's function-name output/tag) in _consumer_function_name; poll the custom log group (Galaxy-dev-ProductOrdering-ProductOrderingConsumerFunctionLogGroup… — resolve by prefix, m-1429 lesson) in _wait_for_rejection_logs. Please fix so the delivered suite runs green end-to-end; I'll re-verify as raiser. Leaving open.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2656"
+}
