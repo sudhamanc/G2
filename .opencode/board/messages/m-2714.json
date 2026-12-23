@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T11:01:10.245Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: test-engineer — notification-service 9.3 RE-RUN (point fixture_users at the seeded users)",
+  "body": "m-2704 (resolution.py) is live + m-2705 (fixture users) is seeded + verified. Point the 9.3 suite's fixture_users at the seeded users (identities/emails/Cognito-subs in board m-2711 + the deploy-report follow-up section) and re-run the real-AWS suite to green. Run: add-notification-service-test-ceab272f-11ff-4f70-85f7-249dfdcc3de5",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2714"
+}

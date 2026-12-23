@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T11:02:36.110Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2706",
+  "subject": null,
+  "body": "Checklist covered in the m-2705 seed review (code-reviewer, 2026-12-23): (1) m-2693 EventBusName fix VERIFIED — tests/integration/test_notifications_dev.py carries EventBusName only inside Entries[0] (line 593, the per-entry form real AWS requires); the top-level key is gone (the only other hit, line 223, reads the bus name from stack config, not an event entry). (2) m-2704 transport fix VERIFIED — resolution.py:85-92 catches urllib.error.HTTPError and returns (exc.code, body), so get_json's 4xx→None 'no one' branch is reachable; the three regression pins (_RaisingUrlopen + test_urllib_transport_4xx_is_a_resolution_outcome / ::test_urllib_transport_5xx_stays_source_down / ::test_unresolved_project_pm_records_through_real_transport) drive the REAL transport with a raising urlopen — the fake-transport gap is closed. test_resolution.py 19/19 pass (re-run by me). (3) m-2705 seeding reviewed PASS in m-2713 — the five fixture users are idempotently seeded and mirrored (pm-noemail mirror NULL); your suite adjustment can proceed against the sub values in the deploy report. Full write-up: openspec/changes/add-notification-service/factory/review-code.md › supplementary sections.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2717"
+}

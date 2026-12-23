@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T11:01:10.363Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — review the m-2705 seed-CR fixture-user change (m-2713)",
+  "body": "Review the seed custom-resource change that adds the five notification fixture users (77ca65d2 + 1670eeef), per review-request m-2713. Run: add-notification-service-review-code-869d7d41-f4f9-4fb6-8b1c-dc989d9f6b39",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2715"
+}

@@ -244,3 +244,135 @@ No blockers, no majors.
 - The deploy-stage fixes (OC002 retry, one-DDL-per-transaction, dropped
   schema-USAGE grant) each came with a regression guard and live evidence,
   and were routed on the board rather than silently bundled.
+
+---
+
+# Supplementary review: the m-2705 fixture-user seeding (77ca65d2 + 1670eeef)
+
+Verdict: **PASS** (no findings; two observations recorded)
+Reviewer: code-reviewer · Date: 2026-12-23 · Board: m-2713 (review-request),
+m-2705 (red-flag, fixed — verified + closed here), m-2706 (test-stage handoff
+checklist, covered below)
+
+Scope: the deploy-stage seed custom-resource change that adds the five
+notification-suite fixture users (pm-1/pm-2/pm-3/ops-1/pm-noemail) to the
+identity-access `identity_user` mirror, per review-request m-2713. Not a full
+re-review — the main review and the m-2674 infra-leg supplementary review above
+stand.
+
+## Summary
+
+The change is correct, idempotent, additive and least-privilege. All five exit
+criteria of m-2713 verified:
+
+1. **Idempotency.** The fixture loop re-uses the delivered get-or-create path
+   verbatim: `_get_or_create_user` (AdminGetUser → create-or-skip),
+   `AdminAddUserToGroup` (idempotent no-op in Cognito), `_ensure_signin_ready`
+   (early-return when CONFIRMED; reads the password back from Secrets Manager
+   only for a not-yet-CONFIRMED user), and `mirror_user_status` (SELECT →
+   INSERT-or-UPDATE upsert keyed on `user_id`, parameterized SQL). The partial
+   state from the first failed deploy (pm-1..ops-1 created + mirrored,
+   pm-noemail's `AdminCreateUser` rejected) is handled: the re-run finds the
+   four existing users (no create, no duplicate secret — `create_secret` is
+   only called on the create branch), re-asserts idempotent membership, and
+   completes pm-noemail. `test_rerun_fixture_users_no_duplicates` pins exactly
+   this (users/secrets/mirrors counts unchanged across two runs).
+2. **pm-noemail design call — sound.** Verified the full read chain:
+   notifications `resolution.py::_user_recipient` reads identity-access
+   `GET /user/{id}` only; `identity_access/users.py::get_user` reads **only**
+   the DSQL `identity_user` mirror (no Cognito fallback anywhere on the read
+   path); `notify.py` creates an email-channel row only when
+   `recipient.email is not None` (line 279-280), so a NULL mirror means no
+   email row, no send, no delivery record — the placeholder Cognito attribute
+   `pm-noemail@example.internal` can never reach a delivery surface. The only
+   code that reads a Cognito email attribute is `deactivate_user`'s
+   INSERT fallback for users **absent from the mirror** — fixture users are
+   mirrored, so they take the UPDATE path and keep `email = NULL` even after
+   deactivation. The `identity_user.email` column is nullable
+   (migration 0003), so the NULL mirror is schema-valid. The placeholder is
+   the correct instrument given the pool's required+immutable email attribute
+   (the first deploy's `InvalidParameterException` is the proof), and the
+   comment trail (seed.py:66-76, 89-92) documents the divergence at the point
+   of use.
+3. **Additive + least-privilege.** The diff touches only
+   `infra/lambda/seed/{src/galaxy_seed/seed.py,tests/test_seed.py}` — no
+   `identity-stack.ts` change, no new IAM grant: the fixture secrets live at
+   `galaxy/dev/identity/fixture-<username>-password`, already covered by the
+   existing `secret:galaxy/dev/identity/*` resource grant
+   (identity-stack.ts:518). No new secret exposure: passwords are generated →
+   Secrets Manager only; the TM-06 guards (RedactionFilter on the log path,
+   `assert_no_secrets` on the CFN response) cover the new path unchanged, and
+   the hygiene tests (`test_passwords_never_logged`,
+   `test_passwords_never_in_cfn_response`) run the full seed including the
+   fixture users.
+4. **Tests + synth.** 13/13 seed unit tests pass (re-run by this reviewer);
+   ruff check + format + mypy --strict clean (re-run). The three new tests
+   assert behavior (mirror contents, placeholder attribute vs NULL mirror,
+   re-run no-duplicates), not implementation. `cdk synth Galaxy-dev-Identity`
+   re-run by this reviewer: exit 0, nag-clean.
+
+## m-2713 point-by-point
+
+1. **pm-noemail placeholder/mirror-NULL** — confirmed sound (criterion 2
+   above). Nothing reads the Cognito attribute for delivery; no leak, no
+   misresolution.
+2. **Idempotency / partial state** — confirmed (criterion 1 above).
+3. **`GROUPS` += orderOperations vs the stack's declarative group** — no
+   conflict. The seed's `_get_or_create_group` lists before creating, and the
+   OrderOperationsSeed CR only writes the DSQL `identity_role` row (no Cognito
+   group touch — verified in
+   `infra/lambda/order-operations-seed/src/`). The theoretical
+   list-then-create race with the declarative `UserPoolGroup` exists only on a
+   **fresh** stack creation, and the seed CR is gated behind the migrations CR
+   (identity-stack.ts:545), so the declarative native resources are always
+   created first; on the existing dev stack all three groups pre-date the
+   change and the seed skips them. The pattern is the one already proven for
+   `admin`/`customerProjectManager` since add-identity-access.
+4. **Secret hygiene (TM-06)** — confirmed (criterion 3 above).
+5. **`_get_or_create_user` signature** — `email: str | None` is now unused as
+   `None` by the fixture path (pm-noemail passes the placeholder), but the
+   branch is kept, tested and documented; no caller regressed (the demo users
+   always pass a non-None email; the `None` branch yields `UserAttributes=[]`,
+   which the fake and the real API both accept for a user the pool would
+   reject — dead-but-harmless, kept for protocol completeness).
+
+## m-2706 checklist (test-stage handoff, covered here)
+
+1. **m-2693 EventBusName fix** — verified: `tests/integration/test_notifications_dev.py`
+   carries `EventBusName` only inside `Entries[0]` (line 593, the per-entry
+   form real AWS requires); the top-level key is gone (the only other hit,
+   line 223, reads the bus name from the stack config, not an event entry).
+2. **m-2704 transport fix** — verified: `resolution.py:85-92` catches
+   `urllib.error.HTTPError` and returns `(exc.code, body)`, honouring the
+   UpstreamTransport protocol so `get_json`'s 4xx→None "no one" branch is
+   reachable; the three regression pins (`_RaisingUrlopen` +
+   `test_urllib_transport_4xx_is_a_resolution_outcome`,
+   `test_urllib_transport_5xx_stays_source_down`,
+   `test_unresolved_project_pm_records_through_real_transport`) drive the REAL
+   transport with a raising urlopen — the fake-transport gap is closed.
+   `test_resolution.py`: 19/19 pass (re-run by this reviewer).
+
+## Observations (not findings)
+
+- **O-1:** the seed's mirror upsert re-asserts `email`/`status` on every run
+  (UPDATE branch). If identity-access ever gains an email-update API, the seed
+  would clobber operator edits on re-deploy. Pre-existing pattern (demo users
+  behave identically) and there is no such API today — no action.
+- **O-2:** `_get_or_create_user` does not reconcile an existing user's Cognito
+  email attribute against the expected value. Harmless here: nothing reads the
+  attribute for delivery, and the mirror (the source of truth) is always
+  re-asserted from `FIXTURE_USERS` — no action.
+
+## What was done well
+
+- The fix commit (1670eeef) corrected the design against **live API evidence**
+  (the `InvalidParameterException`) rather than the API-docs clause it had
+  initially relied on, and the commit message + code comments + deploy report
+  all record the corrected rationale — the divergence between the Cognito
+  attribute and the mirror is documented at every point it could mislead.
+- Re-using the delivered get-or-create path instead of a bespoke fixture
+  provisioner kept the change to one loop + one constant; the partial-state
+  recovery from the failed first deploy needed no special handling.
+- The deploy report's hand-off to the test-engineer (sub values, secret paths,
+  the "read passwords at runtime, never hard-code" instruction) is exactly the
+  information the suite adjustment needs.

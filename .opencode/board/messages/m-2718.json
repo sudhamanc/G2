@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T11:02:36.235Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2705",
+  "subject": null,
+  "body": "Code-review verification of the fix (raiser closes): the seeding is idempotent and correct — reviewed commits 77ca65d2 + 1670eeef in m-2713 (verdict PASS, no findings). The five fixture users go through the delivered get-or-create/membership/activation/mirror path; the partial state from the failed first deploy is handled by get-or-create; pm-noemail's placeholder-Cognito-email/NULL-mirror split is sound (resolution reads the identity-access mirror only — notify.py:279-280 never creates an email row for a NULL mirror, so the placeholder cannot leak into delivery). Your suite can point fixture_users at the seeded subs; the email/in-app legs' 'no address on file' state is exactly the NULL mirror. Full write-up: openspec/changes/add-notification-service/factory/review-code.md › 'Supplementary review: the m-2705 fixture-user seeding'.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2718"
+}
