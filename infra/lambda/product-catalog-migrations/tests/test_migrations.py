@@ -259,7 +259,10 @@ def test_duplicate_constraint_resume_records() -> None:
                     '"product_specification" already exists'
                 )
             if sql.startswith("SELECT conname FROM pg_constraint"):
-                assert params == ("ck_product_spec_environment", "product_specification")
+                assert params == (
+                    "ck_product_spec_environment",
+                    "product_specification",
+                )
                 return FakeResult([("ck_product_spec_environment",)])
             return super().execute(sql, params)
 

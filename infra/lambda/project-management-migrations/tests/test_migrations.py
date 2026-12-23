@@ -321,7 +321,9 @@ class _MessageOnlyDuplicateError(Exception):
     """An ``already exists`` error WITHOUT a ``sqlstate`` attribute (RC-3b)."""
 
 
-def test_message_only_duplicate_error_recovers_when_index_exists(tmp_path: Path) -> None:
+def test_message_only_duplicate_error_recovers_when_index_exists(
+    tmp_path: Path,
+) -> None:
     # _already_exists also matches on the message when no sqlstate is present:
     # a driver that raises a plain exception carrying "already exists" still
     # triggers the interrupted-run recovery (index verified -> version recorded).

@@ -36,9 +36,9 @@ from typing import Any, Protocol
 __all__ = [
     "SCHEMA_MIGRATIONS_DDL",
     "MigrationConnection",
-    "run_migrations",
     "_created_object_exists",
     "_is_duplicate_object_error",
+    "run_migrations",
 ]
 
 #: Bookkeeping table (one DDL statement, per DSQL rule 9). Mirrors
@@ -186,7 +186,11 @@ def _is_duplicate_object_error(exc: BaseException) -> bool:
     sqlstate = getattr(exc, "sqlstate", None)
     if sqlstate in _DUPLICATE_OBJECT_SQLSTATES:
         return True
-    return type(exc).__name__ in ("DuplicateTable", "DuplicateObject", "DuplicateColumn")
+    return type(exc).__name__ in (
+        "DuplicateTable",
+        "DuplicateObject",
+        "DuplicateColumn",
+    )
 
 
 def _created_object_exists(conn: MigrationConnection, sql: str) -> bool:
