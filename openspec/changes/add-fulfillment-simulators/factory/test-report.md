@@ -4,6 +4,10 @@ Verdict: **PASS** (4 minor contract-hygiene defects reported to backend-develope
 Run: 2026-12-16T08:45:00Z · git sha: 393b94ba (build commit under test; HEAD
 had since advanced with parallel-wave commits — the build under test is
 393b94ba)
+Addendum: 2026-12-23 — task 8.4 real-AWS suite **ran against dev after the
+9.1 deploy: 24/24 PASS** (the deploy-gated legs, including the two
+late-callback legs after the m-2641 fixture fix — see the addendum section
+under "Deploy-gated suite").
 
 Scope: group 8 (test hardening) — tasks 8.1 (contract), 8.2 (security incl. M-1),
 8.3 (determinism replay), 8.4 (real-AWS, **deploy-gated — written, not run**), 8.5
@@ -96,7 +100,7 @@ model T-5) is proven by sec `test_e1_m1_early_message_performs_no_post` +
 | Cosmos contract (8.1) | `tests/contract/test_cosmos_simulator_contract.py` | 29 | 0 | 0 | Schemathesis + explicit shapes |
 | OSO contract (8.1) | `tests/contract/test_oso_simulator_contract.py` | 29 | 0 | 0 | Schemathesis + explicit shapes |
 | Security (8.2) | `tests/security/test_fulfillment_simulator_security.py` | 72 | 0 | 1 | 1 skip = IAM-grant check (group-7 stacks not built) |
-| Real-AWS (8.4, **deploy-gated**) | `tests/integration/test_fulfillment_simulators_dev.py` | 0 | 0 | 24 | `@pytest.mark.cloud`; runs after task 9.1 |
+| Real-AWS (8.4, deploy-gated — **ran 2026-12-23**) | `tests/integration/test_fulfillment_simulators_dev.py` | **24** | 0 | 0 | `GALAXY_RUN_CLOUD_TESTS=1` against dev after the 9.1 deploy; 218 s (see §Deploy-gated suite below) |
 
 Contract suites run with `uv run --with schemathesis --with moto pytest …`
 (schemathesis ephemeral; lockfiles untouched). The deploy-gated suite is
@@ -181,7 +185,7 @@ T-16 seam recorded: the two contracts are the future MCP tool surface).
 
 ---
 
-## Deploy-gated suite (task 8.4)
+## Deploy-gated suite (task 8.4) — **RAN 2026-12-23, 24/24 PASS**
 
 `tests/integration/test_fulfillment_simulators_dev.py` — 24 checks (12 per
 simulator) covering the design › Migration Plan step 3 list: control 401/403;
@@ -189,10 +193,65 @@ accept 201 + same-key re-send → original; missing `siteRef` → 400 nothing
 created; unknown reference → 404; status materialization; partial-failure
 determinism; fail-first retry; timeout hold + same-key retry; cancel in-flight /
 completed; late-callback recorded delivery state + repoint; invalid config →
-400 previous kept; reset → `X-Total-Count` 0. Marked `@pytest.mark.cloud`,
-**skipped by default**; runs after task 9.1 deploy with
-`GALAXY_RUN_CLOUD_TESTS=1`. API keys are read from Secrets Manager at run time
-(T-8); URLs are TM-03-guarded. **Does not block the test gate.**
+400 previous kept; reset → `X-Total-Count` 0. Marked `@pytest.mark.cloud`;
+API keys are read from Secrets Manager at run time (T-8); URLs are
+TM-03-guarded.
+
+### 8.4 real-AWS run (post-deploy addendum, 2026-12-23)
+
+Run against the deployed dev stacks (`Galaxy-dev-CosmosSimulator` +
+`Galaxy-dev-OsoSimulator`, CREATE/UPDATE_COMPLETE per
+`factory/deploy-report.md`):
+
+```
+GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest \
+  tests/integration/test_fulfillment_simulators_dev.py -v -rs
+→ 24 passed in 218.29s (3m38s) — 0 failed, 0 skipped
+```
+
+| Test (×cosmos, ×oso) | Result |
+|---|---|
+| `test_dev_control_auth` (401 / PM 403 + scenario unchanged / admin 200) | PASS |
+| `test_dev_accept_and_idempotency` (201 + same-key re-send → original, one work item) | PASS |
+| `test_dev_missing_site_ref_400` (vendor 400, nothing created) | PASS |
+| `test_dev_unknown_reference_404` (vendor 404) | PASS |
+| `test_dev_status_materialization` (pending → completed after the progression) | PASS |
+| `test_dev_partial_failure_determinism` (reset → run → reset → run identical under demo-seed-1) | PASS |
+| `test_dev_fail_first_succeeds_on_retry` (503 TEMPORARILY_UNAVAILABLE → same-key retry 201) | PASS |
+| `test_dev_timeout_hold_and_retry` (hold > read timeout; same-key retry returns the original) | PASS |
+| `test_dev_cancel_in_flight_and_completed` (in-flight → cancelled; completed → 409 STATE_CONFLICT) | PASS |
+| `test_dev_late_callback_recorded_delivery_state` (**ran for real** — hub receiver resolved; recorded delivery state terminal + repoint back to null) | PASS |
+| `test_dev_invalid_config_previous_kept` (failureRate 150 → TMF 400, previous config in effect) | PASS |
+| `test_dev_reset_clears_history` (`X-Total-Count` 0) | PASS |
+
+**Fixture fix applied (deploy-1 / board m-2641):** the `hub_receiver_url`
+fixture read `hub.get("ApiEndpoint")` but `Galaxy-dev-IntegrationHub` outputs
+`ApiUrl` — the two late-callback legs silently skipped in the 9.2 smoke
+(22/24). Fixed to read `ApiUrl` with an `ApiEndpoint` fallback
+(`tests/integration/test_fulfillment_simulators_dev.py`). The late-callback
+legs now run for real: the callback fires after the configured 2 s delay, the
+hub answers 404 (unregistered — change 9 owns registration, design §18
+resolution 2), the simulator records the terminal delivery state, and the
+repoint back to the fail-safe `null` is exercised in-suite. This confirms the
+devops engineer's manual verification (`factory/deploy-report.md` §4a) in the
+formal run.
+
+**Devops observation #3 (m-2642) — judged, not a defect:** the `workRecords`
+list entry's `status` read `pending` at +22 s while the delivery state was
+terminal. The spec's oracle is the **by-id** record read (scenario "Work
+record is retrievable by id"), which returns the **live materialized status**
+(`history.py::get_work_record`); the list entries carry the stored status,
+refreshed at terminal writes per design §6 (completion is a materialized —
+computed — status, not a stored write). No spec scenario requires the list
+`status` to be live, so this is design-consistent behavior, not a defect.
+Recorded for the fulfillment-core owners in case a future change wants
+list-level live status (product decision, out of this change's scope).
+
+**Verdict for task 8.4: PASS** — every step-3 item (design › Migration Plan
+step 3) passes in-suite against the deployed stacks; all 34 spec-delta
+scenarios have ≥1 named passing test (matrix above), now including the
+real-AWS legs. No new defects; the four minor TEST-FS-1..4 contract-hygiene
+defects (backend-developer) are unchanged by this run.
 
 ---
 
@@ -202,7 +261,8 @@ completed; late-callback recorded delivery state + repoint; invalid config →
   (traceability matrix above).
 - All suites green: fulfillment-core 174, cosmos shell 49, oso shell 49,
   contract 58, security 72 (+1 skip), determinism 16; the deploy-gated suite
-  (24) skips by design.
+  (24) skipped by design at the build gate — **and ran 24/24 PASS on
+  2026-12-23 against dev (8.4 addendum above)**.
 - Coverage ≥80% on all three changed packages (92% each).
 - Lint (`ruff check` + `ruff format`), types (`mypy --strict` on all three
   packages), contract lint (Redocly, both YAMLs) and

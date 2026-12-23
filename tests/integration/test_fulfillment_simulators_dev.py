@@ -190,7 +190,10 @@ def hub_receiver_url(identity_config: dict[str, str]) -> str | None:
     unregistered-system outcome, design §18 resolution 2)."""
     data = json.loads(OUTPUTS_FILE.read_text()) if OUTPUTS_FILE.exists() else {}
     hub = data.get("Galaxy-dev-IntegrationHub") or {}
-    endpoint = hub.get("ApiEndpoint")
+    # The hub stack outputs 'ApiUrl' (infra/cdk-outputs.dev.json →
+    # Galaxy-dev-IntegrationHub); 'ApiEndpoint' is kept as a fallback in case a
+    # future stack revision renames it (m-2641 / deploy-1).
+    endpoint = hub.get("ApiUrl") or hub.get("ApiEndpoint")
     if not endpoint:
         return None
     return str(endpoint).rstrip("/")
