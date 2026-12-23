@@ -22,6 +22,7 @@ from cpq_simulator.domain import (
     validate_scenario_name,
 )
 from cpq_simulator.seed import (
+    DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
     LIFECYCLE_DEMO_PRODUCT_SPEC_ID,
     SEED_AGREEMENTS,
     SEED_PHYSICAL_RESOURCE_ID,
@@ -88,7 +89,10 @@ def test_lifecycle_templates_and_scenarios_are_seeded(seeded_env: Any) -> None:
     for-lifecycle-orders §6.2–§6.3) are get-or-create seeded: the templates
     cite the lifecycle-demo spec id under the design's actions, the revision
     pair carries the ``{{relatedOrderId}}`` supplements relationship, and the
-    scenario set grows to twelve."""
+    scenario set grows to twelve. The three modify/delete templates carry the
+    ``installedBaseReference`` on the seeded active entry (m-2077/m-2287 —
+    the installed-base lifecycle validation); the add-action templates carry
+    none (``add``/``noChange`` skip the validation)."""
     lambda_handler({"RequestType": "Create"}, None)
     templates = {t["id"]: t for t in seeded_env.list_templates()}
     expected = {
@@ -114,6 +118,17 @@ def test_lifecycle_templates_and_scenarios_are_seeded(seeded_env: Any) -> None:
         assert characteristics == [
             {"name": "bandwidthMbps", "valueType": "integer", "value": 1000}
         ]
+        # The installed-base reference (m-2077/m-2287): the lifecycle
+        # actions (modify/delete) cite the seeded active entry — the same
+        # shape as the delivered tpl-lifecycle-change-* templates; the
+        # add-action templates carry no reference.
+        if action in ("modify", "delete"):
+            assert item["installedBaseReference"] == {
+                "id": DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
+                "inventoryType": "service",
+            }
+        else:
+            assert "installedBaseReference" not in item
         # The delivered template shape: {{externalId}}, Site A/site-a,
         # customer-a, ba-acme.
         assert order["externalId"][0]["id"] == "{{externalId}}"

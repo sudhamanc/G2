@@ -135,13 +135,34 @@ def _lifecycle_order(
     *,
     action: str,
     revision: bool = False,
+    entry_id: str | None = None,
 ) -> dict[str, Any]:
     """One lifecycle-demo template: the delivered template shape (``
     {{externalId}}`` external id, Site A / ``site-a``, customer ``customer-a``
     "Acme Enterprises", ``ba-acme``, the delivered templates' requested dates)
     with an item citing ``LIFECYCLE_DEMO_PRODUCT_SPEC_ID`` (``bandwidthMbps:
     1000``) under the given ``action``; the two revision templates carry the
-    ``supplements`` ``orderRelationship`` with ``{{relatedOrderId}}``."""
+    ``supplements`` ``orderRelationship`` with ``{{relatedOrderId}}``.
+
+    ``entry_id`` (the m-2077/m-2287 template update — the installed-base
+    lifecycle validation on every ``modify``/``delete`` item) attaches the
+    ``installedBaseReference`` (the Galaxy extension — contract ›
+    ProductOrderItemCreate; the same shape as ``_installed_base_change_order``)
+    naming that installed-base entry + inventory type ``service``. The
+    ``add``-action templates carry **no** reference (``add``/``noChange`` items
+    skip the validation — the contract requires the reference on lifecycle
+    actions only)."""
+    item: dict[str, Any] = {
+        "id": "1",
+        "action": action,
+        "quantity": 1,
+        "product": _lifecycle_product(),
+    }
+    if entry_id is not None:
+        item["installedBaseReference"] = {
+            "id": entry_id,
+            "inventoryType": "service",
+        }
     product_order: dict[str, Any] = {
         "@type": "ProductOrder",
         "category": "enterprise",
@@ -153,14 +174,7 @@ def _lifecycle_order(
                 "id": "{{externalId}}",
             }
         ],
-        "productOrderItem": [
-            {
-                "id": "1",
-                "action": action,
-                "quantity": 1,
-                "product": _lifecycle_product(),
-            }
-        ],
+        "productOrderItem": [item],
         "place": [_place("Site A", "site-a")],
         "relatedParty": [
             {
@@ -195,7 +209,10 @@ def _lifecycle_order(
 #: (design › Test design hooks: ``svc-seed-0001`` — the active lifecycle-accept
 #: target for ``cust-1``/``site-1``; the terminated entry for the 400-state
 #: scenario). The inventory simulator's seed control
-#: (``POST /_sim/inventory/seed``) holds these ids.
+#: (``POST /_sim/inventory/seed``) holds these ids. The active entry is the
+#: reference the ``tpl-lifecycle-change-*`` templates AND the ``retired-*``
+#: modify/delete templates cite (m-2077/m-2287 — the installed-base lifecycle
+#: validation requires a reference on every ``modify``/``delete`` item).
 DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID = "svc-seed-0001"
 DEMO_INSTALLED_BASE_TERMINATED_ENTRY_ID = "svc-seed-terminated-0001"
 
@@ -607,18 +624,26 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
     # new-sales order, and the revision pair (modify accepted / add rejected)
     # against a lifecycle order created in the demo (``{{relatedOrderId}}``;
     # dedicated templates per the D5 choice — ``tpl-ott-dia-revision`` cites
-    # ``ps-dia``, the wrong version state).
+    # ``ps-dia``, the wrong version state). The three modify/delete templates
+    # carry the ``installedBaseReference`` on the seeded active entry
+    # (``svc-seed-0001`` — the delivered lifecycle-accept target the
+    # ``tpl-lifecycle-change-*`` templates cite; m-2077/m-2287: the
+    # installed-base lifecycle validation requires a reference on every
+    # ``modify``/``delete`` item). The add-action templates carry none —
+    # ``add``/``noChange`` items skip the validation.
     "tpl-retired-disconnect": _lifecycle_order(
         "tpl-retired-disconnect",
         "Lifecycle demo — disconnect (delete) onto the retired version",
         "Disconnect order: action delete citing the retired lifecycle-demo version; accepted as a lifecycle order.",
         action="delete",
+        entry_id=DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
     ),
     "tpl-retired-change": _lifecycle_order(
         "tpl-retired-change",
         "Lifecycle demo — change (modify) onto the retired version",
         "Change order: action modify citing the retired lifecycle-demo version; accepted as a lifecycle order.",
         action="modify",
+        entry_id=DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
     ),
     "tpl-retired-new-sales": _lifecycle_order(
         "tpl-retired-new-sales",
@@ -632,6 +657,7 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
         "Revision amending the lifecycle order: action modify citing the retired version; accepted, the original unchanged apart from the revision relationship.",
         action="modify",
         revision=True,
+        entry_id=DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
     ),
     "tpl-retired-revision-add": _lifecycle_order(
         "tpl-retired-revision-add",
