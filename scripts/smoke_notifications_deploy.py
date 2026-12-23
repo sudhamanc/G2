@@ -112,7 +112,7 @@ def main() -> int:
     notif_base = notif["ApiEndpoint"].rstrip("/") + "/tmf-api/notificationManagement/v1"
     capture_base = capture["ApiEndpoint"].rstrip("/")
     bus = hub["EventBusName"]
-    cat_base = catalog["ApiEndpoint"].rstrip("/") + "/tmf-api/productCatalogManagement/v3"
+    cat_base = catalog["ApiEndpoint"].rstrip("/") + "/tmf-api/productCatalogManagement/v5"
     po_base = po["ApiEndpoint"].rstrip("/") + "/tmf-api/productOrderingManagement/v5"
     pm_base = pm["ApiEndpoint"].rstrip("/") + "/tmf-api/projectManagement/v5"
 

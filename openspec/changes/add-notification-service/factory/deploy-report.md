@@ -1,126 +1,77 @@
-# Deploy report — add-notification-service (dev, us-east-2)
+# Deploy report — add-notification-service (dev, us-east-2) — RE-DEPLOY
 
 **Stage:** deploy · **Agent:** devops-engineer · **Date:** 2026-12-23
 **Account:** 203407759531 · **Region:** us-east-2 · **Profile:** aws-toolkit
-**Tasks:** 11.1, 11.2 · **Verdict:** **CHANGES_REQUESTED** (blocked — see below)
+**Tasks:** 11.1, 11.2 · **Verdict:** **CHANGES_REQUESTED** — the re-deploy itself is
+green, but the task-11.2 smoke is blocked by a runtime defect OUTSIDE infra/
+(board **m-2674**, owner backend-developer). Tasks 11.1/11.2 are **not** ticked.
 
-## Verdict
-
-The deploy is **blocked by a migration-SQL defect that is outside the devops
-write scope** (`services/notifications/migrations/**`, owner backend-developer,
-raised as board **m-2659**, severity blocker). `Galaxy-dev-EmailCaptureSimulator`
-deployed **CREATE_COMPLETE**; `Galaxy-dev-Notifications` cannot complete — its
-migrations custom resource fails and CloudFormation rolls back cleanly every
-attempt. Two genuine defects were found; **one is fixed (infra, my scope)** and
-**one is handed to its owner (app SQL)**. Tasks 11.1/11.2 are **not** ticked and
-the task-11.2 smoke has **not** run (it is deploy-gated).
-
-## Stack statuses (final)
+## Re-deploy result
 
 | Stack | Status | Note |
 |---|---|---|
-| Galaxy-dev-EmailCaptureSimulator | **CREATE_COMPLETE** | deployed on the first attempt; capture API + API-key secret provisioned |
-| Galaxy-dev-Notifications | **ROLLBACK_COMPLETE** | blocked at the migrations CR; CFN rolled back cleanly (no partial resources) on every attempt |
+| Galaxy-dev-Notifications | **CREATE_COMPLETE** | migrations CR applied cleanly; seed + listener-registration CRs ran |
+| Galaxy-dev-EmailCaptureSimulator | **CREATE_COMPLETE** | unchanged from the first attempt |
 
-All other `Galaxy-dev-*` stacks are untouched by this change (the notifications
-stack only reads their APIs/events). The identity-access split
-(`Galaxy-dev-IdentityAccess`, task 8.4 / m-2029) was **already deployed** on dev
-and was **not** re-deployed here, per the dispatch note.
+The bundle was re-synced from `services/notifications/migrations` (commit
+8a237dca; byte-identical, parity test passes) and the stack re-deployed.
 
-## Defects found during the deploy
+## Migration verification (live DSQL — the m-2659 proof)
 
-### 1. FIXED (infra — my scope): no OCC retry on `sys.wait_for_job`
+Connected to the dedicated cluster (`xrukramkadk7x7xrfiyfzidheq…`) as `admin`:
 
-The first failure was a **transient** DSQL serialization conflict:
-`psycopg.errors.SerializationFailure: system setting has changed (OC002)`,
-raised inside `sys.wait_for_job` while the async index job concurrently mutates
-`sys.jobs`. The bundled migration runner
-(`infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/migrate.py`)
-had **no retry** on that idempotent wait.
+- **Ledger: all 18 migrations applied** (0001 → 0018, `schema_migrations`).
+- **0006** `idx_notification_owner_created` = `(recipient_user_id, created_at)` — **no DESC** ✓
+- **0016** `idx_unresolved_created` = `(created_at)` — **no DESC** ✓
+- **0007** `idx_notification_owner_unread` = `(recipient_user_id, state) WHERE (channel = 'in-app'::text)` — **partial index confirmed LIVE** ✓ — this is the live proof of DSQL partial-index support that backend-developer's doc-verification needed.
+- **0001** `jsonb_typeof` CHECK constraints applied ✓.
 
-**Fix (commit `b756aad6`, main):** bounded jittered retry (6 attempts,
-0.5s→8s backoff — galaxy-dsql rule 2) around the `CALL sys.wait_for_job`,
-catching `SerializationFailure`, plus two unit tests (transient conflict
-retried; persistent conflict surfaces after the bound). 14 bundle tests pass;
-ruff check / format / mypy --strict clean; `cdk synth` nag-clean. **Verified
-working live:** the re-deploy got *past* the async waits that had failed with
-OC002 and reached the SQL defect below. The same gap in py-common + the 13 other
-bundled runners is raised separately as **m-2660** (minor, latent — not fixed
-here). Review-request **m-2661** (code-reviewer).
+The DESC fix (524cf43b) works on real DSQL. **m-2659 verified + closed.**
 
-### 2. BLOCKER (app SQL — backend-developer's scope): DSQL-incompatible migrations
+## Infra fixes required to get the migrations CR through (all committed, all infra/)
 
-After the OC002 fix, the migration advanced to the index DDL and failed with
-`psycopg.errors.FeatureNotSupported: specifying sort order not supported for
-index keys`. Root cause — **`DESC` sort order on index keys**, which DSQL does
-not support:
+1. **8a237dca** — bundle re-sync (DESC dropped from 0006/0016).
+2. **b756aad6** — bounded jittered OCC retry on `sys.wait_for_job` (transient `OC002` "system setting has changed"; the async job mutates `sys.jobs` while the wait reads it).
+3. **99b9d34f** — role bootstrap: one DDL per transaction (the two `GRANT`s were bundled; DSQL rule 9 rejects "multiple ddl statements not supported in a transaction") + regression guard.
+4. **7fa0707b** — role bootstrap: dropped `GRANT USAGE ON SCHEMA public` (DSQL rejects it — "feature not supported on system entity"; public's USAGE is implicit by default) + dropped the now-unneeded second transaction.
 
-- `services/notifications/migrations/0006_idx_notification_owner_created.sql:3`
-  — `ON notification (recipient_user_id, created_at DESC)`
-- `services/notifications/migrations/0016_idx_unresolved_created.sql:2`
-  — `ON notification_unresolved_resolution (created_at DESC)`
+## Smoke (task 11.2) — NOT green
 
-**Why it slipped through:** task 2.1 verified the migrations "against the local
-DSQL container" — but per the galaxy-dsql skill that container is **PostgreSQL**,
-which allows `DESC` on index keys. DSQL is stricter; local-Postgres verification
-cannot catch DSQL-only limits.
+`scripts/smoke_notifications_deploy.py` (catalog path corrected v3→v5 for the
+re-run) failed:
 
-**Evidence narrows the fix (board m-2662):** the migration runs 0001→0018 in
-order and failed at **0006**, so **0001–0005 applied successfully on the real
-DSQL cluster** — including `0001`'s four `CHECK (jsonb_typeof(...) = ...)`
-constraints. **0001 is confirmed fine; no change needed.** The only *confirmed*
-defect is the `DESC` sort order (0006/0016).
+- **Every Cedar-authorized notifications API request returns 500.** Root cause is
+  **outside infra/**: py-common's Cedar policy helper `_fetch_assigned_customers`
+  (`packages/py-common/src/galaxy_common/policy.py:176-191`) builds the
+  `assignedCustomers` context with a direct query on `identity_customer_assignment`
+  via the component's DSQL provider — but the notifications component owns a
+  **dedicated** DSQL cluster (design › Stack layout; m-2028) that does not contain
+  that identity-access directory table → `UndefinedTable` → 500. Raised as
+  **m-2674** (owner backend-developer; a design decision may be needed).
+- The smoke did not reach the jeopardy-propagation / sweep legs (blocked by the 500).
 
-**Still unverified:** `0007_idx_notification_owner_unread.sql` — the partial
-index `... WHERE channel = 'in-app'`. It sits *after* the 0006 failure point, so
-it never ran; no live evidence either way. Recommendation (m-2659): confirm DSQL
-supports partial indexes (and ideally run all 18 against a throwaway **real**
-DSQL cluster) so any remaining DSQL-incompatible construct surfaces in one pass
-rather than one deploy cycle at a time.
-
-**Fix path (owner backend-developer):** drop the `DESC` (DSQL indexes carry no
-sort order; queries do their own ORDER BY), verify 0007/0001 against real DSQL.
-Then devops re-syncs the bundle
-(`cp services/notifications/migrations/*.sql
-infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/sql/`
-— the parity test enforces byte-identity), re-runs the bundle tests, and
-re-deploys `Galaxy-dev-Notifications`.
-
-## Smoke (task 11.2)
-
-**Not run** — deploy-gated. The smoke script is written and committed
-(`scripts/smoke_notifications_deploy.py`; verification is deploy-gated): the six
-seeded rules with at-risk disabled, no-token → TMF 401, non-admin rule create →
-403, the jeopardy-propagation leg (event → assigned PM's in-app notification
-within the bound + captured email), and the on-demand sweep leg. It will run
-against the outputs file once the stack is green, followed by the test-engineer's
-real-AWS suite (task 9.3).
+The deploy itself (infra) is sound — this is purely the runtime
+Cedar/directory interaction on the dedicated cluster.
 
 ## Cost check
 
-No hourly-charged service is added by this change: scale-to-zero Lambdas,
-serverless DSQL (scale-to-zero), on-demand DynamoDB, SQS, EventBridge, API
-Gateway HTTP, and the usage-billed capture simulator. Idle cost stays ≈ $0.
-(The blocked `Galaxy-dev-Notifications` stack rolled back — it holds no
-resources; `Galaxy-dev-EmailCaptureSimulator` is usage-billed only.)
+No hourly-charged service added: scale-to-zero Lambdas, serverless DSQL
+(scale-to-zero), on-demand DynamoDB, SQS, EventBridge, API Gateway HTTP, and the
+usage-billed capture simulator. Idle cost stays ≈ $0.
 
 ## Rollback / cleanup notes
 
-- `Galaxy-dev-Notifications` is `ROLLBACK_COMPLETE` — **no partial resources**;
-  nothing to clean up. A future successful deploy recreates it.
-- `Galaxy-dev-EmailCaptureSimulator` is `CREATE_COMPLETE`. If the change is
-  abandoned, teardown is `npx cdk destroy Galaxy-dev-Notifications
-  Galaxy-dev-EmailCaptureSimulator --profile aws-toolkit` plus the runbook §5
-  additive-entry reverts (ComponentIdentities registry entry, Identity Cedar
-  actions/policies, the audience props, the capture API-key secret).
-- The OC002 retry fix (`b756aad6`) is a standalone, tested infra improvement —
-  it stands on its own regardless of the SQL outcome.
+- Both stacks are `CREATE_COMPLETE`. If the change is abandoned, teardown is
+  `npx cdk destroy Galaxy-dev-Notifications Galaxy-dev-EmailCaptureSimulator
+  --profile aws-toolkit` plus the runbook §5 additive-entry reverts (ComponentIdentities
+  registry entry, Identity Cedar actions/policies, the audience props, the capture
+  API-key secret).
+- The four infra commits (8a237dca, b756aad6, 99b9d34f, 7fa0707b) are standalone,
+  tested improvements that stand regardless of the m-2674 outcome.
 
 ## Next
 
-1. **backend-developer** fixes the migration SQL (m-2659): drop `DESC` in
-   0006/0016; verify 0007/0001 (and ideally all 18) against a real DSQL cluster.
-2. **devops-engineer** re-syncs the bundle, re-runs the bundle tests, re-deploys
-   `Galaxy-dev-Notifications`, runs the task-11.2 smoke, ticks 11.1/11.2, and
-   updates this report with endpoints + smoke results.
+1. **backend-developer** resolves m-2674 (policy helper vs. dedicated cluster).
+2. **devops-engineer** re-runs the task-11.2 smoke, ticks 11.1/11.2, verifies the
+   re-deploy no-change + seed/registration no-op gates, and updates this report.
 3. Then **test-engineer** runs the task-9.3 real-AWS suite; the change archives.
