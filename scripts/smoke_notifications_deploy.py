@@ -85,18 +85,33 @@ def http(
 
 
 def put_bus_event(bus: str, entry: dict[str, Any]) -> None:
-    import subprocess
+    """Publish the event to the platform bus.
 
-    proc = subprocess.run(
-        [
-            "aws", "events", "put-events", "--entries", json.dumps([entry]),
-            "--event-bus-name", bus, "--region", REGION,
+    boto3 ``put_events`` with the EventBridge INPUT format (Source /
+    DetailType / Detail): the CloudEvents envelope (``entry["detail"]``)
+    travels in Detail — matching the delivered consumer's expectation and the
+    test suite's ``put_events`` (tests/integration/test_notifications_dev.py).
+    The aws CLI's ``put-events`` rejected the inline ``--entries`` +
+    ``--event-bus-name`` combination, so boto3.
+    """
+    import boto3
+
+    events = boto3.client("events", region_name=REGION)
+    # put_events takes ONLY Entries (+ EndpointId) at the top level — the bus
+    # is the per-entry EventBusName (a top-level EventBusName is a
+    # ParamValidationError).
+    response = events.put_events(
+        Entries=[
+            {
+                "EventBusName": bus,
+                "Source": entry["source"],
+                "DetailType": entry["detail-type"],
+                "Detail": json.dumps(entry["detail"]),
+            }
         ],
-        capture_output=True,
-        text=True,
     )
-    if proc.returncode != 0:
-        raise RuntimeError(f"put-events failed: {proc.stderr[:300]}")
+    if response.get("FailedEntryCount", 0):
+        raise RuntimeError(f"put-events failed: {response.get('Entries')}")
 
 
 def main() -> int:
@@ -178,6 +193,23 @@ def main() -> int:
 
     # ---------------------------------------------------- 4. jeopardy propagation
     print("\n4. jeopardy propagation (event -> PM notification + captured email):")
+    # 4-pre. the seeded jeopardy rule is in-app only (design HLD Q4) — add the
+    # email channel through the API first (the demo's step 2), so the jeopardy
+    # event produces BOTH the in-app notification and the captured email.
+    status, text, _ = http("GET", f"{notif_base}/notificationRule?limit=100", token=admin)
+    rule_id = ""
+    if status == 200:
+        for r in json.loads(text):
+            if isinstance(r, dict) and r.get("name") == "jeopardy-project-pm":
+                rule_id = str(r.get("id", ""))
+                break
+    status, text, _ = http(
+        "PATCH", f"{notif_base}/notificationRule/{rule_id}", token=admin,
+        body={"channels": ["in-app", "email"]},
+        headers={"Idempotency-Key": f"notif-smoke-patch-{uuid.uuid4()}",
+                 "Content-Type": "application/merge-patch+json"},
+    )
+    check("jeopardy rule PATCH adds the email channel", status == 200, f"status={status}")
     # 4a. seed an active product spec + accept an order for customer-a.
     status, text, _ = http(
         "POST", f"{cat_base}/productSpecification", token=admin,
@@ -328,7 +360,7 @@ def main() -> int:
         )
         # Resolve the sub via the identity-access user list (admin).
         ia = outputs["Galaxy-dev-IdentityAccess"]
-        ia_base = ia["ApiEndpoint"].rstrip("/") + "/tmf-api/identityAccessManagement/v1"
+        ia_base = ia["IdentityAccessApiUrl"].rstrip("/") + "/tmf-api/identityAccessManagement/v1"
         status, text, _ = http(
             "GET", f"{ia_base}/user?limit=100", token=admin,
         )
