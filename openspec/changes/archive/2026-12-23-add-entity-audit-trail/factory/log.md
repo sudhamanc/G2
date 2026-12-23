@@ -120,3 +120,14 @@ m-2344 D-2 wording corrected (3af135d2): threat-model now states per-contract Li
 - Artifacts: openspec/changes/add-entity-audit-trail/factory/threat-model.md
 - Issues: none
 - Decision: entity-audit-trail fully closed except deploy (10.1-10.2). Deploy-ready. Queued in the serialized devops queue after installed-base.
+## 25. deploy · devops-engineer · PASS · 2026-12-23T05:52:36Z
+Deployed to dev (us-east-2): Galaxy-dev-Identity/ProductOrdering/ProjectManagement/Orchestration all UPDATE_COMPLETE, additive-only (no replacements/deletions). Migration idempotency verified against the live DSQL ledger — product-ordering 0024/0025 + project-management 0090/0091 skipped/re-verified (original timestamps, no double-apply, no UndefinedTable); genuinely-new orchestration 0021-0024 applied fresh after re-syncing the stale orchestration bundle (m-2473 pattern, 65768a56). Task-10.2 smoke 10/10 green (CPQ order accepted -> audit entry -> admin 200+entry, customerProjectManager 403 + both M2M denied fail-closed zero-entries, no-token 401, POST 405; PM + orchestration read surfaces wired) + 8.3/8.4 local suites 23/23. Cedar viewProductOrderData permit live (User-only). Outputs merged (24 stacks, m-2515). Tasks 10.1/10.2 ticked; deploy-report written.
+- Artifacts: openspec/changes/add-entity-audit-trail/factory/deploy-report.md,openspec/changes/add-entity-audit-trail/tasks.md,scripts/smoke_entity_audit_trail.py,infra/lambda/orchestration-migrations/
+- Issues: m-2635 (minor, backend-developer): pre-existing services/identity-access ruff I001 debt blocks npm run lint — a regression of the debt cleared at 6c0ee917 (pm-assignment); outside devops write scope.
+- Decision: entity-audit-trail deploy-complete + all gates PASS -> archive it (change #24). Route m-2635 (lint regression) to backend-developer. Continue the devops chain.
+
+## 26. archive · factory · PASS · 2026-12-23T05:52:46Z
+Archived add-entity-audit-trail (26/26 tasks; all artifacts done; test/code/security reviews PASS; deployed to dev, smoke 10/10, migrations idempotency ledger-verified). Spec deltas synced to main specs: orchestration (+4), product-ordering (+4), project-management (+3). Archived capabilities: orchestration, product-ordering, project-management (full audit trail at order/item/site/task level). Deploy cleanup: none — dev resources retained (showcase environment); the full-run keep-vs-destroy decision is deferred to end-of-run.
+- Artifacts: openspec/changes/archive/2026-12-23-add-entity-audit-trail/
+- Issues: m-2635 (minor, backend-developer) — pre-existing services/identity-access ruff I001 debt blocks npm run lint (regression of the debt cleared at 6c0ee917); non-blocking for this change.
+- Decision: entity-audit-trail complete (change #24). Route m-2635 to backend-developer. Continue the devops chain.
