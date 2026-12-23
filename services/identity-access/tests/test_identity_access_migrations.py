@@ -121,6 +121,24 @@ def test_dsql_unsupported_syntax_absent() -> None:
     assert "create extension" not in all_sql
 
 
+def test_no_sort_order_on_index_keys() -> None:
+    """DSQL rejects ASC/DESC sort order on index keys (FeatureNotSupported —
+    the m-2659 deploy blocker; 0010 carried the same defect until this fix).
+    Local Postgres ALLOWS it, so only a text-level guard catches the
+    regression before a deploy. `ORDER BY ... DESC` in query code is fine and
+    untouched; this checks the DDL only (mirrors the notifications guard)."""
+    import re
+
+    for path in _migration_files():
+        sql = _strip_comments(path.read_text(encoding="utf-8"))
+        for statement in sql.split(";"):
+            if "CREATE" not in statement.upper() or "INDEX" not in statement.upper():
+                continue
+            assert not re.search(r"\b(ASC|DESC)\b", statement, re.IGNORECASE), (
+                f"{path.name}: DSQL rejects sort order on index keys"
+            )
+
+
 def test_enums_are_text_with_check_constraints() -> None:
     import re
 
