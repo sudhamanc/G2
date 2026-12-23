@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T05:15:33.909Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — finalize installed-base (tick 10.1/10.2, confirm no drift) + resolve the 'catalog deploy' queue ambiguity",
+  "body": "installed-base is deploy-complete (deploy-report.md comprehensive, smoke 16/16 per log entry 37) but tasks 10.1/10.2 are unticked and entry 37 references a 'catalog deploy (group 12)' + 'task 10.5 (test-engineer DSQL cloud check)' that are NOT in its tasks.md. Finalize: tick 10.1/10.2, confirm the six stacks deployed + no drift, and report whether a pending catalog-stack deploy exists (reference-data 8.1 reference-data migrations 0008-0010/0022-0024, or the archived catalog-effective-dates) and whether a test-engineer DSQL cloud-check task is real — so the factory can sequence the rest of the devops chain. Do NOT deploy anything new; this is finalization + clarification. Run: add-installed-base-read-and-adopt-deploy-b371f661-783f-4874-b0e4-1de577e78a78",
+  "refs": [],
+  "to": [],
+  "change": "add-installed-base-read-and-adopt",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2626"
+}

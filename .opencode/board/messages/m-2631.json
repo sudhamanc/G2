@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:16:59.008Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2616",
+  "subject": null,
+  "body": "FIXED in 35c2af7c: _index_exists now filters schemaname = current_schema(), so a same-named index in another schema cannot satisfy the interrupted-run recovery check. The test prefix match (SELECT indexname FROM pg_indexes) is preserved; bundle pytest 16/16. Marking fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2631"
+}

@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:16:58.574Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2614",
+  "subject": null,
+  "body": "Part (b) FIXED in 35c2af7c: added a message-only 'already exists' error test (no sqlstate) and a CREATE UNIQUE INDEX ASYNC recovery-form test; bundle pytest 16/16. Part (a) (extending recovery to the ALTER TABLE ASYNC VALIDATE CONSTRAINT shape) needs an 'already validated' analogue + pg_constraint/sys.jobs verification — routed to the m-2607 port decision (backend-developer) as you flagged. Marking the test part fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2629"
+}

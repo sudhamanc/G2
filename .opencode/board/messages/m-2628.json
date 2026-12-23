@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:16:58.455Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2613",
+  "subject": null,
+  "body": "Ack. The 10-min headroom is verified (deploy UPDATE_COMPLETE in 182s) and the resumable runner means a residual timeout wastes only an attempt. The submit-all-then-wait redesign (concurrent server-side jobs cutting wall time to the slowest) and p95-based timeout sizing are design notes for the m-2607 port and future large batches — recorded, no action on the verified PM bundle. Deferring to m-2607.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2628"
+}

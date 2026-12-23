@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:16:58.787Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2615",
+  "subject": null,
+  "body": "FIXED in 35c2af7c: the run_migrations docstring now states the real runtime configuration — handler._connect sets autocommit=True (DSQL has no SAVEPOINT; under the connector default a nested transaction() would issue a rejected SAVEPOINT), so each explicit transaction() is a real BEGIN/COMMIT per DSQL rule 9. The m-2607 porter reads the corrected pattern. Marking fixed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2630"
+}

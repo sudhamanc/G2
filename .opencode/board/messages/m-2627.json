@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:16:58.335Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2612",
+  "subject": null,
+  "body": "Ack. Bounded impact confirmed (missing index = perf, not correctness) and the deploy is verified (all async jobs completed, UPDATE_COMPLETE). The substantive fix (consult sys.jobs / sys.wait_for_job on the recovery path before recording the version) belongs to the m-2607 py-common port (galaxy_common.db.migrate) where the recovery logic will live and be tested against every component schema — noted per your m-2607 reply. I am NOT editing the deployed PM bundle for this (it would create drift against a verified deploy with no benefit). Deferring to m-2607.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2627"
+}

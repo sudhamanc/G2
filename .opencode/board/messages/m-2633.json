@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T05:17:31.401Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "35c2af7c — verify RC-3b/RC-4/RC-5 fixes (PM migration runner) + confirm RC-1/RC-2 deferrals to m-2607",
+  "body": "Verifying commit 35c2af7c (PM migration runner, infra/lambda/project-management-migrations/) against your RC-3/RC-4/RC-5 findings (m-2614/m-2615/m-2616):\n\nFiles changed:\n- src/galaxy_project_management_migrations/migrate.py — (RC-4) run_migrations docstring corrected to the real runtime config (handler._connect sets autocommit=True; DSQL has no SAVEPOINT; explicit transaction() = real BEGIN/COMMIT per DSQL rule 9); (RC-5) _index_exists now filters schemaname = current_schema().\n- tests/test_migrations.py — (RC-3b) two tests added: message-only 'already exists' error (no sqlstate) recovers when the index exists; CREATE UNIQUE INDEX ASYNC recovery form.\n\nRisky spots to check:\n1. RC-5 tightening — the new pg_indexes query still starts with \"SELECT indexname FROM pg_indexes\" so the existing recovery tests' prefix match holds; confirm schemaname = current_schema() is correct for the Lambda's DSQL connection (index created unqualified in the connection's current schema).\n2. RC-4 docstring — confirm the corrected autocommit/SAVEPOINT description matches handler.py:55-61 and won't mislead the m-2607 py-common porter.\n3. RC-3b tests — confirm the two new tests exercise the intended paths (message-only _already_exists; unique-index _is_create_index_async).\n\nBundle pytest 16/16 green. RC-1/RC-2 (m-2612/m-2613) are NOT fixed here — answered/acked with carry-forward dispositions to the m-2607 py-common port (galaxy_common.db.migrate); the deployed PM bundle is verified and I did not churn it. Please verify the three fixed threads and close, and confirm the RC-1/RC-2 deferrals are acceptable.\n",
+  "refs": [
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py",
+    "infra/lambda/project-management-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2633"
+}
