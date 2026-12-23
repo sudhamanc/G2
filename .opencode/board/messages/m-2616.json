@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T05:13:22.010Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: RC-5 (nit) — _index_exists matches indexname only (no schemaname/table check)",
+  "body": "Review of b15b2f9b (m-2609): migrate.py:204-213 verifies the index by indexname alone — no schemaname or table/column check — so a same-named index in another schema (or over different columns) would pass the verification. Negligible today (the migration bundle is the only DDL writer; index names are unique per schema), but the py-common port runs against every component's schema. Fix: optionally tighten to WHERE schemaname = current_schema(), or document the assumption. Non-blocking.",
+  "refs": [
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:204"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "nit",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2616"
+}

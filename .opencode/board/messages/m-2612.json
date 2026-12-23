@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T05:13:19.068Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: RC-1 (minor, non-blocking) — recovery records the version without verifying the orphaned async job completed",
+  "body": "Review of b15b2f9b (m-2609): the interrupted-run recovery path (migrate.py:128-134) records the version after the pg_indexes check alone. pg_indexes proves the index's catalog entry exists, not that the killed run's async job finished successfully — a retry landing while the job is still processing (or a job that later fails) leaves the ledger claiming 'applied' while the index may never become active (silent schema drift). Bounded impact (missing index = perf, not correctness; observed jobs completed; deploy verified all completed), hence minor. Fix: on the recovery path also consult sys.jobs for submitted/processing jobs touching that index (wait via sys.wait_for_job when the job id is discoverable), or at minimum log a warning. IMPORTANT: carry this into the m-2607 port to galaxy_common.db.migrate so backend-developer does not inherit it (noted in m-2607 reply). Non-blocking follow-up per the PASS verdict — no fix required before archive.",
+  "refs": [
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:128"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2612"
+}

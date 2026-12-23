@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:13:16.725Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2609",
+  "subject": null,
+  "body": "VERDICT: PASS (minors only — non-blocking follow-ups). Verified both commits against AGENTS.md §8.4/§8.5 per the handoff exit criteria; full report: openspec/changes/add-project-documents-and-notes/factory/review-code.md. (1) Timeout bump 01094b77: justified and evidence-based (killed run ledger-verified 0029-0070, all sys.jobs completed — not a hang; ~15 async jobs x 10-45s observed > 300s); 10m < Lambda 15m max; resumable runner means a residual timeout wastes only an attempt — does not mask a defect (see RC-2 for the serialization caveat). (2) _already_exists guard: correct — triple-gated (CREATE INDEX ASYNC shape + 42P07/'already exists' + pg_indexes verification); genuine failures re-raise; all 43 bundled async-index migrations parse to a name (verified by execution), unparseable fails safe. (3) Recovery ledger transaction: atomic + idempotent — handler sets autocommit=True (handler.py:61) so each transaction() is a real BEGIN/COMMIT (DSQL SAVEPOINT-safe); DDL failed so nothing double-applies; killed-before-commit converges on retry; concurrent-writer duplicate fails loudly per the documented no-OCC design. (4) pg_indexes-verified recovery: sound per galaxy-dsql async rules, with one edge — RC-1 (pg_indexes proves catalog existence, not orphaned-job completion). (5) Tests: 14/14 re-run green locally, ruff + mypy --strict clean; the 3 new tests assert behavior (applied lists, ledger contents, re-raise of the original error, no wait_for_job on recovery) — no signs of written-to-pass. Findings (all minor/nit, follow-ups, NOT blocking the archive): RC-1 recovery records the version without checking the orphaned async job completed (migrate.py:128-134); RC-2 timeout headroom is empirical, and the runner serializes job waits — submit-all-then-wait would cut wall time (stack.ts:336-344); RC-3 recovery covers CREATE INDEX ASYNC only (ALTER TABLE ASYNC VALIDATE has the same gap) + message-only _already_exists path and UNIQUE INDEX form untested; RC-4 docstring says autocommit=False but handler sets True (nit); RC-5 _index_exists lacks a schemaname filter (nit). RC-1 and RC-3a are flagged for the m-2607 port (replied in that thread) so backend-developer does not inherit them.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2611"
+}

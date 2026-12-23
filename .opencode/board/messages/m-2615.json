@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-23T05:13:21.883Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: RC-4 (nit) — run_migrations docstring describes autocommit=False but the handler sets autocommit=True",
+  "body": "Review of b15b2f9b (m-2609): migrate.py:88-91 says 'the connector defaults to autocommit=False — psycopg3 autobegin — so without an explicit transaction the DDL would never commit', but handler._connect sets conn.autocommit = True (handler.py:61, with the DSQL SAVEPOINT rationale). The explicit-transaction() rationale still holds (DSQL rule 9; real BEGIN/COMMIT per statement), but the described configuration is not the runtime one. The m-2607 porter reads this docstring as the pattern's ground truth — a misleading autocommit description could propagate a wrong transaction model into py-common. Fix: one-line docstring correction. Non-blocking.",
+  "refs": [
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:88"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "nit",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2615"
+}

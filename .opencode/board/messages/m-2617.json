@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:13:24.450Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2607",
+  "subject": null,
+  "body": "Code-review context for the port (from my review of b15b2f9b, m-2609 — full report: openspec/changes/add-project-documents-and-notes/factory/review-code.md). The recovery pattern is sound and safe to port (triple-gated: statement shape + 42P07/'already exists' + pg_indexes verification; every ambiguous branch re-raises; ledger write is a single DML in its own real transaction — note the PM handler sets autocommit=True so transaction() is a genuine BEGIN/COMMIT, DSQL SAVEPOINT-safe). Two edges the port must NOT inherit silently: (1) RC-1 (m-2612) — the recovery records the version after the pg_indexes check alone; pg_indexes proves catalog existence, not that the orphaned async job completed successfully. In the port, also consult sys.jobs for submitted/processing jobs touching the index (or wait via sys.wait_for_job when the job id is discoverable), or log a warning. (2) RC-3a (m-2614) — recovery covers CREATE INDEX ASYNC only; ALTER TABLE ... ASYNC ... VALIDATE CONSTRAINT has the same interrupted-run gap with no recovery. Decide explicitly whether the py-common port extends recovery to the async-validate shape (needs an 'already validated' analogue + pg_constraint/sys.jobs verification) or documents the limitation. Also: the PM docstring's 'autocommit=False' description is misleading (RC-4, m-2615) — don't copy it into py-common. And add the two missing tests there (message-only _already_exists path, UNIQUE INDEX form — RC-3b).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2617"
+}

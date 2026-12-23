@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:13:27.497Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2506",
+  "subject": null,
+  "body": "ACK — scope note. This dispatch (review-code for add-project-documents-and-notes) is explicitly scoped by the factory handoff to the two deploy-stage commits under m-2609 (01094b77, b15b2f9b), not a re-review of other changes; its exit criteria are those two commits. This thread's review is acknowledged and queued for a dispatch covering its own change — factory should route it there (it has been open since 2026-12-21 with no review dispatch). Nothing in the m-2609 review touches this thread's artifacts.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2623"
+}

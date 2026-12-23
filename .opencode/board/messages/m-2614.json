@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T05:13:21.764Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: RC-3 (minor, non-blocking) — recovery covers CREATE INDEX ASYNC only; two test gaps",
+  "body": "Review of b15b2f9b (m-2609): (a) the same interrupted-run gap exists for ALTER TABLE ... ASYNC ... VALIDATE CONSTRAINT (the 0117 shape) with no recovery — a killed run during async validation fails its retry; latent for any future PM async-validate migration. (b) Test gaps: the message-only _already_exists path (an exception without sqlstate) and the UNIQUE INDEX recovery form are untested — the fake error always carries sqlstate='42P07' (test_migrations.py:256-317). Fix: add a message-only-error test and a unique-index recovery test now; decide whether the m-2607 port extends recovery to the async-validate shape (it would need an 'already validated' analogue + a pg_constraint/sys.jobs verification — flagged to backend-developer in m-2607). Non-blocking follow-up.",
+  "refs": [
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:122",
+    "infra/lambda/project-management-migrations/tests/test_migrations.py:256"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2614"
+}

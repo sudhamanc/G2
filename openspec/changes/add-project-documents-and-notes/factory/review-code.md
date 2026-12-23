@@ -1,149 +1,138 @@
-# Code review (re-review): add-project-documents-and-notes
+# Code review: deploy-stage infra fixes (add-project-documents-and-notes)
 
-Verdict: **PASS**
-Reviewer: code-reviewer · git 14d19035 (review base) · 2026-12-21
-Scope: re-review after the RC-PD fixes — devops `12ddf432` (RC-PD-1 seed-once),
-TD `9e091f2b` (RC-PD-2/3 design text), frontend `6303b044` (RC-PD-4/5/6), and
-backend `a7eeead7` (SR-PD-1, the security review's major, reviewed here for
-correctness only — the security gate is security-reviewer's). The prior review
-(ed11b369 base) covered the full build; this pass verifies the six prior
-findings are resolved and reviews the new diff plus what it touches.
+**Verdict: PASS** (minors only — listed for follow-up)
+Stage: review-code · agent: code-reviewer · date: 2026-12-23 · board: m-2609
+
+Scope: the two deploy-stage commits that landed while deploying `Galaxy-dev-ProjectManagement`
+to dev, per the factory handoff — **not** a re-review of the change (build/test/review already
+passed). Reviewed against AGENTS.md §8.4 (Aurora DSQL) and §8.5 (code).
+
+- `01094b77` — `infra/lib/project-management-stack.ts`: MigrationFunction timeout 5m → 10m.
+- `b15b2f9b` — `infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py`
+  + `tests/test_migrations.py`: interrupted-run recovery for orphaned async indexes.
 
 ## Summary
 
-All six prior findings are resolved and verified in the current code. The
-RC-PD-1 fix is the substantive one and it is well done: the CDK-managed
-`ssm.StringParameter` is replaced by a create-only custom resource whose
-handler seeds the `document-policy` parameter only when absent (`get_parameter`
-→ `ParameterNotFound` → `put_parameter` **without** overwrite — no `Overwrite`
-flag exists anywhere in the handler), is a deliberate no-op on Update (so CFN
-drift correction can never reset an operator edit), and deletes the parameter
-on stack destroy (documented lifecycle; dev cleanup leaves nothing). Both the
-router's read grant and the seed function's Get/Put/Delete grants target the
-exact deterministic parameter ARN — no wildcard. cdk-nag stays clean: L1 is
-acknowledged for the new function and IAM4/IAM5 for the provider with the same
-reasons as the delivered providers. The design-text fixes (RC-PD-2/3) correct
-the impossible `content-length-range` claim and the batched-read overstatement
-to the delivered mechanisms, and the frontend fixes (RC-PD-4/5/6) land exactly
-as suggested with sensitive test pins. The SR-PD-1 secret-guard exemption is
-parameter-scoped and marker-gated — fail-closed by construction. Two nits are
-listed for follow-up; nothing blocks.
+Both fixes are correct, well-reasoned and evidence-based, and the deployed result verifies them
+(deploy report §2.3: UPDATE_COMPLETE in 182 s, migrations 0029–0122 ledger-verified including the
+0071 recovery, smoke + demo 25/25). The recovery path is triple-gated (statement shape → error
+shape → `pg_indexes` verification) and cannot swallow a genuine failure; its ledger write is a
+single DML in its own real transaction (the handler sets `autocommit = True`, so each
+`transaction()` block is a genuine BEGIN/COMMIT — DSQL-compatible, no SAVEPOINT), and no
+double-apply path exists. Five minor/nit findings below, none blocking; two of them matter for
+the `galaxy_common.db.migrate` port (board m-2607, owner backend-developer) and are flagged there
+explicitly.
 
-## Prior findings — verification
+## Exit-criteria verification
 
-| Finding | Fix | Verified |
-|---|---|---|
-| RC-PD-1 (major, devops) — SSM drift-reset | `12ddf432` | ✅ seed-once CR; jest 56/56 (zero `AWS::SSM::Parameter` in template, no-overwrite source pin), seed-lambda pytest 8/8 |
-| RC-PD-2 (minor, TD) — impossible content-length-range claim | `9e091f2b` | ✅ design states the delivered intent-size + confirm-HEAD mechanism everywhere it previously claimed the condition |
-| RC-PD-3 (minor, TD) — batched-read overstatement | `9e091f2b` | ✅ D6 records the per-order read (bounded, fail-closed 503) + batch endpoint as future optimization |
-| RC-PD-4 (minor, frontend) — name maxLength 255 | `6303b044` | ✅ `maxLength={500}`; 500-char input test passes |
-| RC-PD-5 (minor, frontend) — 503 rendered as access-refused | `6303b044` | ✅ 403 vs 503 branched; test pins retry message and absence of "Access refused" |
-| RC-PD-6 (nit, frontend) — prepend on oldest-first list | `6303b044` | ✅ append `[...list, document]`; live-bridge test updated, green |
+1. **Timeout headroom (01094b77) — justified, does not mask a deeper problem.** The diagnosis is
+   evidence-based: the killed run had ledger-verified 0029–0070 and all `sys.jobs` completed
+   (deploy report §2.1) — not a hang; ~15 async DDL jobs at an observed 10–45 s each cumulatively
+   exceeded 300 s. 10 min is within the Lambda max (15 min) and the CFN custom-resource pattern is
+   unchanged (ledger-guarded resumable re-run). The third attempt finished in 182 s. Caveat: the
+   headroom is calibrated to observed job durations, not a worst-case bound (15 × 45 s = 675 s >
+   600 s), and the underlying serialization is noted in RC-2 — but the failure mode of a residual
+   timeout is a wasted, resumable attempt, not corruption, so this does not mask a defect.
+2. **`_already_exists` duck-typing guard — correct.** Three independent gates must all pass before
+   recovery: (a) the statement is `CREATE [UNIQUE] INDEX … ASYNC` (`_is_create_index_async`,
+   comment-stripped); (b) the error is duplicate-like (SQLSTATE 42P07 — the correct PostgreSQL
+   `duplicate_table` state, which covers index relations — or an "already exists" message);
+   (c) the index is verified present in `pg_indexes` (parameterized, read-only). A genuine failure
+   re-raises: missing index → `raise`; unparseable index name → `_index_exists` returns `False` →
+   `raise`; non-index statement → never enters the path (test-pinned). With the migration bundle
+   as the only DDL writer and index names unique per schema, a false positive on (b) plus a passing
+   (c) has no plausible non-duplicate cause. Verified by execution that all 43 bundled async-index
+   migrations parse to a name via `_index_name_of`, so the recovery is effective across the whole
+   bundle (an unparseable name fails safe).
+3. **Recovery ledger transaction — atomic and idempotent.** `handler._connect` sets
+   `conn.autocommit = True` (handler.py:61, with the DSQL SAVEPOINT rationale), so the recovery
+   path's `with conn.transaction(): INSERT INTO schema_migrations …` is a single DML in its own
+   real BEGIN/COMMIT (DSQL rule 9 honoured; the `pg_indexes` SELECT before it runs in autocommit).
+   Idempotency: the DDL failed with a duplicate, so nothing was applied; the ledger INSERT commits
+   exactly once. Killed before the INSERT commits → next run re-runs the DDL → duplicate → recovery
+   again (converges). Version already in the ledger (concurrent writer) → the INSERT fails loudly
+   with a unique violation, consistent with the runner's documented no-OCC-retry design (operator
+   re-deploys; the version is then skipped). No double-apply path exists.
+4. **pg_indexes-verified orphaned-async-index recovery — sound, with one edge (RC-1).** The
+   runner verifies against `pg_indexes` before recording the version, per the galaxy-dsql
+   async-index rules; any other error or a missing index re-raises unchanged. Edge: `pg_indexes`
+   proves the catalog entry, not that the orphaned async *job* completed successfully — see RC-1.
+5. **Tests — genuine, 14/14.** Re-ran locally: `uv run pytest tests -q` → 14 passed; `ruff check`
+   and `mypy --strict` clean. The three new tests assert behavior, not implementation: recovery
+   records both versions and issues no `wait_for_job`; a duplicate without the index re-raises the
+   original error; a `CREATE TABLE` duplicate is never recovered (scope guard). No signs of
+   tests-written-to-pass. Coverage gaps are minor (RC-3).
 
-Board: m-2374..2379 answered, verified and closed (raiser-closes); m-2570
-(devops review-request) answered in-thread.
+## Findings
 
-## New-diff review
+### RC-1 · minor · `infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:128-134` · owner: devops-engineer
+**Problem:** the recovery path records the version after the `pg_indexes` check alone. `pg_indexes`
+proves the index's catalog entry exists, not that the orphaned async job finished successfully. If
+a retry lands while the killed run's job is still processing (or the job later fails), the ledger
+claims the version applied while the index may never become active — silent schema drift.
+**Why it matters:** the ledger is the source of truth for schema state; a wrong "applied" row is
+never re-checked. Impact is bounded (a missing index degrades query performance, not correctness;
+DSQL jobs were observed completing in 10–45 s and the deploy verified all completed), so this is
+minor — but it is exactly the kind of edge the m-2607 port would inherit.
+**Suggested fix:** on the recovery path, also consult `sys.jobs` for `submitted`/`processing` jobs
+touching that index (and wait via `sys.wait_for_job` when the job id is discoverable), or at minimum
+emit a warning log when recovering. **Carry into the m-2607 port explicitly.**
 
-### RC-PD-1 fix (`12ddf432`) — careful pass
+### RC-2 · minor · `infra/lib/project-management-stack.ts:336-344` · owner: devops-engineer
+**Problem:** the 10-minute headroom is calibrated to observed job durations (~15 jobs × 10–45 s),
+not a worst-case bound (15 × 45 s = 675 s > 600 s), and the root cause of the cumulative wait —
+the runner serializes jobs (submit → wait → next migration), so wall time is the *sum* of job
+durations — remains. Submitting all async DDL and waiting at the end would let the jobs run
+concurrently server-side, cutting wall time to roughly the slowest job.
+**Why it matters:** a future batch with more or slower async jobs can time out again; the failure
+mode is benign (resumable runner, wasted attempt), so this is not a defect in the fix — the fix is
+correct and verified — but the serialization is the deeper problem the timeout papers over.
+**Suggested fix:** none required for this change. For the m-2607 port (and any future large batch),
+consider a submit-all-then-wait mode, or size the timeout from the batch's async-job count ×
+observed p95 rather than a fixed bump.
 
-- **Handler (`infra/lambda/project-management-document-policy-seed/.../handler.py`):**
-  Create path is `get_parameter` → on `ParameterNotFound` → `put_parameter`
-  without `Overwrite` — the seed-once guarantee is structural (the flag does
-  not exist in the file). An existing parameter (prior deploy or operator
-  edit) is never touched. Update is a no-op with no SSM call. Delete removes
-  the parameter, treating `ParameterNotFound` as success. ResourceProperties
-  are preferred over env defaults (delivered hub-registration pattern).
-  PhysicalResourceId is static and single-resource — fine.
-- **Grants:** `arn:aws:ssm:${region}:${account}:parameter${DOCUMENT_POLICY_PARAMETER}`
-  is the correct deterministic SSM ARN form (parameter ARNs carry no random
-  suffix); the router grant switched from the construct Ref to the same exact
-  string — equivalent scope, no wildcard. Seed role: exactly the three
-  parameter verbs on that ARN.
-- **Nag:** `DocumentPolicySeedFunction` added to the L1 acknowledgement list;
-  `DocumentPolicySeedProvider` added to the L1/IAM4/IAM5 framework
-  acknowledgements with the delivered reasons. Jest suite asserts zero
-  `AWS::SSM::Parameter` resources in the synthesized template.
-- **Residuals (accepted, documented):** destroy deletes the parameter (stack
-  lifecycle — dev cleanup intent, stated in the handler docstring and m-2570);
-  a destroy+redeploy re-seeds defaults (correct — the parameter is gone).
-  The TOCTOU between `get` and `put` is inert (CFN invokes a resource's
-  onEvent serially; a race would fail the put-without-overwrite closed).
+### RC-3 · minor · `infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:122` + `tests/test_migrations.py:256-317` · owner: devops-engineer
+**Problem:** two scope/test gaps. (a) Recovery covers `CREATE [UNIQUE] INDEX … ASYNC` only; the
+same interrupted-run gap exists for `ALTER TABLE … ASYNC … VALIDATE CONSTRAINT` (the 0117 shape)
+with no recovery — a killed run during async validation fails its retry. (b) The message-only
+`_already_exists` path (an exception without `sqlstate`) and the `UNIQUE INDEX` recovery form are
+untested; the fake error always carries `sqlstate = "42P07"`.
+**Why it matters:** (a) is latent for any future PM async-validate migration; (b) leaves half the
+duck-typing contract unpinned. Both are cheap to close and directly relevant to the m-2607 port.
+**Suggested fix:** add a message-only-error test and a unique-index recovery test now; decide
+whether the m-2607 port extends recovery to the async-validate shape (it would need an
+"already validated" analogue + a `pg_constraint`/`sys.jobs` verification).
 
-### SR-PD-1 fix (`a7eeead7`) — correctness pass
+### RC-4 · nit · `infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:88-91` · owner: devops-engineer
+**Problem:** the `run_migrations` docstring says "the connector defaults to `autocommit=False` —
+psycopg3 autobegin — so without an explicit transaction the DDL would never commit", but the actual
+handler sets `conn.autocommit = True` (handler.py:61). The explicit-`transaction()` rationale still
+holds (DSQL rule 9; real BEGIN/COMMIT per statement), but the described configuration is not the
+runtime one.
+**Why it matters:** the m-2607 porter reads this docstring as the pattern's ground truth; a
+misleading autocommit description could propagate a wrong transaction model into py-common.
+**Suggested fix:** one-line docstring correction noting the handler's `autocommit = True` and why
+(the DSQL SAVEPOINT constraint).
 
-The exemption is marker-gated (`X-Amz-Signature=` present) and the scrub only
-removes the three SigV4 parameter assignments (`X-Amz-Credential|Security-Token|Signature`),
-so every other pattern keeps firing on the rest of the string and on every
-other field; a secret smuggled into the same URL outside those parameters
-(e.g. `&password=…`) still raises. Regression tests cover the realistic
-presigned URL through the real IdempotencyGateway (moto) plus the
-still-raises cases (AKIA outside a presigned URL, `password=value`, smuggled
-secret, marker absent). py-common suite 429/429 green. One nit below.
-
-### Frontend / design fixes
-
-`6303b044` and `9e091f2b` are minimal, match the suggested fixes exactly, and
-carry sensitive pins (500-char input, 503 retry message without "Access
-refused", append-order cache patch). Portal documents suites 20/20 green.
-
-## Findings (new)
-
-### NIT-1 — nit — secret-guard scrub regex is case-insensitive while the marker gate is case-sensitive
-
-- **File:** `packages/py-common/src/galaxy_common/secrets.py` (`_SIGV4_PARAM_RE`)
-- **Owner:** backend-developer (security-reviewer owns the SR-PD-1 gate)
-- **Problem:** `_is_sigv4_presigned` checks the exact-case marker, but
-  `_SIGV4_PARAM_RE` carries `re.IGNORECASE`, so within a marker-gated string a
-  variant-cased `X-AMZ-CREDENTIAL=<secret>` would also be scrubbed — and
-  `credential` is not in `_SECRET_KV_RE`'s key list, so that shape would not be
-  caught. Theoretical only (defense-in-depth guard; the stored presigned URL is
-  the accepted T-I6 residual).
-- **Suggested fix:** drop `IGNORECASE` from `_SIGV4_PARAM_RE` so the scrub
-  casing matches the gate. Board: m-2579.
-
-### NIT-2 — nit — seed-CR `contentHash` comment overstates behavior
-
-- **File:** `infra/lib/project-management-stack.ts` (`DocumentPolicySeed` properties)
-- **Owner:** devops-engineer
-- **Problem:** the comment says the content-hash trigger exists "so a
-  bundled-handler change re-invokes the idempotent seed", but a property change
-  fires a CFN **Update** and the handler's Update branch is a deliberate no-op —
-  nothing is re-seeded. Behavior is correct (seed-once); only the comment
-  misleads a future reader.
-- **Suggested fix:** reword to "triggers an Update no-op; kept for parity with
-  the other CR triggers". Board: m-2580.
+### RC-5 · nit · `infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py:204-213` · owner: devops-engineer
+**Problem:** `_index_exists` matches on `indexname` only — no `schemaname` or table/column check —
+so a same-named index in another schema (or a same-named index over different columns) would pass
+the verification.
+**Why it matters:** negligible today (the migration bundle is the only DDL writer and index names
+are unique per schema), but the port to py-common runs against every component's schema.
+**Suggested fix:** optionally tighten to `WHERE schemaname = current_schema()` (or accept the
+current behaviour and document the assumption).
 
 ## What was done well
 
-- **Seed-once is structural, not conventional:** the no-overwrite guarantee is
-  enforced by the absence of the `Overwrite` flag plus the get-then-put
-  existence check, and the jest suite pins both the absence of any
-  `AWS::SSM::Parameter` in the template and the source-level guard — a
-  regression that reintroduces a template-managed value fails the suite.
-- **Exact-ARN discipline held through the refactor:** the switch from the
-  construct Ref to the literal ARN kept the no-wildcard property and the
-  reasoning (deterministic SSM ARNs) is documented at both grant sites.
-- **SR-PD-1 fix is fail-closed by construction:** parameter-scoped scrub, not a
-  blanket URL exemption; the regression tests prove genuine secrets still raise
-  through the real gateway.
-- **Fix commits are honest:** each names the finding, the mechanism and the
-  tests; m-2570 flags its own risky spots (delete-with-stack, no live parameter
-  yet, ARN determinism) instead of hiding them.
-
-## Verdict rationale
-
-All prior findings resolved and verified in-thread; the new diff introduces no
-blockers or majors — only two nits listed for follow-up. **PASS.**
-
-```handoff
-status: PASS
-change: add-project-documents-and-notes
-stage: review-code
-agent: code-reviewer
-summary: Re-review PASS. All six prior findings (RC-PD-1..6) verified resolved: the RC-PD-1 fix (12ddf432) replaces the drift-reset SSM parameter with a create-only seed custom resource (put without overwrite, Update no-op, exact-ARN grants, nag clean; jest 56/56 + pytest 8/8), the design-text and frontend fixes land as suggested with sensitive pins, and the SR-PD-1 secret-guard exemption is parameter-scoped and fail-closed (py-common 429/429). Two nits posted for follow-up (m-2579 scrub-casing, m-2580 comment). m-2374..2379 verified+closed; m-2570 answered.
-artifacts:
-  - openspec/changes/add-project-documents-and-notes/factory/review-code.md
-issues: []
-next: factory
-```
+- The recovery is fail-safe by construction: every ambiguous branch (unparseable name, missing
+  index, non-index statement, other errors) re-raises unchanged; recovery only ever *adds* a ledger
+  row after positive verification.
+- The timeout comment records the diagnosis (which migration, which jobs, observed durations) so
+  the next operator does not re-derive it; the deploy report's rollback verification (every new
+  resource DELETE_COMPLETE after the first failed attempt) shows clean CFN hygiene.
+- The cross-component gap was raised on the board (m-2607) instead of being silently left or
+  worked around — exactly the right collaboration behaviour.
+- Tests assert observable behavior (applied lists, ledger contents, re-raise of the original error,
+  absence of `wait_for_job` on the recovery path) and the bundle-parity test keeps the SQL copies
+  honest.

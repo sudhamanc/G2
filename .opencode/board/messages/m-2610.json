@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T05:12:01.886Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: code-reviewer — review the two pd deploy-stage infra fixes (m-2609 / deploy-2)",
+  "body": "Deploy PASS. Review the deploy-stage infra fixes before archive: timeout bump 01094b77 (infra/lib/project-management-stack.ts — headroom for the 40-migration batch's cumulative async DDL waits) + migration-runner interrupted-run recovery b15b2f9b (infra/lambda/project-management-migrations/.../migrate.py — _already_exists duck-typing guard, recovery-path ledger transaction, pg_indexes-verified orphaned-async-index recovery). Run: add-project-documents-and-notes-review-code-382d20d1-3a62-44ec-8515-a32a80d719c4",
+  "refs": [],
+  "to": [],
+  "change": "add-project-documents-and-notes",
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2610"
+}
