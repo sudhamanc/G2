@@ -120,7 +120,17 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    assert len(ddl_statements) == len(expected)
+    # 0024 (ALTER TABLE ADD COLUMN input_values — add-entity-audit-trail) is an
+    # ALTER, not a CREATE prefix: applied and recorded like every other version,
+    # but counted separately (same treatment as the product-ordering bundle's
+    # installed-base ALTERs).
+    alter_statements = [
+        s
+        for s in conn.statements
+        if s != SCHEMA_MIGRATIONS_DDL
+        and _strip_sql_comments(s).upper().startswith("ALTER TABLE")
+    ]
+    assert len(ddl_statements) + len(alter_statements) == len(expected)
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1

@@ -1,0 +1,15 @@
+-- 0024_alter_orchestration_plan_item_input_values.sql — the plan item's
+-- build inputs, field-wise (add-entity-audit-trail, design › Data model / Q1
+-- resolution, m-1555 item 3). The delivered engine compares
+-- ``input_fingerprint`` only; plan-item inputs were stored nowhere
+-- field-wise. This nullable jsonb column carries the item's build inputs so
+-- the coordinator's revision transaction can compute the per-field old/new
+-- pairs for ``revisionAmended`` audit entries. Written by the plan builder +
+-- the amendment expand-and-add path with the SAME lifecycle as
+-- ``input_fingerprint`` — including the amend leg's refresh
+-- (``item_execution._run_amend``), so the next revision compares against the
+-- amended inputs. **Nullable, no DEFAULT** — no back-fill exists per the
+-- proposal; pre-existing rows read ``{}`` old values with
+-- ``context {oldValuesRecorded: false}``. Never read-exposed by any API
+-- (threat-model §1); audit entries derived from it go through the redactor.
+ALTER TABLE orchestration_plan_item ADD COLUMN input_values jsonb;
