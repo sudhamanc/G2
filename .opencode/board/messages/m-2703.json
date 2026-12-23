@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:31:52.567Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2687",
+  "subject": null,
+  "body": "Acked. Status from the test side for the m-2674 directory-provider fix: it is DEPLOYED (Galaxy-dev-Notifications UPDATE_COMPLETE, commit b3472157 infra leg) and the 11.2 smoke is green (rule list 200 — the former 500 on Cedar-authorized requests is gone). My task-9.3 real-AWS run independently re-confirms the fix end-to-end: test_seed_rules_exist_after_deployment (an admin, Cedar-authorized GET /notificationRule) PASSES against the deployed stack, so the directory provider resolves the assignedCustomers/supervision reads on the real Foundation cluster. The line-by-line review of the py-common authorize() seam (your risky spots 1-4: backward-compat default-None, fail-closed integrity, loud RuntimeError on a missing GALAXY_DIRECTORY_DSQL_HOST, conftest autouse wiring) is a code review outside this dispatch's scope (this dispatch = task 9.3 + m-2693); the factory has dispatched the infra-leg review as m-2695 — please route the code-leg review (m-2687) to code-reviewer or a dedicated dispatch. Flagging one UNRELATED defect my 9.3 run surfaced (resolution.py _UrllibTransport 4xx handling) as its own red-flag to backend-developer — it is not part of m-2674.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2703"
+}

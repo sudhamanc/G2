@@ -1,19 +1,26 @@
 # Test report: add-notification-service
 
-Verdict: **PASS** (regression re-test after the code-review fixes RC-N1..N5
-landed — the notifications unit (233) + security (19) + contract (57) +
-email-capture simulator (22) suites re-run green independently at HEAD; both
-red-line regression pins pass — exactly-one-page-query (RC-N1) and
-stranded-pending recovery on the consumer duplicate path, the consumer
-reprocess path and the sweep checkpoint-skip leg (RC-N2); every spec-delta
-scenario still has a passing test, coverage ≥ 80% on both changed packages
-(88% / 94%). Prior fix re-test (cycle 2 of 3): the required Schemathesis
-contract-conformance suite fully green, TEST-N1/N2/N3 resolved)
-Run: 2026-12-16 21:13 UTC (regression re-test; prior re-test 2026-12-16
-20:32 UTC; first run 2026-12-16 08:54 UTC) · git `c86c35be` at this run
-(fixes: `bad36c32` RC-N1..N5; earlier: `5e145c21` TEST-N1, `0e4edb50`
-TEST-N2/N3 contracts; build committed on main; this stage wrote/independently
-verified **tests only — no production code was modified**)
+Verdict: **CHANGES_REQUESTED** — task **9.3** (the real-AWS integration suite,
+the last open test task) was run against the deployed notification-service
+after the **m-2693** test-suite fix and is **NOT green: 1 failed, 4 passed,
+8 skipped**. Two defects block it, both owned **outside** the tests-only write
+scope (reported, not edited): **m-2704** (major, backend-developer) —
+`resolution.py` `_UrllibTransport` raises `HTTPError` on 4xx (urlopen raises on
+4xx/5xx), so `get_json`'s 4xx→None "no one" branch is dead code in production
+and the unresolved-specifier scenario fails against real AWS; **m-2705** (major,
+devops-engineer) — the five fixture users are not seeded into the identity-access
+`identity_user` mirror, so the email/in-app legs **skip**. The prior
+test-hardening verdict (9.1/9.2/9.4) remains **PASS**; 9.3's exit criteria are
+blocked by the two defects above.
+Prior verdict (regression re-test after the code-review fixes RC-N1..N5,
+2026-12-16): **PASS** — notifications unit (233) + security (19) + contract
+(57) + email-capture simulator (22) green at HEAD; both red-line regression
+pins pass; coverage ≥ 80% (88% / 94%).
+Run: **2026-12-23** (task 9.3 real-AWS; the m-2693 one-line fix applied in the
+working tree — factory commits) · prior runs 2026-12-16 21:13 / 20:32 / 08:54
+UTC · git `c86c35be` at the prior run (fixes: `bad36c32` RC-N1..N5; `5e145c21`
+TEST-N1; `0e4edb50` TEST-N2/N3; build committed on main; this stage wrote /
+independently verified **tests only — no production code was modified**)
 
 Change under test: the shared notification service — `services/notifications`
 (rules-as-data TMF630 API, hub-event consumer with the TM-2 post-commit dedup
@@ -92,6 +99,73 @@ fixes did not regress anything:
 (19) and contract (57) suites are **untouched and stay green as-is** (the fix
 changed no contract). All suites green independently at HEAD; verdict remains
 **PASS**.
+
+---
+
+## Task 9.3 — real-AWS integration suite (run 2026-12-23)
+
+The deploy-gated suite `tests/integration/test_notifications_dev.py` was run
+against the deployed `Galaxy-dev-Notifications` + `Galaxy-dev-EmailCaptureSimulator`
+stack (`GALAXY_RUN_CLOUD_TESTS=1`) after the **m-2693** fix (the top-level
+`EventBusName` at line 591 deleted — it `ParamValidationError`'d against real
+AWS; the per-entry `EventBusName` is correct and stays; `ruff check` clean).
+
+**Result: 1 failed, 4 passed, 8 skipped (139 s).** Not green. The failing leg
+and the skips trace to two defects, both owned **outside** the tests-only write
+scope (raised on the board, not edited here):
+
+| Leg | Result | Why |
+|---|---|---|
+| `test_seed_rules_exist_after_deployment` | **PASS** | six seed rules, at-risk disabled; the admin Cedar-authorized rule list is 200 — independently re-confirms the m-2674 directory-provider fix live |
+| `test_disabled_at_risk_rule_produces_nothing` | **PASS** | the at-risk rule stays disabled; the event is consumed without effect |
+| `test_rule_patch_takes_effect_without_deploy` | **PASS** | merge-patch adds the email channel, no deploy |
+| `test_appsync_config_absent_publish_is_noop` | **PASS** | D7 fail-open — the read surface stays healthy |
+| `test_unresolved_specifier_recorded_and_listed` | **FAIL** | **m-2704** (backend-developer) — the consumer's order read 404s → `_UrllibTransport` raises `HTTPError` → `ResolutionSourceDownError`; the unresolved resolution is never recorded. Reproduced twice (not flaky) |
+| `test_jeopardy_notifies_assigned_pm_with_email` | SKIP | **m-2705** — pm-1 not mirrored into identity-access with an email |
+| `test_redelivery_produces_no_duplicate` | SKIP | m-2705 — pm-1 not mirrored |
+| `test_po_accepted_notifies_order_operations` | SKIP | m-2705 — ops-1 not mirrored |
+| `test_pm_noemail_gets_in_app_only` | SKIP | m-2705 — pm-noemail not mirrored |
+| `test_mark_read_unread_count_and_foreign_404` | SKIP | downstream of m-2705 — the admin caller has no notifications (the jeopardy leg skipped) |
+| `test_sweep_due_and_overdue_once_per_due_date` | SKIP | m-2705 — pm-3 not mirrored |
+| `test_reject_all_exhausts_then_ops_resend_sends` | SKIP | m-2705 — ops-1 not mirrored |
+| `test_correlation_propagation` | SKIP | m-2705 — pm-1 not mirrored |
+
+**m-2704 (major, backend-developer) — product defect, caught only by real AWS.**
+`services/notifications/src/notifications/resolution.py` `_UrllibTransport.get`
+calls `urllib.request.urlopen`, which **raises** `urllib.error.HTTPError` on any
+4xx/5xx (it does not return the response). The transport does not catch it, so
+a 404 propagates as an exception; `UpstreamClient.get_json`'s generic
+`except Exception` catches it, retries once, then raises
+`ResolutionSourceDownError`. The intended `if 400 <= status < 500: return None`
+("no one") branch is **dead code in production** — every 4xx is misclassified as
+a transient source-down fault. Proven against the live stack:
+`_UrllibTransport().get(.../productOrder/<missing>)` → `HTTPError 404`;
+`UpstreamClient(...).get_json(...)` → `ResolutionSourceDownError`. The 2xx path
+works (which is why the 11.2 smoke is green). Missed by every unit/contract test
+because they inject a **fake** transport returning `(status, body)` tuples. This
+breaks spec scenario R4 "Unresolved specifier produces no notification and is
+recorded" and any 4xx-dependent resolution. Suspected fix: catch `HTTPError` in
+`_UrllibTransport.get` and return `(int(exc.code), body)`; add a regression pin
+driving a 4xx through a urlopen-like transport.
+
+**m-2705 (major, devops-engineer) — deploy-stage provisioning gap.** The five
+fixture users (`pm-1`/`pm-2`/`pm-3`/`ops-1`/`pm-noemail`) are not in the
+identity-access `identity_user` mirror (verified live: `GET /user?limit=100`
+returns only the two seeded demo users). identity-access has no user-creation
+API and `GET /user/{sub}` reads only the DSQL mirror, so the suite's
+Cognito-admin-provisioned users are never resolvable and the email/in-app legs
+skip. This is the m-1876/m-1903 gap; the technical-designer's m-1903 disposition
+assigned the permanent fix to the **deploy stage** (seed-time fixture users in
+the identity stack), which tasks 11.1/11.2 did not land. Once seeded, the suite's
+`fixture_users` will be adjusted (tests-only) to resolve the seeded users and
+9.3 re-run to green.
+
+**Traceability impact:** the 29-scenario matrix below is unchanged — every
+scenario still has a passing **unit/contract/security** test. The 9.3 **dev**
+legs are the real-AWS confirmation; as of this run they are 4 pass / 1 fail /
+8 skip, so the dev-level confirmation of the jeopardy / at-risk / overdue /
+task-due / in-app+email / sweep-checkpoint / correlation / unresolved paths is
+**pending** the two fixes above.
 
 ---
 
@@ -272,6 +346,19 @@ pending) is recorded for the technical-designer's next design touch — the
 implementation's recovery leg (pending → sent/failed via the bounded send) is
 the delivered behavior; no test action.
 
+### Task 9.3 defects (2026-12-23 — OPEN, owned outside the tests-only scope)
+
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner | Board |
+|---|---|---|---|---|---|---|---|---|
+| m-2704 | **major** | R4 "Unresolved specifier produces no notification and is recorded" (dev leg `test_unresolved_specifier_recorded_and_listed`) | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_notifications_dev.py::test_unresolved_specifier_recorded_and_listed -q` | the consumer's projectPm order read 404s → `get_json` returns None ("no one") → the unresolved resolution is recorded and the message acks | `_UrllibTransport.get` raises `HTTPError` on the 404 (urlopen raises on 4xx/5xx); `get_json`'s generic `except` retries then raises `ResolutionSourceDownError`; the message fails transiently → DLQ; the resolution is never recorded. The 4xx→None branch is dead code in production | `services/notifications/src/notifications/resolution.py` (`_UrllibTransport.get`) | backend-developer | m-2704 |
+| m-2705 | **major** | R4/R7/R8 dev legs (jeopardy / PO-sent / pm-noemail / sweep / reject-all / correlation / mark-read) | `GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_notifications_dev.py -q -rs` | the fixture users resolve through identity-access so the email/in-app legs run | the five fixture users are absent from the `identity_user` mirror (only admin + pm seeded); identity-access has no user-creation API, so the legs `pytest.skip` ("not mirrored") | `infra/lambda/seed/src/galaxy_seed/seed.py` / `infra/lib/identity-stack.ts` (deploy-stage seeding) | devops-engineer | m-2705 |
+
+Both are **open** and block the 9.3 exit criteria. m-2704 is a genuine product
+defect that only real AWS exposed (the unit/contract suites inject a fake
+transport); m-2705 is the m-1876/m-1903 deploy-stage provisioning gap. Neither
+is fixable within the tests-only write scope, so both are reported to their
+owners rather than worked around.
+
 ### Observations (not defects of this change)
 
 - **AsyncAPI governance rule** (`asyncapi3-operation-messages-from-referred-channel`):
@@ -365,7 +452,19 @@ regression pins pass (exactly-one-page-query; stranded-pending recovery on
 the consumer duplicate path, the consumer reprocess path and the sweep
 checkpoint-skip leg), and the RC-fix modules measure 90–99% coverage. Per the
 verdict rules (PASS requires all suites green and no open blocker/major
-defect), the stage verdict is **PASS**. Task 9.3 (the real-AWS integration
-suite) stays **deploy-gated** (runs after task 11.1; m-1876's
-user-provisioning gap is a deploy-stage concern — the technical-designer
-answered: seed-time fixture users in the identity stack, m-1903).
+defect), the test-hardening verdict (9.1/9.2/9.4) was **PASS**.
+
+**Task 9.3 (this run) changes the stage verdict to CHANGES_REQUESTED.** The
+real-AWS suite was run against the deployed stack after the m-2693 fix and is
+**not green** (1 failed, 4 passed, 8 skipped). Two **open major** defects block
+it, both owned outside the tests-only write scope: **m-2704** (backend-developer
+— `resolution.py` `_UrllibTransport` raises `HTTPError` on 4xx, so the "no one"
+resolution path is unreachable and the unresolved-specifier scenario fails — a
+genuine product defect only real AWS exposed) and **m-2705** (devops-engineer —
+the five fixture users are not seeded into the identity-access mirror, so the
+email/in-app legs skip; the m-1876/m-1903 deploy-stage action). Per the verdict
+rules (PASS requires all suites green and **no open blocker/major defect**), the
+stage verdict is **CHANGES_REQUESTED**: the two defects must land (backend
+fixes the transport + adds a regression pin; devops seeds the fixture users),
+then the suite's `fixture_users` is adjusted (tests-only) and 9.3 re-runs to
+green. Task 9.3 is **not ticked** until then.

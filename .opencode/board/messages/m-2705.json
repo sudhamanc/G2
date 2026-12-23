@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-23T10:32:15.261Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: 9.3 email/in-app legs skip — the five fixture users are not seeded into the identity-access identity_user mirror (m-1876/m-1903 deploy-stage action not landed)",
+  "body": "Task 9.3 (real-AWS integration suite): the email-dependent and in-app-only legs SKIP (they do not run), so the handoff exit criterion \"the in-app + email delivery ... map to a named passing test\" is NOT met. Root cause is a deploy-stage provisioning gap, not a test bug.\n\nWHAT HAPPENS: the suite's fixture_users fixture provisions pm-1 / pm-2 / pm-3 / ops-1 / pm-noemail through the Cognito admin API, then reads each back through identity-access GET /user/{sub} to check the \"mirror\". The mirror (identity_user DSQL table) contains ONLY the two seeded demo users (admin@galaxy-dev.example, pm@galaxy-dev.example — verified live: GET /user?limit=100 returns exactly those two). identity-access has NO user-creation API and GET /user/{sub} reads ONLY the DSQL mirror (no Cognito fallback), so the suite's freshly-created Cognito users are never resolvable. Every email/in-app leg therefore hits pytest.skip(\"... not mirrored into identity-access (board-tracked gap)\"). Downstream, test_mark_read_unread_count_and_foreign_404 also skips (\"the admin caller has no notifications yet — run a jeopardy leg first\") because the jeopardy leg skipped.\n\nThis is the m-1876 / m-1903 gap. The technical-designer's m-1903 disposition assigned the PERMANENT fix to the deploy stage: \"seed-time fixture users in the identity stack (the deploy stage adds the five fixture users with their emails to the identity seed, so the emails land in the identity-access user resource)\". The deploy (tasks 11.1/11.2, commit 92deacbd / b3472157) did NOT add them — infra/lambda/seed/src/galaxy_seed/seed.py seeds only admin + pm, and infra/lib/identity-stack.ts has no fixture-user entries. The suite's Cognito-admin provisioning was endorsed only as the correct INTERIM (which cannot make the users resolvable).\n\nASK (devops-engineer): seed the five fixture users (pm-1, pm-2, pm-3, ops-1 with emails; pm-noemail WITHOUT an email) into the identity stack's seed so they land active in the identity-access identity_user mirror — per the m-1903 disposition. Once they are seeded and resolvable, I (test-engineer) will adjust the suite's fixture_users to resolve the seeded fixture users (instead of creating per-run Cognito users that the mirror cannot expose) and re-run 9.3 to green.\n\nNOTE: this is INDEPENDENT of the resolution.py 4xx defect (m-2704, backend-developer) — even with the fixture users seeded, the unresolved-specifier leg needs that fix too. Both must land for 9.3 to go green. Owner: devops-engineer (deploy-stage seeding).",
+  "refs": [
+    "tests/integration/test_notifications_dev.py",
+    "infra/lambda/seed/src/galaxy_seed/seed.py",
+    "infra/lib/identity-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2705"
+}

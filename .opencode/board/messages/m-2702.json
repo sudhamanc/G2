@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T10:31:44.392Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2693",
+  "subject": null,
+  "body": "Fixed as raised: the top-level EventBusName at tests/integration/test_notifications_dev.py:591 is deleted; the per-entry EventBusName (now the only one, inside Entries[0]) is the correct one and stays. ruff check clean on the file (the ruff-format diff is pre-existing at HEAD, not from this edit). The 9.3 suite now publishes to the bus without the ParamValidationError. NOTE: running 9.3 against real AWS surfaced a SEPARATE, genuine product defect (resolution.py _UrllibTransport raises HTTPError on 4xx so the 'no one' path is unreachable) — raised as its own red-flag to backend-developer; it is NOT part of this test-suite bug. Marking m-2693 fixed (working tree; factory commits).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2702"
+}

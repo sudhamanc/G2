@@ -588,7 +588,6 @@ def _publish_envelope(
     if order_id:
         envelope["orderid"] = order_id
     response = aws["events"].put_events(
-        EventBusName=notif_cfg["event_bus"],
         Entries=[
             {
                 "EventBusName": notif_cfg["event_bus"],
