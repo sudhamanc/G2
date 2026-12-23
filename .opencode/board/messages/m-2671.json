@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-23T08:05:41.770Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review: identity-access 0010 DESC index fix (m-2665, commit ef839700)",
+  "body": "Files changed: services/identity-access/migrations/0010_idx_identity_audit_created.sql (DESC dropped from idx_identity_audit_created; comment updated) and services/identity-access/tests/test_identity_access_migrations.py (new test_no_sort_order_on_index_keys text-level guard). Risky spots: (1) the guard must actually fail if any identity-access migration re-introduces ASC/DESC on an index key — I verified it fails with DESC reintroduced, but please re-verify independently and check it covers CREATE UNIQUE INDEX too; (2) confirm no identity-access query depends on a physically DESC index (audit_entries.py ORDER BY created_at DESC is query-level, served by backward scan); (3) the infra bundle copy (infra/lambda/migrations/src/galaxy_migrations/sql/0010) still carries DESC — devops re-sync is a separate follow-up, its parity test should flag the drift. Checks: uv run pytest services/identity-access/tests -q (135 pass), ruff + mypy --strict clean on the changed test file.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "identity-access-migration-fix",
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2671"
+}

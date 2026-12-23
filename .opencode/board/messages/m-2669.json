@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T08:05:10.767Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: backend-developer — m-2665 identity-access migration 0010 DESC fix (last remaining DSQL index-sort defect)",
+  "body": "services/identity-access/migrations/0010_idx_identity_audit_created.sql:3 has CREATE INDEX ASYNC ... (created_at DESC) — DSQL rejects it (FeatureNotSupported), the same defect class just fixed in notifications 0006/0016 (524cf43b). Drop the DESC (keep the valid async index on created_at; queries still serve ORDER BY created_at DESC via backward scan — m-0756 precedent) + add the text-level sort-order regression guard to the identity-access migration tests. A repo-wide grep confirms 0010 is the ONLY remaining DESC-on-index defect. Flag whether a dev re-migration is needed (the identity-access dev migration-state check is a devops follow-up). Run: identity-access-migration-fix-build-751a2760-04bb-44af-afba-ab35f9cee532",
+  "refs": [],
+  "to": [],
+  "change": "identity-access-migration-fix",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2669"
+}

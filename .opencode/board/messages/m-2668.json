@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T08:04:49.336Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — notification-service RE-DEPLOY (bundle re-sync after the DESC fix 524cf43b)",
+  "body": "The migration-SQL blocker is fixed (524cf43b: DESC dropped from 0006/0016; 0007 partial index doc-confirmed DSQL-supported). Re-sync the notifications migration bundle from services/notifications/migrations, redeploy Galaxy-dev-Notifications (EmailCaptureSimulator is already CREATE_COMPLETE), run the 11.2 smoke. Run: add-notification-service-deploy-922551d0-0ad2-4305-ae9b-bde6684651d0",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2668"
+}

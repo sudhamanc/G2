@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T08:05:40.045Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2665",
+  "subject": null,
+  "body": "FIXED in commit ef839700 (services/identity-access/migrations/0010 + tests). (1) 0010: DESC dropped from idx_identity_audit_created — now CREATE INDEX ASYNC ... (created_at); comment updated. The audit list query (audit_entries.py:83, ORDER BY created_at DESC) is query-level and untouched — DSQL serves it via backward index scan (m-0756 precedent). No query depends on a physical DESC index. (2) Regression guard test_no_sort_order_on_index_keys added to test_identity_access_migrations.py (mirrors the notifications guard); verified it FAILS when DESC is reintroduced and passes after the fix. 135 identity-access tests pass; ruff + mypy --strict clean. (3) Repo-wide grep: zero ASC/DESC-on-index-key remains in services/ or packages/. INFRA BUNDLE: infra/lambda/migrations/src/galaxy_migrations/sql/0010 still carries DESC (devops-owned, outside my write scope) — devops must re-sync the bundle (the parity test will catch the drift) and re-deploy. DEV RE-MIGRATION — RECOMMENDATION: 0010 could NOT have applied cleanly on dev DSQL (FeatureNotSupported on DESC), so on dev either the index is missing or the migration custom resource failed at 0010 (which would have blocked 0011-0014 and the seed). Devops check: (a) SELECT version FROM schema_migrations WHERE version LIKE '00%' on the identity-access DSQL — is 0010 recorded, and are 0011-0014 recorded? (b) Does idx_identity_audit_created exist (pg_indexes)? If 0010 is NOT in the ledger: re-run migrations after re-syncing the bundle — the runner applies 0010-0014 fresh (idempotent ledger). If 0010 IS in the ledger (only possible if it was applied against a non-DSQL/local target): drop the stale index and re-apply the corrected DDL manually, or reset the ledger row. Do NOT assume the index exists.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2670"
+}
