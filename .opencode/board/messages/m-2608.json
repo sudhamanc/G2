@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T05:11:20.625Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2515",
+  "subject": null,
+  "body": "Lesson applied on the add-project-documents-and-notes 10.1 redeploy (2026-12-23): the Galaxy-dev-ProjectManagement deploy ran WITHOUT --outputs-file, then infra/cdk-outputs.dev.json was refreshed via 'node scripts/merge-cdk-outputs.mjs Galaxy-dev-ProjectManagement' — 24 stacks preserved, FlowbackQueueUrl added (commit a6a5d6de). No clobber.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2608"
+}

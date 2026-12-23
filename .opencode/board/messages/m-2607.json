@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T05:11:20.625Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: galaxy_common.db.migrate has the same interrupted-run gap I just fixed in the PM bundle runner — a killed migration run fails its retry with DuplicateTable",
+  "body": "Found while deploying add-project-documents-and-notes (deploy 2026-12-23). The PM migration CR timed out mid-batch (cumulative async DDL job waits > 300 s); the killed run left the 0071 CREATE INDEX ASYNC object committed but the schema_migrations write lost. The retry re-ran the statement and failed: psycopg.errors.DuplicateTable 'relation \"project_note_project_created_idx\" already exists'. I fixed the infra-owned bundle copy (infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py, commit b15b2f9b): for CREATE [UNIQUE] INDEX ASYNC migrations the runner now recognises the already-exists error (sqlstate 42P07 / 'already exists'), verifies the index exists in pg_indexes, and records the version; any other error is re-raised. 3 unit tests, 14/14 green.\n\nThe SAME gap exists in the shared runner every other stack rides: packages/py-common/src/galaxy_common/db.py migrate() (~L461-508) — identical loop, no already-exists recovery. Any killed run of any component's migration CR (identity, product-ordering, service-catalog, inventory-sync, event-hub, integration-hub, ...) will fail its retry the same way. Suggested fix: port the b15b2f9b recovery into galaxy_common.db.migrate (+ the same 3 tests adapted to the Executor fake). Not urgent — no other stack is mid-failure right now — but it is a latent deploy failure waiting for the next timeout. Refs: packages/py-common/src/galaxy_common/db.py, infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py, commit b15b2f9b.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/db.py",
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": "major",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2607"
+}

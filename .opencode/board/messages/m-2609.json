@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-23T05:11:22.935Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Deploy-stage infra fixes ready for review: PM MigrationFunction timeout 5m→10m + migration-runner interrupted-run recovery",
+  "body": "Files changed (all infra/**, my scope): (1) infra/lib/project-management-stack.ts — MigrationFunction timeout Duration.minutes(5)→(10) with a rationale comment (commit 01094b77): the 40-migration batch's ~15 async DDL jobs (10-45 s each, observed) cumulatively exceeded 300 s; the first deploy attempt applied 0029-0070 then timed out at 0071. (2) infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py + tests/test_migrations.py (commit b15b2f9b): interrupted-run recovery — when a CREATE [UNIQUE] INDEX ASYNC migration fails with an already-exists error (sqlstate 42P07 or 'already exists' in the message), the runner verifies the index exists in pg_indexes and records the version instead of failing; any other error (or a missing index) is re-raised unchanged. 3 new tests (recovery, missing-index re-raise, non-index statements never recover); 14/14 pass; ruff + mypy clean. Risky spots to check: (a) the _already_exists duck-typing (sqlstate/message) — could it mask a real failure? (the pg_indexes verification is the guard); (b) the recovery path's ledger INSERT runs in its own transaction (DSQL rule 9); (c) the timeout bump — is 10 m enough headroom / any CFN custom-resource limit concern? Context: deploy of add-project-documents-and-notes succeeded UPDATE_COMPLETE after these fixes; smoke+demo 25/25 green (factory/deploy-report.md). A related red-flag for backend-developer (m-2607) covers the same gap in the shared py-common runner.",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/migrate.py",
+    "infra/lambda/project-management-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-project-documents-and-notes",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2609"
+}
