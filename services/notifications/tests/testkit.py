@@ -38,7 +38,12 @@ class FakePolicyClient:
         entities: list[dict[str, Any]] | None,
     ) -> IsAuthorizedResult:
         self.calls.append(
-            {"action": action, "resource": resource, "principal": principal}
+            {
+                "action": action,
+                "resource": resource,
+                "principal": principal,
+                "context": context,
+            }
         )
         if self.raises is not None:
             raise self.raises

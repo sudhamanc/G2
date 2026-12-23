@@ -98,12 +98,16 @@ _UNRESOLVED_FIELDS = frozenset(
 
 
 def _authorize_ops() -> None:
-    """The Cedar decision (fail closed — 503 on policy outage)."""
+    """The Cedar decision (fail closed — 503 on policy outage). The
+    identity-directory interactions run through the directory provider (board
+    m-2674; ADR-0034) — the dedicated cluster does not host the identity
+    directory tables."""
     authorize(
         action=OPS_ACTION,
         resource=OPS_RESOURCE,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
+        directory_provider=deps.get_directory_provider(),
     )
 
 

@@ -297,12 +297,15 @@ def _reconcile_after_write(before: set[str], after: set[str]) -> None:
 
 def _authorize_rules() -> None:
     """The Cedar decision (fail closed — 503 on policy outage, never 403,
-    never open)."""
+    never open). The identity-directory interactions run through the
+    directory provider (board m-2674; ADR-0034) — the dedicated cluster does
+    not host the identity directory tables."""
     authorize(
         action=RULES_ACTION,
         resource=RULES_RESOURCE,
         vp_client=deps.get_vp_client(),
         provider=deps.get_provider(),
+        directory_provider=deps.get_directory_provider(),
     )
 
 

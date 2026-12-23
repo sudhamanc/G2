@@ -1,15 +1,16 @@
 """Injectable dependency seams (design › Handlers — thin parse → domain →
 map).
 
-Every external edge the handlers touch — DSQL, Verified Permissions, Secrets
-Manager, the hub publisher, the consumed-event/run-lock DynamoDB tables, the
-three upstream read clients, the email transport, the AppSync publisher, the
-sweep-function invoker — is reached through a module-level seam that unit
-tests replace with a fake, so the whole component tests with no AWS. In
-production the seams are ``None`` and the real clients are built lazily on
-first use (``None`` for the DSQL provider makes
-:func:`galaxy_common.db.transaction` fall back to the ``GALAXY_DSQL_*``
-environment configuration).
+Every external edge the handlers touch — DSQL, the identity-directory DSQL
+(board m-2674; ADR-0034), Verified Permissions, Secrets Manager, the hub
+publisher, the consumed-event/run-lock DynamoDB tables, the three upstream read
+clients, the email transport, the AppSync publisher, the sweep-function invoker
+— is reached through a module-level seam that unit tests replace with a fake,
+so the whole component tests with no AWS. In production the seams are ``None``
+and the real clients are built lazily on first use (``None`` for the DSQL
+provider makes :func:`galaxy_common.db.transaction` fall back to the
+``GALAXY_DSQL_*`` environment configuration; the directory provider instead
+**requires** ``GALAXY_DIRECTORY_DSQL_*`` — see :func:`get_directory_provider`).
 """
 
 from __future__ import annotations
@@ -17,13 +18,14 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from galaxy_common.db import ConnectionProvider
+from galaxy_common.db import ConnectionProvider, directory_provider_from_env
 from galaxy_common.events import HubPublisher, Publisher
 from galaxy_common.policy import PolicyClient
 
 __all__ = [
     "get_appsync",
     "get_dedupe_client",
+    "get_directory_provider",
     "get_identity_client",
     "get_order_client",
     "get_pm_client",
@@ -37,6 +39,7 @@ __all__ = [
     "reset",
     "set_appsync",
     "set_dedupe_client",
+    "set_directory_provider",
     "set_identity_client",
     "set_order_client",
     "set_pm_client",
@@ -50,6 +53,7 @@ __all__ = [
 ]
 
 _provider: ConnectionProvider | None = None
+_directory_provider: ConnectionProvider | None = None
 _vp_client: PolicyClient | None = None
 _secrets_client: Any | None = None
 _publisher: Publisher | None = None
@@ -71,6 +75,34 @@ def get_provider() -> ConnectionProvider | None:
 def set_provider(provider: ConnectionProvider | None) -> None:
     global _provider
     _provider = provider
+
+
+def get_directory_provider() -> ConnectionProvider:
+    """The identity-directory connection provider (board m-2674; ADR-0034).
+
+    In production built from the ``GALAXY_DIRECTORY_DSQL_*`` env (the shared
+    Foundation cluster — the ICA-12 directory posture every other component
+    holds). **Required** for this component: a missing host fails loudly with a
+    ``RuntimeError`` naming the variable — a silent fallback to the dedicated
+    cluster would reproduce the ``UndefinedTable`` defect (the dedicated
+    cluster does not host the identity directory tables). Tests inject a fake
+    via :func:`set_directory_provider`.
+    """
+    if _directory_provider is not None:
+        return _directory_provider
+    provider = directory_provider_from_env()
+    if provider is None:
+        raise RuntimeError(
+            "GALAXY_DIRECTORY_DSQL_HOST is required for notifications "
+            "identity-directory access (the dedicated cluster cannot host "
+            "the identity directory tables)"
+        )
+    return provider
+
+
+def set_directory_provider(provider: ConnectionProvider | None) -> None:
+    global _directory_provider
+    _directory_provider = provider
 
 
 def get_vp_client() -> PolicyClient | None:
@@ -264,10 +296,11 @@ def set_sweep_invoker(client: Any | None) -> None:
 
 def reset() -> None:
     """Restore the production seams (test teardown)."""
-    global _provider, _vp_client, _secrets_client, _publisher
+    global _provider, _directory_provider, _vp_client, _secrets_client, _publisher
     global _dedupe_client, _run_lock_client, _order_client, _pm_client
     global _identity_client, _transport, _appsync, _sweep_invoker
     _provider = None
+    _directory_provider = None
     _vp_client = None
     _secrets_client = None
     _publisher = None

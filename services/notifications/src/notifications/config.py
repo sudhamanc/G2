@@ -14,6 +14,14 @@ machine-only vars (``GALAXY_M2M_*``, the hub publish URL, the upstream read
 URLs, the transport/AppSync/dedup/run-lock config). The command-consumer
 retains the auth + policy vars (it verifies the envelope principal's token
 per the project-management pattern).
+
+The identity-directory vars (``GALAXY_DIRECTORY_DSQL_HOST`` / ``_REGION`` /
+``_USER`` — the shared Foundation cluster, board m-2674; ADR-0034) ride with
+the two Cedar-deciding functions only: ``notifications-api`` and
+``notifications-command-consumer`` (the deps seam reads them directly, as
+``get_provider`` reads ``GALAXY_DSQL_*`` — no ``config`` accessor). The
+``sweep`` and ``event-consumer`` functions make no Cedar decisions and carry
+neither the policy nor the directory vars.
 """
 
 from __future__ import annotations

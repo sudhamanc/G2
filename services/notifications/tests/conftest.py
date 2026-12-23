@@ -29,10 +29,24 @@ def _reset_seams() -> Iterator[None]:
     from notifications import m2m
 
     deps.reset()
+    # Default identity-directory seam (board m-2674; ADR-0034): a SEPARATE
+    # in-memory "shared cluster" so the directory reads never hit the
+    # component's dedicated-cluster fake_db. Tests that assert directory
+    # routing override it with the ``directory_db`` fixture.
+    deps.set_directory_provider(FakeDSQLProvider(FakeDSQL()))
     m2m.reset_token_cache()
     yield
     deps.reset()
     m2m.reset_token_cache()
+
+
+@pytest.fixture
+def directory_db() -> FakeDSQL:
+    """A separate in-memory directory cluster (the shared Foundation cluster
+    stand-in — board m-2674), wired as the directory provider seam."""
+    conn = FakeDSQL()
+    deps.set_directory_provider(FakeDSQLProvider(conn))
+    return conn
 
 
 @pytest.fixture
