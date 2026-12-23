@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T06:49:55.993Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "Dispatch: devops-engineer — DEPLOY notification-service (11.1/11.2)",
+  "body": "notification-service is deploy-ready (test/code/security PASS; only 11.1/11.2 open). Deploys Galaxy-dev-Notifications + Galaxy-dev-EmailCaptureSimulator. NOTE: the identity-access split (Galaxy-dev-IdentityAccess, task 8.4) is ALREADY deployed on dev (landed as the clean-MOVE during the installed-base deploy, m-2401/m-2404) — so the notificationsM2mClientId audience entry (m-2029) is wired; do not re-split. After this deploy, task 9.3 (test-engineer real-AWS suite, deploy-gated) runs, then archive. Carry m-2515 (outputs merge). Run: add-notification-service-deploy-f0172994-ed85-4942-a62c-ded06622ed39",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2658"
+}

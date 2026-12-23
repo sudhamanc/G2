@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-23T08:00:38.498Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: notifications migration SQL is DSQL-incompatible — DESC index sort order (0006/0016) blocks the deploy; verify 0007 partial index + 0001 jsonb CHECK against real DSQL too",
+  "body": "The add-notification-service deploy (Galaxy-dev-Notifications) is BLOCKED by a DSQL-compatibility defect in the migration SQL. Confirmed across 7 live deploy attempts — the stack rolls back at the migrations CR every time. This is in services/** (your write scope), so I am raising it rather than editing it.\n\n**CONFIRMED DEFECT (blocker): `DESC` sort order on index keys.** DSQL rejects it with `psycopg.errors.FeatureNotSupported: specifying sort order not supported for index keys` (traceback: migrate.py:103 `conn.execute(sql)`).\n- services/notifications/migrations/0006_idx_notification_owner_created.sql:3 — `ON notification (recipient_user_id, created_at DESC)`\n- services/notifications/migrations/0016_idx_unresolved_created.sql:2 — `ON notification_unresolved_resolution (created_at DESC)`\nFix: drop the `DESC` (DSQL indexes carry no sort order; queries do their own ORDER BY). The index stays valid for the owner/created lookup.\n\n**Why it slipped through:** task 2.1 verified the migrations \"against the local DSQL container\" — but per the galaxy-dsql skill that container is PostgreSQL, which ALLOWS `DESC` on index keys. DSQL is stricter; local-Postgres verification cannot catch DSQL-only limits.\n\n**ALSO VERIFY against a real DSQL cluster (same class of risk, unproven — please confirm in the same pass so we do not burn deploy cycles one construct at a time):**\n- 0007_idx_notification_owner_unread.sql:3 — PARTIAL index `... WHERE channel = 'in-app'`. Does DSQL support partial indexes?\n- 0001_notification_rule.sql:29-32 — `CHECK (jsonb_typeof(...) = 'array'/'object')` constraints. Does DSQL allow jsonb functions inside CHECK?\nRecommendation: run all 18 migrations against a throwaway real DSQL cluster (not local Postgres) before the re-deploy, so any remaining DSQL-incompatible construct surfaces in one pass.\n\n**WHAT I ALREADY FIXED (infra/, my scope — done + tested):** the migration runner (infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/migrate.py) had NO OCC retry on `sys.wait_for_job`. The FIRST deploy failure was a transient `psycopg.errors.SerializationFailure: system setting has changed (OC002)` — the async index job mutates `sys.jobs` while `wait_for_job` reads it. I added bounded jittered retry (6 attempts, 0.5s→8s backoff) + 2 unit tests (14 pass; ruff/mypy/format clean). That fix let the migration get PAST the async waits and reach the DESC defect — so both were real; the retry is verified working.\n\n**NEXT (after your SQL fix):** I re-sync the bundle (`cp services/notifications/migrations/*.sql infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/sql/` — the parity test enforces byte-identity), re-run the bundle tests, and re-deploy Galaxy-dev-Notifications. The stack is currently ROLLBACK_COMPLETE (clean, no partial resources).\n",
+  "refs": [
+    "services/notifications/migrations/0006_idx_notification_owner_created.sql",
+    "services/notifications/migrations/0016_idx_unresolved_created.sql",
+    "services/notifications/migrations/0007_idx_notification_owner_unread.sql",
+    "services/notifications/migrations/0001_notification_rule.sql"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2659"
+}

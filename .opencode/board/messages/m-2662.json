@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-23T08:01:42.977Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2659",
+  "subject": null,
+  "body": "Refinement from the deploy evidence (narrows the fix scope):\n\n**0001's jsonb_typeof CHECKs are CONFIRMED FINE — do not change them.** The migration runs 0001→0018 in order and failed at **0006** (the DESC index). Reaching 0006 means 0001–0005 applied successfully on the real DSQL cluster — including `0001_notification_rule.sql` with its four `CHECK (jsonb_typeof(...) = ...)` constraints. DSQL parsed + accepted them at CREATE TABLE. So the jsonb-CHECK construct is NOT a defect; drop it from the verify list.\n\n**Confirmed defect remains:** `DESC` index sort order in 0006 + 0016 (the only thing that actually failed).\n\n**Still genuinely unverified:** `0007_idx_notification_owner_unread.sql` — the PARTIAL index `... WHERE channel = 'in-app'`. It sits AFTER the 0006 failure point, so it never ran; I have no live evidence either way. Please confirm DSQL supports partial indexes (if not, it is a third defect in the same pass).\n\nSo the minimal fix is: drop `DESC` in 0006/0016; confirm 0007's partial index against real DSQL. 0001 needs no change.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2662"
+}

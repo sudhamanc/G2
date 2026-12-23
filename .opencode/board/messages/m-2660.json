@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-23T08:00:45.433Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: DSQL migration runners lack OCC retry on sys.wait_for_job — OC002 proven real; fixed in notifications bundle, recommend backport to py-common (+13 bundles latent)",
+  "body": "While fixing the notifications deploy I found a LATENT gap outside my task: the DSQL migration runners have NO OCC retry on `sys.wait_for_job`, and the failure mode is now PROVEN real (it blocked the add-notification-service deploy — `psycopg.errors.SerializationFailure: system setting has changed (OC002)`, raised while `sys.wait_for_job` reads `sys.jobs` that the async index job is concurrently mutating).\n\n**Fixed (my scope):** infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/migrate.py — added bounded jittered retry (6 attempts, 0.5s→8s) around the idempotent `CALL sys.wait_for_job`, + 2 unit tests. Verified working (the re-deploy got past the async waits).\n\n**Same gap, NOT fixed (raising, not working around):**\n1. packages/py-common/src/galaxy_common/db.py `_wait_for_index_jobs` — the CANONICAL runner (galaxy_common.db.migrate). It also uses `SELECT sys.wait_for_job(%s)` with no retry, and its `_RETRYABLE_SQLSTATES = {40001, OC000}` does not list OC002 (though psycopg raises OC002 as SerializationFailure/40001, so a whole-transaction retry around it would catch it — the wait itself is just not wrapped in one). Recommend backporting the same bounded retry here so every future runner + cloud-integration migration run is protected.\n2. The other 13 bundled migration runners (infra/lambda/*-migrations/.../migrate.py) share the identical no-retry `CALL sys.wait_for_job` pattern. They are DEPLOYED and currently healthy, so this is latent (only bites on a re-deploy that hits the race). I did NOT touch them (re-deploying 13 healthy stacks to add a retry is high-churn/low-urgency); flagging so the factory can decide whether to backport the notifications-bundle fix to them on their next natural re-deploy.\n\nNot blocking anything — the notifications bundle (the only one currently deploying) is fixed. Owner suggested: backend-developer for the py-common backport (canonical runner); the bundle backport is infra (devops) if the factory wants it.\n",
+  "refs": [
+    "packages/py-common/src/galaxy_common/db.py",
+    "infra/lambda/notifications-migrations/src/galaxy_notifications_migrations/migrate.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "stage": "deploy",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2660"
+}
