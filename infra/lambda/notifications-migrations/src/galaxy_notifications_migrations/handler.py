@@ -148,8 +148,13 @@ def _bootstrap_galaxy_role(conn: Any, runtime_role_arns: list[str]) -> dict[str,
                 arn,
             )
 
+    # DSQL rule 9: ONE DDL statement per transaction. The two GRANTs are
+    # separate DDL statements, so each gets its own transaction — bundling
+    # them is rejected with FeatureNotSupported "multiple ddl statements not
+    # supported in a transaction" (observed on the live re-deploy).
     with conn.transaction():
         conn.execute(f"GRANT USAGE ON SCHEMA public TO {GALAXY_DB_ROLE}")
+    with conn.transaction():
         conn.execute(
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {GALAXY_DB_ROLE}"
         )

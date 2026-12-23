@@ -80,6 +80,10 @@ class FakeConn:
         # transient DSQL serialization conflict (OC002) before succeeding.
         self.fail_wait_times = fail_wait_times
         self.wait_calls = 0
+        # DSQL rule 9 tracking: the statements issued inside each transaction
+        # block (autocommit statements outside a transaction are not tracked).
+        self.tx_statements: list[list[str]] = []
+        self._current_tx: list[str] | None = None
 
     @contextmanager
     def transaction(self) -> Any:
@@ -87,14 +91,20 @@ class FakeConn:
         self.max_transaction_depth = max(
             self.max_transaction_depth, self.transaction_depth
         )
+        self._current_tx = []
         try:
             yield self
         finally:
             self.transaction_depth -= 1
+            if self._current_tx is not None:
+                self.tx_statements.append(self._current_tx)
+            self._current_tx = None
 
     def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> Any:
         self.statements.append(sql)
         self.params.append(params)
+        if self._current_tx is not None:
+            self._current_tx.append(sql)
         if sql == SCHEMA_MIGRATIONS_DDL:
             return FakeResult([])
         if sql == "SELECT version FROM schema_migrations":
@@ -349,6 +359,33 @@ def test_bootstrap_rejects_a_malformed_role_arn(
     }
     with pytest.raises(RuntimeError, match="Migrations failed"):
         lambda_handler(event, None)
+
+
+def test_no_transaction_bundles_multiple_statements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DSQL rule 9 regression guard: no transaction may bundle more than one
+    statement. DSQL rejects it with ``FeatureNotSupported: multiple ddl
+    statements not supported in a transaction`` — the exact failure the
+    role-bootstrap's two bundled ``GRANT``s caused on the live re-deploy
+    (handler.py). Runs the full Create path (migrations + bootstrap) and
+    asserts every transaction block carries a single statement."""
+    import galaxy_notifications_migrations.handler as handler_mod
+
+    conn = FakeConn()
+    monkeypatch.setattr(handler_mod, "_connect", lambda: conn)
+    event = {
+        "RequestType": "Create",
+        "StackId": "stack-id",
+        "RequestId": "request-id",
+        "LogicalResourceId": "Migrations",
+        "ResourceProperties": {"RuntimeRoleArns": ",".join(_ROLE_ARNS)},
+    }
+    lambda_handler(event, None)
+
+    assert conn.tx_statements, "the Create path must use transaction blocks"
+    for tx in conn.tx_statements:
+        assert len(tx) <= 1, f"transaction bundles multiple statements: {tx}"
 
 
 # ------------------------------------------------------------------ handler
