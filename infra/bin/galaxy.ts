@@ -895,6 +895,13 @@ new NotificationsStack(app, 'Galaxy-dev-Notifications', {
   // The shared idempotency table (Foundation) — the API + command-consumer's
   // shared IdempotencyGateway.
   idempotencyTableName: foundation.idempotencyTable.tableName,
+  // The identity-directory provider (board m-2674, ADR-0034): the SHARED
+  // Foundation cluster — the identity-access directory tables
+  // (assignedCustomers / supervision / audit) live there. Carried by the two
+  // Cedar-deciding functions (api + command-consumer); the dedicated cluster's
+  // TM-7(b) isolation is unchanged.
+  foundationClusterEndpoint: foundation.cluster.attrEndpoint,
+  foundationClusterArn: foundation.cluster.attrResourceArn,
   // The email-capture simulator API endpoint (the capture transport's fixed
   // target — no SSRF surface, ADR-0028).
   emailCaptureApiUrl: emailCaptureSimulator.apiEndpoint,

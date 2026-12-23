@@ -71,6 +71,9 @@ function synthNotifications(): Template {
     identityAccessApiUrl: IDENTITY_ACCESS_API_URL,
     m2mClientId: 'notifications-m2m-id-4321',
     idempotencyTableName: 'galaxy-idempotency',
+    foundationClusterEndpoint: 'foundation-cluster.endpoint.example.com',
+    foundationClusterArn:
+      'arn:aws:dsql:us-east-2:123456789012:cluster/foundation-cluster-id-1234',
     emailCaptureApiUrl: EMAIL_CAPTURE_API_URL,
   });
   cachedTemplate = Template.fromStack(stack);
@@ -199,11 +202,36 @@ describe('NotificationsStack — grant split (V-5, TM-7(b))', () => {
     // function), not a wildcard.
     expect(policies).toContain('NotificationsSweepFunction');
     expect(policies).toContain('dsql:DbConnect');
-    expect(policies).not.toContain('dsql:DbConnectAdmin');
+    // m-2674 (ADR-0034): the API role holds `dsql:DbConnectAdmin` on the
+    // SHARED Foundation cluster ONLY (the identity-directory leg) — scoped to
+    // the Foundation ARN, never the dedicated cluster.
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain('foundation-cluster-id-1234');
   });
 
-  test('the migrations CR role is the SOLE holder of dsql:DbConnectAdmin', () => {
+  test('the migrations CR is the SOLE DbConnectAdmin holder on the DEDICATED cluster; the api + command-consumer hold it on the Foundation cluster only (m-2674)', () => {
     const policies = synthNotifications().findResources('AWS::IAM::Policy');
+    const docOf = (fragment: string) => {
+      const key = Object.keys(policies).find((k) => k.includes(fragment))!;
+      return JSON.stringify(
+        (policies[key].Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {},
+      );
+    };
+    // The migrations CR holds DbConnectAdmin on the DEDICATED cluster — and
+    // NOT the Foundation ARN (its admin grant is on the dedicated cluster).
+    expect(docOf('MigrationFunctionExecutionRole')).toContain('dsql:DbConnectAdmin');
+    expect(docOf('MigrationFunctionExecutionRole')).not.toContain('foundation-cluster-id-1234');
+    // The two Cedar-deciding functions hold DbConnectAdmin scoped to the
+    // Foundation cluster (the identity-directory leg, m-2674).
+    for (const f of [
+      'NotificationsApiFunctionExecutionRole',
+      'NotificationsCommandConsumerFunctionExecutionRole',
+    ]) {
+      expect(docOf(f)).toContain('dsql:DbConnectAdmin');
+      expect(docOf(f)).toContain('foundation-cluster-id-1234');
+    }
+    // Exactly three DbConnectAdmin holders: the migrations CR (dedicated) +
+    // the api + command-consumer (Foundation). No other role holds it.
     const adminHolders = Object.entries(policies)
       .filter(([, p]) =>
         JSON.stringify((p.Properties as { PolicyDocument?: unknown }).PolicyDocument ?? {}).includes(
@@ -211,22 +239,31 @@ describe('NotificationsStack — grant split (V-5, TM-7(b))', () => {
         ),
       )
       .map(([id]) => id);
-    // Exactly ONE role holds DbConnectAdmin: the migrations CR.
-    expect(adminHolders).toHaveLength(1);
-    expect(adminHolders[0]).toContain('MigrationFunction');
+    expect(adminHolders).toHaveLength(3);
+    expect(adminHolders.some((id) => id.includes('MigrationFunction'))).toBe(true);
   });
 
-  test('every runtime role holds plain dsql:DbConnect (never DbConnectAdmin)', () => {
+  test('the consumer/sweep/seed roles hold plain dsql:DbConnect only; the api + command-consumer add the Foundation DbConnectAdmin (m-2674)', () => {
+    // These three make no Cedar decisions — plain DbConnect, no admin grant.
     for (const fragment of [
-      'NotificationsApiFunctionExecutionRole',
       'NotificationsConsumerFunctionExecutionRole',
       'NotificationsSweepFunctionExecutionRole',
-      'NotificationsCommandConsumerFunctionExecutionRole',
       'SeedFunctionExecutionRole',
     ]) {
       const policies = rolePoliciesJson(fragment);
       expect(policies).toContain('dsql:DbConnect');
       expect(policies).not.toContain('dsql:DbConnectAdmin');
+    }
+    // The two Cedar-deciding functions hold DbConnect (dedicated) +
+    // DbConnectAdmin (Foundation, the identity-directory leg).
+    for (const fragment of [
+      'NotificationsApiFunctionExecutionRole',
+      'NotificationsCommandConsumerFunctionExecutionRole',
+    ]) {
+      const policies = rolePoliciesJson(fragment);
+      expect(policies).toContain('dsql:DbConnect');
+      expect(policies).toContain('dsql:DbConnectAdmin');
+      expect(policies).toContain('foundation-cluster-id-1234');
     }
   });
 
@@ -243,7 +280,11 @@ describe('NotificationsStack — grant split (V-5, TM-7(b))', () => {
       expect(policies).toContain(verb);
     }
     expect(policies).not.toContain('sqs:SendMessage');
-    expect(policies).not.toContain('dsql:DbConnectAdmin');
+    // m-2674 (ADR-0034): the command-consumer holds `dsql:DbConnectAdmin` on
+    // the SHARED Foundation cluster ONLY (the identity-directory leg) — scoped
+    // to the Foundation ARN, never the dedicated cluster.
+    expect(policies).toContain('dsql:DbConnectAdmin');
+    expect(policies).toContain('foundation-cluster-id-1234');
   });
 });
 

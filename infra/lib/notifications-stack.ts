@@ -103,6 +103,17 @@ export interface NotificationsStackProps extends cdk.StackProps {
   readonly m2mClientId: string;
   /** Shared idempotency table name (Foundation) — `IDEMPOTENCY_TABLE_NAME` (API + command-consumer). */
   readonly idempotencyTableName: string;
+  /** The shared Foundation cluster endpoint — `GALAXY_DIRECTORY_DSQL_HOST`
+   * (the identity-directory provider; board m-2674, ADR-0034 — the identity-access
+   * directory tables (`identity_customer_assignment` et al.) live on the shared
+   * Foundation cluster, not this component's dedicated one). Required on the two
+   * Cedar-deciding functions (api + command-consumer); absent ⇒ a loud
+   * RuntimeError, never a silent fallback to the dedicated cluster. */
+  readonly foundationClusterEndpoint: string;
+  /** The shared Foundation cluster ARN — the `dsql:DbConnectAdmin` grant for the
+   * two Cedar-deciding functions' roles (the identity-directory leg ONLY; the
+   * dedicated cluster's TM-7(b) isolation is unchanged — board m-2674, ADR-0034). */
+  readonly foundationClusterArn: string;
   /** The email-capture simulator API endpoint (EmailCaptureSimulator output) — `GALAXY_EMAIL_CAPTURE_URL` (the capture transport's fixed target; no SSRF surface, ADR-0028). */
   readonly emailCaptureApiUrl: string;
 }
@@ -340,6 +351,18 @@ export class NotificationsStack extends cdk.Stack {
       // NO GALAXY_DSQL_USER here: the runtime connects as `galaxy` (py-common's
       // default), the custom role the migrations CR bootstraps (TM-7(b)).
     };
+    // The identity-directory provider (board m-2674, ADR-0034): the SHARED
+    // Foundation cluster, where the identity-access directory tables
+    // (identity_customer_assignment / identity_program_assignment /
+    // identity_audit_entry) live. Carried by the TWO Cedar-deciding functions
+    // (api + command-consumer) ONLY — sweep and event-consumer make no Cedar
+    // decisions. ICA-12: connect as `admin`, the platform's existing
+    // shared-cluster directory posture (identical to every other component).
+    const directoryEnv = {
+      GALAXY_DIRECTORY_DSQL_HOST: props.foundationClusterEndpoint,
+      GALAXY_DIRECTORY_DSQL_REGION: region,
+      GALAXY_DIRECTORY_DSQL_USER: 'admin',
+    };
     const m2mEnv = {
       GALAXY_M2M_CLIENT_ID: props.m2mClientId,
       GALAXY_AUTH_TOKEN_ENDPOINT: props.authTokenEndpoint,
@@ -531,6 +554,10 @@ export class NotificationsStack extends cdk.Stack {
         timeout: Duration.seconds(60),
         environment: {
           ...dsqlEnv,
+          // The identity-directory provider (board m-2674, ADR-0034) — the
+          // shared Foundation cluster where the identity-access directory
+          // tables live (the Cedar assignedCustomers / supervision / audit legs).
+          ...directoryEnv,
           GALAXY_VP_POLICY_STORE_ID: props.policyStoreId,
           GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
           GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
@@ -545,6 +572,16 @@ export class NotificationsStack extends cdk.Stack {
           new iam.PolicyStatement({
             actions: ['dsql:DbConnect'],
             resources: [clusterArn],
+          }),
+          // Identity-directory leg (board m-2674, ADR-0034): `DbConnectAdmin`
+          // on the SHARED Foundation cluster ONLY — the identity-access
+          // directory tables (assignedCustomers / supervision / audit) live
+          // there. The dedicated cluster's TM-7(b) isolation is unchanged (the
+          // grant above stays plain `DbConnect`; the migrations CR remains the
+          // sole `DbConnectAdmin` holder ON THE DEDICATED cluster).
+          new iam.PolicyStatement({
+            actions: ['dsql:DbConnectAdmin'],
+            resources: [props.foundationClusterArn],
           }),
           // The SAME fail-closed Cedar decision the REST path makes (the
           // resource is the policy store's ACTUAL ARN).
@@ -629,6 +666,10 @@ export class NotificationsStack extends cdk.Stack {
       timeout: Duration.seconds(30),
       environment: {
         ...dsqlEnv,
+        // The identity-directory provider (board m-2674, ADR-0034) — the
+        // shared Foundation cluster where the identity-access directory
+        // tables live (the Cedar assignedCustomers / supervision / audit legs).
+        ...directoryEnv,
         GALAXY_VP_POLICY_STORE_ID: props.policyStoreId,
         GALAXY_AUTH_ISSUER: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}`,
         GALAXY_AUTH_JWKS_URL: `https://cognito-idp.${region}.amazonaws.com/${props.userPoolId}/.well-known/jwks.json`,
@@ -657,6 +698,16 @@ export class NotificationsStack extends cdk.Stack {
         new iam.PolicyStatement({
           actions: ['dsql:DbConnect'],
           resources: [clusterArn],
+        }),
+        // Identity-directory leg (board m-2674, ADR-0034): `DbConnectAdmin`
+        // on the SHARED Foundation cluster ONLY — the identity-access
+        // directory tables (assignedCustomers / supervision / audit) live
+        // there. The dedicated cluster's TM-7(b) isolation is unchanged (the
+        // grant above stays plain `DbConnect`; the migrations CR remains the
+        // sole `DbConnectAdmin` holder ON THE DEDICATED cluster).
+        new iam.PolicyStatement({
+          actions: ['dsql:DbConnectAdmin'],
+          resources: [props.foundationClusterArn],
         }),
         // One fail-closed Cedar decision per gated operation
         // (manageNotificationRules / operateNotifications). The resource is
