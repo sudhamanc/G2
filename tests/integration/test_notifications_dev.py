@@ -13,9 +13,10 @@ stack, with the fixtures created **through the delivered admin APIs** (never
 by writing other components' tables):
 
 - users ``pm-1`` / ``pm-2`` / ``pm-3`` / ``ops-1`` + ``pm-noemail``
-  (deliberately without an email) — provisioned through the Cognito user
-  directory (the platform's admin API; the identity stack's own seeding
-  mechanism) and read back through identity-access ``GET /user/{sub}``;
+  (deliberately without an email) — **seeded into the identity-access
+  ``identity_user`` mirror by the dev seed** (board m-2705 / m-2711) and read
+  back through identity-access ``GET /user/{sub}`` to confirm the mirror rows
+  are live; the suite signs in with each user's fixture password secret;
 - the ``order-operations`` role via identity-access ``POST /role`` + holders
   via ``POST /userRole``;
 - ``pm-1`` ↔ ``customer-a`` assignment (+ ``pm-2`` on a different customer
@@ -45,15 +46,16 @@ Legs (each maps to spec-delta scenarios / task 9.3's list):
 13. AppSync leg — with the config absent the publish is a no-op and
     notification creation succeeds (D7 fail-open).
 
-**Known prerequisite gap (board-tracked):** the design › Test design hooks
-assume the fixture users carry email addresses "on file" in identity-access,
-but the delivered identity-access surface has **no user-creation API**
-(``/user`` is a read-only directory mirror + deactivate; the ``identity_user``
-mirror is populated by the identity seed at deploy time). The suite therefore
-provisions the users through the Cognito admin API and **skips the
-email-dependent legs with a specific reason** when the identity-access mirror
-does not expose them — the gap is raised for the deploy stage to resolve
-(design › Test design hooks owner).
+**Fixture-user provisioning (resolved — board m-2705 / m-2711):** the design ›
+Test design hooks assume the fixture users carry email addresses "on file" in
+identity-access, but the delivered identity-access surface has **no
+user-creation API** (``/user`` is a read-only directory mirror + deactivate;
+the ``identity_user`` mirror is populated by the identity seed at deploy time).
+The deploy stage therefore **seeds the five fixture users** (with their emails;
+``pm-noemail`` mirrors ``NULL``) into the identity stack's seed, and this suite
+resolves them from the mirror instead of creating per-run Cognito users (which
+the mirror could never expose). The email-dependent legs run against the seeded
+users.
 
 The suite is re-runnable against dirty dev state: every externalId /
 Idempotency-Key / event id is per-run-uuid prefixed, and the capture inbox is
@@ -89,14 +91,16 @@ NOTIF_STACK = "Galaxy-dev-Notifications"
 CAPTURE_STACK = "Galaxy-dev-EmailCaptureSimulator"
 EVENTHUB_STACK = "Galaxy-dev-EventHub"
 IDENTITY_STACK = "Galaxy-dev-Identity"
+# The fixture-provisioning stacks (the suite creates its fixtures through the
+# delivered admin APIs — project-management tasks, the product-catalog spec +
+# the product-ordering order the projectPm chain reads).
+PROJECT_MANAGEMENT_STACK = "Galaxy-dev-ProjectManagement"
+PRODUCT_CATALOG_STACK = "Galaxy-dev-ProductCatalog"
+PRODUCT_ORDERING_STACK = "Galaxy-dev-ProductOrdering"
 
 #: The capture API-key secret (CDK-provisioned, task 8.2 — read at run time,
 #: never hard-coded; V-7).
 CAPTURE_API_KEY_SECRET = "galaxy/dev/email-capture-simulator/api-key"
-
-#: The fixture users' password (the suite's own Cognito users — not a
-#: deployed secret; SUPPRESSed on creation, set programmatically here).
-FIXTURE_PASSWORD = "Galaxy-Test-2026!"
 
 REQUEST_TIMEOUT_S = 30
 
@@ -217,6 +221,21 @@ def notif_cfg(identity_config: dict[str, str]) -> dict[str, str]:
     api_url = str(notif.get("ApiEndpoint", "")).rstrip("/")
     if not api_url:
         pytest.skip(f"{NOTIF_STACK} has no ApiEndpoint output — not fully deployed")
+    # The fixture-provisioning stacks (the suite creates its fixtures through
+    # the delivered admin APIs — never by writing other components' tables):
+    # project-management (the tasks), product-catalog + product-ordering (the
+    # in-flight order the projectPm chain reads). Each is the bare ApiEndpoint;
+    # the TMF base path is the caller's prefix (BASE_PM / BASE_CATALOG /
+    # BASE_ORDERING).
+    pm_api = str(
+        (data.get(PROJECT_MANAGEMENT_STACK) or {}).get("ApiEndpoint", "")
+    ).rstrip("/")
+    catalog_api = str(
+        (data.get(PRODUCT_CATALOG_STACK) or {}).get("ApiEndpoint", "")
+    ).rstrip("/")
+    ordering_api = str(
+        (data.get(PRODUCT_ORDERING_STACK) or {}).get("ApiEndpoint", "")
+    ).rstrip("/")
     return {
         "api_url": api_url,
         "capture_url": str(capture.get("ApiEndpoint", "")).rstrip("/"),
@@ -225,6 +244,9 @@ def notif_cfg(identity_config: dict[str, str]) -> dict[str, str]:
         "identity_api_url": identity_config["api_url"],
         "client_id": identity_config["client_id"],
         "user_pool_id": str((data.get(IDENTITY_STACK) or {}).get("UserPoolId", "")),
+        "project_management_api_url": pm_api,
+        "product_catalog_api_url": catalog_api,
+        "product_ordering_api_url": ordering_api,
     }
 
 
@@ -247,7 +269,9 @@ def capture_key(aws: dict[str, Any]) -> str:
     """The capture API key, read from Secrets Manager at run time (V-7 —
     never hard-coded)."""
     try:
-        response = aws["secretsmanager"].get_secret_value(SecretId=CAPTURE_API_KEY_SECRET)
+        response = aws["secretsmanager"].get_secret_value(
+            SecretId=CAPTURE_API_KEY_SECRET
+        )
     except Exception as exc:  # noqa: BLE001
         pytest.skip(f"the capture API-key secret is not provisioned yet: {exc}")
     return str(response["SecretString"])
@@ -312,6 +336,8 @@ def _capture_config(
 
 BASE_ID = "/tmf-api/identityAccessManagement/v1"
 BASE_PM = "/tmf-api/projectManagement/v5"
+BASE_CATALOG = "/tmf-api/productCatalogManagement/v5"
+BASE_ORDERING = "/tmf-api/productOrderingManagement/v5"
 
 
 def _identity_call(
@@ -331,85 +357,105 @@ def _identity_call(
     )
 
 
+#: The five fixture users, **seeded into the identity-access ``identity_user``
+#: mirror by the dev seed** (``infra/lambda/seed/`` — board m-2705 / m-2711,
+#: deploy-report follow-up). ``sub`` is the Cognito sub — the identity-access
+#: API ``id`` used for the mirror check, the recipient specifiers, the task
+#: owners and the userRole/customerAssignment holders; ``username`` is the
+#: Cognito user name (the sign-in principal); ``email`` is the mirror email
+#: (``pm-noemail`` mirrors ``NULL`` — the in-app-only state the pool's
+#: required-email attribute cannot express). The suite no longer creates
+#: per-run Cognito users: identity-access has no user-creation API and
+#: ``GET /user/{sub}`` reads only the mirror, so a runtime-created user is
+#: never resolvable.
+FIXTURE_USERS: dict[str, dict[str, str]] = {
+    "pm-1": {
+        "sub": "b15b55b0-a051-70cb-7d1e-78487753dc77",
+        "username": "pm-1",
+        "email": "pm-1@example.internal",
+    },
+    "pm-2": {
+        "sub": "41cb1510-90f1-7080-9c42-36674fc8e5ec",
+        "username": "pm-2",
+        "email": "pm-2@example.internal",
+    },
+    "pm-3": {
+        "sub": "912b1520-e051-70cc-e0f5-2836cb87b45a",
+        "username": "pm-3",
+        "email": "pm-3@example.internal",
+    },
+    "ops-1": {
+        "sub": "41db7510-90c1-7030-3d61-91ba0f2bf60c",
+        "username": "ops-1",
+        "email": "ops-1@example.internal",
+    },
+    "pm-noemail": {
+        "sub": "51fb8520-1061-709b-af1a-4c0458fde400",
+        "username": "pm-noemail",
+        "email": "",  # mirrored NULL — the in-app-only scenario
+    },
+}
+
+#: The fixture users' password secret path template (the dev seed writes each
+#: user's generated password here; read at run time, never hard-coded — the
+#: same Secrets-Manager pattern as the capture API key).
+FIXTURE_PASSWORD_SECRET = "galaxy/dev/identity/fixture-{username}-password"
+
+
 @pytest.fixture(scope="module")
 def fixture_users(
-    notif_cfg: dict[str, str],
-    aws: dict[str, Any],
-    admin_token: str,
-    run_id: str,
+    notif_cfg: dict[str, str], admin_token: str
 ) -> dict[str, dict[str, Any]]:
-    """Provision the fixture users through the Cognito user directory (the
-    platform's admin API — the identity stack's own seeding mechanism) and
-    read them back through identity-access.
+    """The five **seeded** fixture users (m-2705 / m-2711), read back through
+    identity-access to confirm their mirror rows are live on this stack.
 
-    **Known gap (board-tracked):** identity-access has no user-creation API —
-    ``/user`` is a read-only directory mirror populated by the identity seed
-    at deploy time. Users created here are therefore visible to
-    notifications' resolution **only if** the identity-access mirror exposes
-    them with an email; the email-dependent legs skip with a specific reason
-    when it does not. ``pm-noemail`` is deliberately created WITHOUT an email
-    (the in-app-only scenario).
-    """
-    pool_id = notif_cfg["user_pool_id"]
-    if not pool_id:
-        pytest.skip(
-            "the identity user pool is not resolvable — the fixture users "
-            "cannot be provisioned"
-        )
-    specs: dict[str, str | None] = {
-        "pm-1": "pm-1@example.internal",
-        "pm-2": "pm-2@example.internal",
-        "pm-3": "pm-3@example.internal",
-        "ops-1": "ops-1@example.internal",
-        "pm-noemail": None,  # deliberately without an email
-    }
+    The users are seeded by the dev seed (``infra/lambda/seed/``) — the suite
+    does **not** create them at runtime (identity-access has no user-creation
+    API and ``GET /user/{sub}`` reads only the ``identity_user`` mirror, so a
+    runtime-created Cognito user is never resolvable). ``mirror_email`` is the
+    resolution's source of truth for emails; ``pm-noemail`` mirrors ``NULL``
+    (the in-app-only state)."""
     users: dict[str, dict[str, Any]] = {}
-    cognito = aws["cognito"]
-    for username, email in specs.items():
-        sub = f"notif-{username}-{run_id}"
-        try:
-            cognito.admin_create_user(
-                UserPoolId=pool_id,
-                Username=sub,
-                UserAttributes=[{"Name": "email", "Value": email}] if email else [],
-                MessageAction="SUPPRESS",
-            )
-            cognito.admin_set_user_password(
-                UserPoolId=pool_id,
-                Username=sub,
-                Password=FIXTURE_PASSWORD,
-                Permanent=True,
-            )
-        except cognito.exceptions.UsernameExistsException:
-            pass  # re-runnable: the user exists from a previous run
-        except Exception as exc:  # noqa: BLE001
-            pytest.skip(f"could not provision the fixture user '{username}': {exc}")
-        users[username] = {"sub": sub, "email": email or ""}
-
-    # Read the users back through identity-access (the resolution's source of
-    # truth for emails) — the mirror gap check.
-    for username, info in users.items():
+    for username, spec in FIXTURE_USERS.items():
         status, body, _ = _identity_call(
             notif_cfg,
             admin_token,
             "GET",
-            f"{BASE_ID}/user/{urllib.parse.quote(info['sub'], safe='')}",
+            f"{BASE_ID}/user/{urllib.parse.quote(spec['sub'], safe='')}",
         )
-        info["mirrored"] = status == 200 and isinstance(body, dict)
-        info["mirror_email"] = (
-            str(body.get("email") or "") if isinstance(body, dict) else ""
-        )
+        if status != 200 or not isinstance(body, dict):
+            pytest.skip(
+                f"the seeded fixture user '{username}' is not in the "
+                f"identity-access mirror ({status}) — the fixture seed "
+                "(m-2705) has not run on this stack"
+            )
+        users[username] = {
+            "sub": spec["sub"],
+            "username": spec["username"],
+            "email": spec["email"],
+            "mirrored": True,
+            "mirror_email": str(body.get("email") or ""),
+        }
     return users
 
 
 def _sign_in(notif_cfg: dict[str, str], username: str) -> str:
-    """A programmatic sign-in for a fixture user (the delivered
-    ``cognito_auth`` helper)."""
+    """A programmatic sign-in for a seeded fixture user (the delivered
+    ``cognito_auth`` helper). The password is read from the user's fixture
+    secret at run time (``galaxy/dev/identity/fixture-<username>-password`` —
+    never hard-coded)."""
+    import boto3
     from cognito_auth import SignInError, sign_in
 
+    secrets = boto3.client("secretsmanager", region_name=notif_cfg["region"])
+    password = str(
+        secrets.get_secret_value(
+            SecretId=FIXTURE_PASSWORD_SECRET.format(username=username)
+        )["SecretString"]
+    )
     try:
         result = sign_in(
-            username, FIXTURE_PASSWORD, notif_cfg["client_id"], notif_cfg["region"]
+            username, password, notif_cfg["client_id"], notif_cfg["region"]
         )
     except SignInError as exc:
         raise IntegrationError(f"could not sign in as '{username}': {exc}") from exc
@@ -418,7 +464,9 @@ def _sign_in(notif_cfg: dict[str, str], username: str) -> str:
 
 @pytest.fixture(scope="module")
 def order_ops_role(
-    notif_cfg: dict[str, str], admin_token: str, fixture_users: dict[str, dict[str, Any]]
+    notif_cfg: dict[str, str],
+    admin_token: str,
+    fixture_users: dict[str, dict[str, Any]],
 ) -> str:
     """The ``order-operations`` role via identity-access ``POST /role`` + the
     holders via ``POST /userRole`` (the design › Test design hooks)."""
@@ -462,7 +510,9 @@ def order_ops_role(
 
 @pytest.fixture(scope="module")
 def pm_assignment(
-    notif_cfg: dict[str, str], admin_token: str, fixture_users: dict[str, dict[str, Any]]
+    notif_cfg: dict[str, str],
+    admin_token: str,
+    fixture_users: dict[str, dict[str, Any]],
 ) -> None:
     """``pm-1`` ↔ ``customer-a`` (+ ``pm-2`` on a different customer — the
     reassignment leg)."""
@@ -478,13 +528,11 @@ def pm_assignment(
 
 
 @pytest.fixture(scope="module")
-def fixture_project(
-    notif_cfg: dict[str, str], admin_token: str, run_id: str
-) -> str:
+def fixture_project(notif_cfg: dict[str, str], admin_token: str, run_id: str) -> str:
     """A customer project for the fixture tasks (project-management
     ``POST /customerProject``)."""
     status, body, _ = _call(
-        notif_cfg["api_url"],
+        notif_cfg["project_management_api_url"],
         "POST",
         f"{BASE_PM}/customerProject",
         token=admin_token,
@@ -518,8 +566,14 @@ def fixture_tasks(
     today = datetime.now(UTC).date()
     specs = {
         "t-1": {"owner": None, "due": today + timedelta(days=2)},
-        "t-2": {"owner": fixture_users["pm-3"]["sub"], "due": today + timedelta(days=2)},
-        "t-3": {"owner": fixture_users["pm-1"]["sub"], "due": today - timedelta(days=1)},
+        "t-2": {
+            "owner": fixture_users["pm-3"]["sub"],
+            "due": today + timedelta(days=2),
+        },
+        "t-3": {
+            "owner": fixture_users["pm-1"]["sub"],
+            "due": today - timedelta(days=1),
+        },
     }
     tasks: dict[str, str] = {}
     for name, spec in specs.items():
@@ -527,12 +581,14 @@ def fixture_tasks(
             "customerProjectId": fixture_project,
             "title": f"Notifications fixture task {name} {run_id}",
             "status": "open",
-            "dueDate": datetime.combine(spec["due"], datetime.min.time(), UTC).isoformat(),
+            "dueDate": datetime.combine(
+                spec["due"], datetime.min.time(), UTC
+            ).isoformat(),
         }
         if spec["owner"]:
             body["owner"] = spec["owner"]
         status, created, _ = _call(
-            notif_cfg["api_url"],
+            notif_cfg["project_management_api_url"],
             "POST",
             f"{BASE_PM}/projectTask",
             token=admin_token,
@@ -546,6 +602,111 @@ def fixture_tasks(
             )
         tasks[name] = str(created["id"])
     return tasks
+
+
+@pytest.fixture(scope="module")
+def fixture_order(notif_cfg: dict[str, str], admin_token: str, run_id: str) -> str:
+    """An in-flight product order for ``customer-a`` — the order the
+    projectPm chain reads (the jeopardy / redelivery / correlation legs'
+    order). Created through the delivered product-catalog + product-ordering
+    admin APIs (the 11.2 smoke's pattern): an activated product spec + an
+    order whose ``relatedParty`` is ``customer-a`` (the ``pm_assignment``
+    fixture assigns ``pm-1`` to ``customer-a``, so the projectPm chain
+    resolves the order → customer → pm-1)."""
+    catalog = notif_cfg["product_catalog_api_url"]
+    ordering = notif_cfg["product_ordering_api_url"]
+    # 1. Create a product spec + activate it (test → active).
+    status, spec, _ = _call(
+        catalog,
+        "POST",
+        f"{BASE_CATALOG}/productSpecification",
+        token=admin_token,
+        body={
+            "name": f"notif-fixture-{run_id}",
+            "familyName": f"notif-fixture ({run_id})",
+            "description": "task 9.3 notifications fixture order seed.",
+            "characteristics": [
+                {
+                    "name": "bandwidthMbps",
+                    "valueType": "integer",
+                    "required": True,
+                    "cardinality": {"min": 1, "max": 1},
+                    "constraints": {"minValue": 10, "maxValue": 100000},
+                }
+            ],
+        },
+        idempotency_key=f"spec-{run_id}",
+    )
+    if status != 201 or not isinstance(spec, dict):
+        pytest.skip(
+            f"the fixture product spec could not be created ({status}): "
+            f"{tmf_error_detail(spec)}"
+        )
+    spec_id = str(spec["id"])
+    for target in ("test", "active"):
+        _call(
+            catalog,
+            "PATCH",
+            f"{BASE_CATALOG}/productSpecification/{spec_id}",
+            token=admin_token,
+            body={"lifecycleStatus": target},
+            idempotency_key=f"spec-act-{target}-{run_id}",
+        )
+    # 2. Accept an order for customer-a.
+    status, order, _ = _call(
+        ordering,
+        "POST",
+        f"{BASE_ORDERING}/productOrder",
+        token=admin_token,
+        body={
+            "productOrderItem": [
+                {
+                    "id": "1",
+                    "action": "add",
+                    "product": {
+                        "@type": "Product",
+                        "productSpecification": {
+                            "@type": "ProductSpecificationRef",
+                            "id": spec_id,
+                            "version": "1",
+                        },
+                        "productCharacteristic": [
+                            {
+                                "name": "bandwidthMbps",
+                                "valueType": "integer",
+                                "value": 1000,
+                            }
+                        ],
+                    },
+                }
+            ],
+            "relatedParty": [
+                {
+                    "role": "customer",
+                    "partyOrPartyRole": {
+                        "@type": "PartyRef",
+                        "id": "customer-a",
+                        "name": "Customer A",
+                    },
+                }
+            ],
+            "externalId": [
+                {
+                    "@type": "ExternalIdentifier",
+                    "owner": "notif-suite",
+                    "externalIdentifierType": "ProductOrder",
+                    "id": f"notif-fixture-{run_id}",
+                }
+            ],
+        },
+        idempotency_key=f"order-{run_id}",
+    )
+    if status != 201 or not isinstance(order, dict):
+        pytest.skip(
+            f"the fixture order could not be created ({status}): "
+            f"{tmf_error_detail(order)}"
+        )
+    return str(order["id"])
 
 
 # ---------------------------------------------------------------------------
@@ -686,19 +847,21 @@ def test_jeopardy_notifies_assigned_pm_with_email(
     notif_base: str,
     fixture_users: dict[str, dict[str, Any]],
     pm_assignment: Any,
+    fixture_order: str,
     capture_reset: Any,
     capture_key: str,
     run_id: str,
 ) -> None:
     """Spec scenario "Jeopardy event produces a notification within the
     propagation bound" + "Successful email delivery is recorded": the assigned
-    PM (pm-1) has a jeopardy notification whose links reference order po-1,
-    and a captured email matching the rule's template links the order."""
+    PM (pm-1) has a jeopardy notification whose links reference the fixture
+    order, and a captured email matching the rule's template links the order."""
     pm1 = fixture_users["pm-1"]
     if not pm1.get("mirrored") or not pm1.get("mirror_email"):
         pytest.skip(
             "pm-1 is not mirrored into identity-access with an email — the "
-            "user-provisioning gap (board-tracked); the email legs cannot run"
+            "fixture seed (m-2705) has not run on this stack; the email legs "
+            "cannot run"
         )
     capture_reset()
     event_id = f"ev-jeopardy-{run_id}"
@@ -710,11 +873,11 @@ def test_jeopardy_notifies_assigned_pm_with_email(
         event_type="galaxy.orchestration.PlanJeopardyRaisedEvent",
         event_id=event_id,
         correlation_id=correlation_id,
-        order_id="po-1",
-        data={"planItem": {"id": "pi-1", "orderId": "po-1"}},
+        order_id=fixture_order,
+        data={"planItem": {"id": "pi-1", "orderId": fixture_order}},
     )
 
-    token = _sign_in(notif_cfg, pm1["sub"])
+    token = _sign_in(notif_cfg, pm1["username"])
 
     def _found() -> bool:
         status, body, _ = _my_notifications(notif_base, token, category="jeopardy")
@@ -722,7 +885,9 @@ def test_jeopardy_notifies_assigned_pm_with_email(
             item.get("sourceEventId") == event_id for item in (body or [])
         )
 
-    assert _poll_until(_found), "the jeopardy notification did not arrive within the polling budget"
+    assert _poll_until(_found), (
+        "the jeopardy notification did not arrive within the polling budget"
+    )
     elapsed = time.monotonic() - started
     assert elapsed <= PROPAGATION_BOUND_S + POLL_INTERVAL_S * 8, (
         f"the notification arrived after the propagation bound: {elapsed:.0f}s"
@@ -732,7 +897,7 @@ def test_jeopardy_notifies_assigned_pm_with_email(
     def _email_found() -> bool:
         status, body, _ = _capture_list(notif_cfg, capture_key, to=pm1["mirror_email"])
         return status == 200 and any(
-            "po-1" in str(item.get("subject", "")) for item in (body or [])
+            fixture_order in str(item.get("subject", "")) for item in (body or [])
         )
 
     assert _poll_until(_email_found), "the jeopardy email was not captured"
@@ -744,6 +909,7 @@ def test_redelivery_produces_no_duplicate(
     notif_base: str,
     fixture_users: dict[str, dict[str, Any]],
     pm_assignment: Any,
+    fixture_order: str,
     admin_token: str,
     run_id: str,
 ) -> None:
@@ -753,7 +919,9 @@ def test_redelivery_produces_no_duplicate(
     cache)."""
     pm1 = fixture_users["pm-1"]
     if not pm1.get("mirrored"):
-        pytest.skip("pm-1 is not mirrored into identity-access (board-tracked gap)")
+        pytest.skip(
+            "pm-1 is not mirrored into identity-access (fixture seed m-2705 not on this stack)"
+        )
     event_id = f"ev-redeliver-{run_id}"
     for _attempt in range(2):
         _publish_envelope(
@@ -762,15 +930,17 @@ def test_redelivery_produces_no_duplicate(
             event_type="galaxy.orchestration.PlanJeopardyRaisedEvent",
             event_id=event_id,
             correlation_id=f"corr-{run_id}",
-            order_id="po-1",
-            data={"planItem": {"id": "pi-1", "orderId": "po-1"}},
+            order_id=fixture_order,
+            data={"planItem": {"id": "pi-1", "orderId": fixture_order}},
         )
     time.sleep(POLL_INTERVAL_S * 6)
-    token = _sign_in(notif_cfg, pm1["sub"])
+    token = _sign_in(notif_cfg, pm1["username"])
     status, body, _ = _my_notifications(notif_base, token, category="jeopardy")
     assert status == 200
     matching = [item for item in (body or []) if item.get("sourceEventId") == event_id]
-    assert len(matching) == 1, f"the redelivery produced a duplicate: {len(matching)} rows"
+    assert len(matching) == 1, (
+        f"the redelivery produced a duplicate: {len(matching)} rows"
+    )
 
 
 def test_po_accepted_notifies_order_operations(
@@ -789,7 +959,7 @@ def test_po_accepted_notifies_order_operations(
     ops1 = fixture_users["ops-1"]
     if not ops1.get("mirrored") or not ops1.get("mirror_email"):
         pytest.skip(
-            "ops-1 is not mirrored into identity-access with an email (board-tracked gap)"
+            "ops-1 is not mirrored into identity-access with an email (fixture seed m-2705 not on this stack)"
         )
     capture_reset()
     event_id = f"ev-posent-{run_id}"
@@ -826,7 +996,9 @@ def test_pm_noemail_gets_in_app_only(
     email) and that is not a failure."""
     noemail = fixture_users["pm-noemail"]
     if not noemail.get("mirrored"):
-        pytest.skip("pm-noemail is not mirrored into identity-access (board-tracked gap)")
+        pytest.skip(
+            "pm-noemail is not mirrored into identity-access (fixture seed m-2705 not on this stack)"
+        )
     # A probe rule resolving to the email-less user (in-app + email channels —
     # the email channel must produce NOTHING for a recipient without an
     # address).
@@ -868,7 +1040,7 @@ def test_pm_noemail_gets_in_app_only(
         data={"planItem": {"id": "pi-1", "orderId": "po-1"}},
     )
 
-    token = _sign_in(notif_cfg, noemail["sub"])
+    token = _sign_in(notif_cfg, noemail["username"])
 
     def _in_app_found() -> bool:
         status, body, _ = _my_notifications(notif_base, token, category="jeopardy")
@@ -882,9 +1054,7 @@ def test_pm_noemail_gets_in_app_only(
     # The in-app row carries NO email-delivery summary (no send attempted),
     # and the ops surface has no delivery record for the event.
     status, body, _ = _my_notifications(notif_base, token, category="jeopardy")
-    row = next(
-        item for item in (body or []) if item.get("sourceEventId") == event_id
-    )
+    row = next(item for item in (body or []) if item.get("sourceEventId") == event_id)
     assert row.get("emailDelivery") is None, (
         "no send is attempted for a recipient without an address"
     )
@@ -947,7 +1117,9 @@ def test_mark_read_unread_count_and_foreign_404(
     assert status == 200
     assert headers.get("x-total-count") is not None
     if not page:
-        pytest.skip("the admin caller has no notifications yet — run a jeopardy leg first")
+        pytest.skip(
+            "the admin caller has no notifications yet — run a jeopardy leg first"
+        )
     notification_id = page[0]["id"]
 
     first = _call(
@@ -958,7 +1130,9 @@ def test_mark_read_unread_count_and_foreign_404(
     second = _call(
         notif_base, "POST", f"/notification/{notification_id}/read", token=admin_token
     )
-    assert second[0] == 200, "the second mark-read is not an error (idempotent by state)"
+    assert second[0] == 200, (
+        "the second mark-read is not an error (idempotent by state)"
+    )
 
     status, unread_after, _ = _call(
         notif_base, "GET", "/notification/unreadCount", token=admin_token
@@ -969,9 +1143,13 @@ def test_mark_read_unread_count_and_foreign_404(
     )
 
     # A foreign id is a 404 indistinguishable from missing (no content).
-    foreign = _call(notif_base, "GET", f"/notification/{uuid.uuid4()}", token=admin_token)
+    foreign = _call(
+        notif_base, "GET", f"/notification/{uuid.uuid4()}", token=admin_token
+    )
     assert foreign[0] == 404
-    missing = _call(notif_base, "GET", f"/notification/{uuid.uuid4()}", token=admin_token)
+    missing = _call(
+        notif_base, "GET", f"/notification/{uuid.uuid4()}", token=admin_token
+    )
     assert missing[0] == 404
     assert foreign[1] == missing[1], "the 404s are indistinguishable"
 
@@ -990,8 +1168,10 @@ def test_sweep_due_and_overdue_once_per_due_date(
     trigger is fully idempotent (the per-due-date checkpoints)."""
     pm3 = fixture_users["pm-3"]
     if not pm3.get("mirrored"):
-        pytest.skip("pm-3 is not mirrored into identity-access (board-tracked gap)")
-    pm3_token = _sign_in(notif_cfg, pm3["sub"])
+        pytest.skip(
+            "pm-3 is not mirrored into identity-access (fixture seed m-2705 not on this stack)"
+        )
+    pm3_token = _sign_in(notif_cfg, pm3["username"])
 
     # First sweep: t-2 (due +2, window 3) → pm-3 task-due; t-3 (past due) →
     # its owner overdue.
@@ -1008,7 +1188,9 @@ def test_sweep_due_and_overdue_once_per_due_date(
         pytest.skip("a sweep run is already in flight (the overlap guard)")
 
     def _t2_notified() -> bool:
-        status, listed, _ = _my_notifications(notif_base, pm3_token, category="task-due")
+        status, listed, _ = _my_notifications(
+            notif_base, pm3_token, category="task-due"
+        )
         return status == 200 and any(
             (item.get("taskRef") or {}).get("id") == fixture_tasks["t-2"]
             for item in (listed or [])
@@ -1054,7 +1236,9 @@ def test_sweep_due_and_overdue_once_per_due_date(
         idempotency_key=f"task-duechange-{run_id}",
         content_type="application/merge-patch+json",
     )
-    assert patch[0] == 200, f"task due-date change {patch[0]}: {tmf_error_detail(patch[1])}"
+    assert patch[0] == 200, (
+        f"task due-date change {patch[0]}: {tmf_error_detail(patch[1])}"
+    )
     third = _call(
         notif_base,
         "POST",
@@ -1066,7 +1250,9 @@ def test_sweep_due_and_overdue_once_per_due_date(
     assert third[0] in (202, 429), f"third sweep trigger {third[0]}"
 
     def _reopen_notified() -> bool:
-        return _count_task_due(notif_base, pm3_token, fixture_tasks["t-2"]) > after_count
+        return (
+            _count_task_due(notif_base, pm3_token, fixture_tasks["t-2"]) > after_count
+        )
 
     assert _poll_until(_reopen_notified), (
         "the due-date change did not re-open notification for the new due date"
@@ -1075,13 +1261,13 @@ def test_sweep_due_and_overdue_once_per_due_date(
 
 def _count_task_due(notif_base: str, token: str, task_id: str) -> int:
     """The recipient's task-due notifications referencing one task."""
-    status, body, _ = _my_notifications(notif_base, token, category="task-due", limit=100)
+    status, body, _ = _my_notifications(
+        notif_base, token, category="task-due", limit=100
+    )
     if status != 200:
         raise IntegrationError(f"list notifications {status}: {tmf_error_detail(body)}")
     return sum(
-        1
-        for item in (body or [])
-        if (item.get("taskRef") or {}).get("id") == task_id
+        1 for item in (body or []) if (item.get("taskRef") or {}).get("id") == task_id
     )
 
 
@@ -1101,7 +1287,7 @@ def test_reject_all_exhausts_then_ops_resend_sends(
     ops1 = fixture_users["ops-1"]
     if not ops1.get("mirrored") or not ops1.get("mirror_email"):
         pytest.skip(
-            "ops-1 is not mirrored into identity-access with an email (board-tracked gap)"
+            "ops-1 is not mirrored into identity-access with an email (fixture seed m-2705 not on this stack)"
         )
     capture_reset()
     _capture_config(notif_cfg, admin_token, {"scenario": "reject-all"})
@@ -1118,7 +1304,10 @@ def test_reject_all_exhausts_then_ops_resend_sends(
 
     def _failed() -> tuple[bool, str]:
         status, body, _ = _call(
-            notif_base, "GET", "/notificationDelivery?state=failed&limit=100", token=admin_token
+            notif_base,
+            "GET",
+            "/notificationDelivery?state=failed&limit=100",
+            token=admin_token,
         )
         if status != 200:
             return False, ""
@@ -1180,7 +1369,10 @@ def test_unresolved_specifier_recorded_and_listed(
 
     def _recorded() -> bool:
         status, body, _ = _call(
-            notif_base, "GET", "/notificationUnresolvedResolution?limit=100", token=admin_token
+            notif_base,
+            "GET",
+            "/notificationUnresolvedResolution?limit=100",
+            token=admin_token,
         )
         return status == 200 and any(
             item.get("sourceRef") == event_id for item in (body or [])
@@ -1195,6 +1387,7 @@ def test_correlation_propagation(
     notif_base: str,
     fixture_users: dict[str, dict[str, Any]],
     pm_assignment: Any,
+    fixture_order: str,
     capture_reset: Any,
     capture_key: str,
     run_id: str,
@@ -1205,7 +1398,7 @@ def test_correlation_propagation(
     pm1 = fixture_users["pm-1"]
     if not pm1.get("mirrored") or not pm1.get("mirror_email"):
         pytest.skip(
-            "pm-1 is not mirrored into identity-access with an email (board-tracked gap)"
+            "pm-1 is not mirrored into identity-access with an email (fixture seed m-2705 not on this stack)"
         )
     capture_reset()
     correlation_id = f"corr-abc-{run_id}"
@@ -1216,8 +1409,8 @@ def test_correlation_propagation(
         event_type="galaxy.orchestration.PlanJeopardyRaisedEvent",
         event_id=event_id,
         correlation_id=correlation_id,
-        order_id="po-1",
-        data={"planItem": {"id": "pi-1", "orderId": "po-1"}},
+        order_id=fixture_order,
+        data={"planItem": {"id": "pi-1", "orderId": fixture_order}},
     )
 
     def _email_carries_corr() -> bool:
@@ -1231,7 +1424,7 @@ def test_correlation_propagation(
     )
 
     # The notification row carries the same correlation id.
-    token = _sign_in(notif_cfg, pm1["sub"])
+    token = _sign_in(notif_cfg, pm1["username"])
 
     def _row_carries_corr() -> bool:
         status, listed, _ = _my_notifications(notif_base, token, category="jeopardy")
@@ -1246,7 +1439,9 @@ def test_correlation_propagation(
     )
 
 
-def test_appsync_config_absent_publish_is_noop(notif_base: str, admin_token: str) -> None:
+def test_appsync_config_absent_publish_is_noop(
+    notif_base: str, admin_token: str
+) -> None:
     """Design › Integration › AppSync Events (D7): with the config absent the
     publish is a no-op and notification creation succeeds — the deployed dev
     stack runs without the AppSync pair (the per-user subscription-side auth
