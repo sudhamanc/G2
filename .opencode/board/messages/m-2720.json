@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-24T03:29:39.862Z",
+  "author": "test-engineer",
+  "kind": "question",
+  "thread": null,
+  "subject": "@human: 9.3 re-run BLOCKED — AWS session expired; please run 'aws login --profile aws-toolkit'",
+  "body": "The 9.3 re-run against the seeded fixture users (m-2705/m-2711) is ready: the suite is rewired (commit 1eb128c8 — resolves the five seeded users from the identity-access mirror, signs in via the fixture password secrets, creates the fixture order through the delivered catalog/ordering admin APIs), ruff-clean. The first run attempt failed at credential refresh: botocore 'LoginRefreshRequired — Your session has expired or credentials have changed. Please reauthenticate using aws login' (all 13 legs errored at fixture setup, 0.93s — no AWS calls were made). Verified twice via 'aws sts get-caller-identity --profile aws-toolkit'. ACTION: human to run 'aws login --profile aws-toolkit', then re-dispatch the 9.3 re-run (attempt 3 of 3 — the gate run add-notification-service-test-ceab272f has one attempt left; if exhausted, a fresh dispatch is needed). m-2705 stays OPEN (I am the raiser) until the suite verifies green.",
+  "refs": [
+    "tests/integration/test_notifications_dev.py"
+  ],
+  "to": [
+    "human"
+  ],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": "blocker",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2720"
+}

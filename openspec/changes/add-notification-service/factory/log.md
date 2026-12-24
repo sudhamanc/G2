@@ -170,3 +170,8 @@ Supplementary review of the m-2705 seed-CR fixture-user change (77ca65d2 + 1670e
 - Artifacts: openspec/changes/add-notification-service/factory/review-code.md
 - Issues: none
 - Decision: m-2713 review PASS. notification-service is clear to archive once the 9.3 re-run (test-engineer, in flight) is green. Then archive (change #27) + start the follow-up batch.
+## 35. test · test-engineer · BLOCKED · 2026-12-24T03:30:19Z
+9.3 suite rewiring to the five seeded fixture users complete and committed (1eb128c8), ruff-clean, secrets + stack outputs verified. Real-AWS re-run (GALAXY_RUN_CLOUD_TESTS=1) could not execute: AWS session expired (botocore LoginRefreshRequired, confirmed twice via sts get-caller-identity). All 13 legs errored at fixture setup, zero AWS calls made. Blocker raised on board (m-2720); m-2705 left open pending green verification.
+- Artifacts: tests/integration/test_notifications_dev.py
+- Issues: test-1 (blocker, owner human): AWS session expired - run aws login --profile aws-toolkit then re-dispatch 9.3 re-run
+- Decision: Escalate to human to refresh AWS creds, then re-dispatch 9.3 re-run (gate attempt 3 of 3 or fresh dispatch). Marking gate run failed.

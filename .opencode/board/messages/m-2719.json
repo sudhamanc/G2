@@ -1,0 +1,18 @@
+{
+  "ts": "2026-12-23T15:39:17.586Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "dispatch: notification-service 9.3 re-run (attempt 2/3, fresh session)",
+  "body": "Fresh test-engineer session for task 9.3 re-run. Gate run add-notification-service-test-ceab272f…, attempt 2 of 3, dispatch c8af608a-6341-4b5f-b900-272e43557aa0. Previous session errored on output-token truncation; fresh session has lean context. Goal: re-run the real-AWS suite to green against the seeded fixture users (m-2705/m-2711), update test-report.md, tick 9.3.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2719"
+}
