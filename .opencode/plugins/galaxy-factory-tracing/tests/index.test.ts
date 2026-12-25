@@ -30,7 +30,9 @@ const CREDS = {
 const PINNED_TYPES = [
   "session.created",
   "session.idle",
+  "session.execution.succeeded",
   "session.execution.failed",
+  "session.execution.interrupted",
   "session.deleted",
   "session.usage.updated",
 ];
@@ -659,5 +661,43 @@ describe("m-0985: opencode 2.4.5 real shapes — subagent tool name + preambled 
     expect(child).toBeDefined();
 
     await (cleanup as () => Promise<void>)();
+  });
+});
+
+describe("opencode 2.6.7 real shapes: background subagents", () => {
+  const start = async (status: string) => {
+    const mocks = mockDeps();
+    // The child's messages are not readable when it is created; its last one is an assistant message.
+    const messages: Record<string, { type: string; text: string }[]> = {};
+    const { ctx, state } = makeCtx({ messages });
+    const cleanup = await (await loadPlugin()).setup(ctx as never);
+    const call = { sessionID: "ses-root", id: "call-1", tool: "subagent" };
+    await state.toolHooks.get("execute.before")?.({ ...call, input: { agent: "dev", description: "d", prompt: HANDOFF } });
+    await state.toolHooks.get("execute.after")?.({
+      ...call,
+      status: "completed",
+      result: { output: { sessionID: "ses-child", status, output: "The subagent is working in the background" } },
+    });
+    return { mocks, state, cleanup, messages };
+  };
+
+  it("traces the session named by a running dispatch and ends it on execution.succeeded", async () => {
+    const { mocks, state, cleanup, messages } = await start("running");
+    state.pushEvent({ type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } });
+    await tick();
+    expect(mocks.started.map((s) => s.name)).toEqual([`factory-stage:${CHANGE}:build`, "backend-developer"]);
+    const child = mocks.startObservation.mock.results[1]?.value as ReturnType<typeof makeFakeObs>;
+    messages["ses-child"] = [{ type: "assistant", content: [{ type: "text", text: "summary: all done" }] } as never];
+    state.pushEvent({ type: "session.execution.succeeded", data: { sessionID: "ses-child" } });
+    await tick();
+    expect(child.endCount).toBe(1);
+    expect(child.updates.at(-1)).toEqual({ output: "all done" });
+    await cleanup?.();
+  });
+
+  it("does not reopen the session of a dispatch that already finished", async () => {
+    const { mocks, cleanup } = await start("completed");
+    expect(mocks.started).toHaveLength(0);
+    await cleanup?.();
   });
 });

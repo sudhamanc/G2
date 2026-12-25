@@ -172,6 +172,67 @@ describe("subagent agent observations", () => {
   });
 });
 
+describe("background subagents (opencode 2.6.7: the dispatch returns while the subagent runs)", () => {
+  const parentID = "root";
+  const dispatch = (run: ReturnType<typeof makeTracer>["run"], callID: string, prompt: string) =>
+    run.onTaskDispatch({ parentID, callID, input: { prompt } });
+  const returned = (run: ReturnType<typeof makeTracer>["run"], callID: string, childSessionID: string) =>
+    run.onToolAfter({ sessionID: parentID, callID, status: "completed", childSessionID });
+
+  it("links parallel siblings exactly, whichever of the event and the result comes first", async () => {
+    const { run, tracer } = makeTracer();
+    dispatch(run, "a", HANDOFF("add-x", "test", "tester"));
+    dispatch(run, "b", HANDOFF("add-y", "build", "dev"));
+    dispatch(run, "c", HANDOFF("add-y", "docs", "writer"));
+    await run.onChildSessionCreated({ sessionID: "s-b", parentID });
+    await returned(run, "c", "s-c");
+    await Promise.all([returned(run, "a", "s-a"), run.onChildSessionCreated({ sessionID: "s-a", parentID })]);
+    await returned(run, "b", "s-b");
+    await run.onChildSessionCreated({ sessionID: "s-c", parentID });
+    expect(tracer.children.map((c) => [c.name, c.parent?.name]).sort()).toEqual([
+      ["dev", "factory-stage:add-y:build"],
+      ["tester", "factory-stage:add-x:test"],
+      ["writer", "factory-stage:add-y:docs"],
+    ]);
+  });
+
+  it("keeps a first model call that starts before the dispatch returns, and forgets finished ones", async () => {
+    const { run, tracer } = makeTracer();
+    dispatch(run, "a", HANDOFF("add-x", "build", "dev"));
+    run.onModelCallStart({ sessionID: "s1", model: "m" });
+    await returned(run, "a", "s1");
+    expect(tracer.childrenNamed("dev:model-call")).toHaveLength(1);
+    run.onModelCallEnd({ sessionID: "s1", kind: "primary" });
+    expect(tracer.childrenNamed("dev:model-call")[0]?.ended).toBe(true);
+    dispatch(run, "b", HANDOFF("add-x", "build", "dev"));
+    run.onModelCallStart({ sessionID: "s2" });
+    run.onModelCallEnd({ sessionID: "s2", kind: "primary" });
+    await returned(run, "b", "s2");
+    expect(tracer.children.filter((c) => c.asType === "generation")).toHaveLength(1);
+  });
+
+  it("opens a new observation when a finished session is resumed, with or without a new handoff", async () => {
+    const { run, tracer } = makeTracer();
+    for (const [callID, prompt] of [["a", HANDOFF("add-x", "build", "dev")], ["b", "Return the corrected report."], ["c", HANDOFF("add-x", "test", "dev")]] as const) {
+      dispatch(run, callID, prompt);
+      await returned(run, callID, "s1");
+      run.onSessionEnd({ sessionID: "s1", reason: "idle" });
+    }
+    expect(tracer.children.map((c) => [c.name, c.parent?.name, c.endCount])).toEqual([
+      ["dev", "factory-stage:add-x:build", 1],
+      ["dev#2", "factory-stage:add-x:build", 1],
+      ["dev", "factory-stage:add-x:test", 1],
+    ]);
+  });
+
+  it("does not trace a background subagent without a handoff", async () => {
+    const { run, tracer } = makeTracer();
+    dispatch(run, "a", "just a normal prompt");
+    await returned(run, "a", "s1");
+    expect(tracer.children).toHaveLength(0);
+  });
+});
+
 describe("tool observations", () => {
   it("nests a tool observation under the session's agent observation, paired by call id", async () => {
     const { run, tracer } = makeTracer();

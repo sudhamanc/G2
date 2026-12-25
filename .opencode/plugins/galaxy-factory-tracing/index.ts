@@ -14,15 +14,17 @@
  * with no surrounding try/catch (TM-LF-01).
  *
  * Build-time event-subset verification (design › Hook surface, resolved
- * against the installed opencode v2.4.5 / @opencode/client 2.4.5 types —
+ * against the opencode v2.4.5 / @opencode/client 2.4.5 types, rechecked with 2.6.7 —
  * the V2EventEncoded schema the design names as the build-time authority):
  * the V2 event union has NO `session.error` and NO `message.part.updated`
  * (both are V1-schema names). The working subset pinned here is therefore
  *   session.created          (child-session detection via parentID)
- *   session.idle             (subagent done → end its agent observation)
- *   session.execution.failed (subagent errored → end its agent observation)
- *   session.deleted          (subagent removed → end its agent observation)
- *   session.usage.updated      (best-effort token metadata)
+ *   session.execution.succeeded   (subagent round done → end its agent observation)
+ *   session.execution.failed      (subagent errored → end its agent observation)
+ *   session.execution.interrupted (subagent stopped → end its agent observation)
+ *   session.idle                  (in the union, but 2.6.7 sends execution.succeeded instead)
+ *   session.deleted               (subagent removed → end its agent observation)
+ *   session.usage.updated         (best-effort token metadata)
  * `session.usage.recorded` is a durable event NOT in the subscribable
  * V2Event union (only session.usage.updated is), so it is excluded.
  * Over-subscribing is safe (unknown type names are ignored with a server-log
@@ -70,7 +72,9 @@ interface LangfuseObsLike {
 const SUBSCRIBED_EVENT_TYPES = [
   "session.created",
   "session.idle",
+  "session.execution.succeeded",
   "session.execution.failed",
+  "session.execution.interrupted",
   "session.deleted",
   "session.usage.updated",
 ] as const;
@@ -197,12 +201,14 @@ export default Plugin.define({
       registrations.push(
         await ctx.tool.hook("execute.after", (event) =>
           guard(() => {
-            runTracer.onToolAfter({
+            const result = event.status === "completed" ? event.result : undefined;
+            return runTracer.onToolAfter({
               sessionID: event.sessionID,
               callID: event.id,
               status: event.status,
-              result: event.status === "completed" ? event.result : undefined,
+              result,
               error: event.status === "error" ? event.error : undefined,
+              childSessionID: runningChild(result),
             });
           })(),
         ),
@@ -383,7 +389,7 @@ class LangfuseObservationFactory {
 
 /** Read a session's first user message (the handoff text) for runs.ts. */
 async function readFirstUserMessage(
-  ctx: { session: { context(input: { sessionID: string }): Promise<readonly { type?: string; text?: string }[]> } },
+  ctx: CtxLike,
   sessionID: string,
 ): Promise<string | null> {
   try {
@@ -397,16 +403,36 @@ async function readFirstUserMessage(
   }
 }
 
+/**
+ * The session a background subagent dispatch reports: its result carries
+ * `output: { sessionID, status: "running" }`. A finished (blocking) call has
+ * another status, and its session already ended.
+ */
+function runningChild(result: unknown): string | undefined {
+  const output = (result as { output?: { sessionID?: unknown; status?: unknown } } | undefined)?.output;
+  return output?.status === "running" && typeof output.sessionID === "string" ? output.sessionID : undefined;
+}
+
+/** A message's text: user messages carry `text`, assistant messages carry `content` parts. */
+function messageText(message: MessageLike | undefined): string {
+  if (typeof message?.text === "string") return message.text;
+  if (!Array.isArray(message?.content)) return "";
+  return message.content
+    .filter((part) => part?.type === "text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("\n");
+}
+
 /** Read a session's last message text (the subagent's final handoff) best-effort. */
 async function readLastMessageText(
-  ctx: { session: { context(input: { sessionID: string }): Promise<readonly { type?: string; text?: string }[]> } },
+  ctx: CtxLike,
   sessionID: string,
 ): Promise<string | undefined> {
   try {
     const messages = await ctx.session.context({ sessionID });
     for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const message = messages[i];
-      if (message && typeof message.text === "string" && message.text.length > 0) return message.text;
+      const text = messageText(messages[i]);
+      if (text) return text;
     }
     return undefined;
   } catch {
@@ -420,8 +446,14 @@ type RunTracerLike = {
   onUsage(event: { sessionID: string; tokens?: unknown; cost?: unknown }): void;
 };
 
+interface MessageLike {
+  type?: string;
+  text?: string;
+  content?: readonly { type?: string; text?: string }[];
+}
+
 type CtxLike = {
-  session: { context(input: { sessionID: string }): Promise<readonly { type?: string; text?: string }[]> };
+  session: { context(input: { sessionID: string }): Promise<readonly MessageLike[]> };
 };
 
 /** Dispatch one subscribed event into the run tracer (fail-open at the caller). */
@@ -438,10 +470,13 @@ async function handleEvent(event: { type: string; data?: Record<string, unknown>
       return;
     }
     case "session.idle":
+    case "session.execution.succeeded":
     case "session.execution.failed":
+    case "session.execution.interrupted":
     case "session.deleted": {
       if (!sessionID) return;
-      const reason = event.type === "session.idle" ? "idle" : event.type === "session.deleted" ? "deleted" : "error";
+      const done = event.type === "session.idle" || event.type === "session.execution.succeeded";
+      const reason = done ? "idle" : event.type === "session.deleted" ? "deleted" : "error";
       const output = await readLastMessageText(ctx, sessionID);
       runTracer.onSessionEnd({ sessionID, reason, output });
       return;

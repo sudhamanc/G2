@@ -16,7 +16,7 @@ the readable guide.
 ## Switch an existing checkout
 
 1. Stop scheduling on the previous director. Drain outstanding writers, record unresolved approvals and inspect uncommitted records in every checkout. Never copy active control databases, leases or verification receipts.
-2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/84f812b183e4032f4e7aa787e76f3eddaa8aa9ce) separately. Repeat the install in each new worktree.
+2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/ccd987c5d8aa91ca923620d9db1da25b4df621fb) separately. Repeat the install in each new worktree.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts

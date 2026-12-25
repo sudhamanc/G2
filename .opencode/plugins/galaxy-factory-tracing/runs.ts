@@ -7,7 +7,7 @@
  * (recomputable from a factory-log entry). Subagent agent observations are
  * `asType: "agent"`, named by the handoff `role:` with `#2`/`#3` suffixes for
  * repeat dispatches within one segment, held in a Map<sessionID, observation>
- * and ended on session idle/error/deleted with the parseable handoff summary
+ * and ended when its round finishes, fails or is deleted, with the parseable handoff summary
  * as output. Tool observations (`asType: "tool"`, paired by the tool call id)
  * and generations (`asType: "generation"`, FIFO context/http.response pairing)
  * nest under the session's agent observation.
@@ -135,6 +135,8 @@ export interface ToolAfterEvent {
   status: "completed" | "error";
   result?: unknown;
   error?: unknown;
+  /** The subagent session a background dispatch started or resumed. */
+  childSessionID?: string;
 }
 
 export interface ModelCallStartEvent {
@@ -180,6 +182,13 @@ interface SessionState {
   segment: Segment;
   agent: Observation;
   generations: Observation[];
+}
+
+/** A subagent-dispatch call still in flight. */
+interface Dispatch {
+  handoff: HandoffBlock | null;
+  /** A child session already used, or made ambiguous, this fallback. */
+  spent: boolean;
 }
 
 export interface RunTracerDeps {
@@ -232,7 +241,11 @@ export class FactoryRunTracer {
   private readonly opening = new Map<string, Promise<Segment | null>>();
   private readonly sessions = new Map<string, SessionState>();
   private readonly pendingTools = new Map<string, Observation>();
-  private readonly dispatches = new Map<string, Map<string, HandoffBlock | null>>();
+  private readonly dispatches = new Map<string, Map<string, Dispatch>>();
+  /** The latest handoff of each session, linked by the dispatch call that named it. */
+  private readonly linked = new Map<string, HandoffBlock>();
+  /** The model call in flight in each session that has no agent observation (yet). */
+  private readonly earlyCalls = new Map<string, ModelCallStartEvent>();
   private ended = false;
 
   constructor(deps: RunTracerDeps) {
@@ -242,6 +255,10 @@ export class FactoryRunTracer {
 
   private warn(message: string): void {
     this.deps.warn?.(message);
+  }
+
+  private warnUntraced(sessionID: string): void {
+    this.warn(`no parseable FACTORY HANDOFF for child session ${sessionID}; not traced`);
   }
 
   private segmentKey(change: string, stage: string): string {
@@ -262,9 +279,16 @@ export class FactoryRunTracer {
     const handoff = await this.resolveHandoff(event);
     if (this.ended) return;
     if (!handoff) {
-      this.warn(`no parseable FACTORY HANDOFF for child session ${event.sessionID}; not traced`);
+      // With a dispatch still in flight, its result will name the session.
+      if (!this.dispatches.has(event.parentID)) this.warnUntraced(event.sessionID);
       return;
     }
+    await this.openAgent(event, handoff);
+  }
+
+  /** Open the role-named agent observation of a subagent session, once per round. */
+  private async openAgent(event: ChildSessionCreatedEvent, handoff: HandoffBlock): Promise<void> {
+    if (this.ended || this.sessions.has(event.sessionID)) return;
     const segment = await this.openSegment(handoff.change, handoff.stage);
     if (!segment || this.ended || this.sessions.has(event.sessionID)) return;
     const role = handoff.role;
@@ -291,14 +315,20 @@ export class FactoryRunTracer {
       agent,
       generations: [],
     });
+    const early = this.earlyCalls.get(event.sessionID);
+    this.earlyCalls.delete(event.sessionID);
+    if (early) this.onModelCallStart(early);
   }
 
   private async resolveHandoff(event: ChildSessionCreatedEvent): Promise<HandoffBlock | null> {
+    const linked = this.linked.get(event.sessionID);
+    if (linked) return linked;
     // A session.created event names a parent but no tool call. Reserve the
     // fallback before awaiting context, and never guess between siblings.
     const calls = this.dispatches.get(event.parentID);
-    const fallback = calls?.size === 1 ? calls.values().next().value : null;
-    if (calls) for (const id of calls.keys()) calls.set(id, null);
+    const only = calls?.size === 1 ? calls.values().next().value : undefined;
+    const fallback = only && !only.spent ? only.handoff : null;
+    if (calls) for (const call of calls.values()) call.spent = true;
     // Primary: the child session's first message.
     let text = event.handoffText;
     if (text === undefined && this.deps.readFirstMessage) {
@@ -308,7 +338,7 @@ export class FactoryRunTracer {
         text = undefined;
       }
     }
-    return text === undefined ? fallback ?? null : parseHandoff(text);
+    return text === undefined ? fallback : parseHandoff(text);
   }
 
   private async openSegment(change: string, stage: string): Promise<Segment | null> {
@@ -350,8 +380,8 @@ export class FactoryRunTracer {
   onTaskDispatch(event: TaskDispatchEvent): void {
     if (this.ended) return;
     const prompt = extractTaskPrompt(event.input);
-    const calls = this.dispatches.get(event.parentID) ?? new Map<string, HandoffBlock | null>();
-    calls.set(event.callID, prompt === null ? null : parseHandoff(prompt));
+    const calls = this.dispatches.get(event.parentID) ?? new Map<string, Dispatch>();
+    calls.set(event.callID, { handoff: prompt === null ? null : parseHandoff(prompt), spent: false });
     this.dispatches.set(event.parentID, calls);
   }
 
@@ -368,10 +398,31 @@ export class FactoryRunTracer {
     this.pendingTools.set(`${event.sessionID}\u0000${event.callID}`, tool);
   }
 
-  /** A tool call finished; pair it by call id and end the tool observation. */
-  onToolAfter(event: ToolAfterEvent): void {
+  /**
+   * A tool call finished; pair it by call id and end the tool observation.
+   * A background dispatch returns while its subagent is still starting, and
+   * names the session: that links the handoff exactly, also between parallel
+   * siblings. A follow-up without its own handoff continues the earlier one.
+   */
+  async onToolAfter(event: ToolAfterEvent): Promise<void> {
     const calls = this.dispatches.get(event.sessionID);
+    const dispatch = calls?.get(event.callID);
     if (calls?.delete(event.callID) && !calls.size) this.dispatches.delete(event.sessionID);
+    this.endTool(event);
+    const child = event.childSessionID;
+    if (this.ended || !dispatch || !child) return;
+    const handoff = dispatch.handoff ?? this.linked.get(child);
+    if (!handoff) {
+      if (!this.sessions.has(child)) this.warnUntraced(child);
+      return;
+    }
+    // Recorded before the first await, so a session.created event that
+    // arrives meanwhile resolves to the same handoff.
+    this.linked.set(child, handoff);
+    await this.openAgent({ sessionID: child, parentID: event.sessionID }, handoff);
+  }
+
+  private endTool(event: ToolAfterEvent): void {
     const key = `${event.sessionID}\u0000${event.callID}`;
     const tool = this.pendingTools.get(key);
     if (!tool) return;
@@ -388,7 +439,11 @@ export class FactoryRunTracer {
   onModelCallStart(event: ModelCallStartEvent): void {
     if (this.ended) return;
     const session = this.sessions.get(event.sessionID);
-    if (!session) return;
+    if (!session) {
+      // A subagent can start its first model call before its dispatch returns.
+      this.earlyCalls.set(event.sessionID, event);
+      return;
+    }
     const generation = this.deps.tracer.openChild(session.agent, {
       name: `${session.role}:model-call`,
       asType: "generation",
@@ -400,6 +455,7 @@ export class FactoryRunTracer {
   /** An HTTP response completed; end the oldest primary generation (FIFO pairing). */
   onModelCallEnd(event: ModelCallEndEvent): void {
     if (event.kind !== "primary") return;
+    this.earlyCalls.delete(event.sessionID);
     const session = this.sessions.get(event.sessionID);
     if (!session) return;
     const generation = session.generations.shift();
@@ -422,9 +478,11 @@ export class FactoryRunTracer {
     });
   }
 
-  /** A session went idle / errored / was deleted: end its agent observation. */
+  /** A session finished its round / errored / was deleted: end its agent observation. */
   onSessionEnd(event: SessionEndEvent): void {
     this.dispatches.delete(event.sessionID);
+    this.earlyCalls.delete(event.sessionID);
+    if (event.reason === "deleted") this.linked.delete(event.sessionID);
     const session = this.sessions.get(event.sessionID);
     if (!session) return;
     // End dangling generations first (the design: dangling generations end on idle/error).
@@ -445,7 +503,7 @@ export class FactoryRunTracer {
   private observationParentFor(sessionID: string, callID: string): Observation | null {
     const session = this.sessions.get(sessionID);
     if (session) return session.agent;
-    const handoff = this.dispatches.get(sessionID)?.get(callID);
+    const handoff = this.dispatches.get(sessionID)?.get(callID)?.handoff;
     let segment = handoff ? this.segments.get(this.segmentKey(handoff.change, handoff.stage)) : undefined;
     if (handoff === undefined) {
       for (const child of this.sessions.values()) {
@@ -481,6 +539,8 @@ export class FactoryRunTracer {
     }
     this.segments.clear();
     this.dispatches.clear();
+    this.linked.clear();
+    this.earlyCalls.clear();
     this.opening.clear();
   }
 }
