@@ -9,4 +9,4 @@ This is a maintainer migration of the protected Factory files. The shared task d
 ## 2. Verify continuity
 
 - [x] 2.1 [test-engineer] Check the roster, records, feature scope, telemetry and migration artifacts — verify: local regression checks
-- [ ] 2.2 [test-engineer] Validate OpenSpec and confirm operator cutover in an approved live session — verify: review operator sign-off before archiving
+- [x] 2.2 [test-engineer] Validate OpenSpec and confirm operator cutover in an approved live session — verify: review operator sign-off before archiving (operator cutover confirmed 2026-12-25; shared factory in use)

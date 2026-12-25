@@ -187,5 +187,9 @@
         "region": "us-east-2"
       }
     }
+  },
+  "parallel": {
+    "features": 15,
+    "agents": 15
   }
 }
