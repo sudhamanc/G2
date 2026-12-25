@@ -156,7 +156,7 @@ describe("subagent agent observations", () => {
 
   it("falls back to the recorded task-dispatch handoff when the first message is unreadable", async () => {
     const { run, tracer } = makeTracer();
-    run.onTaskDispatch({ input: { prompt: HANDOFF("add-x", "build", "backend-developer") } });
+    run.onTaskDispatch({ parentID: "root", callID: "dispatch", input: { prompt: HANDOFF("add-x", "build", "backend-developer") } });
     // readFirstMessage fails (returns null) → fallback to the recorded handoff.
     const readTracer = new FakeTracer();
     const run2 = createRunTracer({
@@ -165,7 +165,7 @@ describe("subagent agent observations", () => {
       environment: "dev",
       readFirstMessage: async () => null,
     });
-    run2.onTaskDispatch({ input: { prompt: HANDOFF("add-x", "build", "backend-developer") } });
+    run2.onTaskDispatch({ parentID: "root", callID: "dispatch", input: { prompt: HANDOFF("add-x", "build", "backend-developer") } });
     await run2.onChildSessionCreated({ sessionID: "s1", parentID: "root" });
     expect(readTracer.childrenNamed("backend-developer")).toHaveLength(1);
     expect(tracer.segments).toHaveLength(0); // the first run was never fed a session
@@ -210,8 +210,9 @@ describe("tool observations", () => {
   it("nests a factory-root-session tool call under a factory agent observation", async () => {
     const { run, tracer } = makeTracer();
     await run.onChildSessionCreated({ sessionID: "s1", parentID: "root", handoffText: HANDOFF("add-x", "build", "r") });
-    // A tool call in an untracked (factory root) session.
-    run.onToolBefore({ sessionID: "factory-root", callID: "c1", tool: "task", input: {} });
+    run.onToolBefore({ sessionID: "unrelated", callID: "c1", tool: "task", input: {} });
+    expect(tracer.childrenNamed("factory")).toHaveLength(0);
+    run.onToolBefore({ sessionID: "root", callID: "c1", tool: "task", input: {} });
     const factoryAgents = tracer.childrenNamed("factory");
     expect(factoryAgents).toHaveLength(1);
     expect(factoryAgents[0]?.asType).toBe("agent");

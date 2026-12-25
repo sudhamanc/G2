@@ -1,0 +1,191 @@
+{
+  "factoryVersion": "0.1.0",
+  "project": {
+    "name": "Galaxy 2.0",
+    "context": [
+      "docs/architecture/architecture-brief.md",
+      "docs/factory.md"
+    ]
+  },
+  "cli": "node .factory/node_modules/software-factory/bin/software-factory.mjs",
+  "openspec": "npx openspec",
+  "paths": {
+    "changes": "openspec/changes",
+    "roadmaps": "docs/roadmap",
+    "board": ".opencode/board/messages",
+    "state": ".factory/state",
+    "docs": "docs",
+    "tests": "tests",
+    "contracts": "contracts"
+  },
+  "stages": {
+    "threatModel": true,
+    "docs": true,
+    "deploy": false
+  },
+  "loops": {
+    "test": 3,
+    "review": 2,
+    "design": 2
+  },
+  "coverage": 80,
+  "deny": [
+    "sudo *",
+    "openspec *",
+    "node scripts/factory-board.mjs *",
+    "node scripts/factory-gate.mjs *",
+    "node scripts/factory-log.mjs *",
+    "npm run board *",
+    "*cdk* deploy*",
+    "*cdk* destroy*",
+    "npm run *deploy*",
+    "npm run *destroy*"
+  ],
+  "developers": {
+    "backend-developer": {
+      "title": "Galaxy Python Engineer",
+      "description": "Builds Galaxy services, event consumers, simulators and durable fulfillment workflows.",
+      "color": "#16a34a",
+      "writes": [
+        "services/**",
+        "packages/py-common/**",
+        "packages/fulfillment-dsl/**",
+        "packages/agent-tracing/**",
+        "packages/agent-tracing-example/**",
+        "simulators/**",
+        "pyproject.toml",
+        "uv.lock",
+        ".python-version"
+      ],
+      "skills": [
+        "galaxy-testing"
+      ],
+      "checks": [
+        "From each affected package, run uv run ruff check ., uv run ruff format --check ., uv run mypy --strict and uv run pytest."
+      ]
+    },
+    "frontend-developer": {
+      "title": "Galaxy React Engineer",
+      "description": "Implements accessible Galaxy workspaces, shared components and generated API clients.",
+      "color": "#db2777",
+      "writes": [
+        "apps/**",
+        "packages/ui-kit/**",
+        "packages/api-clients/**",
+        "package.json",
+        "package-lock.json",
+        "tsconfig*.json",
+        "eslint.config.*",
+        ".prettierrc*"
+      ],
+      "skills": [
+        "galaxy-ui"
+      ],
+      "checks": [
+        "Run lint, typecheck, test and build for the affected npm workspace. Verify keyboard navigation and the relevant Playwright flow."
+      ]
+    },
+    "agent-developer": {
+      "title": "Galaxy AI Engineer",
+      "description": "Implements ADK agents, model profiles, MCP tools and deterministic evaluations.",
+      "color": "#9333ea",
+      "writes": [
+        "agents/**",
+        "pyproject.toml",
+        "uv.lock"
+      ],
+      "skills": [
+        "galaxy-adk-agents",
+        "galaxy-testing"
+      ],
+      "checks": [
+        "Run uv run ruff check ., uv run mypy --strict and uv run pytest in the affected package. Report the eval dataset and any pending live checks."
+      ]
+    }
+  },
+  "roles": {
+    "product-analyst": {
+      "skills": [
+        "galaxy-tmf-apis"
+      ]
+    },
+    "solution-architect": {
+      "skills": [
+        "galaxy-orchestration",
+        "galaxy-tmf-apis"
+      ]
+    },
+    "technical-designer": {
+      "skills": [
+        "galaxy-tmf-apis",
+        "galaxy-dsql",
+        "galaxy-durable-functions"
+      ],
+      "writes": [
+        "contracts/**",
+        "docs/architecture/**"
+      ]
+    },
+    "security-reviewer": {
+      "skills": []
+    },
+    "delivery-planner": {
+      "skills": [
+        "galaxy-testing"
+      ]
+    },
+    "test-engineer": {
+      "skills": [
+        "galaxy-testing"
+      ],
+      "writes": [
+        "tests/**",
+        "**/tests/**",
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "playwright.config.*",
+        "agents/*/evals/**",
+        "**/pyproject.toml",
+        "pyproject.toml",
+        "uv.lock",
+        "**/package.json",
+        "package.json",
+        "package-lock.json"
+      ],
+      "checks": [
+        "Run the affected Python and npm suites, contract and workflow tests, deterministic agent evals and applicable Playwright flows. Report scenario coverage."
+      ]
+    },
+    "devops-engineer": {
+      "skills": [
+        "galaxy-aws-deploy"
+      ],
+      "writes": [
+        "infra/**",
+        "scripts/**",
+        ".github/**",
+        "package.json",
+        "package-lock.json",
+        "docs/runbooks/**"
+      ],
+      "checks": [
+        "Validate infrastructure with the documented local synth and cdk-nag checks. Escalate operations requiring external access."
+      ]
+    }
+  },
+  "telemetry": {
+    "langfuse": {
+      "enabled": true,
+      "project": "galaxy-2-0",
+      "baseUrl": "https://us.cloud.langfuse.com",
+      "environment": "dev",
+      "credentials": {
+        "source": "aws-secrets-manager",
+        "secretId": "galaxy/langfuse",
+        "profile": "aws-toolkit",
+        "region": "us-east-2"
+      }
+    }
+  }
+}

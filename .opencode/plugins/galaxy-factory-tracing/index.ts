@@ -155,6 +155,7 @@ export default Plugin.define({
     const runTracer = deps.createRunTracer({
       tracer: factory,
       createTraceId: deps.createTraceId,
+      project: "galaxy-2-0",
       environment,
       readFirstMessage: (sessionID) => readFirstUserMessage(ctx, sessionID),
       warn: (message) => logWarn(message),
@@ -182,7 +183,7 @@ export default Plugin.define({
             // (not `task`); both are matched for forward/backward
             // compatibility.
             if (event.tool === "subagent" || event.tool === "task") {
-              runTracer.onTaskDispatch({ input: event.input });
+              runTracer.onTaskDispatch({ input: event.input, parentID: event.sessionID, callID: event.id });
             }
             runTracer.onToolBefore({
               sessionID: event.sessionID,

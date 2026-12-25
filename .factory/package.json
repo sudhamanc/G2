@@ -1,0 +1,11 @@
+{
+  "name": "galaxy-factory-tools",
+  "private": true,
+  "description": "Isolated Galaxy delivery tooling",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "dependencies": {
+    "software-factory": "https://codeload.github.com/sudhamanc/factory/tar.gz/84f812b183e4032f4e7aa787e76f3eddaa8aa9ce"
+  }
+}

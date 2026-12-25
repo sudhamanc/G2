@@ -92,11 +92,11 @@ Some prose mentioning change: evil and stage: deploy and role: hacker`;
     expect(parseHandoff("FACTORY HANDOFF\nchange: add evil thing\nstage: build\nrole: r\n")).toBeNull();
     expect(parseHandoff("FACTORY HANDOFF\nchange: c\nstage: build; rm -rf /\nrole: r\n")).toBeNull();
     expect(parseHandoff("FACTORY HANDOFF\nchange: c\nstage: build\nrole: hacker@example\n")).toBeNull();
-    expect(parseHandoff(`FACTORY HANDOFF\nchange: ${"a".repeat(65)}\nstage: build\nrole: r\n`)).toBeNull();
-    // Boundary-valid shapes pass: 64 chars, dots/underscores/dashes.
+    expect(parseHandoff(`FACTORY HANDOFF\nchange: ${"a".repeat(81)}\nstage: build\nrole: r\n`)).toBeNull();
+    // Boundary-valid shapes pass: 80 chars, dots/underscores/dashes.
     expect(
-      parseHandoff(`FACTORY HANDOFF\nchange: ${"a".repeat(64)}\nstage: build\nrole: agent_2.0-x\n`),
-    ).toEqual({ change: "a".repeat(64), stage: "build", role: "agent_2.0-x" });
+      parseHandoff(`FACTORY HANDOFF\nchange: ${"a".repeat(80)}\nstage: build\nrole: agent_2.0-x\n`),
+    ).toEqual({ change: "a".repeat(80), stage: "build", role: "agent_2.0-x" });
   });
 
   it("handles CRLF line endings", () => {

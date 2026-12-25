@@ -27,7 +27,8 @@
  * attributes the SDK mask does NOT cover — the segment root span name
  * `factory-stage:<change>:<stage>`, the trace tags `change=`/`stage=` and
  * the agent observation name `<role>` (runs.ts). They are therefore
- * validated against an identifier shape (`^[A-Za-z0-9._-]{1,64}$`: change
+ * validated against a bounded identifier shape (80 characters for a change,
+ * 64 for stage and role; change
  * ids are kebab-case by convention, stages come from the fixed stage set,
  * roles are agent ids) and a mismatch rejects the whole block → null
  * (dispatch untraced, fail-safe), so arbitrary content — e.g. a
@@ -42,6 +43,8 @@ export interface HandoffBlock {
   stage: string;
   /** The subagent role, e.g. `agent-developer` (from `role:` or `agent:`). */
   role: string;
+  /** New dispatches use standalone UUIDs. Older handoffs omit this field. */
+  run?: string;
 }
 
 const HANDOFF_HEADER = "FACTORY HANDOFF";
@@ -62,7 +65,9 @@ const FIELD_RE = /^([A-Za-z][\w-]*):\s*(.*)$/;
  * exported into unmasked span names and trace tags (bounded, no spaces,
  * no punctuation beyond `._-`).
  */
+const CHANGE_RE = /^[A-Za-z0-9._-]{1,80}$/;
 const IDENTIFIER_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const RUN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function parseHandoff(text: string): HandoffBlock | null {
   // The block starts the message (leading whitespace tolerated).
@@ -101,8 +106,10 @@ export function parseHandoff(text: string): HandoffBlock | null {
   // SEC-LF-01: reject anything that is not identifier-shaped — these
   // values become unmasked span names / trace tags downstream.
   if (!change || !stage || !role) return null;
-  if (!IDENTIFIER_RE.test(change) || !IDENTIFIER_RE.test(stage) || !IDENTIFIER_RE.test(role)) {
+  if (!CHANGE_RE.test(change) || !IDENTIFIER_RE.test(stage) || !IDENTIFIER_RE.test(role)) {
     return null;
   }
-  return { change, stage, role };
+  const run = fields["run"];
+  if (run !== undefined && !RUN_RE.test(run)) return null;
+  return run ? { change, stage, role, run } : { change, stage, role };
 }
