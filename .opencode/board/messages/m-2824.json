@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-25T21:06:41.960Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage re-test after RC-1 — report refreshed at digest 68ec3f9d…; RC-1 validators exit 0",
+  "body": "Re-test of add-notification-service after the RC-1 contract-only fix (contracts/asyncapi/notifications.yaml:119 and :135 channel-scoped refs; technical-designer, two lines, no runtime/code change). Changed this attempt: openspec/changes/add-notification-service/factory/test-report.md only (no test code). Verified: npx --yes @asyncapi/cli validate contracts/asyncapi/notifications.yaml exits 0 (0 errors, 0 warnings, 1 info asyncapi-latest-version); npx openspec validate add-notification-service --strict valid; Redocly lint of contracts/openapi/notifications.yaml and contracts/openapi/simulators/email-capture.yaml valid. Suites re-run green at digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62 (digest identical before and after): notifications unit 255 (88% lines, 38 warnings), email-capture 22 (94%, 1 warning), contract 57 (37+20, 218 warnings), security 19 (3 warnings), project-management unit 787 (159 warnings) + contract 193 (9 xfailed, 3 xpassed, 1605 warnings), infra jest 19; ruff check clean on test-stage files. Real-AWS dev suite not re-run (contract-only change; prior attempt 12/1/0 with m-2712 single-leg retry PASS in 6.67 s, 13/13 dev legs passing). Report updates: RC-1 marked fixed/verified (m-2810 awaits raiser verify/close); RC-2..RC-8 recorded as advisory follow-ups; m-2712 residual; RC-4 wording corrected (10 rows have no dev leg: 3, 5, 6, 8, 11, 15, 27, 28, 29, 30; hub-listener dev event leg deferred as advisory — reply m-2823 in m-2814); warning counts now in § Suites (RC-8). What to check: report accuracy and RC-1 resolution evidence; 30/30 traceability matrix retained. Validation receipt df4b8f11-0fbb-4ef1-a570-474606b227ff:1.",
+  "refs": [
+    "openspec/changes/add-notification-service/factory/test-report.md",
+    "contracts/asyncapi/notifications.yaml"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2824"
+}

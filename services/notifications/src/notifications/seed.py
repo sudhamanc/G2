@@ -3,9 +3,10 @@ seed rules per design › HLD Q4 resolution, ensure-by-natural-key).
 
 The seed is **idempotent by construction**: the rule ``name`` unique index
 **is** the idempotency key — ``INSERT ... ON CONFLICT (name) DO NOTHING``
-semantics per rule (a re-run of the CR is a no-op). Disabled rules never
-drive listener registration (the at-risk rule ships ``enabled: false``
-until ``add-four-date-model``).
+semantics per rule (a re-run of the CR is a no-op). All six rules ship
+enabled (spec › Seed rules cover the six notification categories; human
+decision 2026-12-25 — the at-risk rule is enabled on
+``PlanItemAtRiskRaisedEvent``).
 
 The handler is the ``onEvent`` of a CDK ``custom-resources.Provider``
 (the migrations/registration CR pattern): Create/Update → ensure the six
@@ -67,7 +68,8 @@ SEED_RULES: list[dict[str, Any]] = [
         "payload_filter": {"event.productOrder.state": ["acknowledged"]},
         "sweep_window_days": None,
         "channels": ["in-app", "email"],
-        "recipient_specifiers": [{"kind": "role", "value": "order-operations"}],
+        # The delivered TMF role name (identity-access seed; exact match).
+        "recipient_specifiers": [{"kind": "role", "value": "orderOperations"}],
         "severity": "info",
         "in_app_title_template": "Order {{order.id}} sent from CPQ",
         "in_app_body_template": "Product order {{order.id}} was accepted from CPQ ({{event.time}}).",
@@ -117,8 +119,8 @@ SEED_RULES: list[dict[str, Any]] = [
         "name": "at-risk-placeholder",
         "category": "at-risk",
         "trigger_kind": "event",
-        # Reserved event type — aligning the real one when
-        # add-four-date-model ships is a data edit (PATCH), not a deploy.
+        # Producer ownership stays with add-four-date-model; the name is kept
+        # stable for idempotent seeding (the natural key).
         "event_types": ["PlanItemAtRiskRaisedEvent"],
         "payload_filter": {},
         "sweep_window_days": None,
@@ -129,8 +131,9 @@ SEED_RULES: list[dict[str, Any]] = [
         "in_app_body_template": "A plan item of order {{order.id}} is at risk ({{event.time}}).",
         "email_subject_template": "At-risk item on order {{order.id}}",
         "email_body_template": "Order {{order.id}}: a plan item is at risk.",
-        # Seeded DISABLED until add-four-date-model ships its at-risk events.
-        "enabled": False,
+        # Seeded ENABLED on PlanItemAtRiskRaisedEvent (human decision
+        # 2026-12-25) — the enabled consumption path ships now.
+        "enabled": True,
     },
 ]
 

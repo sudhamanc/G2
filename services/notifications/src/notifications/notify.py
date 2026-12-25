@@ -354,8 +354,8 @@ def send_emails(
     outbox row on transition. Exhaustion → ``failed`` + last error, no
     further automatic attempts.
     """
-    active_transport = transport if transport is not None else deps.get_transport()
     sleeper = sleep if sleep is not None else time.sleep
+    active_transport = transport
     outbox_rows: list[OutboxRow] = []
     for item in created:
         if item.email_row_id is None:
@@ -365,6 +365,11 @@ def send_emails(
             recipient.email is None
         ):  # pragma: no cover — the email row exists only with an email
             continue
+        if active_transport is None:
+            # Resolve lazily: an in-app-only batch never touches the email
+            # transport (the sweep Lambda carries no email-transport env —
+            # design › Configuration).
+            active_transport = deps.get_transport()
         outbox_rows.extend(
             _send_with_retries(
                 item.email_row_id,

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-25T20:44:16.736Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: RC-2 (advisory minor) — traceparent is not propagated; docstring and test claim it is",
+  "body": "Advisory minor from code review (openspec/changes/add-notification-service/factory/review-code.md RC-2): services/notifications/src/notifications/resolution.py:103-104 claims 'X-Correlation-Id + traceparent are propagated on every call' (design.md:1296-1298, tasks.md 5.2), but _headers (:128-135) sends Authorization, Accept and X-Correlation-Id only. tests/notifications/tests/test_resolution.py:351-362 test_correlation_and_traceparent_propagation asserts only 'assert client.calls'; it checks neither header (the real-header test below checks only X-Correlation-Id/Authorization). Per AGENTS.md §8.5 propagate traceparent too (from the active trace context / inbound header) and strengthen the test; or if the platform does not carry it here, align design/tasks and rename the test. This is advisory (does not block), but please address or record the decision.",
+  "refs": [
+    "services/notifications/src/notifications/resolution.py",
+    "services/notifications/tests/test_resolution.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2812"
+}

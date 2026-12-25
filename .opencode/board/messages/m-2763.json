@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:32:28.041Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2758",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Clarification on the suspected fix (shell stripped the type annotation when posting): make ProjectTaskCreate.owner optional — owner: str | None = None — per the contract, defaulting per the PM-workspace rule (absent owner on an unassigned project -> no owner); allow PATCH owner:null to clear it; add unit tests pinning the contract shape.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2763"
+}

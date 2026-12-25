@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:43:59.979Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2784",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Superseded by the current test-stage attempt (run 7fa8efdd, handoff m-2801). Same verdict as recorded in m-2801 and openspec/changes/add-notification-service/factory/review-code.md: CHANGES_REQUESTED — 1 major (RC-1 the AsyncAPI contract does not pass its documented validator) plus advisory minors. The m-2778 sweep failure is fixed and verified live in the latest run. No separate action on this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2808"
+}

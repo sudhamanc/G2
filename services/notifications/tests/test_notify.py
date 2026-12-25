@@ -7,9 +7,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from fakedb import FakeDSQL
 
 from notifications import notify
+from notifications.resolution import ResolvedRecipient
 
 
 class _FakeTransport:
@@ -114,3 +116,48 @@ def test_recovery_exhaustion_marks_failed_for_the_audited_resend(
     )
     assert len(transport.sends) == 0
     assert len(fake_db.tables["notification_delivery_attempt"]) == 3
+
+
+def test_send_emails_with_only_in_app_items_never_resolves_transport(
+    provider: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sweep Lambda carries no email-transport config (design ›
+    Configuration). An in-app-only created item (``email_row_id`` None) must
+    never resolve or build a transport — ``send_emails`` skips it without
+    calling ``deps.get_transport()``."""
+    monkeypatch.delenv("GALAXY_EMAIL_TRANSPORT", raising=False)
+
+    def _no_transport() -> Any:
+        raise AssertionError("send_emails resolved a transport for in-app-only rows")
+
+    monkeypatch.setattr(notify.deps, "get_transport", _no_transport)
+    item = notify.CreatedNotification(
+        recipient=ResolvedRecipient(user_id="pm-3", email=None, name="pm-3"),
+        in_app_row={"id": "n-in-app-1"},
+        email_row_id=None,
+        email_subject="",
+        email_body="",
+        correlation_id="",
+    )
+    assert notify.send_emails([item], provider=provider, sleep=lambda _s: None) == []
+
+
+def test_send_emails_with_email_item_still_requires_a_configured_transport(
+    provider: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preserved behavior: when an item DOES have an ``email_row_id``, a
+    missing/invalid ``GALAXY_EMAIL_TRANSPORT`` still raises the fail-fast
+    ``RuntimeError`` (ADR-0028) — the lazy resolution must not swallow it."""
+    monkeypatch.delenv("GALAXY_EMAIL_TRANSPORT", raising=False)
+    item = notify.CreatedNotification(
+        recipient=ResolvedRecipient(
+            user_id="pm-1", email="pm-1@example.internal", name="pm-1"
+        ),
+        in_app_row=None,
+        email_row_id="n-email-1",
+        email_subject="Subject",
+        email_body="Body",
+        correlation_id="corr-1",
+    )
+    with pytest.raises(RuntimeError, match="GALAXY_EMAIL_TRANSPORT"):
+        notify.send_emails([item], provider=provider, sleep=lambda _s: None)

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:55:01.975Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: docs PASS from tech-writer",
+  "body": "Aligned the declared docs to the 2026-12-25 human decisions and revised spec. services/notifications/README.md: seven consumed events incl. galaxy.orchestration.PlanItemAtRiskRaisedEvent (producer add-four-date-model), seed table with Enabled column all six true, PO-sent role:orderOperations, scenario count 30, unit-test count 252; removed stale order-operations/at-risk-disabled wording. docs/demo/add-notification-service.md: step 1 expects all six enabled with role:orderOperations and enabled at-risk-placeholder; new step 4 publishes PlanItemAtRiskRaisedEvent for the in-flight order and asserts the assigned PM's at-risk notification; steps renumbered (sweep now step 7); event publishing now uses a boto3 publish_envelope helper matching scripts/smoke_notifications_deploy.py (the prior aws events put-events --entries + --event-bus-name call was invalid). docs/runbooks/deploy-dev.md §3q: seed CR all enabled, role:orderOperations and at-risk on PlanItemAtRiskRaisedEvent; operateNotifications role naming orderOperations; smoke step 1 all-enabled check and new smoke step 5 at-risk propagation leg, with the operator smoke script referenced; deploy order and teardown intact. CHANGELOG.md notifications entry: all six rules enabled incl. at-risk on PlanItemAtRiskRaisedEvent (producer add-four-date-model), role:orderOperations, consumes seven types. simulators/email-capture/README.md carries no stale pre-decision wording and was left unchanged. Remaining risk: live dev dry-run not possible before the operator release gate (stages.deploy false, no infra/cdk-outputs.dev.json) — scripts/smoke_notifications_deploy.py and task 9.3 suite verify live behavior; docs/runbooks/deploy-dev.md smoke references tests/integration/test_notifications_dev.py which task 9.3 will create. Board answer posted to m-2726 (reply m-2754).",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "c78cafb9-98cd-48b7-b544-29f3f1073d6d",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2755"
+}

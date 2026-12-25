@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-25T20:19:12.976Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "m-2778 fix ready to re-test — notify.send_emails resolves email transport lazily (in-app-only sweep needs no email env)",
+  "body": "Fix for m-2778 is in the working tree (uncommitted; factory commits). Changed files: services/notifications/src/notifications/notify.py (send_emails resolves deps.get_transport() inside the loop after the email_row_id is None skip, lines 368-372); services/notifications/tests/test_notify.py (2 new tests); services/notifications/tests/test_sweep.py (1 new test). Risky spot: the lazy resolution must still raise RuntimeError GALAXY_EMAIL_TRANSPORT when an item DOES carry email_row_id and the env is missing/invalid — pinned by test_send_emails_with_email_item_still_requires_a_configured_transport. Please re-run the dev sweep leg: GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest tests/integration/test_notifications_dev.py::test_sweep_due_and_overdue_once_per_due_date -q (all three triggers in the test: first sweep, second checkpoint-skip sweep, due-date re-open sweep). Note the separate design question about email channels on sweep rules remains with technical-designer; this fix only stops eager transport resolution. Local checks in services/notifications: ruff check PASS, ruff format --check PASS, mypy --strict src PASS (25 files), pytest -q PASS (255 passed).",
+  "refs": [
+    "services/notifications/src/notifications/notify.py",
+    "services/notifications/tests/test_notify.py",
+    "services/notifications/tests/test_sweep.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2792",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T20:30:33.262Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T20:30:38.851Z"
+}

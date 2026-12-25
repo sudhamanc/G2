@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T21:07:02.967Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2816",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "RC-8 (advisory nit) addressed in this re-test. (1) Warning counts are now recorded in openspec/changes/add-notification-service/factory/test-report.md section Suites (re-run this attempt): notifications unit 255 passed / 38 warnings, email-capture 22 / 1 warning, notifications contract 57 / 218 warnings, security 19 / 3 warnings, project-management unit 787 / 159 warnings, project-management contract 193 / 1605 warnings, infra jest 19 / 0 warnings. The dominant cause is noted as harness-only (the harnesses pass None as the Lambda context, so Powertools idempotency warns about register_lambda_context; production tmf_handler registers the invocation context; project-management Metrics Dimension entry reuse). (2) The harness stub-context fix (pass a stub invocation context / register a stubbed IdempotencyConfig; remove per-test add_dimension) is deferred as an advisory follow-up: this attempt was a contract-only re-test after RC-1 and changed no test code. Residual warnings are harness-only and not production defects. Decision recorded in test-report.md section Review findings (RC-8). Report refreshed at digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62, validationRun df4b8f11-0fbb-4ef1-a570-474606b227ff:1.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2825"
+}

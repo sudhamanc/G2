@@ -351,6 +351,43 @@ def test_task_without_owner_records_unresolved_and_no_checkpoint(
     assert fake_db.tables.get("deadline_sweep_checkpoint", []) == []
 
 
+def test_sweep_with_in_app_only_rules_needs_no_email_transport(
+    fake_db: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sweep Lambda carries no email-transport env (design ›
+    Configuration). With in-app-only rules the run must complete — no eager
+    transport resolution — and commit the due/overdue notifications, the
+    unresolved record and the checkpoints."""
+    monkeypatch.delenv("GALAXY_EMAIL_TRANSPORT", raising=False)
+    lock = _FakeRunLockTable()
+    deps.set_run_lock_client(_FakeDdb(lock))
+    deps.set_pm_client(
+        _FakePmClient(
+            [
+                _task("t-2", TODAY + timedelta(days=2)),  # task-due, owned
+                _task("t-3", TODAY - timedelta(days=1)),  # overdue, owned
+                _task(
+                    "t-1", TODAY + timedelta(days=2), owner=None
+                ),  # task-due, ownerless
+            ]
+        )
+    )
+    deps.set_appsync(None)
+    _seed_sweep_rule(fake_db, _sweep_rule(category="task-due"))
+    _seed_sweep_rule(fake_db, _sweep_rule(category="overdue", window=None))
+
+    metrics = sweep.run_sweep(now=_clock)
+
+    assert metrics["tasks_notified"] == 2
+    rows = fake_db.tables["notification"]
+    assert {row["category"] for row in rows} == {"task-due", "overdue"}
+    unresolved = fake_db.tables["notification_unresolved_resolution"]
+    assert len(unresolved) == 1
+    assert unresolved[0]["specifier_kind"] == "taskOwner"
+    checkpoints = fake_db.tables["deadline_sweep_checkpoint"]
+    assert {row["task_id"] for row in checkpoints} == {"t-2", "t-3"}
+
+
 # --------------------------------------------------------------------------
 # Retention (task 6.2 — TM-3)
 # --------------------------------------------------------------------------

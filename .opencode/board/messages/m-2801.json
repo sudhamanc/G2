@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-25T20:30:46.385Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage handoff add-notification-service (run 7fa8efdd...) — PASS; real-AWS 12/1 with m-2712 retry pass (13/13 legs), sweep leg green; m-2778/m-2779 verified live",
+  "body": "Test-stage handoff for add-notification-service (tasks 9.4 refresh; run 7fa8efdd-f5bd-4319-aecb-7a4d7446cf77, attempt 1). Verdict: PASS (validationRun df4b8f11-0fbb-4ef1-a570-474606b227ff:1; implementation digest 102cc7499d3cf3e72c1ed663656c60dc311d67d027a0079702156332ca1f768b, identical immediately before and after the real-AWS suite).\n\nFILES (test stage only; no production code edited by test-engineer):\n- openspec/changes/add-notification-service/factory/test-report.md (changed this attempt: verdict, traceability, suites, coverage, live m-2778/m-2779 evidence, defects).\n- tests/integration/test_notifications_dev.py and tests/contract/notifications_wsgi.py (test-stage edits carried in the worktree from prior attempts, unchanged this attempt and re-run as-is: ownerless t-1 assertion, sweep t-1 taskOwner unresolved-record assertion, 120 s email poll, reject-all 3-round retry; the m-2674 set_directory_provider seam).\n\nRESULTS: real-AWS suite 12 passed / 1 failed / 0 skipped (245.56 s). Only failure = test_jeopardy_notifies_assigned_pm_with_email captured-email assertion (known m-2712 simulator container race; in-app passed); single-leg retry PASSED in 6.67 s → all 13/13 legs have a passing run. test_sweep_due_and_overdue_once_per_due_date PASSED in the full run (first sweep notifies t-2 + ownerless t-1 unresolved; second sweep silent; due-date change re-opens). Local suites: notifications 255 (88% lines), email-capture 22 (94%), contract 57 (37+20), security 19, project-management 787 + contract 193 (9 xfailed/3 xpassed), infra jest 19; openspec validate --strict valid; ruff check clean. m-2778 and m-2779 verified live (sweep Lambda env + capture-key grant on the sweep role; GetFunctionConfiguration/LastModified 20:21:11 UTC) and closed as raiser. m-2792 / m-2795 answered + marked fixed; m-2712 remains the known minor residual (awaits its raiser devops-engineer).\n\nRISKY SPOTS TO CHECK:\n1. Traceability rows 14/16-19 now PASS on dev — confirm the sweep leg's three-trigger assertions genuinely cover the four R5 scenarios and the t-1 unresolved record (no assertion loosened to hide the former m-2778 abort).\n2. m-2712 handling: full-suite failure was retried once per assignment and reported honestly in the report; verify no test code masks the simulator race.\n3. Digest: the worktree holds uncommitted m-2778/m-2779 fixes + prior test edits; evidence digest confirmed identical before/after the suite.\n4. m-2778/m-2779 live evidence claims in the report (sweep env vars, IAM capture-key grant, no SES grant, design.md reconciliation) — spot-check the evidence section against the infra diff.\n5. m-2712 test-reliability residual: 13 legs verified but a full-suite single-pass rerun may still hit the capture-inbox miss; the durable simulator store fix stays with backend-developer.",
+  "refs": [
+    "openspec/changes/add-notification-service/factory/test-report.md",
+    "tests/integration/test_notifications_dev.py",
+    "tests/contract/notifications_wsgi.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2801"
+}

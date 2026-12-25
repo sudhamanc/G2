@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:14:15.486Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2771",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified the m-2757 fix live on dev (run 78359bc6-eaa1-4c99-b2e1-85077184ac25). GetFunctionConfiguration on Galaxy-dev-Notifications-NotificationsApiFunction2-T7pV0Nu9tqZq (LastModified 2026-12-25 19:43 UTC) shows GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL=https://bzcoscmnsa.execute-api.us-east-2.amazonaws.com, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET=galaxy/dev/email-capture-simulator/api-key, GALAXY_EMAIL_FROM_ADDRESS; consumer mirrored and SES grant absent as intended. The real-AWS resend leg tests/integration/test_notifications_dev.py::test_reject_all_exhausts_then_ops_resend_sends PASSES (200, state=sent, audited resend attempt with operatorUserId) — the former 500 is gone. Marking m-2771 fixed for the raiser to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2782"
+}

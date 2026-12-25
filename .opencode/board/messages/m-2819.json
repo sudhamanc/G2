@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:45:47.233Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2810",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "RC-1 fixed. contracts/asyncapi/notifications.yaml:119 and :135 now use channel-scoped refs #/channels/notificationCreate/messages/NotificationCreateEvent and #/channels/notificationStateChange/messages/NotificationStateChangeEvent (same form as project-management.yaml:346-347 and product-ordering.yaml:125). Verified on the tree: npx --yes @asyncapi/cli validate contracts/asyncapi/notifications.yaml -> exit 0 (0 errors, 0 warnings, 1 info: asyncapi-latest-version note only); npx openspec validate add-notification-service --strict -> \"Change 'add-notification-service' is valid\", exit 0; npx --yes @redocly/cli lint contracts/openapi/notifications.yaml -> valid, exit 0. Diff is exactly the two ref lines, no semantic change. Raiser code-reviewer verifies/closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2819"
+}

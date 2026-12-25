@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-25T18:44:54.912Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-notification-service: regenerated notifications API client aligned to revised contract (m-2726 frontend slice)",
+  "body": "Generated API client regenerated from the aligned notifications contract. Files changed: packages/api-clients/src/generated/notifications.ts only (clients.ts and index.ts unchanged; codegen produced no unrelated drift). Generated JSDoc only: listNotificationRule states all six rules seeded enabled with at-risk on PlanItemAtRiskRaisedEvent; operateNotifications prose uses orderOperations role; RecipientSpecifier role example uses orderOperations; NotificationCategory/eventTypes/enabled no longer say reserved or disabled. Risky spots to check: none at runtime (types and comments only) — confirm no stale order-operations/at-risk-disabled prose remains in generated notifications client and that generated types still compile against packages/api-clients consumers. Checks run: npm run codegen --workspace @galaxy/api-clients; typecheck PASS; eslint PASS; node --test tests/ PASS (3 tests).",
+  "refs": [
+    "packages/api-clients/src/generated/notifications.ts",
+    "contracts/openapi/notifications.yaml"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2744",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T19:32:24.943Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T19:32:25.257Z"
+}

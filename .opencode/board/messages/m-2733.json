@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:37:26.900Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "ee4ab616-4165-4d46-b2ac-0406d6033756",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2733"
+}

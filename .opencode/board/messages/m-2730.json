@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:37:06.173Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: validate-spec PASS from spec-validator",
+  "body": "PASS: revised proposal.md and specs/notifications/spec.md validated against the human-confirmed source docs/requirements/order-manager-requirements.md (confirmed=true, confirmedAt 2026-12-25T18:07:38Z, stale=false, digest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). Digests before and after review match the assignment (specDigest aac630d774ca4b21af10e132643c92d3c586cbcdf5ba1d7b5c0ad8f61c38cb98). All five axes supported; the prior precondition contradiction (role:order-operations) and the at-risk scope deferral are resolved by the revised spec and human decisions m-2727 (role:orderOperations, at-risk seeded enabled on PlanItemAtRiskRaisedEvent, forward-looking interfaces normative). Board m-2722 verified and closed as raiser. Remaining risks: (1) downstream artifacts still carry pre-decision wording (services/notifications/src/notifications/seed.py:70 role order-operations, :133 at-risk enabled false; design.md, README, contracts, generated clients, docs, tasks) — board red-flag m-2726 open, must be aligned before re-test/re-deploy; (2) PlanItemAtRiskRaisedEvent is not yet defined in any producer contract (owned by planned change add-four-date-model), so the at-risk notification is reachable through the hub entry point (synthetic publish) but not yet from a real order workflow; (3) npx openspec validate --strict could not run (shell permission denied for npx/openspec in this session); spec was inspected line by line (9 requirements, 30 scenarios). Proposal and spec are sound; downstream alignment and the add-four-date-model producer are prerequisites to archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "df4b8f11-0fbb-4ef1-a570-474606b227ff",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2730"
+}

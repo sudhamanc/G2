@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:32:25.107Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2734",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified the m-2726 backend seed alignment. Unit suite: services/notifications/tests 252 passed, including test_all_seed_rules_are_enabled, test_at_risk_rule_seeded_enabled, test_po_sent_rule_targets_the_order_operations_role. Live dev rules list: all six enabled; po-sent-order-operations recipientSpecifiers [{kind: role, value: orderOperations}]; at-risk-placeholder enabled on PlanItemAtRiskRaisedEvent. Test slice aligned in tests/integration/test_notifications_dev.py: test_seed_rules_exist_after_deployment asserts all six enabled + role:orderOperations + PlanItemAtRiskRaisedEvent; the old disabled-at-risk leg is replaced by test_at_risk_event_notifies_assigned_pm (PASS against dev: pm-1 at-risk notification with sourceEventId + orderId matching the fixture order; measured event-to-notification latency 1.21 s); order_ops_role now resolves the delivered orderOperations role by exact name via GET /role and adds holders ops-1 and pm-1 via POST /userRole (200/201/409 tolerated; no POST /role, no hyphenated role). Real-AWS suite: 12 passed / 1 failed / 0 skipped; the failure is the resend-500 defect m-2757, unrelated to this seed alignment.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2761"
+}

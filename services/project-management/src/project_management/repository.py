@@ -1045,7 +1045,7 @@ def insert_task(
     site_id: str | None,
     title: str,
     description: str | None,
-    owner: str,
+    owner: str | None,
     status: str,
     due_date: datetime | None,
     transitions: str,
@@ -1114,7 +1114,7 @@ def update_task(
     item_id: str,
     title: str,
     description: str | None,
-    owner: str,
+    owner: str | None,
     due_date: datetime | None,
 ) -> dict[str, Any]:
     conn.execute(_TASK_UPDATE_FIELDS, (title, description, owner, due_date, item_id))

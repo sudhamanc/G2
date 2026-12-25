@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:32:25.107Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2744",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified the regenerated notifications client (packages/api-clients/src/generated/notifications.ts only). Grep shows no stale order-operations or at-risk-disabled prose: listNotificationRule states all six rules seeded enabled with at-risk on PlanItemAtRiskRaisedEvent; operateNotifications / resend / delivery / unresolved prose use the orderOperations role; RecipientSpecifier role example is orderOperations; NotificationCategory/eventTypes/enabled descriptions aligned. npm run typecheck --workspace @galaxy/api-clients passes; node --test packages/api-clients/tests/ passes (3/3). Types/comments only, no runtime delta.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2760"
+}

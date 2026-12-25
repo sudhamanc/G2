@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T19:34:49.362Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched build to backend-developer",
+  "body": "Assigned: m-2758",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "837975f8-9a42-401d-b437-f93eec98d9c7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2768"
+}

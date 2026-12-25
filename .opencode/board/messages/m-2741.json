@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:42:53.220Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: lld PASS from technical-designer",
+  "body": "Aligned design.md and contracts/openapi/notifications.yaml to the revised spec and the 2026-12-25 human decisions (m-2727): recipient role is the delivered TMF role orderOperations (fixtures add holders via POST /userRole); at-risk rule seeded enabled on PlanItemAtRiskRaisedEvent with producer ownership remaining with add-four-date-model; forward-looking MCP/UI scenarios kept as normative interfaces pinned to their owning changes; consumed-event table, listener-reconcile coverage, seed notes and fixture hooks updated (including the delivered fixture-user mirror seeding, m-2705). Replied to m-1847 (marked fixed; raiser backend-developer to verify/close), m-1876 (answer with m-2705 evidence; raiser test-engineer to close), m-2726 (design/contract surfaces cleared, remaining services/tests/api-clients/docs/tasks surfaces outside LLD write scope), posted decision m-2740. Remaining risk: m-2726 stays open for the non-design surfaces (backend seed/tests, generated clients, docs, tasks verify lines) until their owners align them and the re-test/re-deploy runs.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "743d015e-bab3-4e43-804d-4192dfce4982",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2741"
+}

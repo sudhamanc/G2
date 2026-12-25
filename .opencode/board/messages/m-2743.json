@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T18:44:51.963Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-2726",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "m-2726 frontend slice DONE (run 70ae1833): regenerated packages/api-clients/src/generated/notifications.ts with `npm run codegen --workspace @galaxy/api-clients` from the aligned contracts/openapi/notifications.yaml. Generated JSDoc now states all six seed rules enabled with the at-risk rule on PlanItemAtRiskRaisedEvent, orderOperations role wording across list/resend/unresolved/sweep delivery ops and the RecipientSpecifier role example; no stale order-operations or at-risk-disabled wording remains in the generated notifications client. git diff: only packages/api-clients/src/generated/notifications.ts changed (clients.ts and index.ts unchanged; no unrelated generated drift). Checks: typecheck PASS, eslint PASS, node --test tests/ PASS (3 tests). No behavior change. Remaining m-2726 surfaces (yours/other owners): integration tests, smoke script, docs/demo, CHANGELOG, tasks verify lines; closure belongs to factory/raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2743"
+}

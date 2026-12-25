@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Task 11.2 deploy smoke for add-notification-service (dev, us-east-2).
+"""Operator dev smoke gate for add-notification-service (dev, us-east-2; task 10.3).
 
 Runs the runbook §3q smoke steps against the deployed stacks:
 
-1. the six seeded rules exist, at-risk-placeholder disabled (admin token);
+1. the six seeded rules exist, ALL enabled; the at-risk rule listens to
+   PlanItemAtRiskRaisedEvent and po-sent-order-operations carries recipient
+   specifier role:orderOperations (admin token);
 2. no token -> TMF-shaped 401;
 3. a non-admin caller's rule create -> 403;
 4. propagation: a synthetic PlanJeopardyRaisedEvent on the platform bus ->
    the assigned PM's in-app notification within the 30 s bound + the captured
-   email in the capture-simulator inbox (the exit-criteria leg);
-5. the on-demand sweep -> a task-due notification for an open task in its
+   email in the capture-simulator inbox;
+5. at-risk propagation: a synthetic PlanItemAtRiskRaisedEvent for the same
+   customer-a order -> the assigned PM's in-app at-risk notification within
+   the bound (the seeded enabled at-risk rule, in-app only);
+6. the on-demand sweep -> a task-due notification for an open task in its
    due-date window; a second sweep is silent (the checkpoint).
 
 Tokens come from the seeded demo users (programmatic USER_PASSWORD_AUTH,
@@ -160,11 +165,27 @@ def main() -> int:
         "task-due-owner", "task-overdue-owner", "at-risk-placeholder",
     }
     check("exactly the six seeded rules", expected <= set(names), f"got {sorted(names)}")
-    at_risk = names.get("at-risk-placeholder", {})
-    check("at-risk-placeholder disabled", at_risk.get("enabled") is False)
     check(
-        "the other five enabled",
-        all(names.get(n, {}).get("enabled") is True for n in expected - {"at-risk-placeholder"}),
+        "all six seeded rules enabled",
+        all(names.get(n, {}).get("enabled") is True for n in expected),
+        f"disabled={[n for n in sorted(expected) if names.get(n, {}).get('enabled') is not True]}",
+    )
+    at_risk = names.get("at-risk-placeholder", {})
+    check(
+        "at-risk rule listens to PlanItemAtRiskRaisedEvent",
+        "PlanItemAtRiskRaisedEvent" in (at_risk.get("eventTypes") or []),
+        f"eventTypes={at_risk.get('eventTypes')!r}",
+    )
+    po_rule = names.get("po-sent-order-operations", {})
+    check(
+        "po-sent rule recipient specifier role:orderOperations",
+        any(
+            isinstance(s, dict)
+            and s.get("kind") == "role"
+            and s.get("value") == "orderOperations"
+            for s in (po_rule.get("recipientSpecifiers") or [])
+        ),
+        f"recipientSpecifiers={po_rule.get('recipientSpecifiers')!r}",
     )
 
     # ---------------------------------------------------- 2. no token -> 401
@@ -215,7 +236,7 @@ def main() -> int:
         "POST", f"{cat_base}/productSpecification", token=admin,
         body={
             "name": f"notif-smoke-{run}", "familyName": f"notif-smoke ({run})",
-            "description": "task 11.2 notifications deploy smoke seed.",
+            "description": "task 10.3 notifications deploy smoke seed.",
             "characteristics": [
                 {"name": "bandwidthMbps", "valueType": "integer", "required": True,
                  "cardinality": {"min": 1, "max": 1},
@@ -331,8 +352,63 @@ def main() -> int:
         check("email correlationId follows", email.get("correlationId") == corr_id,
               f"correlationId={email.get('correlationId')!r}")
 
-    # ---------------------------------------------------- 5. on-demand sweep
-    print("\n5. on-demand sweep (task-due notification):")
+    # ---------------------------------------------------- 5. at-risk propagation
+    print("\n5. at-risk propagation (event -> PM notification):")
+    # The seeded at-risk rule is enabled on PlanItemAtRiskRaisedEvent with
+    # recipient resolution projectPm and in-app only (seed channels). Reuse
+    # the customer-a order / assigned PM fixture from the jeopardy leg.
+    at_risk_event_id = f"ev-notif-smoke-atrisk-{run}"
+    at_risk_corr_id = f"corr-notif-smoke-atrisk-{run}"
+    at_risk_plan_item = f"pi-notif-smoke-atrisk-{run}"
+    put_bus_event(bus, {
+        "version": "0", "id": at_risk_event_id,
+        "detail-type": "galaxy.orchestration.PlanItemAtRiskRaisedEvent",
+        "source": "urn:galaxy:orchestration", "region": REGION, "time": at,
+        "detail": {
+            "specversion": "1.0", "id": at_risk_event_id,
+            "source": "urn:galaxy:orchestration",
+            "type": "galaxy.orchestration.PlanItemAtRiskRaisedEvent",
+            "subject": at_risk_plan_item, "datacontenttype": "application/json",
+            "correlationid": at_risk_corr_id, "orderid": order_id,
+            "data": {
+                "eventId": at_risk_event_id, "eventTime": at,
+                "eventType": "PlanItemAtRiskRaisedEvent",
+                "correlationId": at_risk_corr_id,
+                "event": {"planItem": {"id": at_risk_plan_item,
+                                       "orderId": order_id}},
+            },
+        },
+    })
+    print(f"  at-risk event {at_risk_event_id} published on {bus}")
+
+    # 5a. poll the PM's in-app at-risk notification within the bound.
+    at_risk_notification: dict[str, Any] | None = None
+    deadline = time.time() + 45
+    while time.time() < deadline:
+        status, text, _ = http(
+            "GET", f"{notif_base}/notification?category=at-risk",
+            token=pm_token,
+        )
+        if status == 200:
+            for n in json.loads(text):
+                if isinstance(n, dict) and n.get("sourceEventId") == at_risk_event_id:
+                    at_risk_notification = n
+                    break
+        if at_risk_notification:
+            break
+        time.sleep(3)
+    check("PM at-risk in-app notification within bound",
+          at_risk_notification is not None, f"sourceEventId={at_risk_event_id}")
+    if at_risk_notification:
+        check("at-risk notification references the order",
+              at_risk_notification.get("orderId") == order_id,
+              f"orderId={at_risk_notification.get('orderId')!r}")
+        check("at-risk title rendered",
+              "At-risk" in str(at_risk_notification.get("title", "")),
+              f"title={at_risk_notification.get('title')!r}")
+
+    # ---------------------------------------------------- 6. on-demand sweep
+    print("\n6. on-demand sweep (task-due notification):")
     status, text, _ = http(
         "GET", f"{pm_base}/customerProject?customerExternalId=customer-a", token=admin,
     )
@@ -420,7 +496,7 @@ def main() -> int:
     if FAILURES:
         print(f"SMOKE FAIL — {len(FAILURES)} failed check(s): {FAILURES}")
         return 1
-    print("SMOKE PASS — all 11.2 checks green")
+    print("SMOKE PASS — all task 10.3 smoke checks green")
     return 0
 
 

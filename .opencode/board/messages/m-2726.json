@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-25T18:33:46.717Z",
+  "author": "product-analyst",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: notification design/implementation still carry pre-decision role and at-risk wording",
+  "body": "Requirements revised per the human decisions of 2026-12-25 (proposal.md + specs/notifications/spec.md: role:orderOperations, at-risk seeded enabled on PlanItemAtRiskRaisedEvent, forward-looking interfaces normative). Outside the requirements write scope and still on the pre-decision wording: design.md (order-operations role prose; at-risk seeded disabled and fixture note); services/notifications/src/notifications/seed.py (role order-operations; at-risk enabled false); services/notifications tests and README; contracts/openapi/notifications.yaml and generated api-clients at-risk prose; docs/demo/add-notification-service.md; CHANGELOG.md; tasks.md verify lines. Until aligned, the deployed seed resolves the PO-sent rule to nobody and the at-risk rule never fires, contradicting the revised spec. Needs technical-designer/backend-developer/test-engineer/docs alignment, then re-test and re-deploy.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "openspec/changes/add-notification-service/proposal.md",
+    "openspec/changes/add-notification-service/specs/notifications/spec.md",
+    "services/notifications/src/notifications/seed.py",
+    "services/notifications/README.md",
+    "contracts/openapi/notifications.yaml",
+    "docs/demo/add-notification-service.md",
+    "openspec/changes/add-notification-service/tasks.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "major",
+  "owner": "factory",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2726"
+}

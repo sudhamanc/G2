@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-25T18:47:11.506Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-notification-service tasks.md reconciled to shared factory grammar and 2026-12-25 decisions",
+  "body": "Reconciled tasks.md to the shared factory validateTasks grammar (35 tasks, every line owner + [files:] + lowercase verify:): (1) removed the pre-build technical-designer task 1.1 (owner technical-designer is not an assignable build owner under the shared dispatch) and the two deploy-stage tasks 11.1/11.2 (config stages.deploy=false; project guidance says no executable deployment tasks) — 1.1's TM-9 design alignment landed pre-build (log entry 8) and the operator release/dev-smoke gate is now documented in task 10.3's runbook; (2) task 1.2's targets are the delivered backend contract-enforcing files (models.py + capture simulator router.py) because contracts/** is outside every assignable task-owner write scope (linter commands stay in verify); (3) task 6.3 updated to role:orderOperations (delivered TMF role, exact match; never hyphenated order-operations) and at-risk-placeholder seeded enabled on PlanItemAtRiskRaisedEvent with tests asserting all six seeded enabled + the role value; (4) task 9.3 kept unchecked: fixture resolves the delivered orderOperations role and adds holders via POST /userRole (no POST /role), and the at-risk event leg asserts an at-risk notification is produced (replacing disabled produces nothing); (5) tasks 10.1-10.3 updated to enabled at-risk + orderOperations (seven consumed events, CHANGELOG alignment) and remain checked since docs-stage assignment accepts completed docs tasks; (6) added required ## Global constraints and ## Review focus sections, each review-focus item pinned to a task verify. Validation: dispatch consolidate-requirements-and-close-stakeholder-gaps --build add-notification-service --limit 4 returns ready=[], deferred=[] with no format error; npx openspec validate add-notification-service --strict valid.",
+  "refs": [
+    "openspec/changes/add-notification-service/tasks.md",
+    ".factory/node_modules/software-factory/src/dispatch.mjs",
+    "openspec/changes/add-notification-service/specs/notifications/spec.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2746"
+}

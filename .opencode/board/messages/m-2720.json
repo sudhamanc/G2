@@ -15,8 +15,13 @@
   "stage": "test",
   "severity": "blocker",
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2720"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-2720",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T19:32:32.137Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-25T19:32:32.237Z",
+  "closedTs": "2026-12-25T19:32:32.335Z"
 }

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:14:09.993Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2757",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "VERIFIED LIVE on dev (run 78359bc6-eaa1-4c99-b2e1-85077184ac25, 2026-12-25). Galaxy-dev-Notifications redeployed; GetFunctionConfiguration confirms notifications-api now carries GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS (LastModified 19:43 UTC). The real-AWS 9.3 leg tests/integration/test_notifications_dev.py::test_reject_all_exhausts_then_ops_resend_sends now PASSES: reject-all scenario -> bounded 3 auto attempts -> delivery state=failed with lastError; flip happy -> POST /notificationDelivery/{id}/resend -> 200 state=sent with audited resend attempt (operatorUserId present). No 500. The m-2757 deployment/design defect is resolved; verifying and closing as raiser.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2781"
+}

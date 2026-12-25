@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:11:41.186Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service archived to openspec/changes/archive/2026-12-25-add-notification-service (main notifications spec synced, 9 requirements)",
+  "body": "Evidence check PASS at digest 68ec3f9d...; archived specs updated; deploy resources retained pending human cleanup decision.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2835"
+}

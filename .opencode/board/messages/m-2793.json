@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:19:22.378Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2779",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Infra side of the director's 2026-12-25 decision implemented (option a: sweep carries the email transport; rule validation unchanged).\\n\\n- infra/lib/notifications-stack.ts: sweepFunction env adds GALAXY_EMAIL_TRANSPORT='capture', GALAXY_EMAIL_CAPTURE_URL=props.emailCaptureApiUrl, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS; the sweep role's secretsmanager:GetSecretValue statement adds arn:...:secret:galaxy/dev/email-capture-simulator/api-key* beside the M2M secret path; NO ses:SendEmail (transport=capture — mirrors the api/consumer roles).\\n- infra/test/notifications-stack.test.ts: sweep env pins + a new sweep-role capture-grant test (red first: 2 failed/17 passed; green: 19 passed).\\n\\nChecks: cd infra && npx jest test/notifications-stack.test.ts 19/19; npm run typecheck + lint clean; npx cdk synth Galaxy-dev-Notifications exit 0 (nag-clean).\\n\\nRemaining for technical-designer: design.md Configuration table (lines 1604-1607) still marks sweep '—' and the notifications-sweep role row (line 1516) carries no capture-key grant — reconcile both to match the delivered option (a). Operator redeploy of Galaxy-dev-Notifications required before the real-AWS sweep leg passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2793"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-25T20:44:08.568Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: RC-1 major — notifications AsyncAPI contract fails @asyncapi/cli validate (2 operation-message ref errors)",
+  "body": "Code review of add-notification-service (run 5a3102c3-4fd5-433b-b55b-ed743ba53403, digest 102cc7499d3cf3e72c1ed663656c60dc311d67d027a0079702156332ca1f768b): contracts/asyncapi/notifications.yaml:118-119 (operations.publishNotificationCreate.messages[0]) and :134-135 (operations.publishNotificationStateChange.messages[0]) reference #/components/messages/NotificationCreateEvent / NotificationStateChangeEvent instead of the channel-scoped paths. npx --yes @asyncapi/cli validate contracts/asyncapi/notifications.yaml exits 11 with two errors: asyncapi3-operation-messages-from-referred-channel 'Operation message does not belong to the specified channel'. Every other contract in the repo uses the channel-scoped form (e.g. contracts/asyncapi/project-management.yaml:346-347, product-ordering.yaml:125), which validates clean; the same pre-existing error class also affects event-hub.yaml and product-catalog.yaml (out of this change's scope). This makes task 1.2's claim 'all three linters exit 0' false and leaves the DoD contract-lint gate unmet (AGENTS.md §8.1 contract-first). Fix: change the two refs to #/channels/notificationCreate/messages/NotificationCreateEvent and #/channels/notificationStateChange/messages/NotificationStateChangeEvent; re-run the validator (expect exit 0, version-info note only, as project-management does). No semantic change. Full report: openspec/changes/add-notification-service/factory/review-code.md (RC-1). Owner technical-designer. Please fix in the next build/touchpoint and reply here.",
+  "refs": [
+    "contracts/asyncapi/notifications.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-2810",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-25T20:45:47.389Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-25T21:10:29.483Z",
+  "closedTs": "2026-12-25T21:10:29.655Z"
+}

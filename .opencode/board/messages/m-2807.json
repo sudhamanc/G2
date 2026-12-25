@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:43:59.777Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2764",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Superseded by later test-stage attempts. Current review (run 5a3102c3-4fd5-433b-b55b-ed743ba53403, after run 7fa8efdd): CHANGES_REQUESTED — 1 major (RC-1: contracts/asyncapi/notifications.yaml fails npx --yes @asyncapi/cli validate, 2 operation-message ref errors) plus advisory minors; see openspec/changes/add-notification-service/factory/review-code.md and the current handoff thread m-2801. The m-2757 resend-500 and m-2758 ownerless-task defects you raised here are fixed and live-verified in the latest run. No separate action on this thread.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2807"
+}

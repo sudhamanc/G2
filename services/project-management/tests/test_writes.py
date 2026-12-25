@@ -472,6 +472,249 @@ def test_task_non_patchable_field_is_rejected(
 
 
 # --------------------------------------------------------------------------
+# m-2758 — ProjectTaskCreate.owner optional/nullable; PATCH owner clear
+# --------------------------------------------------------------------------
+
+
+def _set_project_owner(project_id: str, owner: str) -> None:
+    """Give a project fixture an owner (the PM-workspace default-owner source)."""
+
+    def work(conn: Any) -> None:
+        conn.execute(
+            "UPDATE project_customer_project SET owner_user_id = %s WHERE id = %s",
+            (owner, project_id),
+        )
+
+    db.transaction(work, provider=deps.get_provider())
+
+
+def test_create_task_without_owner_on_unassigned_project_has_no_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Contract › ProjectTaskCreate: owner is optional; an unassigned project
+    yields an owner-less task (m-2758)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {
+            "customerProjectId": project_id,
+            "title": "Ownerless task",
+            "status": "open",
+            "dueDate": "2027-01-15T00:00:00+00:00",
+        },
+    )
+    assert created["statusCode"] == 201
+    body = json.loads(created["body"])
+    assert body["owner"] is None
+    row = db.transaction(
+        lambda conn: repository.get_task_by_id(conn, body["id"]),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["owner"] is None
+    assert len(publisher.published) == 1
+    assert (
+        publisher.published[0]["type"]
+        == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    )
+
+
+def test_create_task_with_null_owner_on_unassigned_project_has_no_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """The contract type is [string, null]: an explicit null owner is accepted
+    and yields an owner-less task on an unassigned project (m-2758)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Null owner", "owner": None},
+    )
+    assert created["statusCode"] == 201
+    body = json.loads(created["body"])
+    assert body["owner"] is None
+
+
+def test_create_task_without_owner_defaults_to_project_manager(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """An absent owner defaults to the project's current project manager
+    (PM-workspace rule; m-2758)."""
+    _set_project_owner(project_id, "user-pm")
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Defaulted task"},
+    )
+    assert created["statusCode"] == 201
+    body = json.loads(created["body"])
+    assert body["owner"] == "user-pm"
+    row = db.transaction(
+        lambda conn: repository.get_task_by_id(conn, body["id"]),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["owner"] == "user-pm"
+
+
+def test_create_task_with_empty_owner_is_rejected(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """minLength 1: a supplied empty owner is still a 400; no task is written."""
+    as_caller(PM)
+    for index, value in enumerate(("", "   ")):
+        response = _post(
+            writes.create_project_task_handler,
+            f"{BASE_PATH}/projectTask",
+            {"customerProjectId": project_id, "title": "x", "owner": value},
+            key=f"k-empty-{index}",
+        )
+        assert response["statusCode"] == 400
+    assert publisher.published == []
+    assert dsql.tables.get("project_task", []) == []
+
+
+def test_patch_task_owner_null_clears_the_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Contract › ProjectTaskPatch: owner null returns the task to the open
+    pool (clears the owner); one ProjectTaskAssignmentChangeEvent is emitted
+    with ownerUserId null (m-2758)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Assigned task", "owner": "pm-1"},
+    )
+    task_id = json.loads(created["body"])["id"]
+    cleared = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"owner": None},
+        key="k-clear",
+    )
+    assert cleared["statusCode"] == 200
+    assert json.loads(cleared["body"])["owner"] is None
+    row = db.transaction(
+        lambda conn: repository.get_task_by_id(conn, task_id),
+        provider=deps.get_provider(),
+    )
+    assert row is not None
+    assert row["owner"] is None
+
+    events = [
+        env
+        for env in publisher.published
+        if env["type"] == "galaxy.project-management.ProjectTaskAssignmentChangeEvent"
+    ]
+    assert len(events) == 1
+    event_body = events[0]["data"]["event"]
+    assert event_body["ownerUserId"] is None
+    assert event_body["previousOwnerUserId"] == "pm-1"
+
+    actions = dsql.tables["project_task_action"]
+    assert len(actions) == 1
+    assert actions[0]["action"] == "transfer"
+    assert actions[0]["actor_user_id"] == PM.subject
+    assert actions[0]["previous_owner"] == "pm-1"
+    assert actions[0]["new_owner"] is None
+
+
+def test_patch_task_owner_absent_keeps_the_current_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Merge-patch: an absent owner keeps the current owner."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Task", "owner": "pm-1"},
+    )
+    task_id = json.loads(created["body"])["id"]
+    patched = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"title": "Renamed"},
+        key="k-rename",
+    )
+    assert patched["statusCode"] == 200
+    assert json.loads(patched["body"])["owner"] == "pm-1"
+    # The owner did not change → no assignment event.
+    assert not any(
+        env["type"] == "galaxy.project-management.ProjectTaskAssignmentChangeEvent"
+        for env in publisher.published
+    )
+
+
+def test_patch_task_without_owner_on_ownerless_task_keeps_null_owner(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Merge-patch on an ownerless task: an absent owner leaves it null (never
+    coerces None to the string 'None')."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Ownerless task"},
+    )
+    assert created["statusCode"] == 201
+    task_id = json.loads(created["body"])["id"]
+    patched = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"title": "Renamed"},
+        key="k-rename",
+    )
+    assert patched["statusCode"] == 200
+    assert json.loads(patched["body"])["owner"] is None
+
+
+def test_patch_task_owner_change_records_action_and_publishes_assignment_event(
+    as_caller: Any, vp: Any, dsql: Any, publisher: Any, project_id: str
+) -> None:
+    """Contract › ProjectTaskPatch.owner: an owner change through PATCH is
+    recorded with actor and timestamp and publishes exactly one
+    ProjectTaskAssignmentChangeEvent (like the transfer command)."""
+    as_caller(PM)
+    created = _post(
+        writes.create_project_task_handler,
+        f"{BASE_PATH}/projectTask",
+        {"customerProjectId": project_id, "title": "Task", "owner": "pm-1"},
+    )
+    task_id = json.loads(created["body"])["id"]
+    patched = _patch(
+        writes.patch_project_task_handler,
+        f"{BASE_PATH}/projectTask/{task_id}",
+        {"owner": "pm-3"},
+        key="k-assign",
+    )
+    assert patched["statusCode"] == 200
+    assert json.loads(patched["body"])["owner"] == "pm-3"
+
+    actions = dsql.tables["project_task_action"]
+    assert len(actions) == 1
+    assert actions[0]["action"] == "transfer"
+    assert actions[0]["actor_user_id"] == PM.subject
+    assert actions[0]["previous_owner"] == "pm-1"
+    assert actions[0]["new_owner"] == "pm-3"
+
+    events = [
+        env
+        for env in publisher.published
+        if env["type"] == "galaxy.project-management.ProjectTaskAssignmentChangeEvent"
+    ]
+    assert len(events) == 1
+    assert events[0]["subject"] == task_id
+    event_body = events[0]["data"]["event"]
+    assert event_body["action"] == "reassigned"
+    assert event_body["previousOwnerUserId"] == "pm-1"
+    assert event_body["ownerUserId"] == "pm-3"
+    assert event_body["actorUserId"] == PM.subject
+
+
+# --------------------------------------------------------------------------
 # Fail-closed writes
 # --------------------------------------------------------------------------
 

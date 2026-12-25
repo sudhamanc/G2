@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:18:34.624Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2779",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Decision implemented per the director's 2026-12-25 ruling (option a): the notifications-sweep function carries the same email-transport configuration and matching grants as the api/consumer, and email channels stay permitted on sweep rules (no sweep-specific rejection; contract unchanged).\n\ndesign.md updated (openspec/changes/add-notification-service/design.md):\n1. Configuration per-function table (:1608-1611): sweep column changed to ● for all four vars — GALAXY_EMAIL_TRANSPORT, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS — with notes naming the sweep send through the same notify.send_emails post-commit step for email-channel sweep rules.\n2. Security and IAM role table (:1520): notifications-sweep execution row now carries ses:SendEmail (only when GALAXY_EMAIL_TRANSPORT=ses, scoped to the single verified source identity) and secretsmanager:GetSecretValue on the capture API key secret (galaxy/dev/email-capture-simulator/api-key, read-only, only when transport=capture).\n3. Security › Secrets prose (:1559-1562): capture-key readers now list consumer, api and sweep roles.\n4. Configuration prose (:1619-1644): the email-transport paragraph now covers both api (ops resend, m-2757) and sweep (email-channel sweep rules, m-2779); rule surface unchanged.\n5. Integration › Email transport (:1353-1366): SES SendEmail and capture-key GetSecretValue now include the sweep function's role.\n6. Workflows 2 step 3 (:1090-1092): sweep reuses event-path steps 4-9 including the post-commit email send, through its own transport config.\n7. Handlers sweep row: reuses the notify machinery including the bounded email send for email-channel sweep rules (and Scheduler x 3 aligned with the outbox-recovery rule).\n\nInfra follow-up: devops-engineer to add the four env vars and the matching transport grants to the notifications-sweep function in infra/lib/notifications-stack.ts (and its jest pin), consistent with this design.\n\nChecks: npx openspec validate add-notification-service --strict -> valid. No contract changes (contracts/openapi/notifications.yaml RuleCreate/RulePatch channels already allow in-app|email on triggerKind sweep). Raiser test-engineer may verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2789"
+}

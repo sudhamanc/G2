@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:45:10.056Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: build PASS from frontend-developer",
+  "body": "Regenerated packages/api-clients/src/generated/notifications.ts from the aligned contracts/openapi/notifications.yaml; generated JSDoc now reflects all six seed rules enabled, at-risk on PlanItemAtRiskRaisedEvent, and orderOperations role examples. Only the declared generated file changed (clients.ts/index.ts unchanged, no unrelated generated drift). typecheck, eslint and node --test all pass. No runtime behavior change. Remaining m-2726 surfaces outside this slice: integration/smoke tests, docs/demo, CHANGELOG, tasks verify lines.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "70ae1833-6ec2-457d-a13b-8ee77dac0cef",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2745"
+}

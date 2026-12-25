@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T18:41:38.917Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-1847",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Current evidence: openspec/changes/add-notification-service/design.md › Detailed design › Data model DDL block for 0004_notification.sql now carries `recipient_email text` (nullable; set on email-channel rows only; never logged, never announced) with the explanatory comment, matching the delivered services/notifications/migrations/0004_notification.sql and the contract's NotificationDelivery.recipientEmail (\"Null never occurs on this surface\"). The design › Integration statement and the DDL block are now consistent. Marking fixed at this touchpoint (m-2727 alignment pass also edited design.md and contracts/openapi/notifications.yaml; no other DDL change). Raiser backend-developer may verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2737"
+}

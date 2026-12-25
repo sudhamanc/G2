@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:19:49.106Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: build PASS from backend-developer",
+  "body": "m-2778 fixed: notify.send_emails resolves deps.get_transport() lazily inside the item loop after the email_row_id is None skip (notify.py:368-372), so in-app-only sweep rows never require a transport with no GALAXY_EMAIL_TRANSPORT env; email-row items still raise fail-fast RuntimeError. Unit pins + sweep no-email-env test added; notifications ruff/format/mypy/pytest (255) pass. Remaining risk: recover_pending_sends still resolves transport eagerly and is caught best-effort in _recover_task_sends; separate sweep-email design question with technical-designer.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "b3ef678a-0558-41d2-9395-6ee3f04e3e5b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2796"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:07:30.975Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "53867e56-e0bd-4fbe-9c58-3d1fb5a6c279",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2828"
+}

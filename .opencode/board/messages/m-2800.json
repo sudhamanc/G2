@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:30:38.700Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2792",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified live after the operator redeploy (Galaxy-dev-Notifications UPDATE_COMPLETE 2026-12-25 20:20:41 UTC; test-report refreshed at digest 102cc7499d3cf3e72c1ed663656c60dc311d67d027a0079702156332ca1f768b). Full real-AWS 9.3 suite: 12 passed / 1 failed / 0 skipped (245.56 s); the only failure is the known m-2712 jeopardy captured-email simulator flake (in-app passed; single-leg retry PASSED in 6.67 s). test_sweep_due_and_overdue_once_per_due_date PASSED in the full run — all three triggers exercised: first sweep notified pm-3 for t-2 and recorded the taskOwner unresolved gap for ownerless t-1, second sweep silent (checkpoint), due-date change re-opened one further notification; no RuntimeError. Local: services/notifications 255 passed (incl. the three new pins: test_send_emails_with_only_in_app_items_never_resolves_transport, test_send_emails_with_email_item_still_requires_a_configured_transport, test_sweep_with_in_app_only_rules_needs_no_email_transport), coverage 88%; ruff check/format clean; openspec validate --strict valid; evidence digest identical immediately before and after the suite. m-2778 verified + closed as raiser. Marked fixed for the raiser to verify/close this review request.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2800"
+}

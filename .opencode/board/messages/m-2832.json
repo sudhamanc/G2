@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-25T21:10:35.696Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer (cc @technical-designer): RC-3 advisory follow-up — 401/403 upstream read must be source-down; code + design.md D4 still on the pre-decision behaviour",
+  "body": "Advisory minor carried in the current code review (openspec/changes/add-notification-service/factory/review-code.md RC-3), direction decided in m-2820 (thread m-2809, closed on the decision). Not a blocker for the current PASS; do it in the next touchpoint if the change is reopened.\n\nCurrent state at digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62: services/notifications/src/notifications/resolution.py:172-175 still has 'if 400 <= status < 500: return None' with the comment on :174 reading '5xx / 3xx / 401-403 (own-token misconfiguration): down.' - so a 401/403 from identity-access or product-ordering is swallowed as 'no one', records a misleading unresolved row and acks the event. Design decision (m-2820): classify 401/403 as ResolutionSourceDownError before the 4xx outcome branch; 404 and the other not-found 4xx stay resolution outcomes. Follow-up: (1) resolution.py 401/403 -> ResolutionSourceDownError, remove the misleading comment; (2) unit pins for 401 and 403 (m-2704 style); (3) technical-designer: align design.md D4 failure-handling sentence (~1313-1321) and drop/correct the interim 401-as-outcome paragraph (~1334-1338). Non-actionable advisory: no board action required before archive; record the disposition.",
+  "refs": [
+    "services/notifications/src/notifications/resolution.py",
+    "openspec/changes/add-notification-service/design.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2832"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-25T19:33:34.261Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage handoff for add-notification-service task 9.3 — tests aligned to revised spec; real-AWS 12 passed / 1 failed (m-2757 resend-500 defect raised)",
+  "body": "Test-stage handoff for add-notification-service (task 9.3, attempt 1, run 0d093361-ef91-4762-9aed-3496f5ac5ec5). Verdict: CHANGES_REQUESTED — the real-AWS suite is 12 passed / 1 failed / 0 skipped; the only failure is the product/deployment defect m-2757 (notifications-api Lambda missing GALAXY_EMAIL_TRANSPORT + capture-key grant, so POST /notificationDelivery/{id}/resend returns 500), owner devops-engineer (+ technical-designer design table). A second defect m-2758 (project-management ProjectTaskCreate requires owner while its contract marks it optional; blocks the ownerless t-1 fixture) is raised to backend-developer.\n\nFiles changed (tests/** + the test report only; no production code):\n- tests/integration/test_notifications_dev.py — order_ops_role resolves the delivered orderOperations role by exact name (GET /role) + holders via POST /userRole (200/201/409); seed-rules leg asserts all six enabled + role:orderOperations + at-risk on PlanItemAtRiskRaisedEvent; new test_at_risk_event_notifies_assigned_pm replaces the disabled-at-risk leg; pm_assignment uses customer.id and assigns pm-1 to customer-b (unassigned dev customer; preserves the seeded galaxy-pm <-> customer-a assignment the operator smoke relies on) and fixture_order/project use customer-b; PO-sent leg asserts both holders in-app + email; mark-read/foreign-404 leg runs as pm-1 and checks ops-1's notification; sweep leg fixes wrong-host task PATCH URL, retries 429 sweep trigger, tolerates t-1 ownerless 400; reject-all leg retries scenario+publish up to 3 rounds (m-2712); rule PATCH selects the seeded jeopardy rule by name; docstring/comments updated.\n- tests/contract/notifications_wsgi.py — _install_fakes wires deps.set_directory_provider(FakeDSQLProvider(FakeDSQL())) for the delivered m-2674 directory seam (restored security 19/19 and contract 57/57; without it every Cedar-gated route raised RuntimeError: GALAXY_DIRECTORY_DSQL_HOST is required).\n- openspec/changes/add-notification-service/factory/test-report.md — 30/30 traceability matrix (revised spec), suites, coverage (88%/94%), operational evidence, defects.\n\nRisky spots to check:\n1. The suite's fixture assumptions now depend on live dev state: the delivered identity-access role orderOperations exists; customer-b is unassigned; pm-1 is assigned to customer-b (the fixture creates it idempotently). The operator smoke uses customer-a/galaxy-pm and is unaffected.\n2. The security/contract harness directory-provider injection is a separate in-memory FakeDSQL (the unit conftest pattern); the scripted policy fake still drives the decisions.\n3. The reject-all leg still will not reach green until m-2757 is fixed; the assertion itself is correct (expected 200 sent + audited resend attempt).\n4. Tests-only edits: ruff check clean; test_notifications_dev.py format clean; notifications_wsgi.py has a pre-existing format diff at HEAD.\nChecks: notifications unit 252, simulator 22, contract 57, security 19, real-AWS integration 12/1/0 (80 s), openspec validate --strict valid, coverage 88%/94%.",
+  "refs": [
+    "tests/integration/test_notifications_dev.py",
+    "tests/contract/notifications_wsgi.py",
+    "openspec/changes/add-notification-service/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2764"
+}

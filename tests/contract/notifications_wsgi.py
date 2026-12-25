@@ -541,6 +541,12 @@ def _install_fakes() -> None:
     conn = _fakedb.FakeDSQL()
     _seed(conn)
     deps.set_provider(_fakedb.FakeDSQLProvider(conn))
+    # The identity-directory seam (board m-2674; ADR-0034): a SEPARATE
+    # in-memory "shared Foundation cluster" so the Cedar path never queries
+    # the dedicated-cluster fake for the identity tables (the unit conftest
+    # pattern). Without it the real handlers raise ``RuntimeError:
+    # GALAXY_DIRECTORY_DSQL_HOST is required`` on every Cedar-gated route.
+    deps.set_directory_provider(_fakedb.FakeDSQLProvider(_fakedb.FakeDSQL()))
     _policy = _ScriptedPolicyClient()
     deps.set_vp_client(_policy)
     _publisher = _FakePublisher()

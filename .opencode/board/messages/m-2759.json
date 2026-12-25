@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:32:24.943Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2712",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test-side mitigation landed. The 9.3 email-asserting legs poll GET /v1/emails (and GET /notification) every 3 s up to the 120 s polling budget, so a miss on a cold simulator container is retried before failing; in addition the reject-all leg now retries the scenario switch + event publish up to 3 rounds (fresh event id per round) when no failed delivery is observed. tests/integration/test_notifications_dev.py only (no production code). In this real-AWS run the reject-all leg observed the failed delivery on round 1 (3 auto attempts -> state=failed with lastError \"HTTP 503: simulator scenario reject-all is active\"), so the simulator race did not cause a failure. The long-term in-memory-store persistence fix stays with backend-developer. Real-AWS suite result: 12 passed / 1 failed / 0 skipped; the single failure is the resend-500 defect m-2757 (API function missing GALAXY_EMAIL_TRANSPORT), not the simulator.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2759"
+}

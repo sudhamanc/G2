@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:40:58.064Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2758",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in services/project-management (branch change/add-notification-service): (1) writes.py ProjectTaskCreate.owner is now str | None = None (optional/nullable per contract › ProjectTaskCreate; empty string still rejected when supplied); create_project_task resolves an absent/null owner from the project's current owner_user_id in the creation transaction via domain.workspace.default_task_owner (unassigned project -> owner None), and repository.insert_task now accepts owner None (migration 0031 already drops NOT NULL). (2) ProjectTaskPatch owner is clearable: PATCH owner:null clears the owner to None, absent owner keeps the current value (including keeping null on ownerless tasks), and an owner change routes through domain.workspace.change_task_owner (project_task_action row + exactly one ProjectTaskAssignmentChangeEvent; the assignment-change spec handles ownerUserId None). (3) domain.PROJECT_TASK_REQUIRED drops owner (ProjectTask response does not require it). Tests added in services/project-management/tests/test_writes.py: absent/null owner on unassigned project -> 201 owner null; absent owner on a PM-owned project -> defaults to that PM; empty owner -> 400; PATCH owner:null clears + emits assignment event; PATCH owner absent keeps owner; owner change records action + assignment event. Checks: test_writes 28 passed; full project-management 787 passed; ruff check + format --check clean; mypy --strict src clean (33 files).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2774"
+}

@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-25T20:14:04.980Z",
+  "author": "test-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: design Configuration marks sweep — for GALAXY_EMAIL_* while contract/rules allow email channels on sweep rules",
+  "body": "Found while investigating the new sweep failure on dev (separate red-flag m-2778 to backend-developer for the eager deps.get_transport() call in notify.send_emails).\n\nThe design Configuration per-function table (design.md:1604-1607) marks the sweep column — for GALAXY_EMAIL_TRANSPORT, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET and GALAXY_EMAIL_FROM_ADDRESS, and the notifications-sweep role row (design.md:1516) carries no email-transport grant (ses:SendEmail / capture-key GetSecretValue). But the delivered contract (contracts/openapi/notifications.yaml RuleCreate/RulePatch: channels is an array of in-app|email with no trigger-kind restriction) and rule validation (services/notifications/src/notifications/rules.py: only 'channels is required (at least one)' and 'unknown channel' checks) allow an email-channel sweep rule (triggerKind sweep). A rule created that way makes the sweep call send_emails with an email row and require a transport the sweep Lambda does not have, so the sweep raises RuntimeError: GALAXY_EMAIL_TRANSPORT must be 'ses' or 'capture' (or, once backend fixes the eager call for no-email rows, still raises when an email row exists).\n\nDecision needed: either (a) sweep carries the four email vars + the matching transport grant (design configuration/IAM table + infra/lib/notifications-stack.ts jest pin — devops-engineer), or (b) rule create/patch rejects an email channel for triggerKind sweep with a TMF 400 and the contract/spec pin that (technical-designer/backend-developer). Please record the decision; the seeded in-app-only sweep rules are not blocked by this once m-2778 is fixed.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "contracts/openapi/notifications.yaml",
+    "services/notifications/src/notifications/rules.py",
+    "infra/lib/notifications-stack.ts"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-2779",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-25T20:18:38.470Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-25T20:30:33.783Z",
+  "closedTs": "2026-12-25T20:30:33.912Z"
+}

@@ -18,8 +18,10 @@
   "stage": "deploy",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-2712"
+  "id": "m-2712",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T19:32:25.116Z"
 }

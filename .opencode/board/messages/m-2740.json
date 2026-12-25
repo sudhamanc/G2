@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-25T18:42:19.452Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-notification-service LLD: design + notifications OpenAPI aligned to the 2026-12-25 decisions (orderOperations, at-risk enabled, normative forward-looking interfaces)",
+  "body": "Applied the human decisions of 2026-12-25 (m-2727) to the LLD surfaces. Key choices: (1) recipient role specifiers use the delivered TMF role name orderOperations everywhere (resolution matches role names exactly); fixtures add holders to the existing role via POST /userRole (no POST /role). (2) At-risk is delivered enabled now on PlanItemAtRiskRaisedEvent; producer ownership of the event stays with add-four-date-model; the rule natural key at-risk-placeholder is retained as the stable idempotent-seeding key (renaming would break ensure-by-natural-key idempotency). (3) Forward-looking MCP/UI scenarios stay normative interfaces pinned to their owning changes: gateway registration and agent wiring → add-agent-runtime-and-mcp-gateway; screens and AppSync subscription auth → add-vertical-slice-ui and the Studio/Portal build-out changes; the notifications OpenAPI remains the gateway target/tool-definition surface. Rejected: renaming the rule natural key, seeding a hyphenated order-operations role, deferring at-risk, narrowing the agent-tool/connected-view scenarios. Refs: openspec/changes/add-notification-service/design.md, contracts/openapi/notifications.yaml. Checks: npx openspec validate add-notification-service --strict valid; Redocly lint on the contract valid with zero warnings.",
+  "refs": [
+    "openspec/changes/add-notification-service/design.md",
+    "contracts/openapi/notifications.yaml"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2740"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T19:37:47.155Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: build PASS from devops-engineer",
+  "body": "Fixed m-2757: the notifications-api Lambda now gets the same fixed capture email transport env as the event consumer (GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS) and its execution role has scoped secretsmanager:GetSecretValue on galaxy/dev/email-capture-simulator/api-key. Jest pinned red then green (18/18), infra typecheck/lint clean, cdk synth Galaxy-dev-Notifications exit 0 nag-clean. Remaining risk: no deploy run in build mode; operator must redeploy Galaxy-dev-Notifications before the real-AWS resend test can pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "0d238c94-4e3f-4dfb-abe3-70248e42f57a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2773"
+}

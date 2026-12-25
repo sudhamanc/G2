@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:46:00.728Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: lld PASS from technical-designer",
+  "body": "RC-1 fixed: contracts/asyncapi/notifications.yaml operations.publishNotificationCreate.messages[0] and publishNotificationStateChange.messages[0] now reference channel-scoped message paths (#/channels/notificationCreate/messages/NotificationCreateEvent and #/channels/notificationStateChange/messages/NotificationStateChangeEvent), matching project-management.yaml:346-347 and product-ordering.yaml:125. No semantic change; diff is two lines. Validators pass: @asyncapi/cli validate exit 0 (0 errors, 0 warnings, 1 info note only), npx openspec validate add-notification-service --strict valid, Redocly lint of contracts/openapi/notifications.yaml clean. Board: replied and marked fixed on m-2810 (RC-1) and m-2809 (RC-3) with the design decision that 401/403 upstream reads are source-down (ResolutionSourceDownError), 404 stays a resolution outcome; design.md D4 alignment and resolution.py 401/403 classification plus unit pins are a non-blocking follow-up for backend-developer/next LLD touchpoint, not changed in this run per scope. Raiser code-reviewer verifies/closes m-2810 and m-2809.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "149f11b2-1b12-4870-a324-ed92813e251b",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2821"
+}

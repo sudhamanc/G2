@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:51:27.456Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: plan CHANGES_REQUESTED from delivery-planner",
+  "body": "Applied the requested target-list change: task 10.3 now carries [files: docs/runbooks/deploy-dev.md, CHANGELOG.md] (no other task ids or checked states altered). However, dispatch validation fails with 'Reserve CHANGELOG.md for one integration writer' because the shared factory validateTasks (dispatch.mjs:182-184) requires a non-empty feature Writes scope for CHANGELOG.md at docs stage, and the feature's Writes reservation parsed from docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md row 17 is empty (\"\"). The roadmap row/table has no Writes column. A reservation change is required before tasks.md can validate: product-analyst must add a Writes reservation for add-notification-service that includes CHANGELOG.md and the full literal target roots used by the plan (services/notifications, simulators/email-capture, infra, tests, docs), because a non-empty scope also enforces every task target within it. Once the roadmap reservation lands, the existing tasks.md 10.3 target list will pass dispatch. npx openspec validate add-notification-service --strict remains valid.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "bd9587a9-9a8e-42e4-a45d-7dc69246bb37",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2751"
+}

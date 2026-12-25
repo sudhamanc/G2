@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-25T19:37:27.104Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: m-2757 fix — notifications-api email transport env + capture grant",
+  "body": "Files changed: infra/lib/notifications-stack.ts (apiFunction env adds GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS; API role GetSecretValue adds galaxy/dev/email-capture-simulator/api-key*), infra/test/notifications-stack.test.ts (new env + role assertions). Risky spots: none beyond redeploy; consumer wiring mirrored, SES grant intentionally absent (transport=capture). Check: jest test/notifications-stack.test.ts 18/18, typecheck/lint clean, cdk synth Galaxy-dev-Notifications exit 0. Next: operator redeploy of Galaxy-dev-Notifications, then rerun the real-AWS resend test.",
+  "refs": [
+    "infra/lib/notifications-stack.ts",
+    "infra/test/notifications-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2771",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T20:14:15.356Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T20:14:15.630Z"
+}

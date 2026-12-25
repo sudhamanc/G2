@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-25T20:19:34.223Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: m-2779 fix — notifications-sweep email transport env + capture-key grant (plus RC-S1 test pins)",
+  "body": "Build stage fix for m-2779 (director decision 2026-12-25, option a: sweep carries the email transport; rule validation unchanged).\n\nFiles changed (only the two declared files):\n- infra/lib/notifications-stack.ts — sweepFunction env adds GALAXY_EMAIL_TRANSPORT='capture', GALAXY_EMAIL_CAPTURE_URL=props.emailCaptureApiUrl, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET=galaxy/dev/email-capture-simulator/api-key, GALAXY_EMAIL_FROM_ADDRESS=notifications@galaxy-dev.example; the sweep role's secretsmanager:GetSecretValue statement adds the capture secret ARN beside the M2M path; doc comments updated. NO ses:SendEmail (transport=capture, mirrors api + consumer). No rule-validation change.\n- infra/test/notifications-stack.test.ts — sweep env assertions for the four email vars; new test 'the sweep role holds the capture API key secret read (m-2779) — no SES grant (transport=capture)'; also RC-S1 (m-2700): GALAXY_DIRECTORY_DSQL_* host/region/user pinned on router + command-consumer and asserted absent on sweep + event-consumer.\n\nRisky spots: (1) the sweep now holds GetSecretValue on the capture secret (nag IAM5 wildcard already acknowledged for sweepFunction); (2) the sweep env still has no ses grant, so a transport=ses switch must add one, same as api/consumer.\n\nWhat to check: after the operator redeploys Galaxy-dev-Notifications (operator-approved redeploy, gated — do NOT run here), re-run the real-AWS 9.3 sweep leg (tests/integration/test_notifications_dev.py::test_sweep_due_and_overdue_once_per_due_date) once m-2778's backend fix is in; confirm the sweep Lambda configuration shows the four GALAXY_EMAIL_* vars.\n\nChecks: cd infra && npx jest test/notifications-stack.test.ts 19 passed (red first: 2 failed/17 passed); npm run typecheck + lint clean; npx cdk synth Galaxy-dev-Notifications exit 0 (nag-clean).",
+  "refs": [
+    "infra/lib/notifications-stack.ts",
+    "infra/test/notifications-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2795",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T20:30:33.392Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T20:30:38.851Z"
+}

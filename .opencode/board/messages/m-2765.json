@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T19:34:27.800Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: test CHANGES_REQUESTED from test-engineer",
+  "body": "Task 9.3 suite aligned to the 2026-12-25 revised spec (delivered role orderOperations, six seed rules all enabled, at-risk leg active, pm-1 fixture assignment on unassigned customer-b) and run against dev: 12 passed / 1 failed / 0 skipped. Sole failure is a genuine product/deployment defect, m-2757: POST /notificationDelivery/{id}/resend returns 500 because the notifications-api Lambda lacks GALAXY_EMAIL_TRANSPORT plus the capture-key secret grant (design config table lists the email transport vars as consumer-only); owner devops-engineer (+ technical-designer design table). Second defect m-2758: project-management POST /projectTask rejects an absent owner (400) while its contract marks owner optional, blocking the ownerless t-1 fixture; owner backend-developer. Local suites green: notifications unit 252, email-capture simulator 22, contract 57, security 19 (after wiring the m-2674 directory-provider seam in tests/contract/notifications_wsgi.py); coverage 88%/94%; openspec validate --strict valid; digest verified identical before/after the suite. Digest caveat: the bare evidence digest command fails in this worktree with 'Linked record path' because two untracked symlinks (node_modules, .factory/node_modules) are listed by git ls-files --others; digest computed by the factory CLI with a temporary core.excludesFile listing those two symlinks (independent hash of the same 2330 files matched). m-2693 is fixed by me and awaits its raiser (devops-engineer) to verify/close; m-2712 test-side retry landed and awaits raiser verify; m-2734/m-2744/m-2750 verified and answered.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "0d093361-ef91-4762-9aed-3496f5ac5ec5",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2765"
+}

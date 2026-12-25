@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-25T20:15:31.649Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage handoff add-notification-service (run 78359bc6...) — m-2757/m-2758 verified live; real-AWS 11/2, sweep leg blocked by new defect m-2778",
+  "body": "Test-stage handoff for add-notification-service (task 9.3 + 9.4 refresh, run 78359bc6-eaa1-4c99-b2e1-85077184ac25). Verdict: FAIL (CHANGES_REQUESTED-equivalent) — the real-AWS suite is 11 passed / 2 failed / 0 skipped; after the allowed single retry the jeopardy email leg passes (m-2712 capture-simulator flake) and the sweep leg fails deterministically on new product defect m-2778 (sweep Lambda RuntimeError GALAXY_EMAIL_TRANSPORT at notify.send_emails, owner backend-developer; design boundary challenge m-2779 to technical-designer).\n\nFiles changed in this test stage (tests + report only; no production code): tests/integration/test_notifications_dev.py (fixture_tasks restores ownerless t-1: asserts POST /projectTask without owner returns 201 + owner null, no 400 tolerance; sweep leg adds the t-1 taskOwner unresolved-resolution assertion + _unresolved_for_task helper; docstrings updated) and openspec/changes/add-notification-service/factory/test-report.md (verdict, traceability, suites, coverage, evidence, defects). tests/contract/notifications_wsgi.py unchanged this run — the m-2674 set_directory_provider(FakeDSQLProvider(FakeDSQL())) seam remains from the prior test run.\n\nRisky spots to check: (1) the restored t-1 fixture assertion is what surfaced m-2778 — if the defect were hidden by the prior 400 tolerance it would have been missed; confirm the test is consistent with spec R4 scenario 14 and R5; (2) the sweep leg asserts an unresolvedResolution row for t-1 (sourceRef prefix sweep:<t-1>:task-due:, specifierKind taskOwner) after t-2 notification — confirm this matches the contract/spec (newest-first list, limit 100); (3) m-2757 and m-2758 verified live (replies m-2781/m-2780; both closed as raiser) and m-2771/m-2775 reviewed + marked fixed (replies m-2782/m-2783); (4) local suites green: unit 252, simulator 22, contract 57, security 19, project-management 787 + contract 193; coverage 88%/94%; digest c68000fe4c3f4bce8060ea0d8da650bd6fa902a97a6f3e6f14bbfae937e15da0 identical before/after the real-AWS suite; openspec validate --strict valid.",
+  "refs": [
+    "tests/integration/test_notifications_dev.py",
+    "openspec/changes/add-notification-service/factory/test-report.md",
+    "tests/contract/notifications_wsgi.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2784"
+}

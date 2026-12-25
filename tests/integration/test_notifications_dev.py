@@ -17,25 +17,34 @@ by writing other components' tables):
   ``identity_user`` mirror by the dev seed** (board m-2705 / m-2711) and read
   back through identity-access ``GET /user/{sub}`` to confirm the mirror rows
   are live; the suite signs in with each user's fixture password secret;
-- the ``order-operations`` role via identity-access ``POST /role`` + holders
-  via ``POST /userRole``;
-- ``pm-1`` ↔ ``customer-a`` assignment (+ ``pm-2`` on a different customer
-  for the reassignment leg);
+- the **delivered** TMF role ``orderOperations`` resolved by exact name via
+  identity-access ``GET /role`` + holders (``ops-1`` and ``pm-1``) added via
+  ``POST /userRole`` (human decision 2026-12-25 — never create a hyphenated
+  ``order-operations`` role and never call ``POST /role``);
+- ``pm-1`` ↔ ``customer-b`` assignment — the fixture customer for the
+  fixture order, chosen because the live dev environment keeps the seeded
+  ``galaxy-pm`` ↔ ``customer-a`` assignment that the operator smoke relies
+  on; ``pm-2``'s "previous assignee" behaviour is pinned by the unit suite;
 - a customer project + tasks ``t-1`` (no owner), ``t-2`` (owned by ``pm-3``,
   due +2 days, window 3), ``t-3`` (open, past due) through project-management;
 - transport = capture (the stack's dev/demo default).
 
 Legs (each maps to spec-delta scenarios / task 9.3's list):
 
-1. seed rules exist after deployment (six rules, at-risk disabled);
-2. the disabled at-risk rule produces nothing;
+1. seed rules exist after deployment (six rules, **all enabled**, with
+   ``po-sent-order-operations`` carrying recipient specifier
+   ``role:orderOperations`` and ``at-risk-placeholder`` listening to
+   ``PlanItemAtRiskRaisedEvent``);
+2. at-risk event → the assigned PM's at-risk notification referencing the
+   order within the bound (the seeded at-risk rule is enabled);
 3. jeopardy event → the assigned PM's notification within the bound + a
    captured email asserting subject/body/template + the order link;
 4. redelivery → no duplicate;
-5. PO-sent → every order-operations holder in-app + email;
+5. PO-sent → every ``orderOperations`` holder in-app + email;
 6. rule PATCH (add a channel) → effective on the next event, no deploy;
 7. on-demand sweep trigger → due/overdue notifications once per due date, a
-   second sweep silent, a due-date change re-opens;
+   second sweep silent, a due-date change re-opens, and the ownerless ``t-1``
+   records a ``taskOwner`` unresolved-resolution gap (no notification);
 8. ``reject-all`` scenario → 3 attempts → ``failed`` + last error → flip
    ``happy`` → ops resend → ``sent`` (audited);
 9. ``pm-noemail`` → in-app only;
@@ -339,6 +348,14 @@ BASE_PM = "/tmf-api/projectManagement/v5"
 BASE_CATALOG = "/tmf-api/productCatalogManagement/v5"
 BASE_ORDERING = "/tmf-api/productOrderingManagement/v5"
 
+#: The fixture customer for the ``pm-1`` assignment and the fixture order —
+#: the unassigned dev customer ``customer-b``. The seeded ``customer-a``
+#: assignment belongs to ``galaxy-pm`` and the operator smoke relies on it,
+#: so the suite does not displace it (the projectPm chain resolves the
+#: customer assignment at event time).
+FIXTURE_CUSTOMER = "customer-b"
+FIXTURE_CUSTOMER_NAME = "Customer B"
+
 
 def _identity_call(
     notif_cfg: dict[str, str],
@@ -468,43 +485,50 @@ def order_ops_role(
     admin_token: str,
     fixture_users: dict[str, dict[str, Any]],
 ) -> str:
-    """The ``order-operations`` role via identity-access ``POST /role`` + the
-    holders via ``POST /userRole`` (the design › Test design hooks)."""
-    status, body, _ = _identity_call(
-        notif_cfg,
-        admin_token,
-        "POST",
-        f"{BASE_ID}/role",
-        {
-            "name": "order-operations",
-            "description": "Order operations (notifications fixture).",
-        },
+    """The **delivered** TMF role ``orderOperations`` resolved by exact name
+    via identity-access ``GET /role`` + holders ``ops-1`` and ``pm-1`` added
+    via ``POST /userRole`` (revised spec 2026-12-25; design › Test design
+    hooks).
+
+    The role is created by the delivered identity-access seed. The suite
+    never calls ``POST /role`` and never creates a hyphenated
+    ``order-operations`` role; if the role is absent the fixture skips with
+    a clear message. ``POST /userRole`` is re-runnable: an existing holder
+    answers 409 and is treated as already assigned."""
+    status, listed, _ = _identity_call(
+        notif_cfg, admin_token, "GET", f"{BASE_ID}/role?limit=100"
     )
-    role_id = ""
-    if status == 201 and isinstance(body, dict):
-        role_id = str(body.get("id", ""))
-    elif status == 409:
-        # Re-runnable: find the existing role.
-        status2, listed, _ = _identity_call(
-            notif_cfg, admin_token, "GET", f"{BASE_ID}/role?limit=100"
+    if status != 200 or not isinstance(listed, list):
+        raise IntegrationError(
+            f"could not list identity-access roles ({status}): "
+            f"{tmf_error_detail(listed)}"
         )
-        if status2 == 200 and isinstance(listed, list):
-            for role in listed:
-                if role.get("name") == "order-operations":
-                    role_id = str(role.get("id", ""))
-                    break
+    role_id = ""
+    for role in listed:
+        if isinstance(role, dict) and role.get("name") == "orderOperations":
+            role_id = str(role.get("id", ""))
+            break
     if not role_id:
-        pytest.skip("the order-operations role could not be provisioned")
+        pytest.skip(
+            "the delivered identity-access role 'orderOperations' is absent — "
+            "the identity-access seed has not run on this stack (the suite "
+            "does not create a hyphenated order-operations role)"
+        )
 
     for username in ("ops-1", "pm-1"):
         sub = fixture_users[username]["sub"]
-        _identity_call(
+        status, body, _ = _identity_call(
             notif_cfg,
             admin_token,
             "POST",
             f"{BASE_ID}/userRole",
             {"user": {"id": sub}, "role": {"id": role_id}},
         )
+        if status not in (200, 201, 409):
+            raise IntegrationError(
+                f"could not add '{username}' to the orderOperations role "
+                f"({status}): {tmf_error_detail(body)}"
+            )
     return role_id
 
 
@@ -514,16 +538,22 @@ def pm_assignment(
     admin_token: str,
     fixture_users: dict[str, dict[str, Any]],
 ) -> None:
-    """``pm-1`` ↔ ``customer-a`` (+ ``pm-2`` on a different customer — the
-    reassignment leg)."""
-    for username, customer in (("pm-1", "customer-a"), ("pm-2", "customer-b")):
-        sub = fixture_users[username]["sub"]
-        _identity_call(
-            notif_cfg,
-            admin_token,
-            "POST",
-            f"{BASE_ID}/customerAssignment",
-            {"user": {"id": sub}, "customer": {"externalId": customer}},
+    """``pm-1`` is the current project PM for the fixture customer
+    ``customer-b`` via identity-access ``POST /customerAssignment`` (the
+    contract takes ``customer.id`` — the demo customer key). The assignment
+    is re-runnable: an existing row answers 409 and is accepted."""
+    sub = fixture_users["pm-1"]["sub"]
+    status, body, _ = _identity_call(
+        notif_cfg,
+        admin_token,
+        "POST",
+        f"{BASE_ID}/customerAssignment",
+        {"user": {"id": sub}, "customer": {"id": FIXTURE_CUSTOMER}},
+    )
+    if status not in (200, 201, 409):
+        raise IntegrationError(
+            f"could not assign pm-1 to {FIXTURE_CUSTOMER} ({status}): "
+            f"{tmf_error_detail(body)}"
         )
 
 
@@ -537,7 +567,7 @@ def fixture_project(notif_cfg: dict[str, str], admin_token: str, run_id: str) ->
         f"{BASE_PM}/customerProject",
         token=admin_token,
         body={
-            "customerExternalId": "customer-a",
+            "customerExternalId": FIXTURE_CUSTOMER,
             "name": f"Notifications fixture project {run_id}",
             "description": "Task fixtures for the notifications dev suite.",
         },
@@ -562,7 +592,15 @@ def fixture_tasks(
     """The fixture tasks (the design › Test design hooks): ``t-1`` without an
     owner (the unresolved-specifier scenario), ``t-2`` owned by ``pm-3`` due
     +2 days (the due scenario, window 3), ``t-3`` open and past due (the
-    overdue scenario)."""
+    overdue scenario).
+
+    ``t-1`` is created through project-management ``POST /projectTask`` with
+    no ``owner``: the contract marks ``owner`` optional/nullable and m-2758
+    made the delivered implementation conform (an unassigned project yields
+    an owner-less task). The fixture asserts the ownerless creation succeeds
+    and returns ``owner`` null; the sweep leg then asserts the ``taskOwner``
+    unresolved-resolution record for ``t-1`` (spec scenario "Unresolved
+    specifier produces no notification and is recorded")."""
     today = datetime.now(UTC).date()
     specs = {
         "t-1": {"owner": None, "due": today + timedelta(days=2)},
@@ -596,9 +634,20 @@ def fixture_tasks(
             idempotency_key=f"task-{name}-{run_id}",
         )
         if status != 201 or not isinstance(created, dict):
+            if name == "t-1":
+                raise AssertionError(
+                    f"the ownerless fixture task 't-1' was rejected "
+                    f"({status}): {tmf_error_detail(created)} — the contract "
+                    "marks ProjectTaskCreate.owner optional/nullable (m-2758)"
+                )
             pytest.skip(
                 f"the fixture task '{name}' could not be created ({status}): "
                 f"{tmf_error_detail(created)}"
+            )
+        if name == "t-1":
+            assert created.get("owner") is None, (
+                "the ownerless fixture task 't-1' must be created with no "
+                "owner (m-2758 — an unassigned project yields owner null)"
             )
         tasks[name] = str(created["id"])
     return tasks
@@ -606,13 +655,14 @@ def fixture_tasks(
 
 @pytest.fixture(scope="module")
 def fixture_order(notif_cfg: dict[str, str], admin_token: str, run_id: str) -> str:
-    """An in-flight product order for ``customer-a`` — the order the
-    projectPm chain reads (the jeopardy / redelivery / correlation legs'
-    order). Created through the delivered product-catalog + product-ordering
-    admin APIs (the 11.2 smoke's pattern): an activated product spec + an
-    order whose ``relatedParty`` is ``customer-a`` (the ``pm_assignment``
-    fixture assigns ``pm-1`` to ``customer-a``, so the projectPm chain
-    resolves the order → customer → pm-1)."""
+    """An in-flight product order for the fixture customer
+    (``customer-b``) — the order the projectPm chain reads (the at-risk /
+    jeopardy / redelivery / correlation legs' order). Created through the
+    delivered product-catalog + product-ordering admin APIs (the 11.2 smoke's
+    pattern): an activated product spec + an order whose ``relatedParty`` is
+    ``customer-b`` (the ``pm_assignment`` fixture assigns ``pm-1`` to
+    ``customer-b``, so the projectPm chain resolves the order → customer →
+    pm-1)."""
     catalog = notif_cfg["product_catalog_api_url"]
     ordering = notif_cfg["product_ordering_api_url"]
     # 1. Create a product spec + activate it (test → active).
@@ -652,7 +702,7 @@ def fixture_order(notif_cfg: dict[str, str], admin_token: str, run_id: str) -> s
             body={"lifecycleStatus": target},
             idempotency_key=f"spec-act-{target}-{run_id}",
         )
-    # 2. Accept an order for customer-a.
+    # 2. Accept an order for the fixture customer.
     status, order, _ = _call(
         ordering,
         "POST",
@@ -685,8 +735,8 @@ def fixture_order(notif_cfg: dict[str, str], admin_token: str, run_id: str) -> s
                     "role": "customer",
                     "partyOrPartyRole": {
                         "@type": "PartyRef",
-                        "id": "customer-a",
-                        "name": "Customer A",
+                        "id": FIXTURE_CUSTOMER,
+                        "name": FIXTURE_CUSTOMER_NAME,
                     },
                 }
             ],
@@ -781,9 +831,13 @@ def _my_notifications(
 
 
 def test_seed_rules_exist_after_deployment(notif_base: str, admin_token: str) -> None:
-    """Spec scenario "Seed rules exist after deployment": the collection
-    contains one enabled rule per category for jeopardy, milestone reached,
-    PO sent, task due and overdue, plus the at-risk rule disabled."""
+    """Spec scenario "Seed rules exist after deployment" (revised spec
+    2026-12-25): the collection contains one **enabled** rule per category
+    for jeopardy, milestone reached, PO sent, task due, overdue and at risk;
+    ``po-sent-order-operations`` carries recipient specifier
+    ``role:orderOperations`` and ``at-risk-placeholder`` references
+    ``PlanItemAtRiskRaisedEvent``. Extra probe rules may exist on dev, so the
+    seed check is a subset check."""
     status, body, headers = _call(
         notif_base, "GET", "/notificationRule?limit=100", token=admin_token
     )
@@ -801,43 +855,83 @@ def test_seed_rules_exist_after_deployment(notif_base: str, admin_token: str) ->
     assert expected.issubset(by_name.keys()), (
         f"missing seed rules: {expected - by_name.keys()}"
     )
-    for name in expected - {"at-risk-placeholder"}:
+    for name in sorted(expected):
         assert by_name[name]["enabled"] is True, f"seed rule '{name}' must be enabled"
-    assert by_name["at-risk-placeholder"]["enabled"] is False, (
-        "the at-risk rule ships disabled until add-four-date-model"
+    assert "PlanItemAtRiskRaisedEvent" in (
+        by_name["at-risk-placeholder"].get("eventTypes") or []
+    ), "the at-risk rule must reference PlanItemAtRiskRaisedEvent"
+    assert any(
+        isinstance(spec, dict)
+        and spec.get("kind") == "role"
+        and spec.get("value") == "orderOperations"
+        for spec in (
+            by_name["po-sent-order-operations"].get("recipientSpecifiers") or []
+        )
+    ), (
+        "the PO-sent rule must carry recipient specifier role:orderOperations "
+        "(the delivered TMF role name; never a hyphenated order-operations)"
     )
     assert headers.get("x-total-count"), "the collection carries the paging headers"
 
 
-def test_disabled_at_risk_rule_produces_nothing(
+def test_at_risk_event_notifies_assigned_pm(
     notif_cfg: dict[str, str],
     aws: dict[str, Any],
     notif_base: str,
-    admin_token: str,
+    fixture_users: dict[str, dict[str, Any]],
+    pm_assignment: Any,
+    fixture_order: str,
     run_id: str,
 ) -> None:
-    """Spec scenario "Disabled at-risk rule produces nothing": the rule
-    remains listed with its disabled state (the "no notification is created"
-    half is pinned by the unit suite — a disabled rule never matches; at the
-    dev level the observable is the rule's state + the event being consumed
-    without effect)."""
+    """Spec scenario "At-risk event produces a notification" (revised spec
+    2026-12-25): the seeded at-risk rule is enabled with recipient resolution
+    ``projectPm`` on ``PlanItemAtRiskRaisedEvent``; publishing the event for
+    a plan item of the fixture order assigned to ``pm-1`` gives ``pm-1`` an
+    at-risk notification whose links reference the order within the
+    propagation bound."""
+    pm1 = fixture_users["pm-1"]
     event_id = f"ev-atrisk-{run_id}"
+    plan_item_id = f"pi-atrisk-{run_id}"
+    started = time.monotonic()
     _publish_envelope(
         notif_cfg,
         aws,
         event_type="galaxy.orchestration.PlanItemAtRiskRaisedEvent",
         event_id=event_id,
-        correlation_id=f"corr-{run_id}",
-        order_id="po-1",
-        data={"planItem": {"id": "pi-1", "orderId": "po-1"}},
+        correlation_id=f"corr-atrisk-{run_id}",
+        order_id=fixture_order,
+        subject=plan_item_id,
+        data={"planItem": {"id": plan_item_id, "orderId": fixture_order}},
     )
-    time.sleep(POLL_INTERVAL_S * 2)
-    status, rules, _ = _call(
-        notif_base, "GET", "/notificationRule?category=at-risk", token=admin_token
+
+    token = _sign_in(notif_cfg, pm1["username"])
+
+    def _found() -> dict[str, Any] | None:
+        status, body, _ = _my_notifications(notif_base, token, category="at-risk")
+        if status != 200:
+            return None
+        return next(
+            (item for item in (body or []) if item.get("sourceEventId") == event_id),
+            None,
+        )
+
+    notification: dict[str, Any] | None = None
+    deadline = time.monotonic() + POLL_TIMEOUT_S
+    while time.monotonic() < deadline:
+        notification = _found()
+        if notification is not None:
+            break
+        time.sleep(POLL_INTERVAL_S)
+    assert notification is not None, (
+        "the at-risk notification did not arrive within the polling budget"
     )
-    assert status == 200
-    assert rules and all(rule["enabled"] is False for rule in rules), (
-        "the at-risk rule remains listed with its disabled state"
+    elapsed = time.monotonic() - started
+    assert elapsed <= PROPAGATION_BOUND_S + POLL_INTERVAL_S * 8, (
+        f"the at-risk notification arrived after the propagation bound: {elapsed:.0f}s"
+    )
+    assert notification.get("category") == "at-risk"
+    assert notification.get("orderId") == fixture_order, (
+        "the at-risk notification must reference the affected order"
     )
 
 
@@ -953,14 +1047,18 @@ def test_po_accepted_notifies_order_operations(
     capture_key: str,
     run_id: str,
 ) -> None:
-    """Spec scenario "PO accepted from CPQ notifies order operations": every
-    user holding the order-operations role has an email notification that
-    order po-2 was accepted (the in-app half is the same fan-out)."""
-    ops1 = fixture_users["ops-1"]
-    if not ops1.get("mirrored") or not ops1.get("mirror_email"):
-        pytest.skip(
-            "ops-1 is not mirrored into identity-access with an email (fixture seed m-2705 not on this stack)"
-        )
+    """Spec scenario "PO accepted from CPQ notifies order operations":
+    every user holding the delivered ``orderOperations`` role (``ops-1`` and
+    ``pm-1``, see ``order_ops_role``) has an in-app notification and a
+    captured email that order po-2 was accepted."""
+    holders = ("ops-1", "pm-1")
+    for username in holders:
+        user = fixture_users[username]
+        if not user.get("mirrored") or not user.get("mirror_email"):
+            pytest.skip(
+                f"{username} is not mirrored into identity-access with an email "
+                "(fixture seed m-2705 not on this stack)"
+            )
     capture_reset()
     event_id = f"ev-posent-{run_id}"
     _publish_envelope(
@@ -973,13 +1071,32 @@ def test_po_accepted_notifies_order_operations(
         data={"productOrder": {"id": "po-2", "state": "acknowledged"}},
     )
 
-    def _email_found() -> bool:
-        status, body, _ = _capture_list(notif_cfg, capture_key, to=ops1["mirror_email"])
-        return status == 200 and any(
-            "po-2" in str(item.get("subject", "")) for item in (body or [])
+    for username in holders:
+        user = fixture_users[username]
+
+        def _email_found(email: str = user["mirror_email"]) -> bool:
+            status, body, _ = _capture_list(notif_cfg, capture_key, to=email)
+            return status == 200 and any(
+                "po-2" in str(item.get("subject", "")) for item in (body or [])
+            )
+
+        assert _poll_until(_email_found), (
+            f"the PO-sent email was not captured for {username}"
         )
 
-    assert _poll_until(_email_found), "the PO-sent email was not captured for ops-1"
+        token = _sign_in(notif_cfg, user["username"])
+
+        def _in_app_found(user_token: str = token) -> bool:
+            status, body, _ = _my_notifications(
+                notif_base, user_token, category="po-sent"
+            )
+            return status == 200 and any(
+                item.get("sourceEventId") == event_id for item in (body or [])
+            )
+
+        assert _poll_until(_in_app_found), (
+            f"the PO-sent in-app notification did not arrive for {username}"
+        )
 
 
 def test_pm_noemail_gets_in_app_only(
@@ -1078,7 +1195,7 @@ def test_rule_patch_takes_effect_without_deploy(
         notif_base, "GET", "/notificationRule?category=jeopardy", token=admin_token
     )
     assert status == 200 and isinstance(rules, list) and rules
-    rule = rules[0]
+    rule = next(rule for rule in rules if rule.get("name") == "jeopardy-project-pm")
     patched_channels = sorted(set(rule["channels"]) | {"email"})
     status, updated, _ = _call(
         notif_base,
@@ -1100,56 +1217,69 @@ def test_rule_patch_takes_effect_without_deploy(
 
 
 def test_mark_read_unread_count_and_foreign_404(
-    notif_base: str, admin_token: str
+    notif_cfg: dict[str, str],
+    notif_base: str,
+    fixture_users: dict[str, dict[str, Any]],
 ) -> None:
     """Spec scenarios "User lists own unread notifications", "Mark-as-read is
     idempotent", "Reading another user's notification is forbidden" — against
-    the deployed stack."""
+    the deployed stack, as ``pm-1`` who owns the jeopardy and at-risk
+    notifications created by the legs above (and cannot read ``ops-1``'s
+    PO-sent notification)."""
+    pm1_token = _sign_in(notif_cfg, fixture_users["pm-1"]["username"])
+
     status, unread_before, _ = _call(
-        notif_base, "GET", "/notification/unreadCount", token=admin_token
+        notif_base, "GET", "/notification/unreadCount", token=pm1_token
     )
     assert status == 200
     count_before = unread_before["unreadCount"]
 
     status, page, headers = _call(
-        notif_base, "GET", "/notification?unread=true&limit=1", token=admin_token
+        notif_base, "GET", "/notification?unread=true&limit=1", token=pm1_token
     )
     assert status == 200
     assert headers.get("x-total-count") is not None
     if not page:
         pytest.skip(
-            "the admin caller has no notifications yet — run a jeopardy leg first"
+            "pm-1 has no unread notifications yet — the jeopardy / at-risk legs "
+            "must run first"
         )
+    assert page[0].get("state") != "read"
     notification_id = page[0]["id"]
 
     first = _call(
-        notif_base, "POST", f"/notification/{notification_id}/read", token=admin_token
+        notif_base, "POST", f"/notification/{notification_id}/read", token=pm1_token
     )
     assert first[0] == 200, f"mark-read {first[0]}: {tmf_error_detail(first[1])}"
     assert first[1]["state"] == "read"
     second = _call(
-        notif_base, "POST", f"/notification/{notification_id}/read", token=admin_token
+        notif_base, "POST", f"/notification/{notification_id}/read", token=pm1_token
     )
     assert second[0] == 200, (
         "the second mark-read is not an error (idempotent by state)"
     )
 
     status, unread_after, _ = _call(
-        notif_base, "GET", "/notification/unreadCount", token=admin_token
+        notif_base, "GET", "/notification/unreadCount", token=pm1_token
     )
     assert status == 200
     assert unread_after["unreadCount"] == count_before - 1, (
         "the unread count decreased by exactly one across both calls"
     )
 
-    # A foreign id is a 404 indistinguishable from missing (no content).
-    foreign = _call(
-        notif_base, "GET", f"/notification/{uuid.uuid4()}", token=admin_token
-    )
+    # A foreign id (an existing ops-1 notification when one exists, else a
+    # random id) is a 404 indistinguishable from missing (no content).
+    foreign_id = str(uuid.uuid4())
+    try:
+        ops1_token = _sign_in(notif_cfg, fixture_users["ops-1"]["username"])
+        ops_status, ops_listed, _ = _my_notifications(notif_base, ops1_token, limit=1)
+        if ops_status == 200 and ops_listed:
+            foreign_id = ops_listed[0]["id"]
+    except IntegrationError:
+        pass
+    foreign = _call(notif_base, "GET", f"/notification/{foreign_id}", token=pm1_token)
     assert foreign[0] == 404
-    missing = _call(
-        notif_base, "GET", f"/notification/{uuid.uuid4()}", token=admin_token
-    )
+    missing = _call(notif_base, "GET", f"/notification/{uuid.uuid4()}", token=pm1_token)
     assert missing[0] == 404
     assert foreign[1] == missing[1], "the 404s are indistinguishable"
 
@@ -1164,8 +1294,10 @@ def test_sweep_due_and_overdue_once_per_due_date(
 ) -> None:
     """Spec scenarios "Task within the window produces one due notification",
     "Second sweep does not re-notify the same due date", "Overdue task is
-    notified once", "Due-date change re-opens notification" — the on-demand
-    trigger is fully idempotent (the per-due-date checkpoints)."""
+    notified once", "Due-date change re-opens notification", and "Unresolved
+    specifier produces no notification and is recorded" (the ownerless
+    fixture task ``t-1``) — the on-demand trigger is fully idempotent (the
+    per-due-date checkpoints)."""
     pm3 = fixture_users["pm-3"]
     if not pm3.get("mirrored"):
         pytest.skip(
@@ -1174,18 +1306,11 @@ def test_sweep_due_and_overdue_once_per_due_date(
     pm3_token = _sign_in(notif_cfg, pm3["username"])
 
     # First sweep: t-2 (due +2, window 3) → pm-3 task-due; t-3 (past due) →
-    # its owner overdue.
-    status, body, _ = _call(
-        notif_base,
-        "POST",
-        "/deadlineSweep",
-        token=admin_token,
-        body=None,
-        idempotency_key=f"sweep-{run_id}",
-    )
-    assert status in (202, 429), f"sweep trigger {status}: {tmf_error_detail(body)}"
-    if status == 429:
-        pytest.skip("a sweep run is already in flight (the overlap guard)")
+    # its owner overdue; t-1 (ownerless, due +2) → no notification and an
+    # operations-visible unresolved-resolution record for the taskOwner
+    # specifier (spec scenario "Unresolved specifier produces no
+    # notification and is recorded").
+    _trigger_sweep(notif_base, admin_token, f"sweep-{run_id}")
 
     def _t2_notified() -> bool:
         status, listed, _ = _my_notifications(
@@ -1200,17 +1325,21 @@ def test_sweep_due_and_overdue_once_per_due_date(
         "the task-due notification for t-2 did not arrive after the sweep"
     )
 
+    # The ownerless fixture task t-1 was evaluated by the same sweep: no
+    # notification is created and the taskOwner gap is recorded observably
+    # (poll until the sweep run has committed the record).
+    assert _poll_until(
+        lambda: bool(
+            _unresolved_for_task(notif_base, admin_token, fixture_tasks["t-1"])
+        )
+    ), "the ownerless task t-1 produced no unresolved-resolution record"
+    gap = _unresolved_for_task(notif_base, admin_token, fixture_tasks["t-1"])[0]
+    assert gap.get("category") == "task-due"
+    assert gap.get("specifierKind") == "taskOwner"
+
     # Second sweep: silent for the same due date (the checkpoint).
     before_count = _count_task_due(notif_base, pm3_token, fixture_tasks["t-2"])
-    second = _call(
-        notif_base,
-        "POST",
-        "/deadlineSweep",
-        token=admin_token,
-        body=None,
-        idempotency_key=f"sweep-{run_id}-2",
-    )
-    assert second[0] in (202, 429), f"second sweep trigger {second[0]}"
+    _trigger_sweep(notif_base, admin_token, f"sweep-{run_id}-2")
     time.sleep(POLL_INTERVAL_S * 6)
     after_count = _count_task_due(notif_base, pm3_token, fixture_tasks["t-2"])
     assert after_count == before_count, (
@@ -1226,7 +1355,7 @@ def test_sweep_due_and_overdue_once_per_due_date(
     # the window) — the new checkpoint key produces one further notification.
     new_due = datetime.now(UTC).date() + timedelta(days=1)
     patch = _call(
-        notif_cfg["api_url"],
+        notif_cfg["project_management_api_url"],
         "PATCH",
         f"{BASE_PM}/projectTask/{fixture_tasks['t-2']}",
         token=admin_token,
@@ -1239,15 +1368,7 @@ def test_sweep_due_and_overdue_once_per_due_date(
     assert patch[0] == 200, (
         f"task due-date change {patch[0]}: {tmf_error_detail(patch[1])}"
     )
-    third = _call(
-        notif_base,
-        "POST",
-        "/deadlineSweep",
-        token=admin_token,
-        body=None,
-        idempotency_key=f"sweep-{run_id}-3",
-    )
-    assert third[0] in (202, 429), f"third sweep trigger {third[0]}"
+    _trigger_sweep(notif_base, admin_token, f"sweep-{run_id}-3")
 
     def _reopen_notified() -> bool:
         return (
@@ -1257,6 +1378,29 @@ def test_sweep_due_and_overdue_once_per_due_date(
     assert _poll_until(_reopen_notified), (
         "the due-date change did not re-open notification for the new due date"
     )
+
+
+def _trigger_sweep(notif_base: str, admin_token: str, key_prefix: str) -> None:
+    """Trigger the on-demand sweep. A 429 means another sweep holds the run
+    lock (the overlap guard); retry with fresh Idempotency-Keys until the
+    lock releases (the sweep releases it when the run finishes)."""
+    deadline = time.monotonic() + POLL_TIMEOUT_S
+    attempt = 0
+    while True:
+        status, body, _ = _call(
+            notif_base,
+            "POST",
+            "/deadlineSweep",
+            token=admin_token,
+            body=None,
+            idempotency_key=f"{key_prefix}-{attempt}",
+        )
+        if status == 202:
+            return
+        if status != 429 or time.monotonic() >= deadline:
+            raise AssertionError(f"sweep trigger {status}: {tmf_error_detail(body)}")
+        attempt += 1
+        time.sleep(POLL_INTERVAL_S)
 
 
 def _count_task_due(notif_base: str, token: str, task_id: str) -> int:
@@ -1269,6 +1413,29 @@ def _count_task_due(notif_base: str, token: str, task_id: str) -> int:
     return sum(
         1 for item in (body or []) if (item.get("taskRef") or {}).get("id") == task_id
     )
+
+
+def _unresolved_for_task(
+    notif_base: str, admin_token: str, task_id: str
+) -> list[dict[str, Any]]:
+    """The operations-visible unresolved-resolution records for one task's
+    synthetic sweep source ids (``sweep:<taskId>:<category>:<dueDate>``)."""
+    status, body, _ = _call(
+        notif_base,
+        "GET",
+        "/notificationUnresolvedResolution?limit=100",
+        token=admin_token,
+    )
+    if status != 200:
+        raise IntegrationError(
+            f"list unresolved resolutions {status}: {tmf_error_detail(body)}"
+        )
+    prefix = f"sweep:{task_id}:task-due:"
+    return [
+        item
+        for item in (body or [])
+        if str(item.get("sourceRef", "")).startswith(prefix)
+    ]
 
 
 def test_reject_all_exhausts_then_ops_resend_sends(
@@ -1289,20 +1456,12 @@ def test_reject_all_exhausts_then_ops_resend_sends(
         pytest.skip(
             "ops-1 is not mirrored into identity-access with an email (fixture seed m-2705 not on this stack)"
         )
-    capture_reset()
-    _capture_config(notif_cfg, admin_token, {"scenario": "reject-all"})
-    event_id = f"ev-rejectall-{run_id}"
-    _publish_envelope(
-        notif_cfg,
-        aws,
-        event_type="galaxy.product-ordering.ProductOrderCreateEvent",
-        event_id=event_id,
-        correlation_id=f"corr-{run_id}",
-        order_id="po-2",
-        data={"productOrder": {"id": "po-2", "state": "acknowledged"}},
-    )
 
-    def _failed() -> tuple[bool, str]:
+    # The capture simulator's scenario is per-container in-memory state
+    # (board m-2712): a send can land on a container that has not received
+    # the reject-all config. Retry the scenario switch + event on a miss
+    # before treating it as a defect.
+    def _failed(event_id: str) -> tuple[bool, str]:
         status, body, _ = _call(
             notif_base,
             "GET",
@@ -1319,13 +1478,28 @@ def test_reject_all_exhausts_then_ops_resend_sends(
         return False, ""
 
     found, delivery_id = False, ""
-    deadline = time.monotonic() + POLL_TIMEOUT_S
-    while time.monotonic() < deadline:
-        ok, did = _failed()
-        if ok:
-            found, delivery_id = True, did
+    for poll_round in range(3):
+        capture_reset()
+        _capture_config(notif_cfg, admin_token, {"scenario": "reject-all"})
+        event_id = f"ev-rejectall-{run_id}-{poll_round}"
+        _publish_envelope(
+            notif_cfg,
+            aws,
+            event_type="galaxy.product-ordering.ProductOrderCreateEvent",
+            event_id=event_id,
+            correlation_id=f"corr-{run_id}",
+            order_id="po-2",
+            data={"productOrder": {"id": "po-2", "state": "acknowledged"}},
+        )
+        deadline = time.monotonic() + POLL_TIMEOUT_S
+        while time.monotonic() < deadline:
+            ok, did = _failed(event_id)
+            if ok:
+                found, delivery_id = True, did
+                break
+            time.sleep(POLL_INTERVAL_S)
+        if found:
             break
-        time.sleep(POLL_INTERVAL_S)
     assert found, "the bounded retries did not exhaust to a failed delivery"
 
     # Flip to happy → ops resend → sent (audited with operator + time).

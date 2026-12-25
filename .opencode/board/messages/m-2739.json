@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T18:42:13.404Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2726",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Design/contract surfaces cleared for m-2726 at this LLD touchpoint (run 743d015e, branch change/add-notification-service). design.md (openspec/changes/add-notification-service/design.md): (1) Context/Goals/Non-Goals/Migration Plan/Feature flags/Events consumed/HLD Q4/Test design hooks now state all six seed rules are enabled, including the at-risk rule on PlanItemAtRiskRaisedEvent (producer ownership remains with add-four-date-model); no seeded-disabled/out-of-scope/placeholder-disabled wording remains. (2) Recipient role specifiers and role prose use the delivered TMF role name orderOperations: Context decisions, Security, Cedar operateNotifications (orderOperations role), Integration, and the fixture note (orderOperations is created by the delivered identity-access seed — order-operations-seed CR, identity-stack.ts, seed.py; fixtures add holders via POST /userRole, no POST /role). (3) Forward-looking MCP/UI notes kept as normative interfaces pinned to owning changes: Contracts › MCP exposure and › MCP and agents pin gateway registration/tool consumption to add-agent-runtime-and-mcp-gateway; › UI pins the contract/channel/test hooks to add-vertical-slice-ui and the Studio/Portal build-out changes (AppSync subscription auth in the owning UI change). (4) Consumed-events table adds galaxy.orchestration.PlanItemAtRiskRaisedEvent (the spec scenario type); listener-reconcile limitation notes its orchestration coverage; fixture hooks assert all six rules enabled and document the delivered fixture-user mirror seeding (m-2705). contracts/openapi/notifications.yaml: every order-operations reference → orderOperations role (intro, tags, list delivery, resend, unresolved list, sweep trigger, RecipientSpecifier role example); at-risk descriptions no longer say reserved/seeded disabled (NotificationCategory, eventTypes, enabled now state the at-risk seed rule is enabled on PlanItemAtRiskRaisedEvent; enum unchanged); listNotificationRule and seed description assert the six seeded rules are all enabled; Agents exposure pins gateway registration to add-agent-runtime-and-mcp-gateway. Remaining m-2726 surfaces are outside this LLD declared write scope: services/notifications (seed role/at-risk enabled), tests and README, generated api-clients, docs/demo/add-notification-service.md, CHANGELOG.md, tasks.md verify lines — owners backend-developer/test-engineer/tech-writer/delivery-planner. Not marking fixed here (red-flag owner factory; close belongs to raiser/factory). Checks: npx openspec validate add-notification-service --strict valid; Redocly lint contracts/openapi/notifications.yaml valid, zero warnings. Files: openspec/changes/add-notification-service/design.md, contracts/openapi/notifications.yaml.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2739"
+}

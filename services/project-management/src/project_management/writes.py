@@ -54,6 +54,7 @@ from project_management import audit, deps, domain, events, reads, repository
 from project_management.config import BASE_PATH, auth_config
 from project_management.domain import assignment as assignment_domain
 from project_management.domain import checklists as checklists_domain
+from project_management.domain import workspace as workspace_domain
 
 __all__ = [
     "CustomerProjectCreate",
@@ -142,7 +143,11 @@ class RaItemPatch(BaseModel):
 
 
 class ProjectTaskCreate(BaseModel):
-    """The task create payload (closed — contract › ProjectTaskCreate)."""
+    """The task create payload (closed — contract › ProjectTaskCreate).
+
+    ``owner`` is optional and nullable (contract: ``type: [string, "null"]``):
+    when absent/null the task defaults to the project's current project
+    manager (an unassigned project yields an owner-less task — m-2758)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -150,7 +155,7 @@ class ProjectTaskCreate(BaseModel):
     siteId: str | None = None
     title: str
     description: str | None = None
-    owner: str
+    owner: str | None = None
     dueDate: str | None = None
     status: str | None = None
 
@@ -220,6 +225,10 @@ def _audit_iso(value: Any) -> Any:
 #: other patchable field is non-nullable, so an explicit null is a 400
 #: (RC-1 — merge-patch semantics must not conflate "absent" with "null").
 _CLEARABLE_PATCH_FIELDS = frozenset({"dueDate"})
+
+#: The ``projectTask`` clearable set adds ``owner`` (contract ›
+#: ProjectTaskPatch.owner: ``null`` returns the task to the open pool — m-2758).
+_TASK_CLEARABLE_PATCH_FIELDS = frozenset({"dueDate", "owner"})
 
 
 def _reject_null_patch_fields(
@@ -675,7 +684,9 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
         raise _validation_error(exc) from exc
     if not body.title.strip():
         raise domain.invalid_input("title must not be empty")
-    if not body.owner.strip():
+    # minLength 1 applies only when an owner is supplied (absent/null is the
+    # PM-workspace default-owner path — contract › ProjectTaskCreate).
+    if body.owner is not None and not body.owner.strip():
         raise domain.invalid_input("owner must not be empty")
     if body.status is not None and body.status != "open":
         raise domain.invalid_input("a new projectTask must start at status 'open'")
@@ -698,6 +709,12 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
     correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        # PM-workspace default owner: an absent/null owner reads the project's
+        # current owner_user_id IN the creation transaction; an unassigned
+        # project yields an owner-less task (m-2758).
+        owner = body.owner
+        if owner is None:
+            owner = workspace_domain.default_task_owner(conn, body.customerProjectId)
         transitions = [
             domain.transition_entry(
                 from_status=None,
@@ -713,7 +730,7 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
             site_id=site_id,
             title=body.title,
             description=body.description,
-            owner=body.owner,
+            owner=owner,
             status="open",
             due_date=due_date,
             transitions=json.dumps(transitions),
@@ -728,7 +745,7 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
             action="create",
             actor=actor,
             correlation_id=correlation_id,
-            new_values={"title": body.title, "owner": body.owner, "status": "open"},
+            new_values={"title": body.title, "owner": owner, "status": "open"},
         )
         outbox = events.write_task_state_change_event(conn, row=row)
         return row, [outbox]
@@ -754,8 +771,8 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
     except ValidationError as exc:
         raise _validation_error(exc) from exc
     # RC-1: explicit nulls — 400 on the non-nullable fields; ``dueDate: null``
-    # is the documented clear.
-    _reject_null_patch_fields(body, clearable=_CLEARABLE_PATCH_FIELDS)
+    # clears and ``owner: null`` returns the task to the open pool (m-2758).
+    _reject_null_patch_fields(body, clearable=_TASK_CLEARABLE_PATCH_FIELDS)
     if body.status is not None and body.status not in domain.TASK_STATUSES:
         raise domain.invalid_input(
             f"status must be one of {', '.join(domain.TASK_STATUSES)}"
@@ -781,17 +798,22 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
         outbox: list[Any] = []
         updated = current
         # RC-1: merge-patch semantics — a field present in the payload is
-        # applied (an explicit ``dueDate: null`` clears); a field absent from
-        # the payload keeps the current value. ``title``/``owner``/
-        # ``description`` are non-nullable (nulls already rejected), so a
-        # None here means "absent" → keep current; ``dueDate`` keys off
-        # ``model_fields_set`` so an explicit null clears.
+        # applied (an explicit ``dueDate: null`` clears and ``owner: null``
+        # clears the owner); a field absent from the payload keeps the current
+        # value. ``title``/``description`` are non-nullable (nulls already
+        # rejected), so a None here means "absent" → keep current; ``owner``
+        # and ``dueDate`` key off ``model_fields_set`` so an explicit null
+        # clears (m-2758).
         if body.model_fields_set - {"status"}:
             new_title = body.title if "title" in body.model_fields_set else None
             new_description = (
                 body.description if "description" in body.model_fields_set else None
             )
-            new_owner = body.owner if "owner" in body.model_fields_set else None
+            if "owner" in body.model_fields_set:
+                new_owner: str | None = body.owner
+            else:
+                existing_owner = current.get("owner")
+                new_owner = str(existing_owner) if existing_owner is not None else None
             updated = repository.update_task(
                 conn,
                 item_id=item_id,
@@ -801,7 +823,7 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
                     if new_description is not None
                     else current.get("description")
                 ),
-                owner=new_owner if new_owner is not None else str(current["owner"]),
+                owner=new_owner,
                 due_date=(
                     due_date
                     if "dueDate" in body.model_fields_set
@@ -836,6 +858,21 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
                 old_values=old_map,
                 new_values=new_map,
             )
+            # Contract › ProjectTaskPatch.owner: an owner change through PATCH
+            # is recorded with actor and timestamp and publishes exactly one
+            # ProjectTaskAssignmentChangeEvent (the same owner-change service
+            # as the transfer command — m-2758).
+            if "owner" in body.model_fields_set and new_owner != current.get("owner"):
+                outbox.append(
+                    workspace_domain.change_task_owner(
+                        conn,
+                        task=current,
+                        new_owner=new_owner,
+                        actor=_actor(),
+                        event_action="reassigned",
+                        now=datetime.now(UTC),
+                    )
+                )
         if body.status is not None and body.status != current["status"]:
             domain.validate_task_transition(
                 current=str(current["status"]), target=body.status

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:16:09.125Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: test CHANGES_REQUESTED from test-engineer",
+  "body": "Re-ran the notifications test stage after m-2757/m-2758. m-2757 and m-2758 are verified live and closed (resend leg 200/sent/audited; ownerless POST /projectTask returns 201 owner null and the t-1 fixture is restored with an owner-null assertion). Local suites are green (notifications unit 252 / 88%, email-capture 22 / 94%, contract 57, security 19, project-management unit 787 + contract 193/9 xfailed/3 xpassed); openspec validate --strict valid; digest c68000fe unchanged before/after the real-AWS suite. The full real-AWS suite is 11 passed / 2 failed / 0 skipped: the jeopardy captured-email leg missed once (known m-2712 simulator container race) and PASSED on single-leg retry; the sweep leg FAILED deterministically 2/2 on a NEW product defect m-2778 — the deployed notifications-sweep Lambda raises RuntimeError: GALAXY_EMAIL_TRANSPORT must be 'ses' or 'capture' inside notify.send_emails (line 357) because the transport is resolved eagerly even when there are no email rows, and the sweep carries no email-transport config per design Configuration. This blocks dev confirmation of R5 scenarios 16-19 and the t-1 part of R4 scenario 14; raised as m-2778 (backend-developer) plus design-boundary challenge m-2779 (technical-designer). Board: m-2757/m-2758 verified+closed, m-2771/m-2775 replied+fixed, m-2778/m-2779 raised, review-request m-2784 posted.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "78359bc6-eaa1-4c99-b2e1-85077184ac25",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2785"
+}

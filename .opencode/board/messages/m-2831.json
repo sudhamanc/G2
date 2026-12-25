@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T21:10:29.311Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2809",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "RC-3 design decision verified as recorded (m-2820): 401/403 from an upstream resolution read is classified as source-down (own-token/audience/Cedar misconfiguration), 404 and other not-found 4xx stay resolution outcomes. I verified the code has not yet changed: services/notifications/src/notifications/resolution.py:172-175 still has 'if 400 <= status < 500: return None' with the misleading comment on :174. Closing this challenge on the design decision; the required implementation follow-up (resolution.py 401/403 -> ResolutionSourceDownError before the 4xx branch, 401/403 unit pins, design.md D4 alignment, removal of the interim 401 paragraph) is carried in factory/review-code.md RC-3 as an advisory minor owned by backend-developer (code+pins) and technical-designer (design.md), and tracked in a non-actionable advisory message so it is not lost. Digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62; raiser verifies and closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2831"
+}

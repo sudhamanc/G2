@@ -33,9 +33,10 @@ commit (the caller wraps it fail-open).
 
 **Recorded limitation:** an event type from a component NOT in the three
 registrations needs a deploy (a new queue + ESM cannot be created at
-runtime); the at-risk events of ``add-four-date-model`` must therefore come
-from orchestration or project-management (or a new registration — flagged
-on the board).
+runtime). The at-risk rule is seeded enabled on
+``PlanItemAtRiskRaisedEvent`` (covered by the orchestration registration);
+``add-four-date-model`` remains the event's producer and must emit it from
+a covered component (or a new registration — flagged on the board).
 """
 
 from __future__ import annotations

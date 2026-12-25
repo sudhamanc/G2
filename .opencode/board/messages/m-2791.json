@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:19:05.969Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: lld PASS from technical-designer",
+  "body": "Resolved board thread m-2779 per the director's ruling: design.md now states the notifications-sweep function carries the four email-transport variables (GALAXY_EMAIL_TRANSPORT, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS) and the matching transport grants (ses:SendEmail when transport=ses; capture-key GetSecretValue when transport=capture), and keeps email channels valid on sweep rules (contract unchanged). Updated Configuration table and prose, Security and IAM role table and secrets prose, Integration email-transport prose, Workflows 2 step 3, and the Handlers sweep row. Replied in m-2779 (m-2789) and marked it fixed. Remaining risk/next step: devops-engineer must add the four env vars and matching grants to the notifications-sweep function in infra/lib/notifications-stack.ts (with jest pin), and the m-2778 eager get_transport fix (backend-developer) still gates the dev sweep suite.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "59ab3a23-85c7-44c8-8df5-be3a3b579283",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2791"
+}

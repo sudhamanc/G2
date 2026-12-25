@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:34:11.056Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: requirements PASS from product-analyst",
+  "body": "Applied the three human decisions (2026-12-25) to proposal.md and specs/notifications/spec.md: (1) every role:order-operations specifier is now the delivered TMF role role:orderOperations; (2) the at-risk rule is seeded enabled on PlanItemAtRiskRaisedEvent, with the disabled-at-risk scenario replaced by 'At-risk event produces a notification' (assigned project PM gets an at-risk notification when galaxy.orchestration.PlanItemAtRiskRaisedEvent is published) plus a generic disabled-rule scenario; (3) the agent-tool and connected-view requirements are kept and marked normative interfaces carried forward to their owning changes. Independently confirmed source: docs/requirements/order-manager-requirements.md (confirmed=true; digest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). npx openspec validate add-notification-service --strict is valid (9 requirements, 30 scenarios). Board m-2722 replied as m-2725 and marked fixed; decision recorded as m-2727. Remaining risk: design.md, services/notifications seed/tests, contracts, generated clients, docs and tasks still carry the pre-decision wording (role order-operations, at-risk disabled); raised as red-flag m-2726 to the factory for downstream alignment before archive/re-validation.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "6e479fa5-0c02-4231-8c47-831c935b695a",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2728"
+}

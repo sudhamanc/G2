@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T18:40:23.003Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2726",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Backend assigned slice of m-2726 DONE. services/notifications/src/notifications/seed.py: po-sent recipient specifier role value order-operations -> orderOperations; at-risk-placeholder seeded enabled=True on PlanItemAtRiskRaisedEvent (stable natural-key name). services/notifications/tests/test_seed.py: tests assert at-risk enabled, all six seeded enabled, and the orderOperations role specifier (TDD red->green observed). services/notifications/README.md: seed table + at-risk prose updated (all six enabled; role:orderOperations). services/notifications/src/notifications/registration.py: docstring reflects at-risk enabled consumption + add-four-date-model producer. Checks: ruff check/format clean, mypy --strict clean, 252 notifications unit tests pass. OUT OF MY ASSIGNED FILES and still stale per grep: tests/integration/test_notifications_dev.py (provisions order-operations role; asserts at-risk disabled), scripts/smoke_notifications_deploy.py (asserts at-risk disabled), contracts/openapi/notifications.yaml (order-operations prose, example specifier), plus docs/design tasks as listed in m-2726. Those need their owners (test-engineer/devops/technical-designer) to align for the m-2726 closure. Note existing deployed rows are not updated by ON CONFLICT DO NOTHING; fresh/re-seeded stack or PATCH required.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2735"
+}

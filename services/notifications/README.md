@@ -22,9 +22,9 @@ recipient resolution reads them live over the component's M2M identity
 
 Contracts: [`contracts/openapi/notifications.yaml`](../../contracts/openapi/notifications.yaml)
 (the API) and [`contracts/asyncapi/notifications.yaml`](../../contracts/asyncapi/notifications.yaml)
-(the two produced events + the six consumed types). Spec:
+(the two produced events + the seven consumed types). Spec:
 [`openspec/changes/add-notification-service/specs/notifications/spec.md`](../../openspec/changes/add-notification-service/specs/notifications/spec.md)
-(9 requirements, 29 scenarios). Design:
+(9 requirements, 30 scenarios). Design:
 [`openspec/changes/add-notification-service/design.md`](../../openspec/changes/add-notification-service/design.md).
 
 ## API surface — 12 operations
@@ -45,7 +45,7 @@ with an invalid token); Cedar **fail closed** — a policy-service outage is
 | `unreadCount` | `GET /notification/unreadCount` | n/a (read) | none (owner-scoped) |
 | `getNotification` | `GET /notification/{id}` | n/a (read) | none (foreign id → 404) |
 | `markRead` | `POST /notification/{id}/read` | **not required** (idempotent by state) | none (owner-scoped) |
-| `listNotificationDelivery` | `GET /notificationDelivery` (failed worklist + full attempt history) | n/a (read) | `operateNotifications` (order-operations; admins pass) |
+| `listNotificationDelivery` | `GET /notificationDelivery` (failed worklist + full attempt history) | n/a (read) | `operateNotifications` (orderOperations; admins pass) |
 | `resendNotificationDelivery` | `POST /notificationDelivery/{id}/resend` | **required** | `operateNotifications` |
 | `listNotificationUnresolvedResolution` | `GET /notificationUnresolvedResolution` (read-only diagnosis) | n/a (read) | `operateNotifications` |
 | `triggerDeadlineSweep` | `POST /deadlineSweep` (202; async-invokes the sweep with `mode: on-demand`) | **required** | `operateNotifications`; 429 `SweepAlreadyRunning` overlap guard |
@@ -98,19 +98,23 @@ filtered/sorted field is a typed column.
   ensure-by-natural-key — the `name` unique index **is** the idempotency key;
   a re-run is a no-op):
 
-  | Name | Category | Trigger | Channels | Recipients |
-  |---|---|---|---|---|
-  | `jeopardy-project-pm` | jeopardy | `PlanJeopardyRaisedEvent` | in-app | `projectPm` |
-  | `milestone-reached-project-pm` | milestone-reached | `PlanMilestoneReachedEvent`, `MilestoneStateChangeEvent` | in-app | `projectPm` |
-  | `po-sent-order-operations` | po-sent | `ProductOrderCreateEvent`, `ProductOrderStateChangeEvent` (filter `event.productOrder.state: [acknowledged]`) | in-app + email | `role:order-operations` |
-  | `task-due-owner` | task-due | sweep (window 3 days) | in-app | `taskOwner` |
-  | `task-overdue-owner` | overdue | sweep | in-app | `taskOwner` |
-  | `at-risk-placeholder` | at-risk | reserved `PlanItemAtRiskRaisedEvent` | in-app | `projectPm` — **seeded `enabled: false`** until `add-four-date-model` ships its at-risk events |
+  | Name | Category | Trigger | Channels | Recipients | Enabled |
+  |---|---|---|---|---|---|
+  | `jeopardy-project-pm` | jeopardy | `PlanJeopardyRaisedEvent` | in-app | `projectPm` | `true` |
+  | `milestone-reached-project-pm` | milestone-reached | `PlanMilestoneReachedEvent`, `MilestoneStateChangeEvent` | in-app | `projectPm` | `true` |
+  | `po-sent-order-operations` | po-sent | `ProductOrderCreateEvent`, `ProductOrderStateChangeEvent` (filter `event.productOrder.state: [acknowledged]`) | in-app + email | `role:orderOperations` | `true` |
+  | `task-due-owner` | task-due | sweep (window 3 days) | in-app | `taskOwner` | `true` |
+  | `task-overdue-owner` | overdue | sweep | in-app | `taskOwner` | `true` |
+  | `at-risk-placeholder` | at-risk | `PlanItemAtRiskRaisedEvent` | in-app | `projectPm` | `true` |
 
-  The two task rules are **in-app only** (RC-N3): the `taskOwner` specifier
-  resolves from the task record's `owner` field and never carries an email
-  address, so an email channel there could never fire. The at-risk rule's
-  activation is a data edit (PATCH), not a deploy.
+  All six rules are **seeded enabled** (spec › Seed rules cover the six
+  notification categories). The PO-sent role specifier uses the delivered
+  TMF role name `orderOperations` (exact role-name match; identity-access
+  seed). The two task rules are **in-app only** (RC-N3): the `taskOwner`
+  specifier resolves from the task record's `owner` field and never carries
+  an email address, so an email channel there could never fire. The at-risk
+  rule ships enabled now; `add-four-date-model` remains the producer of
+  `PlanItemAtRiskRaisedEvent`.
 
 ## Event consumer — the pinned pipeline (TM-2 ordering is load-bearing)
 
@@ -275,9 +279,11 @@ holds by construction (the recipient is always the token subject).
 
 ## Events
 
-**Consumed** (six, all existing producers; the service changes no contract —
-listener registrations are component-scoped: `notifications-po`,
-`notifications-orch`, `notifications-pm`):
+**Consumed** (seven — six existing producers plus
+`PlanItemAtRiskRaisedEvent`, whose producer ownership remains with
+`add-four-date-model`; the service changes no contract — listener
+registrations are component-scoped: `notifications-po`, `notifications-orch`,
+`notifications-pm`):
 
 | CloudEvents `type` | Purpose |
 |---|---|
@@ -285,6 +291,7 @@ listener registrations are component-scoped: `notifications-po`,
 | `galaxy.product-ordering.ProductOrderStateChangeEvent` | PO-sent: accepting state changes |
 | `galaxy.orchestration.PlanJeopardyRaisedEvent` | jeopardy |
 | `galaxy.orchestration.PlanMilestoneReachedEvent` | milestone-reached |
+| `galaxy.orchestration.PlanItemAtRiskRaisedEvent` | at-risk (enabled seed rule; producer owned by `add-four-date-model`) |
 | `galaxy.project-management.MilestoneStateChangeEvent` | milestone-reached (state leg) |
 | `galaxy.project-management.ProjectTaskStateChangeEvent` | sweep freshness leg only (retire closed tasks' checkpoints — never notifies) |
 
@@ -404,7 +411,7 @@ uv sync --all-packages
 From this directory:
 
 ```bash
-uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 233
+uv run pytest -q                          # unit tests (no AWS: fakes + moto) — 252
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
@@ -445,10 +452,11 @@ Demo notes: `docs/demo/add-notification-service.md`.
   events API key is publish-side/Lambda only) is a **hard precondition** of
   the owning UI change (TM-6, board m-1628/m-1630).
 - **MCP gateway registration + eval cases** — roadmap #8/#13 (above).
-- **At-risk activation** — the `at-risk-placeholder` rule flips on with
-  `add-four-date-model` (a data edit; its event type must come from
-  orchestration or project-management, or a new registration — the recorded
-  listener limitation).
+- **At-risk producer** — the `at-risk-placeholder` rule is seeded enabled on
+  `PlanItemAtRiskRaisedEvent` (covered by the orchestration registration);
+  `add-four-date-model` remains the event's producer (its event type must
+  come from orchestration or project-management, or a new registration — the
+  recorded listener limitation).
 
 ## Links
 

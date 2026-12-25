@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * List notification rules
-         * @description Returns a paginated list of notification rules. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `enabled` or `category`. Requires the `manageNotificationRules` authorization (admin); the seeded six-category rule set is visible here on a fresh deployment (at-risk seeded `enabled: false`).
+         * @description Returns a paginated list of notification rules. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `enabled` or `category`. Requires the `manageNotificationRules` authorization (admin); the seeded six-category rule set is visible here on a fresh deployment — all six rules seeded enabled, with the at-risk rule on `PlanItemAtRiskRaisedEvent`.
          */
         get: operations["listNotificationRule"];
         put?: never;
@@ -155,7 +155,7 @@ export interface paths {
         };
         /**
          * List email deliveries (operations)
-         * @description Returns a page of email delivery records — the operations view of the `email` channel. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `state` (`failed` is the operations worklist; `pending` and `sent` are diagnosable), `recipientUserId` and `orderId`. Each record carries its full attempt history (numbered auto attempts and audited resends with operator and time). Requires the `operateNotifications` authorization (order-operations); admins pass.
+         * @description Returns a page of email delivery records — the operations view of the `email` channel. Supports `offset` / `limit` paging, `fields=` attribute selection and filtering by `state` (`failed` is the operations worklist; `pending` and `sent` are diagnosable), `recipientUserId` and `orderId`. Each record carries its full attempt history (numbered auto attempts and audited resends with operator and time). Requires the `operateNotifications` authorization (orderOperations role); admins pass.
          */
         get: operations["listNotificationDelivery"];
         put?: never;
@@ -180,7 +180,7 @@ export interface paths {
         put?: never;
         /**
          * Resend a failed email delivery (operations, audited)
-         * @description Re-sends a delivery record's email through the configured transport and records the outcome — the designed recovery after the bounded automatic retries are exhausted. **Audited**: the resend attempt row records the acting operator's user id and the time (visible in the record's `attempts`). Requires an `Idempotency-Key` header (a duplicate submission returns the original result and sends once). Requires the `operateNotifications` authorization (order-operations).
+         * @description Re-sends a delivery record's email through the configured transport and records the outcome — the designed recovery after the bounded automatic retries are exhausted. **Audited**: the resend attempt row records the acting operator's user id and the time (visible in the record's `attempts`). Requires an `Idempotency-Key` header (a duplicate submission returns the original result and sends once). Requires the `operateNotifications` authorization (orderOperations role).
          *     A record whose state is `sent` is not re-sent: `409` (`AlreadySent`). A `pending` record is not resendable (an in-invocation send may still be in flight): `409` (`NotResendable`). A resend failure records another attempt and keeps the state `failed` with the new error — it never retries forever and never touches the in-app notification. The resend is synchronous: bounded in-invocation attempts (the same policy as automatic sends), then the record stays `failed`.
          */
         post: operations["resendNotificationDelivery"];
@@ -199,7 +199,7 @@ export interface paths {
         };
         /**
          * List unresolved recipient resolutions (operations)
-         * @description Returns a page of the recorded specifier-resolution gaps: when a rule's specifier resolved to no one at event time (a task with no owner, an order with no assigned PM, an empty role), the gap is recorded here — observably, for diagnosis — and no notification was produced for that specifier. Read-only; supports `offset` / `limit` paging, `fields=` selection and filtering by `ruleId` and `category`. Requires the `operateNotifications` authorization (order-operations).
+         * @description Returns a page of the recorded specifier-resolution gaps: when a rule's specifier resolved to no one at event time (a task with no owner, an order with no assigned PM, an empty role), the gap is recorded here — observably, for diagnosis — and no notification was produced for that specifier. Read-only; supports `offset` / `limit` paging, `fields=` selection and filtering by `ruleId` and `category`. Requires the `operateNotifications` authorization (orderOperations role).
          */
         get: operations["listNotificationUnresolvedResolution"];
         put?: never;
@@ -221,7 +221,7 @@ export interface paths {
         put?: never;
         /**
          * Trigger a deadline sweep on demand (operations)
-         * @description Runs one deadline-sweep pass immediately — the authorized demo/ops trigger ("fast-forward a task into its due-date window and watch the sweep notify" must not wait for the hourly schedule). The run is **fully idempotent**: the per-due-date checkpoints (unique `(task_id, category, due_date)`) make an overlapping or repeated run re-notify nothing already notified for that due date. Returns `202` as soon as the run is accepted; the outcome is observable through the notifications themselves and the sweep metrics. Requires an `Idempotency-Key` header and the `operateNotifications` authorization (order-operations).
+         * @description Runs one deadline-sweep pass immediately — the authorized demo/ops trigger ("fast-forward a task into its due-date window and watch the sweep notify" must not wait for the hourly schedule). The run is **fully idempotent**: the per-due-date checkpoints (unique `(task_id, category, due_date)`) make an overlapping or repeated run re-notify nothing already notified for that due date. Returns `202` as soon as the run is accepted; the outcome is observable through the notifications themselves and the sweep metrics. Requires an `Idempotency-Key` header and the `operateNotifications` authorization (orderOperations role).
          */
         post: operations["triggerDeadlineSweep"];
         delete?: never;
@@ -252,7 +252,7 @@ export interface components {
             "@schemaLocation"?: string;
         };
         /**
-         * @description The OM-PM-81 notification category. `at-risk` is reserved — the seed rule ships disabled until `add-four-date-model` ships its at-risk status events.
+         * @description The OM-PM-81 notification category. All six categories have a seeded enabled rule; the at-risk rule listens to `PlanItemAtRiskRaisedEvent` (producer ownership of the at-risk event remains with `add-four-date-model`).
          * @enum {string}
          */
         NotificationCategory: "jeopardy" | "milestone-reached" | "po-sent" | "task-due" | "overdue" | "at-risk";
@@ -264,7 +264,8 @@ export interface components {
          *       order → relatedParty customer → customerAssignment (order-scoped
          *       categories; `value` must be absent);
          *     - `role` — every active holder of the named role (`value` = the role
-         *       name, e.g. `order-operations`);
+         *       name, e.g. `orderOperations` — the delivered TMF role name; matching
+         *       is exact);
          *     - `user` — the named user (`value` = the user id, Cognito `sub`).
          *     A specifier resolving to no one produces no notification and is recorded as an unresolved resolution (operations-visible). The same user reached by two specifiers for one event gets exactly one notification per channel (resolution deduplicates on user id).
          */
@@ -307,7 +308,7 @@ export interface components {
              * @enum {string}
              */
             triggerKind: "event" | "sweep";
-            /** @description The TMF event names this rule listens to (the last segment of the CloudEvents `type`, e.g. `PlanJeopardyRaisedEvent`). Required (min 1) when `triggerKind` is `event`; must be empty when `triggerKind` is `sweep`. The at-risk seed rule reserves `PlanItemAtRiskRaisedEvent` while disabled — when `add-four-date-model` ships its real event type, aligning the rule is a data edit, not a deploy. */
+            /** @description The TMF event names this rule listens to (the last segment of the CloudEvents `type`, e.g. `PlanJeopardyRaisedEvent`). Required (min 1) when `triggerKind` is `event`; must be empty when `triggerKind` is `sweep`. The at-risk seed rule (seeded enabled) listens to `PlanItemAtRiskRaisedEvent` — producer ownership of the at-risk event remains with `add-four-date-model`; a future change to that event type is a rule data edit (PATCH), not a deploy. */
             eventTypes?: string[];
             /** @description Dot-path filter over the event's `data` (e.g. `event.productOrder.state`), each path mapped to one or more allowed values. **Match semantics:** every configured path must be present in the event data and its value must be in the allowed set; a path absent from the event makes the rule not match. Compared as strings (numbers/booleans included); an empty object (the default) matches every event of the rule's types. Opaque `jsonb` storage — never indexed, evaluated in the consumer. */
             payloadFilter?: {
@@ -333,7 +334,7 @@ export interface components {
             /** @description The email body template (`{{token}}` substitution). */
             emailBodyTemplate: string;
             /**
-             * @description Whether the rule is evaluated. Disabled rules produce nothing and never drive listener registration (the at-risk seed ships `false`).
+             * @description Whether the rule is evaluated. Disabled rules produce nothing and never drive listener registration (all six seed rules, including at-risk, ship `true`).
              * @default true
              */
             enabled: boolean;

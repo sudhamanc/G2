@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:07:30.684Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched review-code to code-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "d83b036d-99e9-4fa7-86db-53b9ef02178e",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2827"
+}

@@ -384,10 +384,12 @@ spec folders (AGENTS.md §2.1).
     admin / `operateNotifications` ops; VP outage → 503, never open); async
     rule-command queue entry sharing the same handlers + idempotency + Cedar
     decisions as REST.
-  - **Six seeded rules** (jeopardy, milestone-reached, PO-sent, task-due,
-    overdue, at-risk **disabled** until `add-four-date-model`), seeded
-    idempotently by a deploy-time CR; rule edits take effect on the next
-    event with **no deploy**.
+  - **Six seeded rules, all enabled** (jeopardy, milestone-reached, PO-sent
+    with recipient specifier `role:orderOperations` — the delivered TMF role
+    name, matched exactly; task-due, overdue, and at-risk **enabled** on
+    `PlanItemAtRiskRaisedEvent`, whose producer ownership remains
+    `add-four-date-model`), seeded idempotently by a deploy-time CR; rule
+    edits take effect on the next event with **no deploy**.
   - **Hub-event consumption** as three component-scoped TMF688 listeners
     (product-ordering / orchestration / project-management) with the
     **two-layer dedup** — a post-commit DynamoDB skip-cache marker (TM-2
@@ -404,7 +406,9 @@ spec folders (AGENTS.md §2.1).
     only with CR/LF stripping (TM-5), bounded 3 in-invocation retries →
     `failed` + last error → audited operations resend; delivery outcomes
     mirror to the in-app sibling (`emailDelivery` summary).
-  - **Events:** consumes six existing types; announces
+  - **Events:** consumes seven types — six existing plus
+    `PlanItemAtRiskRaisedEvent` through the enabled at-risk rule (producer
+    ownership remains `add-four-date-model`); announces
     `NotificationCreateEvent` / `NotificationStateChangeEvent` through the
     transactional outbox (never carrying email addresses — structural) plus
     a best-effort per-user AppSync Events publish (fail-open, D7).

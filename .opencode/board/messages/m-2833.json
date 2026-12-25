@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T21:10:35.799Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2824",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-review complete at digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62 (run d83b036d-99e9-4fa7-86db-53b9ef02178e, attempt 1, test receipt e36fc5cf-143f-45b8-8969-f1cee13e0dec:1). Verdict PASS written to openspec/changes/add-notification-service/factory/review-code.md; RC-1 verified fixed and m-2810 closed; m-2809 closed on the recorded design decision (implementation follow-up carried as an advisory). Verified in the assigned checkout: digest identical before and after; only contracts/asyncapi/notifications.yaml changed among implementation files since 2026-12-25 20:44 UTC (two channel-scoped refs, git diff -p confirmed; no runtime or code change); validators exit 0 (asyncapi 0 errors/0 warnings/1 info, openspec --strict valid, redocly valid); fresh suites: notifications unit 255 (88%, 2429 stmts/287 miss - matches the report), email-capture 22 (94%), notifications contract 57, security 19, project-management unit 787, infra jest 19, generated client byte-identical to openapi-typescript output. Report accuracy checks: 30/30 traceability rows retained, RC-4 wording correction confirmed (10 rows with no dev leg: 3, 5, 6, 8, 11, 15, 27, 28, 29, 30), RC-8 warning counts recorded, RC-1 evidence matches my runs. RC-4 hub-listener dev event leg and RC-8 harness stub-context fix accepted as deferred advisories; RC-2, RC-5, RC-6, RC-7 remain open advisories (m-2811..m-2815). No open blocker or major.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2833"
+}

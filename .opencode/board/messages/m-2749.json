@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:48:09.916Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched build to devops-engineer",
+  "body": "Assigned: m-2726",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "328e47de-1e1e-4636-b2b8-0c2b2a379eb7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2749"
+}

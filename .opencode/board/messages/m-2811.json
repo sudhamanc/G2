@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-25T20:44:16.732Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: RC-5 (advisory nit) — stale at-risk comment in notifications-stack.ts:652",
+  "body": "Advisory nit from code review (review-code.md RC-5): infra/lib/notifications-stack.ts:652 still reads 'The at-risk rule ships enabled: false until add-four-date-model' while seed.py ships it enabled and design/README/contract were updated (also noted as an observation in test-report.md). Suggest updating the comment to 'all six seed rules ship enabled, including at-risk on PlanItemAtRiskRaisedEvent; producer ownership remains with add-four-date-model'.",
+  "refs": [
+    "infra/lib/notifications-stack.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2811"
+}

@@ -2002,7 +2002,7 @@ component only reads their APIs and events):
    ComponentIdentities **before** Notifications (the stack consumes the
    client id as a prop).
 2. `Galaxy-dev-Identity` Cedar: the **`manageNotificationRules`** (admin) and
-   **`operateNotifications`** (order-operations; admins pass) actions/policies,
+   **`operateNotifications`** (orderOperations; admins pass) actions/policies,
    plus the M2M Client read grants bound to `sourceComponent == "notifications"`
    on identity-access `user`/`userRole`/`role`/`customerAssignment` +
    project-management `projectTask`/`customerProject` + product-ordering
@@ -2051,22 +2051,29 @@ CRs, which run at deploy and are **idempotent re-runs**:
 
 - **migrations CR** — the 18 files + the outbox table, idempotent via the
   `schema_migrations` ledger;
-- **seed CR** — the six seed rules, ensure-by-natural-key (the `name` unique
-  index is the idempotency key; a re-deploy is a no-op);
+- **seed CR** — the six seed rules, **all enabled**, ensure-by-natural-key
+  (the `name` unique index is the idempotency key; a re-deploy is a no-op):
+  `po-sent-order-operations` carries recipient specifier
+  `role:orderOperations` (delivered TMF role name, exact match) and
+  `at-risk-placeholder` is enabled on `PlanItemAtRiskRaisedEvent` (producer
+  ownership remains `add-four-date-model`);
 - **listener-registration CR** — the three component-scoped hub registrations
   (`notifications-po` / `-orch` / `-pm`; 201 / 409 `AlreadyRegistered` → done).
 
 ### Smoke (deploy verification, task 11.2)
 
 With an admin token (`ADMIN_TOKEN`) and the `ApiEndpoint` output of
-`Galaxy-dev-Notifications`:
+`Galaxy-dev-Notifications`. The same checks ship as the operator smoke script
+`scripts/smoke_notifications_deploy.py` (`AWS_PROFILE=aws-toolkit python3
+scripts/smoke_notifications_deploy.py`), or run the steps by hand:
 
 ```bash
 NOTIF_BASE="<ApiEndpoint>/tmf-api/notificationManagement/v1"
 
-# 1. The six seeded rules, at-risk disabled:
+# 1. The six seeded rules, ALL enabled — at-risk enabled on
+#    PlanItemAtRiskRaisedEvent, po-sent recipient specifier role:orderOperations:
 curl -s "$NOTIF_BASE/notificationRule?limit=100" -H "Authorization: Bearer $ADMIN_TOKEN" \
-  | python3 -c 'import json,sys; [print(r["name"], r["enabled"]) for r in json.load(sys.stdin)]'
+  | python3 -c 'import json,sys; [print(r["name"], "enabled=" + str(r["enabled"]), r.get("eventTypes"), r.get("recipientSpecifiers")) for r in json.load(sys.stdin)]'
 # 2. No token → TMF-shaped 401:
 curl -s -o /dev/null -w '%{http_code}\n' "$NOTIF_BASE/notificationRule"
 # 3. A non-admin caller's rule create → 403 (PM_TOKEN on a mutation):
@@ -2081,8 +2088,11 @@ curl -s -X POST "$NOTIF_BASE/notificationRule" -H "Authorization: Bearer $PM_TOK
 # 4. Propagation: publish a synthetic jeopardy envelope on the bus (the demo
 #    doc's step 3) → the assigned PM's notification within 30 s + the
 #    captured email in the inbox (docs/demo/add-notification-service.md).
-# 5. The on-demand sweep → a task-due notification for an open task in its
-#    due-date window (the demo doc's step 6).
+# 5. At-risk propagation: publish a synthetic PlanItemAtRiskRaisedEvent for
+#    the same customer-a order (the demo doc's step 4) → the assigned PM's
+#    at-risk notification within 30 s (the seeded enabled at-risk rule).
+# 6. The on-demand sweep → a task-due notification for an open task in its
+#    due-date window (the demo doc's step 7).
 ```
 
 Then run the real-AWS integration suite (task 9.3 — deploy-gated; moto

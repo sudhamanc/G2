@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T18:54:09.981Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-2726",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Docs slice of m-2726 DONE (run c78cafb9-98cd-48b7-b544-29f3f1073d6d, attempt 1, tasks 10.1-10.3). files: services/notifications/README.md, docs/demo/add-notification-service.md, docs/runbooks/deploy-dev.md, CHANGELOG.md. services/notifications/README.md: consumed events now seven incl. galaxy.orchestration.PlanItemAtRiskRaisedEvent (producer add-four-date-model), seed table has Enabled column all six true, PO-sent role:orderOperations, unit-test count refreshed to 252. docs/demo/add-notification-service.md: step 1 expects all six enabled with role:orderOperations and enabled at-risk-placeholder; new step 4 publishes PlanItemAtRiskRaisedEvent for the in-flight order and asserts the assigned PM's at-risk notification; steps renumbered (sweep = step 7); event publish uses a boto3 publish_envelope helper matching scripts/smoke_notifications_deploy.py (the AWS CLI --entries + --event-bus-name call was invalid); no disabled at-risk narrative remains. docs/runbooks/deploy-dev.md §3q: seed CR all enabled + role:orderOperations + at-risk on PlanItemAtRiskRaisedEvent, operateNotifications role naming orderOperations, smoke step 1 all-enabled check and new smoke step 5 at-risk propagation leg, references scripts/smoke_notifications_deploy.py. CHANGELOG.md notifications entry: all six rules enabled incl. at-risk on PlanItemAtRiskRaisedEvent (producer add-four-date-model), role:orderOperations, consumes seven types. simulators/email-capture/README.md has no pre-decision wording and is unchanged. Checks: npx openspec validate add-notification-service --strict valid; grep for at-risk-disabled / recipient order-operations in the four edited docs returns none; notifications unit suite 252 passed, email-capture 22 passed, contract collect 57, security collect 19; demo publish_envelope python + envelope JSON syntax-checked. Live dev dry-run SKIPPED: stages.deploy false and infra/cdk-outputs.dev.json absent, so the operator release gate has not run; operator smoke + task 9.3 suite verify live behavior. Closure belongs to raiser/factory.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2754"
+}

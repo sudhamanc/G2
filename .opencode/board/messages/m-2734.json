@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-25T18:40:22.895Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: notifications seed alignment m-2726 — seed.py/test_seed.py/README updated",
+  "body": "m-2726 backend slice DONE (assigned files only). seed.py: po-sent recipient specifier role value orderOperations; at-risk-placeholder seeded enabled=True on PlanItemAtRiskRaisedEvent (name kept stable). test_seed.py: at-risk enabled assertion, all-six-enabled test, orderOperations role specifier test. registration.py docstring + README seed table/prose updated. Checks: test_seed.py 11 passed, notifications package ruff check/format clean, mypy --strict clean, full unit suite 252 passed. Risk spots: (1) seed semantics changed, so tests/integration/test_notifications_dev.py and scripts/smoke_notifications_deploy.py still expect at-risk disabled + provision role order-operations; those are outside my assigned files and need their owners to align; (2) re-deploy of notifications is needed for the CR seed to insert the new values on a fresh stack (ON CONFLICT DO NOTHING means existing rows are not updated). Check: test_seed.py covers the revised spec seed scenarios.",
+  "refs": [
+    "services/notifications/src/notifications/seed.py",
+    "services/notifications/src/notifications/registration.py",
+    "services/notifications/tests/test_seed.py",
+    "services/notifications/README.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2734",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T19:32:24.943Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T19:32:25.257Z"
+}

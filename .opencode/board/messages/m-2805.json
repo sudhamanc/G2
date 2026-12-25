@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:37:46.458Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: review-security PASS from security-reviewer",
+  "body": "Post-cutover security re-review of add-notification-service: PASS, no blocker or major. Verified m-2757/m-2779 (api + sweep carry fixed capture transport env and scoped secretsmanager:GetSecretValue on the two secret paths only, no SES grant), m-2778 (notify.send_emails resolves transport lazily only for email rows, fail-fast preserved), m-2758 (projectTask owner nullable/clearable behind unchanged Cedar gate, verified-token actor, audit + assignment event), and m-2726 (seed orderOperations, at-risk enabled). Re-verified V-1..V-7, TM-2 post-commit dedup ordering, Cedar fail-closed, SSRF-by-construction, Secrets-Manager-only secrets, plain-text CR/LF-stripped email and TM-7 prefix check on the current tree. cdk synth nag-clean, jest 19/19, notifications 255, email-capture 22, security 19, contract 57, project-management test_writes 28; pip-audit and npm audit clean; secret grep clean. Digest 102cc749... unchanged before/after. Remaining risk: carried-forward V-4 gateway allowlist and AppSync per-user subscription auth (later UI/agent changes); three non-blocking observations (eager recover_pending_sends transport resolution, PATCH owner empty-string minLength gap, capture transport redirect-following hardening) recorded in the report with no action required.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "39007919-a60c-49f3-88d7-211ac258dc55",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2805"
+}

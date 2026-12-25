@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:19:22.378Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2700",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "RC-S1 folded in (the test file was already under edit for m-2779). infra/test/notifications-stack.test.ts now asserts GALAXY_DIRECTORY_DSQL_HOST='foundation-cluster.endpoint.example.com', _REGION='us-east-2', _USER='admin' on notifications.router.handler and notifications.command_consumer.handler, and .toBeUndefined() for all three on notifications.sweep.handler and notifications.consumer.handler.\\n\\nChecks: cd infra && npx jest test/notifications-stack.test.ts 19/19; npm run typecheck + lint clean; npx cdk synth Galaxy-dev-Notifications exit 0 (nag-clean).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2794"
+}

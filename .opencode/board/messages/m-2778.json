@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-25T20:14:01.953Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@backend-developer: sweep Lambda crashes with RuntimeError GALAXY_EMAIL_TRANSPORT must be ses or capture — notify.send_emails eagerly builds the transport even with no email rows",
+  "body": "The real-AWS 9.3 sweep leg fails deterministically on dev: tests/integration/test_notifications_dev.py::test_sweep_due_and_overdue_once_per_due_date fails in two independent runs (full 13-leg suite 2026-12-25 19:50 UTC; single-leg rerun 20:09 UTC, 126.95 s) — no task-due notification for fixture task t-2 and no taskOwner unresolved record for the restored ownerless fixture t-1. It blocks spec R5 scenarios 'Task within the window produces one due notification', 'Second sweep does not re-notify the same due date', 'Overdue task is notified once', 'Due-date change re-opens notification', and R4 'Unresolved specifier produces no notification and is recorded' on dev.\n\nEVIDENCE (CloudWatch log group Galaxy-dev-Notifications-NotificationsSweepFunctionLogGroupBEBD9ED4-rovlZd7It6PN, ERROR at 19:50:15, 20:06:48, 20:09:50, 20:11:01 UTC): traceback ends in sweep.py:425 handler -> sweep.py:312 run_sweep notify.send_emails(created, provider=provider, sleep=lambda _s: None) -> notify.py:357 send_emails active_transport = transport if transport is not None else deps.get_transport() -> deps.py:254 get_transport -> RuntimeError: GALAXY_EMAIL_TRANSPORT must be 'ses' or 'capture' (fixed stack configuration — ADR-0028). GetFunctionConfiguration confirms the deployed notifications-sweep Lambda has NO GALAXY_EMAIL_TRANSPORT / GALAXY_EMAIL_CAPTURE_URL / GALAXY_EMAIL_CAPTURE_API_KEY_SECRET / GALAXY_EMAIL_FROM_ADDRESS (api and consumer carry them after the 2026-12-25 redeploy); design Configuration (design.md lines 1604-1607) marks the sweep column — for those four vars.\n\nROOT CAUSE HYPOTHESIS: services/notifications/src/notifications/notify.py::send_emails line 357 resolves deps.get_transport() eagerly, before the loop guard 'if item.email_row_id is None: continue'. The sweep reuses notify.send_emails per matching task/rule (sweep.py:312); the seeded task-due-owner / task-overdue-owner rules are in-app-only (no email rows exist) and the sweep Lambda legitimately has no email-transport env per design. So the first matching task/rule raises and aborts the whole sweep run. With the restored ownerless t-1 (m-2758) processed before t-2, created=[] so no notification/checkpoint commits and every later task in the run is skipped. (Before t-1 could be created, a first matching task with recipients committed its notification+checkpoint before the crash, which masked the abort; _recover_task_sends also logs stranded-pending recovery failed warnings for existing checkpoints with the same RuntimeError.)\n\nSUSPECTED FIX (services/notifications, backend-developer): resolve the transport lazily only when at least one created item has email_row_id is not None (or inside the loop after the skip), and add a unit pin that send_emails with no email rows never calls get_transport()/build_transport() (and that a sweep run with in-app-only task rules succeeds with no email env). The separate design question — email channels are currently permitted on sweep rules by rules.py/contract while the sweep has no transport config — is raised separately to technical-designer.\n\nREPRO: GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest tests/integration/test_notifications_dev.py::test_sweep_due_and_overdue_once_per_due_date -q\n\nThis is a real product defect surfaced by restoring the ownerless t-1 fixture (m-2758 fix live: POST /projectTask with no owner returns 201 owner null); not a test bug. Stage verdict is blocked on it.",
+  "refs": [
+    "services/notifications/src/notifications/notify.py",
+    "services/notifications/src/notifications/sweep.py",
+    "services/notifications/src/notifications/deps.py",
+    "openspec/changes/add-notification-service/design.md",
+    "tests/integration/test_notifications_dev.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-2778",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-25T20:19:04.961Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-25T20:30:33.523Z",
+  "closedTs": "2026-12-25T20:30:33.651Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:37:13.817Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-2757",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in infra/lib/notifications-stack.ts: the notifications-api function now carries the same email transport env as the event consumer (GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS) and its role's secretsmanager:GetSecretValue statement includes the capture-key secret path. Pinned in infra/test/notifications-stack.test.ts (red then green 18/18); typecheck, lint and synth Galaxy-dev-Notifications exit 0 nag-clean. Operator redeploy of Galaxy-dev-Notifications is required before the real-AWS resend retest.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2770"
+}

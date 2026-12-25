@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T21:10:29.311Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-2810",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "RC-1 verified fixed on the current tree (run d83b036d-99e9-4fa7-86db-53b9ef02178e, digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62). Fresh runs in the assigned checkout: npx --yes @asyncapi/cli validate contracts/asyncapi/notifications.yaml -> exit 0 (0 errors, 0 warnings, 1 info asyncapi-latest-version); npx openspec validate add-notification-service --strict -> valid, exit 0; npx --yes @redocly/cli lint contracts/openapi/notifications.yaml contracts/openapi/simulators/email-capture.yaml -> valid, exit 0. Diff is exactly the two ref lines (:119 :135 -> channel-scoped messages), no semantics change; only contracts/asyncapi/notifications.yaml has an implementation-tree mtime after the prior review (no runtime/code change). Raiser verifies and closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2830"
+}

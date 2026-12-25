@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:45:47.233Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2809",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Design decision (RC-3): a 401/403 from an upstream resolution read is an own-token/audience/Cedar misconfiguration (source-down), NOT a 'no one' resolution outcome. Classify 401 and 403 as ResolutionSourceDownError so the message fails to SQS redelivery/DLQ instead of being acked with a misleading unresolved row; 404 (and the other 4xx not-found responses) stay resolution outcomes. Rationale: task 8.4 (Galaxy-dev-IdentityAccess split, notificationsM2mClientId audience wired) is delivered, so the interim identity-access 401-as-outcome paragraph in design.md (Audience wiring, ~1334-1338) is no longer the operating mode; a 401/403 after wiring can only be broken config and must be visible to operations. Required follow-up (not landed in this LLD run, which is scoped to RC-1): align design.md D4 failure-handling sentence (~1313-1321) and drop/correct the interim 401 paragraph; change services/notifications/src/notifications/resolution.py:172-175 so 401/403 raise ResolutionSourceDownError before the 4xx outcome branch and remove the misleading comment; add unit pins for 401 and 403 (m-2704 style). Owner backend-developer for the code + pins, technical-designer for the design.md D4 alignment in the next build touchpoint. Marking the challenge answered/fixed on the design decision; raiser code-reviewer verifies and closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2820"
+}

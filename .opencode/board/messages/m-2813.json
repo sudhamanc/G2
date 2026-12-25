@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-25T20:44:16.871Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: RC-6 (advisory nit) — stale notify.py comment; hyphenated role name in test fixtures",
+  "body": "Advisory nit from code review (review-code.md RC-6): services/notifications/src/notifications/notify.py:369-371 comment says 'the sweep Lambda carries no email-transport env — design › Configuration', which is false after m-2779 (the sweep now carries the four GALAXY_EMAIL_* vars, design.md Configuration); reword. Also services/notifications/tests/test_resolution.py:166,192,205,215,334,341 and test_router.py:155 still use the pre-decision hyphenated 'order-operations' role name in fake identity data / a comment — harmless, but leftover m-2726 drift; align to orderOperations.",
+  "refs": [
+    "services/notifications/src/notifications/notify.py",
+    "services/notifications/tests/test_resolution.py",
+    "services/notifications/tests/test_router.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2813"
+}

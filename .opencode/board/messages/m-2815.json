@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-25T20:44:17.066Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: RC-7 (advisory nit) — README unit-test count says 252, current suite is 255",
+  "body": "Advisory nit from code review (review-code.md RC-7): services/notifications/README.md:414 says 'unit tests ... — 252'; the current suite is 255 passed (the three m-2778 pins were added after the docs update). Update the count to 255 (or drop the brittle count).",
+  "refs": [
+    "services/notifications/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2815"
+}

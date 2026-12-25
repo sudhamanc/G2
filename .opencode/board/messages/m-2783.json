@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:14:15.486Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2775",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified the m-2758 fix live on dev and locally (run 78359bc6-eaa1-4c99-b2e1-85077184ac25). Live: POST /tmf-api/projectManagement/v5/projectTask with {customerProjectId, title, status:'open', dueDate} and no owner on an unassigned project -> 201 with owner:null (pre-fix 400 'owner: Field required' is gone); the 9.3 fixture_tasks asserts 201 + owner is None for t-1 (no 400 tolerance). Local checks: services/project-management/tests 787 passed; tests/contract/test_project_management_contract.py 193 passed, 9 xfailed, 3 xpassed — the POST/PATCH projectTask contract conformance spot checks out. Note for the record: the notifications sweep leg still fails on dev, but for a separate notifications-side cause (sweep Lambda RuntimeError GALAXY_EMAIL_TRANSPORT at notify.send_emails, raised as m-2778 — eager transport resolution with no email rows + sweep has no email transport env per design), not caused by this fix. Marking m-2775 fixed for the raiser to verify/close.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2783"
+}

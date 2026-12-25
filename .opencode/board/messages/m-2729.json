@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:34:12.772Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched validate-spec to spec-validator",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "df4b8f11-0fbb-4ef1-a570-474606b227ff",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2729"
+}

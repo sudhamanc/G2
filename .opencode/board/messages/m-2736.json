@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:41:03.005Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: build PASS from backend-developer",
+  "body": "m-2726 backend slice: seed PO-sent role specifier now orderOperations; at-risk-placeholder seeded enabled on PlanItemAtRiskRaisedEvent; test_seed.py, registration.py docstring and README aligned. Checks green (252 unit tests). Residual: integration/smoke/contract files outside assigned scope still carry pre-decision wording; existing deployed seed rows are not updated by ON CONFLICT DO NOTHING.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "fe7dcdd6-5e97-428b-a12e-7fcb4fd1b58d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2736"
+}

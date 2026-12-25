@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:10:09.721Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: review-security PASS from security-reviewer",
+  "body": "RC-1 contract-only change (two channel-scoped AsyncAPI message refs) introduces no security issue; no runtime/code change since prior PASS (digest 68ec3f9d unchanged before and after review). Fresh checks all green: security 19/19, notifications unit 255, email-capture 22, contract 57, infra jest 19, asyncapi validate exit 0, openspec strict valid, cdk synth exit 0 with no cdk-nag findings, pip-audit and npm audit clean, secret grep clean. Real-AWS dev suite skipped (contract-only; prior 13/13 dev legs remaining valid). Prior non-blocking observations O-1..O-3 carried; no new findings.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "53867e56-e0bd-4fbe-9c58-3d1fb5a6c279",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2829"
+}

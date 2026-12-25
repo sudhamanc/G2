@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:51:30.287Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched docs to tech-writer",
+  "body": "Assigned: 10.1,10.2,10.3",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "c78cafb9-98cd-48b7-b544-29f3f1073d6d",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2753"
+}

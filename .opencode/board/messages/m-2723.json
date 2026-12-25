@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:07:10.793Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: validate-spec BLOCKED from spec-validator",
+  "body": "BLOCKED: the cited source docs/requirements/order-manager-requirements.md is not human-confirmed. `intake check` returned confirmed=false, confirmedAt=null, stale=false (exit 1), so it is not independent evidence and the five validation axes cannot be certified from it. Both validation digest runs matched the assignment (specDigest b567516d5514c5f2392fa904cf57cde9058a91c74554a38c0110ac92e7694e08, sourceDigest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). Board inbox has no open threads for this run. Provisional content review against the unconfirmed bytes found a precondition contradiction: the spec/seed target `role:order-operations`, while delivered identity-access seeds the TMF role `orderOperations` and resolution matches role names exactly, so on a fresh deployment the seeded PO-sent rule resolves to nobody and order-operations users are not notified (posted as board challenge m-2722 to product-analyst). Also provisional: OM-PM-81 lists at-risk among notification events while the spec seeds at-risk disabled (a scope deferral needing a director/business decision), and the MCP agent-tool plus connected-view live-update scenarios depend on AgentCore Gateway, Studio/Portal UIs and AppSync Events that are not built in this change. All five axes are unsupported until the source is confirmed and these points are resolved.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "bd844b6b-7110-4e9d-b84c-4f4f5a567bb5",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2723"
+}

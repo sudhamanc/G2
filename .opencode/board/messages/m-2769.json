@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:36:50.999Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-2757",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Design fix landed in openspec/changes/add-notification-service/design.md (LLD). Root cause confirmed against services/notifications/src/notifications/ops.py resend_delivery -> deps.get_transport() -> transport.build_transport() reading GALAXY_EMAIL_* env; the design's per-function split wrongly scoped those vars/grants to the consumer only.\n\nSections changed:\n1. Configuration table (4 rows): api column changed from — to ● for GALAXY_EMAIL_TRANSPORT, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS, with notes recording the ops resend path (api builds the transport in the API Lambda). Added a short 'Email transport on the api function (board m-2757)' paragraph under the table; consumer/sweep/command-consumer split otherwise intact.\n2. Security and IAM role table: notifications-api execution row now includes ses:SendEmail when transport=ses (scoped to the single verified source identity) and secretsmanager:GetSecretValue on galaxy/dev/email-capture-simulator/api-key when transport=capture (read-only) for the resend path. Deploy-time CR row wording updated to 'minus lambda:InvokeFunction, the email-transport grants (ses:SendEmail / capture-key secret) and AppSync'.\n3. Integration › Email transport prose: SES and capture sentences now cover the consumer role and the API function role (resend path).\n4. Security › Secrets prose: capture API key read-only by the consumer role and the API function role when transport=capture.\n5. Error model › Email transport failures: added that missing/invalid transport configuration (build_transport RuntimeError) surfaces as 500 InternalError with no config value, credential or email content in the message (ops.py already maps it through the 500 handler without leaking).\n\nInfra leg (env vars + grant on apiFunction in infra/lib/notifications-stack.ts) remains devops-engineer's owner. npx openspec validate add-notification-service --strict passes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2769"
+}

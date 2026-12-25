@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T21:06:37.869Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2814",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "RC-4 (advisory minor) addressed in this re-test. (1) Report wording corrected in openspec/changes/add-notification-service/factory/test-report.md: the old sentence claiming every scenario has a dev confirmation is removed; the matrix now states 20 rows also have a passing real-AWS dev confirmation (13 dev legs) and rows 3, 5, 6, 8, 11, 15, 27, 28, 29, 30 have no dev leg and rely on their passing unit/contract/security tests (which are the authoritative oracle). (2) The task-9.3 hub-listener event leg is deferred as an accepted advisory follow-up: it needs a real-AWS run plus a test listener registration on the shared hub, and no runtime/code changed in the RC-1 contract-only re-test (prior attempt 13/13 dev legs remain valid at digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62). R8 remains covered at outbox-row level by unit test_events.py and security test_v3_announced_payloads_carry_no_email_field; the connected-view half is normative for the owning UI change. Decision recorded in test-report.md section Review findings (RC-4). Report refreshed at digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62, validationRun df4b8f11-0fbb-4ef1-a570-474606b227ff:1.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2823"
+}

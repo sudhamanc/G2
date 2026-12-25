@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-25T19:41:03.185Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: m-2758 projectTask owner optional/clear fix ready for review",
+  "body": "Files changed: services/project-management/src/project_management/writes.py, repository.py, domain/__init__.py, tests/test_writes.py. Fix: ProjectTaskCreate.owner optional/nullable (absent/null -> project current PM via domain.workspace.default_task_owner; unassigned -> null); PATCH owner:null clears owner; absent owner keeps current (never coerces null to 'None'); owner change writes project_task_action + exactly one ProjectTaskAssignmentChangeEvent (action reassigned, ownerUserId may be null); PROJECT_TASK_REQUIRED drops owner. Risky spots to check: (1) PATCH owner change event action value 'reassigned' vs asyncapi enum assigned/reassigned/transferred/recalled; (2) creation with explicit owner still emits only the state-change event (asyncapi says default-at-creation is not evented); (3) ownerless task PATCH of title keeps owner null; (4) contract conformance for POST/PATCH projectTask via tests/contract. Checks: test_writes 28 passed; full project-management 787 passed; ruff/format/mypy src clean.",
+  "refs": [
+    "services/project-management/src/project_management/writes.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2775",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T20:14:15.356Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T20:14:15.630Z"
+}

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-25T18:50:53.746Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: smoke_notifications_deploy.py aligned to 2026-12-25 decisions (all six rules enabled, role:orderOperations, at-risk leg)",
+  "body": "File changed: scripts/smoke_notifications_deploy.py only. Step 1 now asserts all six seeded rules enabled, the at-risk rule listens to PlanItemAtRiskRaisedEvent, and po-sent-order-operations carries recipientSpecifiers [{\"kind\":\"role\",\"value\":\"orderOperations\"}]; the pre-decision disabled-at-risk check and 'other five enabled' logic are removed. New step 5 publishes a synthetic galaxy.orchestration.PlanItemAtRiskRaisedEvent for the same customer-a order/PM fixture used by the jeopardy leg and asserts the assigned PM's in-app at-risk notification (category=at-risk, sourceEventId, orderId, title) within the bound; the sweep leg is renumbered 6. Risky spots: (1) the at-risk rule is in-app only, so the leg asserts in-app only (no email); (2) reuses the earlier ISO timestamp for the at-risk event's time/detail; (3) live dev smoke was NOT run here (deploy is gated) — operator/9.3 run must confirm the at-risk event is consumed through the notifications-orch queue. Verified: python3 -m py_compile passes; uvx ruff check reports the same 4 pre-existing findings as HEAD (EXE001, RUF100, UP017 x2), none introduced. Check: run python3 scripts/smoke_notifications_deploy.py against dev when the operator gate permits, and confirm step 1 + step 5 green.",
+  "refs": [
+    "scripts/smoke_notifications_deploy.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2750",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-25T19:32:24.943Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-25T19:32:25.257Z"
+}

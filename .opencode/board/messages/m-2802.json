@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:31:38.636Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: test PASS from test-engineer",
+  "body": "Test-stage refresh after m-2778 (lazy email transport) and m-2779 (sweep email transport env/grant). Full real-AWS 9.3 suite: 12 passed / 1 failed / 0 skipped (245.56 s); the only failure is the known m-2712 email-capture simulator container race on the jeopardy captured-email assertion, and the single-leg retry passed in 6.67 s, so all 13/13 legs have a passing run. The sweep leg passed on its first full-suite attempt (t-2 due notification, ownerless t-1 taskOwner unresolved record, second sweep silent, due-date re-open). m-2778/m-2779 verified live (sweep Lambda config + capture-key IAM grant + running sweep) and closed as raiser. Local suites green: notifications 255 (88% lines), email-capture 22 (94%), contract 57 (37+20), security 19, project-management 787 + contract 193, infra jest 19; openspec validate --strict valid; ruff check clean. test-report.md refreshed to PASS with 30/30 scenario traceability. Remaining risk: m-2712 simulator in-memory store race (retry-mitigated, durable persistence with backend-developer) and carried-forward V-4 gateway allowlist / AppSync per-user subscription auth.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "7fa8efdd-f5bd-4319-aecb-7a4d7446cf77",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2802"
+}

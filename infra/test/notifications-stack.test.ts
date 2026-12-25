@@ -132,6 +132,10 @@ describe('NotificationsStack — env split (design › Configuration)', () => {
     // NO GALAXY_DSQL_USER: the runtime connects as the custom `galaxy` role
     // (TM-7(b) — plain DbConnect).
     expect(env.GALAXY_DSQL_USER).toBeUndefined();
+    // Not a Cedar-deciding function: NO identity-directory provider env (RC-S1).
+    expect(env.GALAXY_DIRECTORY_DSQL_HOST).toBeUndefined();
+    expect(env.GALAXY_DIRECTORY_DSQL_REGION).toBeUndefined();
+    expect(env.GALAXY_DIRECTORY_DSQL_USER).toBeUndefined();
   });
 
   test('the sweep is machine-only: run lock + PM task reads + retention window + outbox-recovery delay', () => {
@@ -146,7 +150,22 @@ describe('NotificationsStack — env split (design › Configuration)', () => {
     // The outbox-recovery mode's bounded delay (design › Workflows 5 — board
     // m-2028): the eligibility cutoff `created_at < now() - delay`.
     expect(env.GALAXY_OUTBOX_SWEEP_DELAY_SECONDS).toBe('60');
+    // The email transport (board m-2779): sweep rules may carry an email
+    // channel (the contract/rules allow it), so the sweep builds the same
+    // fixed transport configuration as the consumer (ADR-0028 — capture is
+    // the dev/demo default; the API key stays in Secrets Manager, never an
+    // env value).
+    expect(env.GALAXY_EMAIL_TRANSPORT).toBe('capture');
+    expect(env.GALAXY_EMAIL_CAPTURE_URL).toBe(EMAIL_CAPTURE_API_URL);
+    expect(env.GALAXY_EMAIL_CAPTURE_API_KEY_SECRET).toBe(
+      'galaxy/dev/email-capture-simulator/api-key',
+    );
+    expect(env.GALAXY_EMAIL_FROM_ADDRESS).toBe('notifications@galaxy-dev.example');
     expect(env.GALAXY_DSQL_USER).toBeUndefined();
+    // Not a Cedar-deciding function: NO identity-directory provider env (RC-S1).
+    expect(env.GALAXY_DIRECTORY_DSQL_HOST).toBeUndefined();
+    expect(env.GALAXY_DIRECTORY_DSQL_REGION).toBeUndefined();
+    expect(env.GALAXY_DIRECTORY_DSQL_USER).toBeUndefined();
   });
 
   test('the API carries the auth/policy/idempotency vars + the sweep trigger refs', () => {
@@ -160,7 +179,21 @@ describe('NotificationsStack — env split (design › Configuration)', () => {
     expect(env.GALAXY_RUN_LOCK_TABLE).toBe('galaxy-notifications-run-lock');
     // The sweep function name (the on-demand trigger's invoke target).
     expect(env.GALAXY_SWEEP_FUNCTION_NAME).toBeDefined();
+    // The email transport (m-2757): the ops resend path runs in the API
+    // function, so it needs the same fixed transport configuration as the
+    // consumer (ADR-0028 — capture is the dev/demo default; the API key
+    // stays in Secrets Manager, never an env value).
+    expect(env.GALAXY_EMAIL_TRANSPORT).toBe('capture');
+    expect(env.GALAXY_EMAIL_CAPTURE_URL).toBe(EMAIL_CAPTURE_API_URL);
+    expect(env.GALAXY_EMAIL_CAPTURE_API_KEY_SECRET).toBe(
+      'galaxy/dev/email-capture-simulator/api-key',
+    );
+    expect(env.GALAXY_EMAIL_FROM_ADDRESS).toBe('notifications@galaxy-dev.example');
     expect(env.GALAXY_DSQL_USER).toBeUndefined();
+    // The identity-directory provider (board m-2674, ADR-0034 — RC-S1).
+    expect(env.GALAXY_DIRECTORY_DSQL_HOST).toBe('foundation-cluster.endpoint.example.com');
+    expect(env.GALAXY_DIRECTORY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DIRECTORY_DSQL_USER).toBe('admin');
   });
 
   test('the command-consumer carries the auth/policy/idempotency vars, no M2M', () => {
@@ -172,6 +205,10 @@ describe('NotificationsStack — env split (design › Configuration)', () => {
     expect(env.GALAXY_M2M_CLIENT_ID).toBeUndefined();
     expect(env.GALAXY_HUB_PUBLISH_URL).toBeUndefined();
     expect(env.GALAXY_DSQL_USER).toBeUndefined();
+    // The identity-directory provider (board m-2674, ADR-0034 — RC-S1).
+    expect(env.GALAXY_DIRECTORY_DSQL_HOST).toBe('foundation-cluster.endpoint.example.com');
+    expect(env.GALAXY_DIRECTORY_DSQL_REGION).toBe('us-east-2');
+    expect(env.GALAXY_DIRECTORY_DSQL_USER).toBe('admin');
   });
 
   test('the migrations CR connects as admin (the sole DbConnectAdmin holder)', () => {
@@ -207,6 +244,22 @@ describe('NotificationsStack — grant split (V-5, TM-7(b))', () => {
     // the Foundation ARN, never the dedicated cluster.
     expect(policies).toContain('dsql:DbConnectAdmin');
     expect(policies).toContain('foundation-cluster-id-1234');
+    // The capture API key secret read (m-2757): the API's resend path builds
+    // the capture transport, which presents the X-Api-Key from Secrets Manager
+    // (TM-1 — scoped to the capture secret path, alongside the M2M secret).
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    expect(policies).toContain('galaxy/dev/email-capture-simulator/api-key');
+  });
+
+  test('the sweep role holds the capture API key secret read (m-2779) — no SES grant (transport=capture)', () => {
+    const policies = rolePoliciesJson('NotificationsSweepFunctionExecutionRole');
+    // The sweep's email-channel send path builds the capture transport, which
+    // presents the X-Api-Key from Secrets Manager (TM-1 — read-only, scoped to
+    // the capture secret path alongside the M2M secret).
+    expect(policies).toContain('secretsmanager:GetSecretValue');
+    expect(policies).toContain('galaxy/dev/email-capture-simulator/api-key');
+    // transport=capture: no SES grant (mirrors the api + consumer roles).
+    expect(policies).not.toContain('ses:SendEmail');
   });
 
   test('the migrations CR is the SOLE DbConnectAdmin holder on the DEDICATED cluster; the api + command-consumer hold it on the Foundation cluster only (m-2674)', () => {

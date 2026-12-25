@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T20:20:06.960Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: build PASS from devops-engineer",
+  "body": "m-2779 fixed (option a, director decision 2026-12-25): notifications-sweep env now carries GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET, GALAXY_EMAIL_FROM_ADDRESS and its role reads secret:galaxy/dev/email-capture-simulator/api-key* (no ses grant, transport=capture); rule validation unchanged. Also folded RC-S1 (m-2700) DIRECTORY_DSQL_* test pins. Jest 19/19 green after red (2 failed/17 passed), typecheck/lint clean, synth Galaxy-dev-Notifications exit 0 nag-clean. Remaining: technical-designer reconciles design.md Configuration/IAM tables; operator redeploy of Galaxy-dev-Notifications required before real-AWS sweep leg (also needs m-2778 fix).",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "dc761aad-3cf0-44b0-964d-8330e6510bda",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2797"
+}

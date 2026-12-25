@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T18:47:51.904Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: plan PASS from delivery-planner",
+  "body": "Reconciled tasks.md to the shared factory task grammar and the 2026-12-25 revised decisions (m-2727): 35 tasks (backend-developer 24, devops-engineer 4, test-engineer 4, tech-writer 3), each with owner, literal [files:] targets verified to exist within owner scope, and a lowercase verify: clause. Removed the non-assignable technical-designer task 1.1 (TM-9 landed pre-build, log entry 8) and deploy-stage tasks 11.1/11.2 (stages.deploy=false; operator release and dev smoke gate folded into task 10.3). Groups 1-10; groups 7 and 8 parallel with 7.1 [after: 1.2, 1.3], 8.1 and 8.2 [after: 1.3], 8.3 [after: 8.1, 6.6], 8.4 [after: 8.1, 8.2]; longest dependent chain 1.2 -> 1.3 -> groups 2-6 (serial) -> 6.6 -> 8.3. Revised decisions reflected in 4.1, 5.2, 6.3 (role:orderOperations; at-risk-placeholder seeded enabled on PlanItemAtRiskRaisedEvent; tests assert enabled and role value), 9.3 kept unchecked (delivered orderOperations role resolved by name and holders added via POST /userRole; at-risk event leg asserts an at-risk notification replacing disabled-produces-nothing; 30 scenarios), and 10.1-10.3 (seven consumed events, enabled at-risk, orderOperations, CHANGELOG alignment). Added required Global constraints and Review focus (pins: CR/LF plain-text -> 3.4/3.1/5.1; no-email recipient -> 5.1/9.3; redelivery after crash -> 5.1/9.2; foreign notification id -> 4.2/9.2; due-date edges/change -> 6.1). dispatch returns ready=[], deferred=[] without format errors and openspec validate --strict is valid. Remaining risk: docs/demo, runbook, CHANGELOG, contract prose and generated client still carry pre-decision wording (m-2726) and need docs-stage alignment before re-test/archive.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "ee4ab616-4165-4d46-b2ac-0406d6033756",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2747"
+}

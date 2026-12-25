@@ -1,5 +1,6 @@
 """Seed tests (task 6.3): seeding is idempotent (a re-run is a no-op) and
-produces exactly the six rules with at-risk disabled."""
+produces exactly the six rules, all seeded enabled (spec › Seed rules cover
+the six notification categories)."""
 
 from __future__ import annotations
 
@@ -23,16 +24,23 @@ def test_seeding_produces_exactly_the_six_rules(fake_db: FakeDSQL) -> None:
     }
 
 
-def test_at_risk_rule_seeded_disabled(fake_db: FakeDSQL) -> None:
+def test_at_risk_rule_seeded_enabled(fake_db: FakeDSQL) -> None:
+    """Spec: at-risk event produces a notification — the seeded at-risk rule
+    is enabled on PlanItemAtRiskRaisedEvent (human decision 2026-12-25)."""
     seed.ensure_seed()
     at_risk = next(
         rule
         for rule in fake_db.tables["notification_rule"]
         if rule["name"] == "at-risk-placeholder"
     )
-    assert at_risk["enabled"] is False
-    # It reserves the at-risk event type while disabled.
+    assert at_risk["enabled"] is True
     assert at_risk["event_types"] == ["PlanItemAtRiskRaisedEvent"]
+
+
+def test_all_seed_rules_are_enabled(fake_db: FakeDSQL) -> None:
+    """Spec: all six rules SHALL be seeded enabled."""
+    seed.ensure_seed()
+    assert all(rule["enabled"] is True for rule in fake_db.tables["notification_rule"])
 
 
 def test_seeding_is_idempotent_a_rerun_is_a_noop(fake_db: FakeDSQL) -> None:
@@ -94,6 +102,19 @@ def test_po_sent_rule_carries_the_acknowledged_filter() -> None:
         "ProductOrderCreateEvent",
         "ProductOrderStateChangeEvent",
     }
+
+
+def test_po_sent_rule_targets_the_order_operations_role() -> None:
+    """Spec: PO accepted from CPQ notifies order operations — the recipient
+    specifier uses the delivered TMF role name `orderOperations` (human
+    decision 2026-12-25; exact role-name match)."""
+    po_sent = next(
+        rule for rule in seed.SEED_RULES if rule["name"] == "po-sent-order-operations"
+    )
+    assert po_sent["recipient_specifiers"] == [
+        {"kind": "role", "value": "orderOperations"}
+    ]
+    assert po_sent["channels"] == ["in-app", "email"]
 
 
 def test_task_due_rule_window_three() -> None:

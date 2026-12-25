@@ -237,7 +237,9 @@ MILESTONE_REQUIRED = frozenset(
 RA_ITEM_REQUIRED = frozenset(
     {"customerProjectId", "raType", "title", "owner", "status"}
 )
-PROJECT_TASK_REQUIRED = frozenset({"customerProjectId", "title", "owner", "status"})
+#: ``ProjectTask.owner`` is nullable and not in the contract's ``required``
+#: list (a task on an unassigned project has no owner — m-2758).
+PROJECT_TASK_REQUIRED = frozenset({"customerProjectId", "title", "status"})
 
 #: add-project-reporting-and-appointments (design › §1): the ``appointment``
 #: and ``statusReport`` ``fields=`` allow-lists (contract ›

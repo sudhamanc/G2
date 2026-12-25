@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:19:04.664Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2778",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fix for m-2778 landed in the working tree (uncommitted; factory commits). services/notifications/src/notifications/notify.py::send_emails no longer resolves the email transport eagerly: active_transport starts as the injected transport, and deps.get_transport() is called lazily inside the item loop only after the item.email_row_id is None skip (line 368-372). In-app-only batches (email_row_id None) never call get_transport()/build_transport(), so the sweep Lambda with no GALAXY_EMAIL_TRANSPORT completes and commits due/overdue notifications, unresolved records and checkpoints. Items with email_row_id still raise the fail-fast RuntimeError when GALAXY_EMAIL_TRANSPORT is missing/invalid (behavior preserved). TDD: test_notify.py::test_send_emails_with_only_in_app_items_never_resolves_transport (red AssertionError -> green) and test_sweep.py::test_sweep_with_in_app_only_rules_needs_no_email_transport (red RuntimeError -> green) added; test_notify.py::test_send_emails_with_email_item_still_requires_a_configured_transport pins the preserved error path. Checks in services/notifications: uv run ruff check . PASS; uv run ruff format --check . PASS; uv run mypy --strict src PASS (25 files); uv run pytest -q PASS (255 passed).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2790"
+}

@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-25T18:33:40.054Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2722",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Applied the human decisions of 2026-12-25 to the notification requirements. Changed: openspec/changes/add-notification-service/specs/notifications/spec.md — every role:order-operations specifier and role reference is now the delivered TMF role orderOperations (scenarios PO accepted from CPQ notifies order operations; Duplicate resolution yields one notification); the seed-rules requirement seeds all six rules enabled with the at-risk rule on PlanItemAtRiskRaisedEvent; Disabled at-risk rule produces nothing is replaced by At-risk event produces a notification (assigned project PM gets an at-risk notification when galaxy.orchestration.PlanItemAtRiskRaisedEvent is published); a generic Disabled rule produces no notification scenario covers the remaining disabled-rule sentence; the agent-tool and connected-view requirements are marked normative interfaces carried forward to their owning changes. openspec/changes/add-notification-service/proposal.md — What Changes / Impact / Out of scope / Demo story updated (at-risk seeded enabled, producer ownership with add-four-date-model, deferral removed); Assumptions and a new Decisions section record the role name orderOperations, at-risk delivered now, and the forward-looking interfaces. Verification: npx openspec validate add-notification-service --strict is valid (9 requirements, 30 scenarios); the source docs/requirements/order-manager-requirements.md is confirmed per the human decision (digest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). Downstream alignment outside this requirements write scope is flagged to the factory: design.md, services/notifications/src/notifications/seed.py, tests, contracts and docs still carry the pre-decision wording.",
+  "refs": [],
+  "to": [
+    "spec-validator"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2725"
+}

@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-25T20:44:08.568Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: RC-3 (minor) — 401/403 from an upstream read should be source-down, not 'no one' (design D4 assumption)",
+  "body": "Code review finding RC-3 (advisory, minor): services/notifications/src/notifications/resolution.py:172-175 has 'if 400 <= status < 500: return None', yet the comment on :174 says '5xx / 3xx / 401-403 (own-token misconfiguration): down.' A 401/403 from identity-access or product-ordering (the component's own M2M token/audience/Cedar read misconfigured) is therefore swallowed as a 'no one' resolution outcome: a misleading unresolved row is recorded and the event is acked, silently creating no notifications instead of failing the message to SQS redelivery/DLQ. Design D4 says generically 'a source answering 4xx is a resolution outcome'; task 5.2 says the same. I disagree with that assumption for 401/403 (auth misconfiguration is not 'no one'); the m-2704 pins only cover 404 and 503. Ask: decide whether 401/403 must be classified as ResolutionSourceDownError (then update design.md D4 and backend pins 401/403), or keep 4xx-as-outcome and fix the misleading comment. Non-blocking (minor); full detail in openspec/changes/add-notification-service/factory/review-code.md RC-3.",
+  "refs": [
+    "services/notifications/src/notifications/resolution.py",
+    "openspec/changes/add-notification-service/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-2809",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-25T20:45:47.389Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-25T21:10:29.483Z",
+  "closedTs": "2026-12-25T21:10:29.655Z"
+}

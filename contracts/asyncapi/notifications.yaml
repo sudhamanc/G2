@@ -116,7 +116,7 @@ operations:
       row commit (event consumer, deadline sweep, or the mark-as-read /
       resend / seeding paths where a row is created).
     messages:
-      - $ref: "#/components/messages/NotificationCreateEvent"
+      - $ref: "#/channels/notificationCreate/messages/NotificationCreateEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
   publishNotificationStateChange:
@@ -132,7 +132,7 @@ operations:
       resend outcome. At most one event per actual state change — an
       idempotent re-mark of an already-read notification publishes nothing.
     messages:
-      - $ref: "#/components/messages/NotificationStateChangeEvent"
+      - $ref: "#/channels/notificationStateChange/messages/NotificationStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
 components:

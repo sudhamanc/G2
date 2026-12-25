@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:11:15.627Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: review-code PASS from code-reviewer",
+  "body": "Full re-review after the RC-1 AsyncAPI contract fix. Verified RC-1 fixed: @asyncapi/cli validate exits 0 (0 errors/0 warnings/1 info), openspec validate --strict valid, Redocly lint of both notifications OpenAPI contracts valid; diff is exactly the two channel-scoped message refs at contracts/asyncapi/notifications.yaml:119,:135 and an mtime sweep confirms no other implementation file changed since the prior review (no runtime/code change). Fresh local suites all green at digest 68ec3f9d (notifications 255 / 88% coverage, email-capture 22 / 94%, contract 57, security 19, project-management unit 787, infra jest 19); generated client byte-identical to openapi-typescript output. Test-report accuracy checked: counts, coverage and 30/30 traceability matrix match; RC-4 wording corrected and RC-8 warning counts recorded. RC-1 closed; RC-3 design decision (401/403 -> source-down) verified and thread closed with the code+design.md follow-up carried as advisory m-2832. RC-2, RC-5, RC-6, RC-7 remain open advisories. No blocker or major. Residual risk: real-AWS suite was not re-run for this contract-only change (prior 13/13 dev legs retained) and the m-2712 simulator container race remains a tracked residual.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "d83b036d-99e9-4fa7-86db-53b9ef02178e",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2834"
+}

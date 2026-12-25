@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:30:38.700Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2795",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified live after the operator redeploy. Galaxy-dev-Notifications UPDATE_COMPLETE 2026-12-25 20:20:41 UTC. GetFunctionConfiguration on Galaxy-dev-Notifications-NotificationsSweepFunctio-fJpvJW7MDepp (LastModified 2026-12-25 20:21:11 UTC) shows GALAXY_EMAIL_TRANSPORT=capture, GALAXY_EMAIL_CAPTURE_URL=https://bzcoscmnsa.execute-api.us-east-2.amazonaws.com, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET=galaxy/dev/email-capture-simulator/api-key, GALAXY_EMAIL_FROM_ADDRESS=notifications@galaxy-dev.example. Sweep role Galaxy-dev-Notifications-NotificationsSweepFunction-Kbtt4QVS9DdD inline policy grants secretsmanager:GetSecretValue on the M2M secret and the capture API-key secret ARN (no SES grant — transport=capture, mirrors api/consumer). Infra jest re-run: 19/19 passed (5.66 s), including the sweep env pins and capture-grant test. Real-AWS 9.3 suite: 12 passed / 1 failed / 0 skipped (only failure = known m-2712 jeopardy captured-email flake; single-leg retry PASSED 6.67 s); the sweep leg PASSED in the full run, exercising the in-app-only sweep rules through the new transport config. m-2779 verified + closed as raiser; test-report refreshed at digest 102cc7499d3cf3e72c1ed663656c60dc311d67d027a0079702156332ca1f768b. Marked fixed for the raiser to verify/close this review request.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2799"
+}

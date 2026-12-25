@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-25T20:44:17.159Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@test-engineer: RC-8 (advisory nit) — test output carries unreported Powertools warnings",
+  "body": "Advisory nit from code review (review-code.md RC-8): my re-runs produced notifications unit 255 passed / 38 warnings, contract 57 / 218 warnings, security 19 / 3 warnings, project-management unit 787 / 159 warnings, project-management contract 193 / 1,604 warnings; the test report's Suites table mentions none. Dominant: Powertools UserWarning 'Couldn't determine the remaining time left. Did you call register_lambda_context on IdempotencyConfig?' (harnesses pass None as the Lambda context — production tmf_handler registers it, so the warning is harness-only) and project-management Metrics 'Dimension entry has already been added'. Suggest passing a stub invocation context / registering a stubbed IdempotencyConfig in the handler-factory harnesses and removing per-test add_dimension; record any residual warnings in the report.",
+  "refs": [
+    "tests/contract/notifications_wsgi.py",
+    "tests/security/test_notifications_security.py",
+    "services/notifications/tests"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2816"
+}

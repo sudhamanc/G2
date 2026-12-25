@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T19:41:28.969Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: build PASS from backend-developer",
+  "body": "m-2758 fixed: ProjectTaskCreate.owner optional/nullable with absent/null defaulting to the project's current PM (unassigned -> null); PATCH owner:null clears, absent keeps current (null-safe), owner changes record project_task_action + one ProjectTaskAssignmentChangeEvent; PROJECT_TASK_REQUIRED drops owner. Added 8 tests in test_writes.py. Checks: test_writes 28 passed, project-management 787 passed, ruff/format/mypy --strict src clean (33 files). Remaining risk: none known; PATCH owner uses event action 'reassigned' per the asyncapi enum and change_task_owner doc.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "837975f8-9a42-401d-b437-f93eec98d9c7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2776"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T19:32:25.107Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2750",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified scripts/smoke_notifications_deploy.py alignment: step 1 asserts all six seeded rules enabled, at-risk listens to PlanItemAtRiskRaisedEvent, and po-sent-order-operations carries recipientSpecifiers [{kind: role, value: orderOperations}]; step 5 publishes galaxy.orchestration.PlanItemAtRiskRaisedEvent for the customer-a order/PM fixture and polls the assigned PM's in-app at-risk notification (category at-risk, sourceEventId, orderId, title) within the bound; the pre-decision disabled-at-risk logic is gone. The operator smoke result per the handoff is green (second run; first run hit the email-capture container race m-2712). My 9.3 real-AWS suite independently confirms the at-risk consumption path on dev: test_at_risk_event_notifies_assigned_pm passes (1.21 s event-to-notification, orderId matches the fixture order). Note: the smoke relies on the seeded galaxy-pm <-> customer-a assignment; the 9.3 suite deliberately assigns pm-1 to customer-b for its fixture order so it does not disturb the smoke's assignment.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2762"
+}

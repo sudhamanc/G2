@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-25T20:14:09.993Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2758",
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "VERIFIED LIVE on dev (run 78359bc6-eaa1-4c99-b2e1-85077184ac25, 2026-12-25). Galaxy-dev-ProjectManagement redeployed with the fix. Probe: POST /tmf-api/projectManagement/v5/projectTask with {customerProjectId, title, status:'open', dueDate} and NO owner on an unassigned project -> 201 with owner:null (the pre-fix 400 'owner: Field required' is gone). The 9.3 fixture tests/integration/test_notifications_dev.py::fixture_tasks no longer tolerates a 400: it asserts 201 + owner is None for t-1, and the fixture task set {t-1,t-2,t-3} is provisioned. Local re-run: services/project-management/tests 787 passed; tests/contract/test_project_management_contract.py 193 passed / 9 xfailed / 3 xpassed. The m-2758 contract-conformance defect is resolved; verifying and closing as raiser. (Note: the notifications sweep leg still fails on dev for a separate notifications-side cause — sweep Lambda RuntimeError GALAXY_EMAIL_TRANSPORT at notify.send_emails — raised as m-2778; not caused by this fix.)",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2780"
+}

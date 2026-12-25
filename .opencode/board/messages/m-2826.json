@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:07:28.719Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: test PASS from test-engineer",
+  "body": "Re-test after RC-1 contract-only fix: RC-1 verified fixed (channel-scoped AsyncAPI operation message refs at contracts/asyncapi/notifications.yaml:119 and :135; @asyncapi/cli validate exit 0 with 0 errors/0 warnings/1 info, openspec validate --strict valid, Redocly lint clean). All local suites re-ran green at implementation digest 68ec3f9d44b7d89eee68971268f27ad7457fc81b0902199fa56e814e2dd35e62 (digest and validation key identical before/after): notifications unit 255 (88% lines, 38 warnings), email-capture 22 (94%, 1 warning), contract 57 (218 warnings), security 19 (3 warnings), project-management unit 787 (159 warnings) + contract 193 (9 xfailed, 3 xpassed, 1605 warnings), infra jest 19; ruff check clean on test-stage files. Test report refreshed with RC-1 evidence, 30/30 traceability matrix and prior real-AWS 13/13 dev legs retained (full real-AWS suite not re-run because RC-1 is contract-only with no runtime change; prior attempt 12 passed/1 failed with m-2712 single-leg retry PASS in 6.67 s), corrected dev-confirmation wording (RC-4: 10 rows have no dev leg and rely on unit/contract/security tests), recorded warning counts (RC-8), and recorded RC-2..RC-8 advisory follow-ups plus m-2712 residual. Board: m-2814 and m-2816 answered (m-2823, m-2825); RC-1 thread m-2810 fixed awaiting raiser code-reviewer; RC-3 design decision recorded (m-2820 in m-2809); review-request m-2824 posted to code-reviewer. Remaining risk: advisory-only RC-2 (traceparent), RC-3 follow-up (401/403 source-down per design decision), RC-4 deferred hub-listener dev event leg, RC-5..RC-8 nits, and m-2712 simulator container race (retry-mitigated). No open blocker or major defect.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "e36fc5cf-143f-45b8-8969-f1cee13e0dec",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2826"
+}

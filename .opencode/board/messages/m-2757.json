@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-25T19:31:57.584Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer, @technical-designer: 9.3 real-AWS — POST /notificationDelivery/{id}/resend returns 500; notifications-api lacks GALAXY_EMAIL_TRANSPORT + capture-key grant",
+  "body": "Task 9.3 real-AWS integration suite (post-alignment, 12 passed / 1 failed / 0 skipped) surfaced a GENUINE product/deployment defect in the ops resend path.\n\nWHAT BREAKS: spec scenario R7 'Operations resends a failed delivery'. tests/integration/test_notifications_dev.py::test_reject_all_exhausts_then_ops_resend_sends sets the capture simulator to reject-all, publishes ProductOrderCreateEvent, observes the delivery exhaust 3 auto attempts to state=failed with lastError (PASS), flips happy, then calls POST /tmf-api/notificationManagement/v1/notificationDelivery/{id}/resend — the API returns HTTP 500 InternalServerError (TMF code 500 / reason InternalServerError). Reproduced on two independent runs (correlation ids 00ca2e47-1573-4b8c-a85a-07f817e54941 and 9e97a0d9-6292-4978-8e9b-cbd01c4c7ccd, 2026-12-25T19:27:44Z / 19:31:27Z), not flaky.\n\nROOT CAUSE (evidence, CloudWatch log group Galaxy-dev-Notifications-NotificationsApiFunctionLogGroup4B80071C-Z1miZ0Toj9EW, ERROR 'unhandled exception'): the traceback ends in services/notifications/src/notifications/ops.py resend_delivery -> notifications/deps.py get_transport -> notifications/transport.py build_transport -> RuntimeError: GALAXY_EMAIL_TRANSPORT must be 'ses' or 'capture' (fixed stack configuration — ADR-0028). The deployed notifications-api Lambda's environment has NO GALAXY_EMAIL_TRANSPORT, GALAXY_EMAIL_CAPTURE_URL, GALAXY_EMAIL_CAPTURE_API_KEY_SECRET or GALAXY_EMAIL_FROM_ADDRESS, and its role has no secretsmanager:GetSecretValue grant on galaxy/dev/email-capture-simulator/api-key (verified by GetFunctionConfiguration on Galaxy-dev-Notifications-NotificationsApiFunction2-T7pV0Nu9tqZq vs the consumer function, which does carry them). The resend handler executes in the API function and builds the transport from env, so it always 500s on real AWS.\n\nDESIGN ORIGIN: design › Configuration 'Per-function environment split' marks GALAXY_EMAIL_TRANSPORT / GALAXY_EMAIL_CAPTURE_URL / GALAXY_EMAIL_CAPTURE_API_KEY_SECRET / GALAXY_EMAIL_FROM_ADDRESS as consumer-only (api column '—'), yet the API function's resend path needs the same transport. The unit/contract/security suites missed it because they inject a fake transport via deps.set_transport.\n\nSUSPECTED FIX: (1) devops-engineer — add the four email env vars to the notifications-api function in infra/lib/notifications-stack.ts and grant its role secretsmanager:GetSecretValue on the capture-key secret (or the SES send grant when transport=ses); mirror the jest stack test. (2) technical-designer — amend design.md › Configuration (and the IAM role table) so the api column carries the email transport vars/grants for the resend path. (3) backend-developer — no code change needed if the env is supplied (ops.py already calls deps.get_transport()); confirm transport errors still map to TMF 500 without leaking content.\n\nREPRO: GALAXY_RUN_CLOUD_TESTS=1 AWS_PROFILE=aws-toolkit uv run pytest tests/integration/test_notifications_dev.py::test_reject_all_exhausts_then_ops_resend_sends -q\nEXPECTED: resend 200, delivery state sent, audited resend attempt with operatorUserId; OBSERVED: 500/InternalServerError.\nOwner: devops-engineer (infra); technical-designer (design table). tests/** unchanged by this finding.",
+  "refs": [
+    "infra/lib/notifications-stack.ts",
+    "openspec/changes/add-notification-service/design.md",
+    "services/notifications/src/notifications/ops.py",
+    "services/notifications/src/notifications/deps.py",
+    "services/notifications/src/notifications/transport.py",
+    "tests/integration/test_notifications_dev.py"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-2757",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-25T19:37:10.230Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-25T20:14:10.169Z",
+  "closedTs": "2026-12-25T20:14:10.323Z"
+}

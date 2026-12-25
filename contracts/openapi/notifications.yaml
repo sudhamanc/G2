@@ -61,10 +61,12 @@ info:
     transactional outbox — see `contracts/asyncapi/notifications.yaml`. The
     hub events, not this API, feed connected Studio/Portal views.
 
-    **Agents.** The notifications OpenAPI is registered as an AgentCore
-    Gateway target; the single MCP tool `list_my_notifications` maps to
-    `GET /notification` with the recipient derived from the calling user's
-    token. No side-effecting operation is exposed as a tool.
+    **Agents.** The notifications OpenAPI is the AgentCore Gateway target and
+    tool definition; gateway registration belongs to
+    `add-agent-runtime-and-mcp-gateway`. The single MCP tool
+    `list_my_notifications` maps to `GET /notification` with the recipient
+    derived from the calling user's token. No side-effecting operation is
+    exposed as a tool.
 
     Authentication is enforced platform-wide: every operation requires a
     valid access token and is rejected with a TMF-shaped `401` otherwise.
@@ -72,7 +74,7 @@ info:
     Permissions / Cedar) and **fails closed** — an unavailable policy
     service yields a TMF-shaped `503`, never access. Rule management requires
     `manageNotificationRules` (admin); the operations surface requires
-    `operateNotifications` (order-operations); the recipient-scoped
+    `operateNotifications` (orderOperations role); the recipient-scoped
     notification endpoints require no special policy **because the recipient
     is always the token subject** (the scoping is structural, not policy).
 servers:
@@ -94,7 +96,7 @@ tags:
   - name: notificationDelivery
     description: >
       Operations view of email deliveries — failed/undelivered list, attempt
-      history, audited resend (order-operations).
+      history, audited resend (orderOperations role).
   - name: notificationUnresolvedResolution
     description: >
       Operations-visible record of specifier-resolution gaps (read-only).
@@ -110,7 +112,8 @@ paths:
         `limit` paging, `fields=` attribute selection and filtering by
         `enabled` or `category`. Requires the `manageNotificationRules`
         authorization (admin); the seeded six-category rule set is visible
-        here on a fresh deployment (at-risk seeded `enabled: false`).
+        here on a fresh deployment — all six rules seeded enabled, with the
+        at-risk rule on `PlanItemAtRiskRaisedEvent`.
       tags: [notificationRule]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -371,7 +374,7 @@ paths:
                 value:
                   channels: ["in-app", "email"]
               disable:
-                summary: Disable the rule (at-risk today, anything later)
+                summary: Disable a rule (enable/disable is a PATCH of enabled)
                 value:
                   enabled: false
       responses:
@@ -618,7 +621,7 @@ paths:
         `recipientUserId` and `orderId`. Each record carries its full attempt
         history (numbered auto attempts and audited resends with operator and
         time). Requires the `operateNotifications` authorization
-        (order-operations); admins pass.
+        (orderOperations role); admins pass.
       tags: [notificationDelivery]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -720,7 +723,8 @@ paths:
         records the acting operator's user id and the time (visible in the
         record's `attempts`). Requires an `Idempotency-Key` header (a
         duplicate submission returns the original result and sends once).
-        Requires the `operateNotifications` authorization (order-operations).
+        Requires the `operateNotifications` authorization (orderOperations
+        role).
 
         A record whose state is `sent` is not re-sent: `409`
         (`AlreadySent`). A `pending` record is not resendable (an
@@ -812,7 +816,8 @@ paths:
         recorded here — observably, for diagnosis — and no notification was
         produced for that specifier. Read-only; supports `offset` / `limit`
         paging, `fields=` selection and filtering by `ruleId` and `category`.
-        Requires the `operateNotifications` authorization (order-operations).
+        Requires the `operateNotifications` authorization (orderOperations
+        role).
       tags: [notificationUnresolvedResolution]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -885,7 +890,7 @@ paths:
         as soon as the run is accepted; the outcome is observable through the
         notifications themselves and the sweep metrics. Requires an
         `Idempotency-Key` header and the `operateNotifications` authorization
-        (order-operations).
+        (orderOperations role).
       tags: [deadlineSweep]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1192,9 +1197,10 @@ components:
     NotificationCategory:
       type: string
       description: >
-        The OM-PM-81 notification category. `at-risk` is reserved — the seed
-        rule ships disabled until `add-four-date-model` ships its at-risk
-        status events.
+        The OM-PM-81 notification category. All six categories have a seeded
+        enabled rule; the at-risk rule listens to `PlanItemAtRiskRaisedEvent`
+        (producer ownership of the at-risk event remains with
+        `add-four-date-model`).
       enum: [jeopardy, milestone-reached, po-sent, task-due, overdue, at-risk]
     RecipientSpecifier:
       type: object
@@ -1208,7 +1214,8 @@ components:
           order → relatedParty customer → customerAssignment (order-scoped
           categories; `value` must be absent);
         - `role` — every active holder of the named role (`value` = the role
-          name, e.g. `order-operations`);
+          name, e.g. `orderOperations` — the delivered TMF role name; matching
+          is exact);
         - `user` — the named user (`value` = the user id, Cognito `sub`).
 
         A specifier resolving to no one produces no notification and is
@@ -1310,10 +1317,10 @@ components:
             The TMF event names this rule listens to (the last segment of the
             CloudEvents `type`, e.g. `PlanJeopardyRaisedEvent`). Required
             (min 1) when `triggerKind` is `event`; must be empty when
-            `triggerKind` is `sweep`. The at-risk seed rule reserves
-            `PlanItemAtRiskRaisedEvent` while disabled — when
-            `add-four-date-model` ships its real event type, aligning the
-            rule is a data edit, not a deploy.
+            `triggerKind` is `sweep`. The at-risk seed rule (seeded enabled)
+            listens to `PlanItemAtRiskRaisedEvent` — producer ownership of the
+            at-risk event remains with `add-four-date-model`; a future change
+            to that event type is a rule data edit (PATCH), not a deploy.
           items:
             type: string
             minLength: 1
@@ -1393,8 +1400,8 @@ components:
           type: boolean
           description: >
             Whether the rule is evaluated. Disabled rules produce nothing and
-            never drive listener registration (the at-risk seed ships
-            `false`).
+            never drive listener registration (all six seed rules, including
+            at-risk, ship `true`).
           default: true
         createdDate:
           type: string

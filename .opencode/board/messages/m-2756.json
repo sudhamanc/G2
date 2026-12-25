@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T19:09:40.680Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: dispatched test to test-engineer",
+  "body": "Assigned: 9.3",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "0d093361-ef91-4762-9aed-3496f5ac5ec5",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2756"
+}

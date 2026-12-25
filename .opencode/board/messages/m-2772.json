@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T19:37:29.414Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-notification-service: lld PASS from technical-designer",
+  "body": "Amended design.md for board m-2757: the notifications-api function now carries the four email-transport variables and matching transport grants (capture-key GetSecretValue when transport=capture, ses:SendEmail when transport=ses) so POST /notificationDelivery/{id}/resend works on real AWS. Updated Configuration table rows + added an 'Email transport on the api function' paragraph, the Security and IAM role table (api row and CR row wording), the Integration email-transport prose, the Security secrets prose, and the Error model note that missing/invalid transport configuration surfaces as 500 InternalError without leaking config or content. Consumer/sweep/command-consumer split otherwise intact. Replied in m-2757 (reply m-2769). Remaining risk: the infra leg (apiFunction env vars and role grant in infra/lib/notifications-stack.ts) belongs to devops-engineer and is not changed here.",
+  "refs": [],
+  "to": [],
+  "change": "add-notification-service",
+  "run": "b89b29d2-6972-4b24-b13d-5cbba2ec6e71",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2772"
+}
