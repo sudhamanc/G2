@@ -44,6 +44,24 @@ Fresh sessions follow the [dispatch protocol](../../.opencode/agents/factory.md)
 
 Choose a run in Agents, confirm the target and action, then check the operator log. Pause takes effect at the next checkpoint; Resume releases that hold. A failed eligible test/review may offer Retry. Never use this to repeat a deployment. A requested action is not a verdict. On stale or indeterminate receipt check the dispatch ID against the factory session and status log before intervening. Do not delete a live ledger or start a replacement attempt to clear a hold.
 
+## Feature director launch and recovery
+
+Run one feature director per reserved feature worktree from the coordinator:
+
+1. Reconcile the roadmap statuses and write scopes (`Writes` column) first. Run `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative> --claim --limit 15` and keep the returned reservations.
+2. In a separate terminal per feature run `node .factory/node_modules/software-factory/bin/software-factory.mjs feature start <id>`. Do not launch feature directors by posting directly to `/api/session`: sessions created that way lack the interactive `permissions.mode: auto` used by `feature start`, so any permission prompt stalls the director forever and the feature appears running but never progresses.
+3. After every dispatch, start `node .factory/node_modules/software-factory/bin/software-factory.mjs gate watch <run>` in the background while the agent works. Renew the lease while the run is confirmed active; an assignment without a heartbeat shows as stale and does not count as an active runner.
+4. Keep the shared dashboard on http://localhost:4711 (started by the project CLI `dashboard` command). Do not start `scripts/board-ui.mjs` alongside it. If an old archived session appears as Running or malformed history roles appear, verify the shared-factory pin includes the archived-state priority and run/session role-list fix, then restart the dashboard.
+
+### Stalled or sleeping directors
+
+A director can look idle or "running" without progressing when a tool call is stuck or when a background child completed but the parent ended its turn before recording the handoff. Recover as follows:
+
+1. Inspect the director session's last message and tool state. A shell/write tool stuck in `running` is usually an unanswered permission prompt or hung command.
+2. Check child sessions for the feature. If the child completed, the director may only need a continuation prompt; do not create a duplicate director or run.
+3. Send a continuation prompt to the existing director session: "Continue the feature session from your current state: process any completed subagent result, resolve pending tool calls, record missing stage handoffs, and advance the pipeline. Do not wait for approval."
+4. Because the fix is now pinned in the shared Factory, prefer a fresh interactive `feature start <id>` session when a director was created through the raw API and stalls on permissions. Never delete live runs or ledgers; reconcile with `gate checkpoint <run>` and record the report once accepted.
+
 ## Verification and rollback
 
 Run `node --test --experimental-test-coverage tests/board/*.test.mjs` with the local Playwright Chromium headless shell installed on macOS, or set `CHROME_BIN` to the Chromium executable. Tests create a temporary repository, prove isolation and replay handling, and exercise a real browser and cooperating CLI without changing live messages.
