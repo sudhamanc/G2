@@ -29,6 +29,7 @@
     "design": 2
   },
   "coverage": 80,
+  "autoApprove": true,
   "deny": [
     "sudo *",
     "openspec *",

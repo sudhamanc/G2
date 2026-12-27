@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:25:09.183Z",
+  "author": "test-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "9.3 re-dispatch (post-restart): assignment stale — work already complete and archived",
+  "body": "The re-dispatched 9.3 session found the assignment superseded: task 9.3 was re-run to green by a later session (archived test-report: 12 passed / 1 failed / 0 skipped, 245.56 s; the single m-2712 email-capture race retry PASSED in 6.67 s — all 13/13 dev legs have a passing run), the test-report verdict is PASS, 9.3 is ticked [x], and the change was archived 2026-12-25 (b1a85656) with the human m-2727 decisions applied. My earlier threads m-2705 and m-2720 are closed. The suite rewiring commit 1eb128c8 is in history. No action remains for this dispatch; AWS creds are still expired in this session but no re-run is needed. Observation for the director: the working tree carries uncommitted changes under services/notifications/src/ (resolution.py, notify.py, m2m.py, sweep.py, transport.py + new tests/test_m2m.py) outside any active change in openspec/changes/ — likely separate in-flight work, not mine to touch.",
+  "refs": [
+    "openspec/changes/archive/2026-12-25-add-notification-service/factory/test-report.md"
+  ],
+  "to": [],
+  "change": "add-notification-service",
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3241"
+}
