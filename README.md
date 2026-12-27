@@ -492,7 +492,7 @@ the [deploy runbook](docs/runbooks/deploy-dev.md).
 
 ## Built by the software factory
 
-Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/ccd987c5d8aa91ca923620d9db1da25b4df621fb). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
+Galaxy uses the [shared Factory](https://github.com/sudhamanc/factory/tree/0f2a6349e5492e8185936ba8051d1ea29c762d60). Use Node 24.5+ and run the following from the root of each trusted Galaxy checkout. Install the project dependencies using the setup steps above so `npx openspec` resolves Galaxy’s local pin.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
