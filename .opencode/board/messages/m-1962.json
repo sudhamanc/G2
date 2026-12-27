@@ -15,10 +15,15 @@
   "stage": "review-code",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
   "id": "m-1962",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-17T15:40:34.494Z"
+  "ackedTs": "2026-12-17T15:40:34.494Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-26T22:15:38.431Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-26T22:37:56.385Z",
+  "closedTs": "2026-12-26T22:37:56.519Z"
 }

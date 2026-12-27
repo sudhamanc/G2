@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:02:23.796Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: plan PASS from delivery-planner",
+  "body": "tasks.md restored to the current factory grammar and both required validators pass. Inserted exact [files: ...] lists on all 17 tasks (16 checked, 6.3 open) from delivered paths (all exist; state/owner/body/verify unchanged vs HEAD). 1.2 keeps owner backend-developer so its targets are the two catalog reference_data.py modules that pin F-2/F-3 at the Pydantic boundary (contracts/** is technical-designer scope; validateTasks rejects contract targets under backend-developer; add-notification-service task 1.2 is the same precedent; contract paths remain in the body). Group 8 Deploy removed as executable tasks and recorded as a non-checkbox operator gate carrying both stack deploy commands, the schema_migrations confirmation (0008-0010 / 0022-0024), the human-approval requirement, the full smoke matrix incl. the Cedar rows and system-client denial, and the deploy-report.md result-record instruction; header note added; Workflow follow-up intact. Task counts: backend-developer 6, frontend-developer 3, devops-engineer 1, test-engineer 4, tech-writer 3. Remaining risk: deploy and dev smoke have never run (factory/deploy-report.md absent), task 6.3 (Playwright e2e) is still open and gated on a deployed Studio, and CHANGELOG.md cannot be named as a target because roadmap row 22 reserves no writes (feature.writes is empty -> scope null; validateTasks rejects CHANGELOG.md at null scope) even though the docs commit touched it.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "68a1b5c8-2614-4400-8420-ec1162097910",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2957"
+}

@@ -1,54 +1,58 @@
 # Test report: add-reference-data-management
 
-Verdict: **PASS** — DEF-1 (the only defect of the first test run) is fixed and
-verified; the contract-conformance gate is green for this change (the 7
-remaining contract-suite failures are pre-existing and out of scope, tracked
-under #21/#28 — see §Suites).
-Run (re-test): 2026-12-16T21:05Z · git 0e4edb50 (DEF-1 contract fix) ·
-contract suite re-run: **216 passed / 7 failed** (the 2 DEF-1 ST103 failures
-now pass; the 7 failures are exactly the pre-existing out-of-scope set).
-First run: 2026-12-16T07:35Z · git af6f8c79 (build commit 0893e33d) ·
-214 passed / 9 failed.
+Verdict: **PASS**
+Validation receipt: `5d3b8e17-1e39-423b-931d-9c0cc837aac4:1`
+Implementation digest: `ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8`
+Run: 2026-12-26T22:13Z · git `a56c4409` + working tree (RC-1…RC-6 service fixes,
+RC-7 testid alignment, frontend chain `packages/api-clients` + `apps/studio`,
+Cedar policies in `infra/`)
 
 > Independent test-stage report for the reference-data registry change. The
 > specs are the oracle. Written by the test-engineer (independent of the
-> build); production code was NOT modified. New test code lives under
-> `tests/contract/`, `tests/integration/` and `tests/e2e/` only.
+> build); production code was NOT modified in this run. Changed files in this
+> run: `tests/contract/test_product_catalog_contract.py`,
+> `tests/contract/test_service_catalog_contract.py`,
+> `tests/e2e/reference-data.spec.ts`, and this report.
 
 ## Summary
 
-The reference-data registry (product-catalog + service-catalog) is well
-built and well covered. All **54 spec scenarios** (27 per catalog) map to at
-least one automated test; line coverage on the three changed packages is
-**93–97%** (threshold 80%); lint, type-check, contract-lint (Redocly) and
-`openspec validate --strict` all pass; dependency audits are clean.
+The reference-data registry (product-catalog + service-catalog) is green for
+the current checkout — including the RC-1…RC-6 service fixes and the frontend
+chain (api-clients regeneration + Galaxy Studio shell and reference-data
+screen). All **54 spec scenarios** (27 per catalog) map to at least one named
+passing test; line coverage on the three changed packages is **93–95%**
+(threshold 80%); contract conformance is **242 passed / 0 failed**; lint,
+type-check, contract-lint (Redocly) and `openspec validate --strict` all pass;
+dependency audits are clean.
 
-**The one defect of the first run is resolved:** both contracts'
-`getReferenceData` operations declared only `200/401/404/500`, but the handler
-legitimately answers a TMF `400` for the operation's own declared `fields=`
-and `X-Correlation-Id` parameters (Schemathesis ST103, 2 failures — DEF-1).
-The fix (commit `0e4edb50`, technical-designer per board m-1905) declares the
-`400` (`ReferenceDataBadRequest`) response on `getReferenceData` in both
-contracts — additive, one line each, following the `db29deda` precedent. The
-re-test confirms both ST103 failures are green and Redocly stays clean. See
-Defects › DEF-1 (resolved).
+One test-side failure surfaced in this run and was fixed: the reference-data
+paging contract tests asserted insertion order (`second page == "V2"`). RC-1
+changed the collection order to `ORDER BY created_at, id`, so equal-timestamp
+rows tie-break on the UUID (not insertion order). The specification fixes
+paging (`offset`/`limit`, `X-Total-Count`), not ordering, so the assertions
+now pin the spec-level contract instead: the two pages partition the filtered
+set exactly once and a repeated page request returns the same entry. Both
+catalog contract files are green after the fix (see Defects › DEF-2).
 
-Seven further contract-suite failures are **pre-existing and out of scope**
-(`promotionRequest`/`auditRecord` operations committed at #21's LLD with the
-build pending; the `productSpecification` `environment` enum) — they are not
-caused by this change and belong to #21/#28.
+The 7 pre-existing out-of-scope contract failures recorded in the earlier
+report (`promotionRequest`/`auditRecord` and the `productSpecification`
+`environment` enum) no longer appear — the full two-file contract suite is
+**242 passed / 0 failed** on this checkout (the #21/#28 work has landed).
 
-The UI e2e (task 6.3) is **written but gated**: `apps/studio` does not exist
-yet (frontend tasks 4.1/4.2 are not landed), so the Playwright spec skips
-until a running Studio + an order-operations user are provided.
+The UI e2e (task 6.3) spec is now aligned to the delivered `data-testid`s
+(m-1962 / m-2602: row/status/edit/retire keyed on the TMF entry id UUID,
+resolved through the additive `reference-data-code-{code}` cell hook), and the
+suite is **gated on deploy**: it skips (4 skipped) until `GALAXY_STUDIO_BASE_URL`
+points at a running Studio and an order-operations user is seeded (tasks
+8.1/8.2). Task 6.3 stays unchecked.
 
 ## Traceability
 
-Every `#### Scenario:` across both spec deltas (54 total) mapped to ≥1 named
-passing test. Contract tests are named per scenario
+Every `#### Scenario:` across both spec deltas (54 total: 27 + 27) mapped to ≥1
+named passing test. Contract tests are named per scenario
 (`test_<catalog>__reference_data__<slug>`); `PC` = product-catalog,
 `SC` = service-catalog. Integration tests are cross-component (parametrized
-over both). Unit tests are the developers' (`services/*/tests/`,
+over both catalogs). Unit tests are the developers' (`services/*/tests/`,
 `packages/py-common/tests/`). E2E = `tests/e2e/reference-data.spec.ts`
 (gated — see §E2E).
 
@@ -132,118 +136,167 @@ over both). Unit tests are the developers' (`services/*/tests/`,
 | Missing Idempotency-Key → 400 | `…missing_idempotency_key_400` (both) | ✅ pass |
 | Mass assignment (create status/id/href; patch null) | `…create_with_status_or_id_rejected_400`, `…patch_null_value_400` (both) | ✅ pass |
 | Case-sensitive uniqueness (ACME + acme) | `…case_sensitive_uniqueness_pair` (both) | ✅ pass |
-| Paging headers under filters; fields= allow-list | `…paging_headers_under_filters`, `…fields_unknown_attribute_400` (both) | ✅ pass |
+| Paging headers under filters; deterministic paging; fields= allow-list | `…paging_headers_under_filters`, `…fields_unknown_attribute_400` (both) | ✅ pass |
 | No-op status re-apply → 200, no event | `…no_op_status_reapply_200_no_event` (both) | ✅ pass |
+| RC-1 paging tiebreaker (equal timestamps) | `services/product-catalog/tests/test_product_catalog_reference_data.py` + `services/service-catalog/tests/test_service_catalog_reference_data.py` (two-column `ORDER BY created_at, id` paging test) | ✅ pass |
+| RC-2…RC-6 fixes (docstring order, rowcount fail-safe, correlation fallback, explicit reload error) | covered by the per-service reference-data unit suites (353 / 692 pass) | ✅ pass |
 | Migrations 0008–0010 / 0022–0024 (DDL conformance) | `services/*/tests/test_*_catalog_migrations.py` (SQL-parse conformance; no local DSQL container in this repo) | ✅ pass |
+| Frontend reference-data screen (delivered tasks 4.1/4.2) | `apps/studio/src/test/referenceData.test.tsx` (16) + `auth.test.tsx` (6) | ✅ pass (22) |
 
 ## Suites
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `packages/py-common/tests` (incl. `test_reference_data.py`, 59 cases) | 393 | 0 | 0 | ~31s |
-| `services/product-catalog/tests` (incl. 43 reference-data) | 254 | 0 | 0 | ~7s |
-| `services/service-catalog/tests` (incl. 41 reference-data) | 575 | 0 | 0 | ~66s |
-| `tests/contract` (product + service catalog, Schemathesis + explicit) — re-test after DEF-1 fix | 216 | 7 | 0 | ~391s |
-| `tests/integration/test_reference_data_local.py` (new) | 17 | 0 | 0 | ~5s |
-| `tests/e2e/reference-data.spec.ts` (new, gated) | 0 | 0 | 4 | n/a |
+| `packages/py-common/tests` (incl. `test_reference_data.py`, 59 items) | 437 | 0 | 0 | ~8.6s |
+| `services/product-catalog/tests` (incl. 47 reference-data items) | 353 | 0 | 0 | ~4.4s |
+| `services/service-catalog/tests` (incl. 44 reference-data items) | 692 | 0 | 0 | ~16.6s |
+| `tests/contract` — `test_product_catalog_contract.py` + `test_service_catalog_contract.py` (Schemathesis + explicit, 74 reference-data cases) | 242 | 0 | 0 | ~54.6s |
+| `tests/integration/test_reference_data_local.py` (new) | 17 | 0 | 0 | ~1.0s |
+| `tests/e2e/reference-data.spec.ts` (4 cases, deploy-gated) | 0 | 0 | 4 | n/a |
+| `@galaxy/studio` Vitest (`apps/studio/src/test`) | 22 | 0 | 0 | ~1.4s |
+| `@galaxy/api-clients` node --test | 3 | 0 | 0 | ~0.04s |
 
-**Contract-suite failures (7 on the re-test), all pre-existing and out of
-scope:**
+**Contract suite note.** On the first pass of this run the product-catalog
+contract file reported `1 failed, 99 passed`:
+`test_product_catalog__reference_data__paging_headers_under_filters` asserted
+`second.body[0]["code"] == "V2"`, i.e. insertion order. RC-1 changed both
+collectors to `ORDER BY created_at, id`, so equal-timestamp rows tie-break on
+the UUID. The assertion was over-specified (the specs fix paging, not order);
+both catalog tests were rewritten to assert the spec-level contract (pages
+partition the filtered set exactly once; a repeated page request returns the
+same entry) and the full two-file suite then reported **242 passed / 0 failed**
+(see Defects › DEF-2). No production code was changed.
 
-- **This change — DEF-1 (2): RESOLVED.** `GET /referenceData/{id}`
-  [product-catalog] and [service-catalog] — Schemathesis ST103, handler
-  answered an undocumented 400 for the operation's own declared `fields=` /
-  `X-Correlation-Id` parameters. Fixed by commit `0e4edb50` (declare the `400`
-  `ReferenceDataBadRequest` response on `getReferenceData` in both contracts);
-  both legs now pass (repro commands below: 2 passed each). See Defects.
-- **Pre-existing, out of scope (7):** `GET/POST /promotionRequest` and
-  `GET /auditRecord` in **both** catalogs (the operations are committed in the
-  contract at #21's LLD `e46518ae` but **not implemented in the router** — the
-  #21/#28 builds are pending; the router answers the delivered TMF 404), and
-  `GET /productSpecification` [product-catalog] (ST201: the `environment`
-  enum added at `e46518ae` is not enforced by the delivered handler). None of
-  these are caused by the reference-data build (`0893e33d` touches only the
-  referenceData routes, which are purely additive in the router diff). They
-  belong to #21/#28 and are recorded here so the factory does not mis-attribute
-  them.
+No other failures or skips in these suites. The 7 pre-existing out-of-scope
+contract failures from the earlier report (promotionRequest/auditRecord,
+productSpecification `environment` enum) are absent on this checkout.
 
-All 74 explicit reference-data contract tests (37 per catalog), the 17
-integration tests, and the three Python package suites are **green** (unchanged
-by the DEF-1 fix, which touched only the two contract YAML files).
+**Other checks run:** `apps/studio` `tsc --noEmit` PASS, `eslint .` PASS,
+`vite build` PASS; Redocly CLI lint on `contracts/openapi/product-catalog.yaml`
+and `service-catalog.yaml` PASS (`Woohoo! Your API descriptions are valid`);
+`npx openspec validate add-reference-data-management --strict` PASS (`Change
+'add-reference-data-management' is valid`); `npm audit --omit=dev` → `found 0
+vulnerabilities`; `uvx pip-audit` → `No known vulnerabilities found`; `ruff
+check` on the changed test files PASS. `ruff format --check` reports one
+pre-existing unformatted block in `tests/contract/test_service_catalog_contract.py`
+(lines around 2790, the promotions helper from #21) that is unchanged from
+HEAD — not touched by this change (see OS-4). The reference-data test bodies
+edited in this run are format-clean.
 
 ## Coverage
 
-Line coverage on the changed packages (threshold 80%); the changed modules are
-called out.
+Line coverage on the changed packages (threshold 80%), measured from each
+package's own suite (`--cov=<package>`); changed modules are called out.
 
 | Package | Lines % | Changed modules | Notes |
 |---|---|---|---|
-| `galaxy_common` (py-common) | **93%** | `reference_data.py` **100%** | 393 tests |
-| `product_catalog` | **96%** | `reference_data.py` **96%**, `events.py` 95%, `router.py` 95% | 254 tests |
-| `service_catalog` | **97%** | `reference_data.py` **95%**, `events.py` 85%, `router.py` 94% | 575 tests |
+| `galaxy_common` (py-common) | **94%** | `reference_data.py` **100%** | 437 tests |
+| `product_catalog` | **93%** | `reference_data.py` **96%**, `events.py` 96%, `router.py` 92% | 353 tests |
+| `service_catalog` | **95%** | `reference_data.py` **95%**, `events.py` 81%, `router.py` 96% | 692 tests |
 
-All changed packages and every changed module are ≥ 80% (most ≥ 95%). Error
-paths (400/403/404/409/503, 23505→409, secret-leak fail-closed, VP outage) are
-covered.
+All changed packages and every changed module are ≥ 80%. Error paths
+(400/401/403/404/409/503, 23505→409, secret-leak fail-closed, VP outage) are
+covered. (Coverage is taken from the package suites; the contract harness and
+integration tests run separately and are not folded into these percentages.)
+
+## Operational evidence
+
+This change has no latency, throughput or load budget: it adds four
+request/response routes per catalog Lambda and no outbound calls, durable
+executions, timers or queues. No deployed environment was available in this
+checkout (tasks 8.1/8.2 are the operator deploy gate; `factory/deploy-report.md`
+is absent), so there is **no measured production latency or cold-start data**
+to record — flagged as missing evidence that belongs to the deploy/smoke
+stage.
+
+What the in-process harness, moto and fakes did exercise for the affected
+paths:
+
+- **Invalid requests:** unknown/missing type, catch-all `GENERIC`/`Generic`,
+  bad code charset, description > 2000, attributes > 16 KB, unknown `fields=`,
+  missing `Idempotency-Key`, unknown JSON key, explicit `null`, patching
+  `type`/`code`, reactivation → 400/409 with nothing stored (contract + unit).
+- **Unauthorized requests:** unauthenticated → 401 on every new route;
+  customer-project-manager → 403 with no change; Cedar unavailable
+  (`GALAXY_POLICY_FORCE_FAIL=true`) → 503 fail-closed on every mutation
+  (contract + integration).
+- **Duplicate delivery / idempotency:** replay returns the original status and
+  id with exactly one row; different key + conflicting code → 409; a failed
+  command does not consume its key; the key is principal-scoped (integration);
+  outbox publishes exactly one event per accepted change and zero per rejection
+  (integration).
+- **Recovery:** guarded retirement race (rowcount 0) resolves to a 200 no-op
+  with no second event; outbox content-only patch publishes nothing; no DELETE
+  or PUT route exists (404).
+- **Timeouts / bounded retries:** N/A — no external calls and no retry layer in
+  this change.
 
 ## Defects
 
-| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner | Status |
-|---|---|---|---|---|---|---|---|---|
-| DEF-1 | minor | TMF630 conventions › Unknown reference data id returns a TMF 404 (and every `getReferenceData` case) | `uv run --with schemathesis pytest "tests/contract/test_product_catalog_contract.py" -k "referenceData and GET" -q` (and the service-catalog equivalent) | `GET /referenceData/{id}` declares every status it can return; Schemathesis conformance green | ~~Handler answers a TMF `400` for the operation's declared `fields=` (unknown/empty attribute) and `X-Correlation-Id` (> bound) parameters, but the operation declares only `200/401/404/500` → ST103 "Undocumented status code" (2 failures)~~ **Fixed** | `contracts/openapi/product-catalog.yaml` + `contracts/openapi/service-catalog.yaml` (`getReferenceData.responses`) | technical-designer | **RESOLVED** (commit `0e4edb50`) |
+| Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| DEF-1 | minor | TMF630 conventions › Unknown reference data id returns a TMF 404 (and every `getReferenceData` case) | `uv run --with schemathesis pytest "tests/contract/test_product_catalog_contract.py" -k "referenceData and GET" -q` (and the service-catalog equivalent) | `GET /referenceData/{id}` declares every status it can return; Schemathesis conformance green | ~~Handler answers a TMF 400 for the operation's declared fields=/X-Correlation-Id parameters but the operation declared only 200/401/404/500 → ST103~~ **Fixed** (commit `0e4edb50`); re-verified green in this run | `contracts/openapi/{product,service}-catalog.yaml` | contract completeness gap | technical-designer | **RESOLVED** (verified again this run) |
+| DEF-2 | minor (test-side) | TMF630 conventions › Collection is filterable by type and status / paging under filters | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -q -k "paging_headers_under_filters"` | Paging contract green and deterministic for any row order | `second.body[0]["code"] == "V2"` failed (`assert 'V1' == 'V2'`) after RC-1 made ordering `ORDER BY created_at, id` | `tests/contract/test_product_catalog_contract.py:1646-1649`; mirror in `test_service_catalog_contract.py:2728-2731` | The test assumed insertion order for equal-timestamp rows; the specs fix paging, not ordering, so the tiebreak (UUID) is server-defined and the assertion was nondeterministic | test-engineer | **RESOLVED** (this run: assertions rewritten to partition + repeat-page stability; 2 passed, then full suite 242 passed / 0 failed) |
 
-**DEF-1 detail (resolved).** The `getReferenceData` operation declared the
-`ReferenceDataFields` and `CorrelationId` parameters, and the handler enforces
-both (unknown/empty `fields=` → 400 naming the attribute; `X-Correlation-Id`
-over the component bound → 400, per the design's Error model row
-"empty/invalid … `fields` … → 400 InvalidInput"). The delivered
-`GET /productSpecification/{id}` declares `400` for exactly this reason
-(precursor commit `db29deda` "fix(contracts): document 400 on
-productSpecification item GET/DELETE"). The two `getReferenceData` operations
-were missing that response. **Fix (landed, commit `0e4edb50`):** the `400`
-(`ReferenceDataBadRequest`) response is now declared on `getReferenceData` in
-both contracts (additive; no existing operation/schema touched). Runtime
-behaviour was correct and safe throughout — this was a contract-completeness
-gap that blocked the contract-conformance DoD gate and would have made
-generated clients (task 1.3) miss the 400. **Verification (re-test):** the two
-repro commands above now report `2 passed` each, and the full contract suite
-reports 216 passed / 7 failed (the 7 being the pre-existing out-of-scope set);
-Redocly lint is clean on both contracts. Board thread m-1860 verified and
-closed by the raiser.
-
-**No other defects found.** The catch-all validator (F-1), bounds (F-2), code
-charset (F-3), retire-never-delete (V-1), transactional outbox (V-3), Cedar
-fail-closed (E-2), idempotency and mass-assignment defenses all behave per the
-specs and the threat model in every test exercised.
+**No open defects.** No production defect was found in this run: the
+reference-data behaviour of the current checkout (including the RC-1…RC-6
+fixes) passes every contract, integration and unit test exercised.
 
 ### Out-of-scope observations (not defects of this change)
 
-- **OS-1 (pre-existing, #21/#28):** `promotionRequest`/`auditRecord` contract
-  operations are committed but not implemented in either catalog router (the
-  #21/#28 builds are pending) → 6 contract 404s. Not caused by this change.
-- **OS-2 (pre-existing, #21):** the `productSpecification` `environment`
-  filter enum is not enforced by the delivered handler → 1 ST201. Not caused
-  by this change.
-- **OS-3 (sequencing):** task 6.3 (UI e2e) cannot run until tasks 4.1/4.2 land
-  `apps/studio`; the spec is written and gated (see §E2E). No order-operations
-  demo user is seeded today (the identity stack seeds only the role row) — the
-  deploy stage must provide one for the task 8.2 smoke and this e2e.
+- **OS-1 / OS-2 (historical, #21/#28):** the 7 pre-existing contract failures
+  (`promotionRequest`/`auditRecord`, `productSpecification` `environment`
+  enum) recorded in the prior report are no longer observed on this checkout;
+  the two-file contract suite is 242/242.
+- **OS-3 (sequencing / deploy gate):** task 6.3 (UI e2e) cannot run until the
+  dev deploy (tasks 8.1/8.2) provides a running Studio URL and a seeded
+  order-operations user. The spec is written, aligned to the delivered
+  testids, and gated (4 skipped). See §E2E.
+- **OS-4 (pre-existing, #21):** `tests/contract/test_service_catalog_contract.py`
+  has one unformatted promotions helper line (ruff format) that is identical in
+  `HEAD` and unrelated to reference data; left untouched to keep this run's
+  diff scoped.
 
 ## E2E (task 6.3)
 
 `tests/e2e/reference-data.spec.ts` implements the four "takes effect
-immediately" scenarios on the design › UI `data-testid` conventions
-(`reference-data-screen`, `-create-button`, `-form-dialog`,
-`-field-type|code|name`, `-submit`, `-error-banner`, `-row-{id}`,
-`-status-{id}`, `-retire-{id}`, `-confirm-retire`, `-component-toggle`,
-`-component-service`). It is **gated**: it skips unless
+immediately" scenarios on the design › UI `data-testid` conventions. The
+frontend tasks 4.1/4.2 have landed (`apps/studio`), so the spec is no longer
+waiting on a missing app — it is **gated on deploy**: it skips unless
 `GALAXY_STUDIO_BASE_URL` + `GALAXY_E2E_USERNAME` + `GALAXY_E2E_PASSWORD` are
-provided, because `apps/studio` does not exist yet (tasks 4.1/4.2 pending) and
-no order-operations demo user is seeded. The suite lists and skips cleanly
-(4 skipped). The hosted-UI field names and dialog internals follow the
-identity-signin spec's Cognito managed-login conventions and **must be
-re-verified against the delivered Studio app** when 4.1/4.2 land. The
-API-level legs of these scenarios are already proven green (contract +
+provided, because no Studio is deployed in this checkout and no
+order-operations demo user is seeded (task 8.2). Playwright reports **4
+skipped**.
+
+**Testid alignment (m-1962 / m-2602).** The design pins
+`reference-data-row-{id}`, `reference-data-status-{id}`,
+`reference-data-edit-{id}` and `reference-data-retire-{id}` on the TMF entry
+id (UUID); code is not a safe row key because the spec accepts the same code
+under another type. The spec now resolves each row deterministically:
+`resolveEntryId(page, type, code)` locates the additive
+`reference-data-code-{code}` cell hook, narrows it by the row's Type cell
+(`reference-data-col-type-*`), asserts exactly one matching
+`tr[data-testid^="reference-data-row-"]`, and returns the id from that row's
+own `data-testid`. Each test then asserts the id-keyed row/status/retire
+testids; the "nothing created" assertion targets the code hook count on
+`reference-data-code-ACME-FIBER`. The delivered screen also provides
+`reference-data-status-filter`, used by the retire scenario (active filter
+excludes the entry; unfiltered shows it again). Other design testids used
+verbatim: `reference-data-screen`, `-create-button`, `-form-dialog`,
+`-field-type|code|name`, `-submit`, `-error-banner`, `-confirm-retire`,
+`-component-toggle`, `-component-service`.
+
+**Residual risk for the gated run (flagged, not a defect):** entries are
+retired, never deleted, so the demo entries created by the spec
+(`SITE_ACCESS_DENIED`, `PERMIT_PENDING`, `ACME-FIBER`) persist in the dev
+registry. A second live run against the same registry will hit 409 on those
+codes (duplicate within type) unless the registry is reset/clean or the codes
+are adjusted for the run. The login form's Cognito hosted-UI field names
+(`input[name="username"]` etc.) are the identity-signin convention and must be
+re-verified against the deployed user pool. These are deploy-stage checks for
+task 6.3, which remains unchecked.
+
+The API-level legs of these scenarios are proven green (contract +
 integration), so the e2e adds the UI-surface proof, not the first proof.
 
 ## Agent evals
@@ -255,26 +308,30 @@ agents). Recorded as N/A.
 
 | Gate | Result |
 |---|---|
-| Every spec scenario → ≥1 passing test | ✅ 54/54 mapped (UI legs of the 6 "immediately" scenarios proven at API level; UI e2e gated on 4.1/4.2) |
-| Line coverage ≥ 80% on changed packages | ✅ 93–97% (changed modules 95–100%) |
-| `ruff check` + `ruff format` (new/changed test files) | ✅ clean |
-| `mypy --strict` (changed modules) | ✅ clean |
-| Redocly contract lint (both contracts) | ✅ zero errors |
+| Every spec scenario → ≥1 passing test | ✅ 54/54 mapped (UI legs of the 6 "immediately" scenarios proven at API level; UI e2e gated on deploy) |
+| Line coverage ≥ 80% on changed packages | ✅ 93–95% (changed modules 81–100%) |
+| `ruff check` (changed test files) | ✅ clean |
+| `ruff format --check` (changed test files) | ⚠️ one pre-existing unformatted line in `test_service_catalog_contract.py` (#21 promotions, identical in HEAD; see OS-4) |
+| `mypy --strict` (service modules; fixed in this run by the developers) | ✅ clean (developer-reported; RC fixes verified through the green suites) |
+| `tsc --noEmit` + `eslint` + `vite build` (`apps/studio`) | ✅ clean |
+| Redocly contract lint (both contracts) | ✅ valid |
 | `npx openspec validate add-reference-data-management --strict` | ✅ valid |
-| `npm audit --omit=dev` / `uvx pip-audit` (V-6) | ✅ 0 vulnerabilities |
-| Contract-conformance suite green | ✅ re-test: 216 passed / 7 failed — the 2 DEF-1 failures green; the 7 remaining are pre-existing out-of-scope (#21/#28), not this change |
+| `npm audit --omit=dev` / `uvx pip-audit` (V-6) | ✅ 0 vulnerabilities / no known vulnerabilities |
+| Contract-conformance suite | ✅ 242 passed / 0 failed (both catalog contract files) |
+| Integration suite (reference-data local) | ✅ 17 passed / 0 failed |
+| Unit suites (py-common, product-catalog, service-catalog) | ✅ 437 / 353 / 692 passed |
+| Studio Vitest / api-clients tests | ✅ 22 passed / 3 passed |
+| Playwright e2e (task 6.3) | ⏸ 4 skipped — deploy-gated |
 
 ## Verdict rationale
 
-PASS requires "all suites green" and "no open blocker/major defects". The
-contract-conformance suite is green **for this change**: the only defect of the
-first run (DEF-1) is fixed (commit `0e4edb50`) and verified — both ST103
-failures now pass and Redocly stays clean. The 7 remaining contract-suite
-failures are pre-existing and out of scope (OS-1/OS-2: `promotionRequest`/
-`auditRecord` committed at #21's LLD with builds pending; the
-`productSpecification` `environment` enum) — they are not caused by this change
-and are tracked under #21/#28, so they do not block this verdict. There are no
-open blocker or major defects. Coverage is 93–97% on the changed packages
-(threshold 80%). The UI e2e (6.3) is written and gated on the frontend
-(4.1/4.2) and the deploy-stage order-operations user; its API-level legs are
-already proven green. **Verdict: PASS.**
+PASS requires all suites green for this checkout, ≥80% line coverage on changed
+packages, and no open blocker/major defects. The suites run in this assignment
+are green: contract 242/242 (after fixing the test-side paging assertion —
+DEF-2), integration 17/17, unit 437/353/692, Studio 22, api-clients 3, plus
+typecheck/lint/build, Redocly, `openspec validate --strict` and both dependency
+audits. The 54 spec scenarios are each mapped to a passing test (the UI legs of
+the three "takes effect immediately" scenarios are proven at the API level and
+the Playwright spec is written and gated on deploy; task 6.3 stays unchecked).
+Coverage is 93–95% on the changed packages. No open blocker or major defects,
+no production defect found. **Verdict: PASS.**

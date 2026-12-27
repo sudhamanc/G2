@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T22:45:20.243Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: advisory - docs still name the reference-data role order-operations while the deployed Cognito group and Cedar role are orderOperations",
+  "body": "Advisory minor from review-code (change add-reference-data-management, digest ca022b82; not release-blocking). After platform-hygiene commit dbc59cc0 the Cedar manageReferenceData policies gate on the verbatim Cognito group orderOperations, but operator-facing prose still uses the hyphenated order-operations spelling: docs/runbooks/reference-data-operations.md:12,50,217; docs/demo/add-reference-data-management.md:39,235; services/product-catalog/README.md:40,150,400; services/service-catalog/README.md:46,146,347. The runbook troubleshooting row in particular tells an operator to check cognito:groups for a name that is not the deployed group, which would misdiagnose a valid orderOperations user. Suggested fix: align these docs and READMEs to orderOperations (with a one-line note that the spec and earlier design prose used the hyphenated role label). The same drift exists in contracts/openapi descriptions and design.md (owner technical-designer) and in the Studio permission-note copy (owner frontend-developer); those are tracked in the review report. Owner: tech-writer.",
+  "refs": [
+    "docs/runbooks/reference-data-operations.md",
+    "docs/demo/add-reference-data-management.md",
+    "services/product-catalog/README.md",
+    "services/service-catalog/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3036"
+}

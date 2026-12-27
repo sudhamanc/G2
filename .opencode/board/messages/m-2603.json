@@ -17,10 +17,12 @@
   "stage": "build",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "acked",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
   "id": "m-2603",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-23T06:35:52.667Z"
+  "ackedTs": "2026-12-23T06:35:52.667Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-26T22:15:38.423Z"
 }

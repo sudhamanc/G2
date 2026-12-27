@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:39:06.117Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: dispatched build to backend-developer",
+  "body": "Assigned: m-1954",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "1f9ce81e-c23a-444c-9997-83bbf3af216f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2920"
+}

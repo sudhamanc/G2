@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:34:55.043Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: review-security PASS from security-reviewer",
+  "body": "Security review of the reference-data implementation PASSes with zero findings for digest ca022b82 (testRun 0b7511e2-faf7-49d0-ae11-9262b2b920d9:1 — digest matched before and after review). Verified in the delivered code: fail-closed Cedar manageReferenceData gating (authorize-before-work, deny→403+audit, VP error→503+audit, User-only ICA-08, FORCE_FAIL pin), the two additive manageReferenceData CfnPolicy resources and the platform-hygiene orderOperations role rename (string-only diff; admin/installed-base untouched; no IAM delta; stack tests + cdk-nag synth clean), the catch-all validator with F-1 NFKC/Cc-Cf/trim/casefold normalization and F-2/F-3 bounds at contract/Pydantic/DDL plus the RC-1..RC-6 fixes, closed extra=forbid models against mass assignment, immutable code/type, parameterized-SQL-only with no DELETE path, DB-arbitrated uniqueness with principal-scoped idempotency, secret-free transactional outbox with assert_no_secrets fail-closed on the full envelope, and the Studio frontend (PKCE tokens in memory only, sessionStorage limited to transient PKCE state, no dangerouslySetInnerHTML/innerHTML/eval, display-only permission gating with server Cedar as enforcement, server TMF 400/403 rendered verbatim, no client-side catch-all). Evidence: 76 Python integration/py-common tests, 16 auth-focused contract tests, 133 infra stack tests, 22 Studio Vitest tests all pass; npm audit (0 vulnerabilities) and pip-audit (no known vulnerabilities) clean; catalog stack synth exit 0 with AwsSolutionsChecks active and no new suppressions. No blocker/major/minor findings. Remaining gate: automatic release is off — the operator-gate dev smoke (live Cedar rows, FORCE_FAIL 503, migrations ledger) and the release-gated e2e (task 6.3) are the documented operator steps; residual risk R-3 (future consumers treat registry strings as untrusted) carried in tasks.md.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "6774c9ca-61ef-458d-b007-21b5dbfd3c09",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3019"
+}

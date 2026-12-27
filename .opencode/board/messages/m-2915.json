@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:36:14.984Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-1961",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in both modules: `create_entry` now reloads the entry and raises RuntimeError(\"reference data entry <id> not found after INSERT\") when the reload misses (services/product-catalog/src/product_catalog/reference_data.py:350-353, services/service-catalog/src/service_catalog/reference_data.py:342-345) instead of returning an empty dict; surfaces as the contained 500 with a named cause. Tests: test_create_entry_raises_explicit_error_when_reload_misses in services/product-catalog/tests/test_product_catalog_reference_data.py and services/service-catalog/tests/test_service_catalog_reference_data.py (red: Failed: DID NOT RAISE RuntimeError; green). Checks green: 352 passed / 691 passed, ruff and mypy --strict src clean.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2915"
+}

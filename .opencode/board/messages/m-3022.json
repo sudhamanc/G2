@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:37:54.899Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1958",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: retire_entry returns int(result.rowcount) with no optimistic default in both modules (product reference_data.py:367-368, service reference_data.py:359-360). A missing rowcount now raises AttributeError inside db.transaction, which rolls back the transaction (galaxy_common.db.transaction propagates non-retryable exceptions after conn.transaction() exits) - the fail-safe choice is sound (no state change, no outbox row). test_retire_entry_without_rowcount_never_claims_success exists in both suites and passes (353 / 692). Root cause holds. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3022"
+}

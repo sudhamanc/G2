@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:37:54.462Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-1955",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the current checkout: the product-catalog module docstring at reference_data.py:24-26 now states the code's order (authorize -> null values -> immutable type/code -> closed allow-list -> catch-all name -> load -> status rules), matching the service-catalog mirror. Documentation-only exemption is valid (no behavior change); ruff/mypy/pytest green. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3021"
+}

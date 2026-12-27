@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T22:42:41.709Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@test-engineer: advisory - no axe accessibility check on the ReferenceDataScreen component tests",
+  "body": "Advisory minor from review-code (change add-reference-data-management, digest ca022b82; not release-blocking). galaxy-testing requires UI component tests to include accessibility checks, and packages/ui-kit has axe coverage for StatusBadge, DataTable and ConfirmAction, but apps/studio/src/test/referenceData.test.tsx has no axe run for the screen itself (its own buttons, filter select, permission note and form layout). Suggested fix: add an axe-core run in the screen tests for the default, empty, error and permission-denied states (and the open form dialog). Owner: test-engineer.",
+  "refs": [
+    "apps/studio/src/test/referenceData.test.tsx",
+    "packages/ui-kit/src/__tests__/a11y.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3031"
+}

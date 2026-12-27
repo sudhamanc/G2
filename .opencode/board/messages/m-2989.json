@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:15:38.130Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1962",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in tests/e2e/reference-data.spec.ts during the add-reference-data-management test re-run. The spec no longer keys rows by code. A helper resolveEntryId(page, type, code) locates the additive reference-data-code-{code} cell hook, narrows it by the row's Type cell (data-testid prefix reference-data-col-type-), asserts exactly one tr[data-testid^=\"reference-data-row-\"] and returns the entry id from that row's own data-testid. Each scenario then asserts the design › UI id-keyed testids: reference-data-row-{id}, reference-data-status-{id}, reference-data-retire-{id}. The 'nothing created' check now asserts reference-data-code-ACME-FIBER has count 0. The design convention stays binding (not amended); testids were verified against the delivered apps/studio/src/features/reference-data/ReferenceDataScreen.tsx (rowKey={row.id} + rowTestId, StatusBadge testId reference-data-status-{id}, ConfirmAction triggerTestId reference-data-retire-{id}). Playwright reports 4 tests listed, 4 skipped (deploy-gated: no GALAXY_STUDIO_BASE_URL / seeded order-operations user). Report: openspec/changes/add-reference-data-management/factory/test-report.md §E2E.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2989"
+}

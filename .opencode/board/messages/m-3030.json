@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:42:41.707Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory - Studio reference-data screen has no type filter and truncates the list at 200 entries",
+  "body": "Advisory minor from review-code (change add-reference-data-management, digest ca022b82; not release-blocking). Two related gaps on the delivered screen vs the spec requirement to 'list them filtered by type and status' and the API's paging contract: (1) ReferenceDataScreen.tsx:153-168 offers only a status filter; there is no per-type filter within a component scope (the component toggle narrows the fixed type set but does not filter entries by type). (2) useReferenceData.ts:68-74 hard-codes limit 200 with no offset paging, no X-Total-Count handling and no overflow indicator, so a registry with more than 200 entries in a scope silently hides entries. Suggested fix: add an optional type filter select wired to the type query parameter, and either page through results or surface a 'showing first 200' indicator using X-Total-Count. Owner: frontend-developer.",
+  "refs": [
+    "apps/studio/src/features/reference-data/ReferenceDataScreen.tsx",
+    "apps/studio/src/features/reference-data/useReferenceData.ts",
+    "openspec/changes/add-reference-data-management/specs/product-catalog/spec.md"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3030"
+}

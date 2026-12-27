@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:45:56.895Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-reference-data-management: human approved the operator-gate dev release",
+  "body": "Human approved the two catalog stack releases and the smoke matrix (tasks.md › Operator gate). Automatic deployment is off, so the operator runs the release commands from a terminal with aws-toolkit credentials; the director verifies factory/deploy-report.md, re-checks evidence, archives and prepares the PR once the smoke results are recorded.",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3269"
+}

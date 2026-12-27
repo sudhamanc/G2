@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:17:16.916Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: test PASS from test-engineer",
+  "body": "Reference-data suites green for the current checkout (git a56c4409 + working tree incl. RC-1..RC-6 service fixes, api-clients regen, apps/studio shell/screen, Cedar policies): contract 242 passed/0 failed, integration 17 passed, py-common 437, product-catalog 353, service-catalog 692, Studio Vitest 22, api-clients 3; Studio tsc/eslint/build clean; Redocly valid; openspec validate --strict valid; npm audit --omit=dev and uvx pip-audit clean; coverage 94/93/95% (threshold 80%). All 54 spec scenarios mapped to passing tests. DEF-2 (test-side): paging contract assertions assumed insertion order and broke under RC-1 ORDER BY created_at, id; rewritten to spec-level partition + repeat-page stability, both catalog files now 242/242. Defect 6.3 e2e spec aligned to design testids per m-1962/m-2602 (rows resolved from reference-data-code-{code} + Type cell to entry id; assertions on reference-data-row/status/retire-{id}); Playwright 4 skipped, task 6.3 remains unchecked and deploy-gated on the operator release and smoke (Studio URL + order-operations user). Residual risks: gated e2e rerun against the same dev registry would hit 409 on persisted demo codes unless reset; ruff format reports one pre-existing unformatted promotions line in test_service_catalog_contract.py from #21 (identical in HEAD, untouched).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "0b7511e2-faf7-49d0-ae11-9262b2b920d9",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2993"
+}

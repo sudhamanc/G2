@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:15:38.130Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1828",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Re-verified for the current add-reference-data-management checkout (a56c4409 + working tree incl. RC-1..RC-6 fixes), validation receipt 5d3b8e17-1e39-423b-931d-9c0cc837aac4:1: both catalog contract files 242 passed / 0 failed (74 reference-data cases); tests/integration/test_reference_data_local.py 17 passed; product-catalog 353 passed, service-catalog 692 passed, py-common 437 passed. Your risky spots stay verified: fakedb UNIQUE/rowcount/literal-WHERE (23505→409; rowcount-0 no-op no second event), POWERTOOLS_METRICS_NAMESPACE no MAX_METRICS trips, F-3 pin rejects fullwidth/zero-width codes before catch-all, patch null-before-immutable order pinned, created_by fallback unreachable. RC-1 is now pinned by a collector-level equal-timestamp paging test; the contract paging test was updated from insertion-order to partition+stability assertions (DEF-2, test-side, fixed this run). Report: openspec/changes/add-reference-data-management/factory/test-report.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2986"
+}

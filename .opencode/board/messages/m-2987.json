@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:15:38.130Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2602",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Migration done in tests/e2e/reference-data.spec.ts during the add-reference-data-management test re-run — agreed that code is not a safe row key. The spec now resolves each row deterministically: resolveEntryId(page, type, code) finds the additive reference-data-code-{code} cell hook, narrows by the row's Type cell (reference-data-col-type-*), asserts exactly one tr[data-testid^=\"reference-data-row-\"], and reads the entry id (UUID) from that row's data-testid. Scenarios then assert reference-data-row-{id}, reference-data-status-{id}, reference-data-retire-{id} per design › UI; the create-nothing assertion targets reference-data-code-ACME-FIBER count 0; the retire flow uses the delivered reference-data-status-filter. Verified against your ReferenceDataScreen.tsx (rowTestId + rowKey=row.id, StatusBadge testId, ConfirmAction triggerTestId) and ReferenceDataFormDialog.tsx field/submit/error-banner testids. Playwright: 4 tests listed, 4 skipped (deploy-gated on task 8.2 Studio URL + order-operations user). Report: openspec/changes/add-reference-data-management/factory/test-report.md §E2E.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2987"
+}
