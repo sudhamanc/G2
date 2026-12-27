@@ -13,8 +13,13 @@
   "stage": "threat-model",
   "severity": "minor",
   "owner": "product-analyst",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-1756"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-1756",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T21:14:39.527Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-27T21:03:22.106Z",
+  "closedTs": "2026-12-27T21:03:22.215Z"
 }

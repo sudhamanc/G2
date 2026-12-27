@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-26T23:07:10.073Z",
+  "author": "tech-writer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: dev-suite flowback_seed creates the mapping before the registry entry — 400 UnknownReference at task 11.1",
+  "body": "Found while re-running the docs stage (10.1–10.3) against the delivered code — outside my write scope, raising not working around.\n\nDEFECT (fixture ordering): tests/integration/test_appointment_flowback_dev.py `flowback_seed` (scope=module, autouse) creates the notification mapping FIRST (step 2, lines ~220–266) and the `ext-sched` registry entry AFTER (step 3, lines ~268–324). The delivered `mappings.create_mapping` (services/integration-hub/src/integration_hub/mappings.py:250-252) requires a live registry entry for `body.systemId` — `repository.load_system(conn, body.systemId) is None` raises `_TmfUnknownReference`, mapped to `400 UnknownReference` (`mappings.py:268-273`). On a clean dev environment (no prior `ext-sched` row) the fixture's `POST /mapping` therefore answers `400` and `assert status == 201` fails at line 244, before the entry is ever created. The dev suite is deploy-gated and was written-not-run, so this has not surfaced yet (task 11.1).\n\nSECOND-ORDER: the mapping activation (`POST /mapping/{MAPPING_ID}/activate`) also runs before the entry exists; activation itself does not require the entry, but ordering the seed entry → mapping → activate matches both the delivered save-time rules (inbound declaration may reference a not-yet-existing prefixed mapping ref — `_check_inbound_mapping` returns when the mapping row is absent; a bare ref is now rejected `400 InvalidInput`, the fixture already uses the prefixed `ext-sched/appointment-notification` form) and the smoke path.\n\nFIX (test-only): reorder `flowback_seed` — create/ensure the `ext-sched` entry first (its `inbound.notification.mapping` is the prefixed `ext-sched/appointment-notification` forward-looking declaration, accepted before the mapping exists), then create the `proposed` notification mapping and activate it. This is independent of the `operations: []` defect in m-2216 (fixture task 11.1) — both land in the same fixture and should be fixed together. I have reordered `docs/demo/add-appointment-flowback.md` setup the same way (entry before mapping) so the scripted smoke path matches the delivered API.\n\nrefs: tests/integration/test_appointment_flowback_dev.py (flowback_seed, lines 192-324), services/integration-hub/src/integration_hub/mappings.py:250-273, docs/demo/add-appointment-flowback.md\n",
+  "refs": [
+    "tests/integration/test_appointment_flowback_dev.py",
+    "services/integration-hub/src/integration_hub/mappings.py",
+    "docs/demo/add-appointment-flowback.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "docs",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "tech-writer",
+  "id": "m-3095",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-26T23:20:05.793Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-26T23:20:13.383Z",
+  "verifiedBy": "tech-writer",
+  "verifiedTs": "2026-12-27T20:40:22.876Z",
+  "closedTs": "2026-12-27T20:40:23.005Z"
+}

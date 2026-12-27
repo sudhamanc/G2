@@ -328,13 +328,16 @@ waits on it — so the route never touches the correlation store (design D1).
 
 - **`inbound` declaration (optional, additive):** a registry entry gains an
   optional `inbound.notification.mapping` ref (one notification channel per
-  system in v1; the ref is a mapping id or `<systemId>/<mappingId>` of this
-  system). Entries without it are exactly as before. Save-time validation:
-  when the referenced mapping **exists**, it must belong to this system and
-  have `direction: notification` — else `400 InvalidInput`; a not-yet-existing
-  mapping is accepted (forward-looking declaration — the contract's own
-  `ext-sched` example declares it before the mapping exists), with
-  delivery-time resolution as the enforcement point.
+  system in v1). The ref **MUST** use the prefixed `<systemId>/<mappingId>`
+  form of this system — a bare mapping id is rejected `400 InvalidInput` at
+  save time (`hub_mapping.id` is globally unique, so a bare forward-looking
+  ref could later resolve another system's mapping — review RC-2). Entries
+  without it are exactly as before. Save-time validation: when the referenced
+  mapping **exists**, it must belong to this system and have
+  `direction: notification` — else `400 InvalidInput`; a not-yet-existing
+  mapping with the valid prefix is accepted (forward-looking declaration — the
+  contract's own `ext-sched` example declares it before the mapping exists),
+  with delivery-time resolution as the enforcement point.
 - **`notification` mapping direction:** the mapping `direction` enum is
   `request | response | notification` (the DSQL CHECK widened via the
   delivered 0013–0015 drop/recreate/async-validate precedent). The mapping
@@ -365,12 +368,17 @@ waits on it — so the route never touches the correlation store (design D1).
    data-only, time-limited JSONata path.
 6. **Closed-model validation** — the mapped output must satisfy the closed
    `NotificationMapped` model: `eventKind ∈ {create, update}`; non-empty
-   `externalRef` / `notificationId` / `projectRef`; `create` requires a valid
-   window (`validForStart < validForEnd`); `update` requires at least one of
-   state / window / place / participants; `state` is the TMF646 enum. Any
-   failure (mapping evaluation, model validation) → audit row
-   (`outcome=rejected_mapping`, SHA-256 `payload_hash` — never the body) →
-   `400 InvalidNotificationPayload`; nothing published.
+   `externalRef` / `notificationId` / `projectRef`; `relatedParty` items
+   allow only non-empty `id` + `role` (optional `name`) and `relatedPlace`
+   allows only optional `id` / `name` — extra keys are rejected (the same
+   closed participant/place shape the PM consumer enforces, review RC-1);
+   `create` requires a valid window (`validForStart < validForEnd`); `update`
+   requires at least one of state / window / place / participants; `state` is
+   the TMF646 enum. Any failure (mapping evaluation, model validation) →
+   audit row (`outcome=rejected_mapping`, SHA-256 `payload_hash` — never the
+   body) → `400 InvalidNotificationPayload`; nothing published. A malformed
+   participant/place is therefore refused at ingress (400 + audit row + zero
+   envelopes) instead of being accepted and rejected downstream.
 7. **Accept transaction** — one OCC-retried DSQL transaction: the `hub_outbox`
    row (via the delivered `OutboxWriter` — `assert_no_secrets` over the full
    envelope; the raw vendor body never enters it) **plus** the `hub_notification`
@@ -461,7 +469,10 @@ data-only by construction (no network or file access exists in the language);
 secrets are injected at the transport layer, never in the mapping input.
 Operation mapping refs accept a bare mapping id or `<systemId>/<mappingId>`;
 both resolve to the **active** version at call time (no invoke-path cache —
-an activation takes effect on the very next call, no deploy).
+an activation takes effect on the very next call, no deploy). The inbound
+`notification.mapping` declaration is the exception: it requires the prefixed
+`<systemId>/<mappingId>` form of the declaring system (see
+[Registry declaration and mapping direction](#registry-declaration-and-mapping-direction)).
 
 ## SSRF guard (the resolve-validate-pin transport)
 

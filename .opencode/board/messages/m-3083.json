@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:01:33.098Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched docs to tech-writer",
+  "body": "Assigned: 10.1,10.2,10.3",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "3c692224-4303-445a-85aa-5d5307e21975",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3083"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:01:26.526Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: plan PASS from delivery-planner",
+  "body": "tasks.md revised (only file touched). 27 tasks, all completed [x]: backend-developer 16 (1.1-7.2), devops-engineer 5 (8.1-8.5), test-engineer 3 (9.1-9.3), tech-writer 3 (10.1-10.3); deploy task 11.1 removed and replaced by a non-task operator-gate section (deploy automation is off, stages.deploy=false, human approval required): stack release order Foundation -> Identity -> ComponentIdentities -> EventHub -> IntegrationHub -> ProjectManagement with --profile aws-toolkit from infra/, the design smoke list, and the deploy-gated dev suite (GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_appointment_flowback_dev.py -q). Every task now carries [files: ...] immediately after the owner tag, mapped from delivery commits 32b0eb02, 65d3aa70, b61261cb, 59e77e99 (design/contract commits 0fd5f292 and 7a2cf704 are technical-designer records, not task targets); verify: intact on every task; [after:] only on build tasks naming earlier build tasks. Groups and parallelism: 2 (hub migrations) || 3 (PM migrations), 4 (hub ingress) || 5 (PM flowback), 6 (hub route) || 7 (PM consumer), all marked (parallel); [after: -] on 1.1 and 8.1, 8.2 after 2.2; after 1.1 the set 2.1-2.3/3.1/4.1/5.1 can run together; 5.2/5.3 after 3.1; 7.1 after 3.1+5.1; 4.3 -> 6.1 -> 6.3 and 6.2 after 2.2+4.3. Longest dependent chain: 6 tasks. Review focus (5 plain bullets) pinned as: fresh-eventId duplicate delivery (7.1 verify + 9.3), native PATCH readOnly source fields (5.2 verify + 9.3), vendor without explicit notification id (4.2 verify + 6.1 verify), update on terminal/same-state record (5.1 verify + 9.3), 503 publish failure convergence (6.1 verify + 6.2 verify). tm-1 landed: PM delta is 5 requirements / 14 scenarios, task 9.1 matrix covers all 22 scenarios (8 hub + 14 PM); Workflow follow-up records the landed status, archive step and audit-mirror follow-up. Global constraints carries the binding verbatim values (source urn:galaxy:integration-hub, 256 KB bound, 5-minute replay window, dedupe triple, StateConflict 409, maxReceiveCount 5, DSQL rules, us-east-2 / aws-toolkit, coverage >= 80%). Board: replied to m-1524 (reply m-3077, no verify/close since the raiser is solution-architect) and posted decision m-3079. Remaining risk: 1.1 declares the service modules it gates because contracts/** is technical-designer scope and cannot be a task target; the 3 landed native-mutation scenarios still need the test-report refresh and re-test before archive (spec-validator adv-5).",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "bcb5d155-e55c-4d3b-b9cb-b0a4635fc6d7",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3082"
+}

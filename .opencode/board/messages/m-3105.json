@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:08:43.422Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: dispatched test to test-engineer",
+  "body": "Assigned: 9.1,9.2,9.3,m-2216,m-3095",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "4bd6bbd7-0eae-4fc0-ad77-063bd2bb0108",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3105"
+}

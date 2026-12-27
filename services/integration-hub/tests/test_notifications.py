@@ -328,6 +328,123 @@ def test_unknown_event_kind_and_bad_state_are_rejected() -> None:
         )
 
 
+def test_related_party_and_place_follow_the_closed_pm_shape() -> None:
+    """RC-1 (m-2207): the hub's closed model enforces the same participant and
+    place shape as the PM consumer — a participant requires a non-empty id and
+    role (name optional), a place allows only id/name, and both forbid extra
+    keys."""
+    base = {
+        "eventKind": "update",
+        "externalRef": "ext-appt-1",
+        "notificationId": "notif-3",
+        "projectRef": "proj-1",
+    }
+    bad_parties = [
+        [{"role": "field engineer"}],  # no id
+        [{"id": "", "role": "field engineer"}],  # empty id
+        [{"id": "eng-1"}],  # no role
+        [{"id": "eng-1", "role": ""}],  # empty role
+        [{"id": "eng-1", "role": "field engineer", "extra": "x"}],  # extra key
+    ]
+    for party in bad_parties:
+        with pytest.raises(ValidationError):
+            notifications.NotificationMapped.model_validate(
+                {**base, "relatedParty": party}
+            )
+    with pytest.raises(ValidationError):
+        notifications.NotificationMapped.model_validate(
+            {**base, "relatedPlace": {"id": "site-a", "zone": "north"}}
+        )
+    ok = notifications.NotificationMapped.model_validate(
+        {
+            **base,
+            "relatedParty": [{"id": "eng-1", "role": "field engineer"}],
+            "relatedPlace": {"id": "site-a", "name": "Site A"},
+        }
+    )
+    assert ok.relatedParty is not None
+    assert ok.relatedParty[0].id == "eng-1"
+    assert ok.relatedPlace is not None
+    assert ok.relatedPlace.name == "Site A"
+
+
+@pytest.mark.parametrize(
+    "extra_fields",
+    [
+        '"relatedParty": [{"role": "field engineer"}]',
+        '"relatedParty": [{"id": "eng-1"}]',
+        '"relatedParty": [{"id": "", "role": "field engineer"}]',
+        '"relatedPlace": {"id": "site-a", "zone": "north"}',
+    ],
+    ids=["party-no-id", "party-no-role", "party-empty-id", "place-extra-key"],
+)
+def test_malformed_participant_or_place_is_rejected_at_ingress(
+    env: dict[str, Any], extra_fields: str
+) -> None:
+    """RC-1 (m-2207): a mapping that yields a malformed participant or place is
+    rejected at ingress (400 InvalidNotificationPayload + rejected_mapping
+    audit row + zero envelopes) — aligning the hub's accept gate with the PM
+    closed model."""
+    db: FakeDSQL = env["db"]
+    _seed_entry(db)
+    expression = f"""
+    {{
+      "eventKind": changeType,
+      "externalRef": appointmentId,
+      "notificationId": eventId,
+      "projectRef": projectCode,
+      "siteRef": siteCode,
+      "category": category,
+      "validForStart": windowStart,
+      "validForEnd": windowEnd,
+      {extra_fields}
+    }}
+    """
+    _seed_mapping(db, expression=expression)
+    body = json.dumps(BOOKING)
+    response = _post(body, headers=_sign(body))
+    assert response["statusCode"] == 400
+    assert _body(response)["reason"] == "InvalidNotificationPayload"
+    assert not env["publisher"].published
+    assert not db.tables["hub_outbox"]
+    audit = list(db.tables["hub_notification"].values())
+    assert len(audit) == 1
+    assert audit[0]["outcome"] == "rejected_mapping"
+    assert audit[0]["payload_hash"] == hashlib.sha256(body.encode()).hexdigest()
+
+
+def test_valid_participant_and_place_are_published_in_the_closed_shape(
+    env: dict[str, Any],
+) -> None:
+    db: FakeDSQL = env["db"]
+    _seed_entry(db)
+    expression = """
+    {
+      "eventKind": changeType,
+      "externalRef": appointmentId,
+      "notificationId": eventId,
+      "projectRef": projectCode,
+      "siteRef": siteCode,
+      "category": category,
+      "validForStart": windowStart,
+      "validForEnd": windowEnd,
+      "relatedParty": [
+        {"id": "eng-1", "role": "field engineer", "name": "Eng One"}
+      ],
+      "relatedPlace": {"id": siteCode, "name": "Site A"}
+    }
+    """
+    _seed_mapping(db, expression=expression)
+    body = json.dumps(BOOKING)
+    response = _post(body, headers=_sign(body))
+    assert response["statusCode"] == 200
+    appointment = env["publisher"].published[0]["data"]["event"]["appointment"]
+    assert appointment["relatedParty"] == [
+        {"id": "eng-1", "role": "field engineer", "name": "Eng One"}
+    ]
+    assert appointment["relatedPlace"] == {"id": "site-a", "name": "Site A"}
+
+
 def test_size_bound_is_checked_before_evaluation(env: dict[str, Any]) -> None:
     """Task 4.2 verify: the 256 KB bound is checked before any evaluation —
     the answer is PayloadTooLarge (never a mapping verdict), no audit row and

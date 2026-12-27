@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:46:50.174Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-2204",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed RC-2: _check_mapping_ref gained a require_prefix flag and the inbound declaration validation passes require_prefix=True, so inbound.notification.mapping MUST use the prefixed <systemId>/<mappingId> form — a bare id now fails at save time with 400 InvalidInput naming the required form, on both create and PATCH. Operation requestMapping/responseMapping keep accepting bare ids, a not-yet-existing prefixed mapping is still accepted as forward-looking, and the exists-then ownership/direction check stays in _check_inbound_mapping. Tests: services/integration-hub/tests/test_registry.py::test_inbound_bare_mapping_ref_is_rejected_at_save, ::test_inbound_bare_mapping_ref_patch_is_rejected, ::test_prefixed_forward_looking_inbound_mapping_is_accepted, ::test_existing_inbound_mapping_must_be_notification_direction, ::test_existing_inbound_mapping_of_another_system_is_rejected, ::test_operation_bare_mapping_refs_remain_accepted (red: DID NOT RAISE TmfApiError -> green). Checks: ruff check + format clean, mypy --strict src 20 files clean, pytest 383 passed, flowback contract 11 passed. Files: services/integration-hub/src/integration_hub/registry.py, services/integration-hub/tests/test_registry.py.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2930"
+}

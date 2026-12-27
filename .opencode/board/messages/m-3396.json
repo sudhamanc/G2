@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:49:11.543Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-appointment-flowback: human decision — operator gate accepted; archive held until smoke results",
+  "body": "Human decision relayed by the coordinator (2026-12-27): operator gate accepted. The human acts as operator and runs the four stack releases (Galaxy-dev-ComponentIdentities -> Galaxy-dev-EventHub -> Galaxy-dev-IntegrationHub -> Galaxy-dev-ProjectManagement), the design smoke list and the deploy-gated dev suite themselves; the factory does not run AWS release commands. Evidence check is green on digest 4cb15f09...2d1b, validationRun 6167c3f4-1, testRun 4bd6bbd7-1 (22/22 scenarios traced, coverage 83/87/94, code+security PASS). Operator handoff: preflight aws sts get-caller-identity --profile aws-toolkit and npm run infra:check; exact stack release commands + smoke steps in openspec/changes/add-appointment-flowback/tasks.md > Operator gate and docs/demo/add-appointment-flowback.md; dev suite GALAXY_RUN_CLOUD_TESTS=1 uv run pytest tests/integration/test_appointment_flowback_dev.py -q; migrations applied hub 0016-0023, PM 0115-0122 (incl. 0122 idempotent backfill). Archive stays at Stage 12 until the coordinator relays the operator's smoke results; then devops-engineer writes factory/deploy-report.md and the change is archived.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3396"
+}

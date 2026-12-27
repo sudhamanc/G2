@@ -13,10 +13,15 @@
   "stage": "docs",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "tech-writer",
   "id": "m-2216",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-20T12:31:33.102Z"
+  "ackedTs": "2026-12-20T12:31:33.102Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-26T23:20:13.087Z",
+  "verifiedBy": "tech-writer",
+  "verifiedTs": "2026-12-27T20:40:22.568Z",
+  "closedTs": "2026-12-27T20:40:22.745Z"
 }

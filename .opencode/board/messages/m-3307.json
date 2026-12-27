@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:04:16.774Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A2 (non-blocking): merged-spec source precedence unstated (spec-validator adv-2)",
+  "body": "Code review add-appointment-flowback PASS advisory. The ADDED requirement 'External appointment lifecycle changes update the single view' (spec.md:36-38) and 'Native mutations of externally sourced appointments are refused' (:86-88) rule externally sourced records, while the delivered main-spec requirement 'Appointment lifecycle follows TMF646' has no source qualifier (reschedule only while initialized, 409 otherwise). The implementation correctly branches on source (D7/D8, ADR-0031; the D8 guard reads row['source'] and the flowback policy runs only for external records). Before archive, add one sentence in the ADDED requirements scoping the delivered native lifecycle/announcement rules to natively sourced records; no code change.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/specs/project-management/spec.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3307"
+}

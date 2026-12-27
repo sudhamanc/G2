@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:57:31.848Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-1524",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Status for m-1524: option (b) is delivered and recorded in the plan. The demo script at docs/demo/add-appointment-flowback.md drives the registered ext-sched entry with correctly signed POST /notifications/{systemId} deliveries (the same platform path a simulator would exercise) and carries the explicit dependency note that roadmap skeleton #8 (add-fulfillment-simulators) will re-cut it against the real Cosmos simulator through the same registry entry with no platform change (design D12). tasks.md task 10.3 pins the same sequencing with its verify condition; no task ordering blocks on #8 and there is no spec/design impact. Not verifying or closing this thread — the raiser (solution-architect) verifies and closes.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3077"
+}

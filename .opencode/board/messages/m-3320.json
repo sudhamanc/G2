@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:07:32.232Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: review-security PASS from security-reviewer",
+  "body": "Fresh independent security review of add-appointment-flowback on implementation digest 4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b and test receipt 4bd6bbd7-0eae-4fc0-ad77-063bd2bb0108:1 — PASS, no blocker or major. Verified in the delivered code: RC-1 closed Participant/Place ingress model matching the PM consumer closed shape (malformed participant/place -> 400 InvalidNotificationPayload + rejected_mapping audit + zero envelopes; valid published shape unchanged via model_dump exclude_none); RC-2 prefixed <systemId>/<mappingId> inbound.notification.mapping required on create and PATCH (bare id -> 400 InvalidInput; operation refs unchanged; forward-looking prefixed accepted; existing-mapping ownership/direction enforced); tm-1 ADDED requirement 'Native mutations of externally sourced appointments are refused' + 3 scenarios present and backed by the D8 409 guard (after Cedar, before any transaction; source immutable) and 3 new passing scenario tests. All prior mitigations re-confirmed: shared verify_inbound (HMAC canonical string, constant-time, absolute 5-min window; OAuth via pinned SSRF guard), transactional dedupe triple + outbox + hash-only audit + assert_no_secrets, 256 KB bound before evaluation, boundary-enforced urn:galaxy:integration-hub source binding, consumer match-first ingestion and DLQ replay safety, unchanged cedar scoping, no new SSRF surface. Dependency audits clean; secret grep clean; infra/lockfiles unchanged since prior PASS; no apps/agents changes. Thread m-1756 verified and closed as raiser. Remaining risk: one advisory minor adv-rc2-1 — delivery-time resolve_active_mapping still resolves by mapping_id alone and receive_notification does not re-assert mapping ownership/direction, so a forward-looking prefixed declaration can still resolve a later globally-unique mapping created by another system; impact contained by the trusted-internal author boundary (TB-5) and the closed model. Non-blocking; posted as advisory board message m-3305.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "0c9b741d-866d-4a26-8de1-1ec66f3fec48",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3320"
+}

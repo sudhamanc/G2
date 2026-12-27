@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:04:16.906Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A4 (non-blocking): '4xx TMF-shaped error' on the async consumer path (spec-validator adv-4)",
+  "body": "Code review add-appointment-flowback PASS advisory. spec.md:29-34 requires rejecting unresolvable flowback notifications 'with a 4xx TMF-shaped error', but the PM flowback consumer is an SQS event handler with no HTTP responder (the hub already acknowledged the delivery). Design D10 records the reading: a TMF-Error-shaped non-empty code/reason stored in project_flowback_rejection plus logs; the implementation stores error_code default '400', non-empty reason_code/reason_message and the correlation id. Suggested: reword the requirement for the async path; no code change.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/specs/project-management/spec.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3309"
+}

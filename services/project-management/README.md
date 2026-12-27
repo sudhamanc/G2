@@ -285,11 +285,12 @@ the committed state — permanent, acked, never retried):
 The **closed rejection reason set** (all non-empty `code` + `reason` in the
 audit row): `project-unresolvable`, `site-unresolvable`,
 `initial-state-not-allowed`, `state-transition-not-allowed`,
-`terminal-reschedule-not-allowed`, `payload-invalid` (defense in depth — a
-hub-published event that still fails the consumer's closed model; should never
-occur). Every rejection: record **unchanged**, audit row appended **in the
-same transaction** as the (non-)change, structured log with `correlation_id`,
-**no event published**.
+`terminal-reschedule-not-allowed`, `payload-invalid` (defense in depth — the
+hub ingress now enforces the same closed participant/place shape at
+notification acceptance (review RC-1), so a hub-published event that still
+fails the consumer's closed model should never occur). Every rejection:
+record **unchanged**, audit row appended **in the same transaction** as the
+(non-)change, structured log with `correlation_id`, **no event published**.
 
 ### Rejection audit table
 

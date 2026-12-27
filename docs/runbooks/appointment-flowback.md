@@ -212,8 +212,10 @@ WHERE system_id = 'ext-sched'
 ORDER BY received_at DESC
 LIMIT 50;
 
--- Mapping-failure rejections (external_ref/notification_id are NULL on
--- rejected rows — every rejected delivery appends its own row):
+-- Rejected deliveries — mapping failure or closed-model validation failure
+-- (including a malformed participant/place shape, refused at ingress):
+-- external_ref/notification_id are NULL on rejected rows — every rejected
+-- delivery appends its own row:
 SELECT payload_hash, correlation_id, received_at
 FROM hub_notification
 WHERE system_id = 'ext-sched' AND outcome = 'rejected_mapping'

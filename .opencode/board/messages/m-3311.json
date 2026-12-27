@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-27T21:04:17.032Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory RC-A6 (non-blocking): task 3.1 [files] omits migration 0122 and still says DEFAULT 'native' backfills",
+  "body": "Code review add-appointment-flowback PASS advisory. tasks.md:47 (task 3.1) says '(0115, DEFAULT 'native' backfills)' and its [files:] list stops at 0121_idx_project_flowback_rejection_created.sql, omitting services/project-management/migrations/0122_backfill_project_appointment_source.sql (added by DSQL-compat fix 7c8cf348). Update the inventory and wording to the delivered 0115-0122 set; no code change.",
+  "refs": [
+    "openspec/changes/add-appointment-flowback/tasks.md"
+  ],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "delivery-planner",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3311"
+}

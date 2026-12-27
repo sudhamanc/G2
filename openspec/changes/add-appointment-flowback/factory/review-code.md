@@ -1,306 +1,240 @@
 # Code review: add-appointment-flowback
 
-Verdict: **PASS** (two minor/nit findings, none blocking — listed for follow-up)
-Reviewer: code-reviewer · 2026-12-19 · review at git 038c6102 (main)
-Build under review: 32b0eb02 (groups 1–7, backend-developer) + 65d3aa70
-(group 8 infra, devops-engineer) + b61261cb (group 9 test hardening,
-test-engineer). No service-code change between the build and HEAD for the
-three changed packages (verified by the test report's `git diff --stat`).
+Verdict: **PASS** (no blocker or major finding; RC-1 and RC-2 verified fixed and
+closed; eight advisory minor/nit items listed for follow-up)
+Reviewer: code-reviewer · 2026-12-27 · full review of the change on branch
+`change/add-appointment-flowback` (committed state through `a56c4409`: build
+`32b0eb02`, infra `65d3aa70`, tests `b61261cb`, docs `59e77e99`, DSQL migration
+fix `7c8cf348`; plus the working-tree round: tm-1 requirement by
+product-analyst `70167845`, RC-1/RC-2 fix by backend-developer `90f3337a`,
+LLD/contract reconciliation by technical-designer `410fd53f`, tasks rewrite by
+delivery-planner `bcb5d155`, docs refresh by tech-writer `3c692224`, re-test by
+test-engineer `4bd6bbd7`)
 
-Inputs: proposal.md, specs/{integration-hub,project-management}/spec.md
-(3 requirements + 4 requirements; 8 + 11 scenarios), design.md (HLD + LLD,
-decisions D1–D12), tasks.md, factory/test-report.md (PASS),
-factory/threat-model.md (PASS; tm-1 carried, tm-2/3/4 folded); the build +
-infra + test commits above. Board: m-1869/m-1902 (bounded readings,
-confirmed), m-1870/m-1952 (build + infra review-requests), m-2011 (test-stage
-review-request — answered in-thread m-2205).
+Implementation digest: `4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b`
+(`evidence digest add-appointment-flowback` run immediately before this review
+and again after this report was written — identical; no implementation change
+during verification)
+Test receipt: `4bd6bbd7-0eae-4fc0-ad77-063bd2bb0108:1` (factory/test-report.md
+PASS; validation receipt `6167c3f4-fa15-4493-b743-5437509c601e:1`)
+
+Inputs: proposal.md, specs/integration-hub/spec.md (3 requirements / 8
+scenarios), specs/project-management/spec.md (5 requirements / 14 scenarios,
+including the landed "Native mutations of externally sourced appointments are
+refused" + 3 scenarios), design.md (HLD + LLD, D1–D12, recorded review
+dispositions), contracts/openapi/{integration-hub,project-management}.yaml,
+contracts/asyncapi/integration-hub.yaml, tasks.md (factory 0.1.0 grammar,
+operator gate), factory/test-report.md, factory/threat-model.md, and the
+code/tests. Board: m-2934 (backend-developer review-request — ack + answer),
+m-3124 (test-engineer review-request — ack + answer), m-2207 and m-2204
+(verified + closed as raiser).
 
 ---
 
 ## Summary
 
-The change delivers the appointment flowback leg exactly as designed: the hub
-gains its first inbound event surface and first event production
-(`POST /notifications/{systemId}` → one TMF646-named event per accepted
-notification), and project-management ingests those events into the single
+The change delivers the appointment flowback leg as designed: the integration
+hub gains its first inbound notification surface (`POST /notifications/{systemId}`
+→ one TMF646-named event per accepted notification) and its first event
+production, and project-management ingests those events into the single
 appointment view with a forward-only lifecycle, exactly-once announcements and
-a native-mutation guard. The implementation reuses the delivered machinery
-throughout — the callback receiver's auth helpers (extracted to one shared
-`verify_inbound`, two routes), the compile-validated data-only JSONata path,
-the `OutboxWriter`/`build_envelope` outbox pattern, the delivered consumer
-claim pattern and the delivered appointment event writers — so there is no
-second auth implementation, no envelope drift and no duplicated py-common
-functionality. The 15 migrations follow every DSQL rule (CREATE INDEX ASYNC,
-no CREATE TYPE, text+CHECK enums, parameterized SQL, one DDL statement per
-file, drop/recreate/async-validate for the two CHECK widenings) and the
-numbering discipline holds (hub 0016–0023 contiguous; PM 0115–0121 inside the
-allocated 0115–0139 range with no collision against the parallel cluster's
-0090/0091). The infra is additive and least-privilege (dedicated publisher
-client + source-scoped Cedar permit, five-verb dedupe grant, EventBridge-only
-queue policy, no new stack, no Cedar on the consumer per D11).
+a native-mutation refusal. The implementation reuses the delivered machinery
+throughout (shared `verify_inbound` auth, compile-validated data-only JSONata
+mappings, `OutboxWriter`, the delivered consumer claim pattern, the delivered
+appointment event writers) with no second auth path, no envelope drift and no
+duplicated py-common functionality.
 
-**Gates re-run during this review (all green):**
-- `services/integration-hub`: `test_notifications.py` + `test_m2m.py` +
-  `test_migrations.py` — 47 passed; `ruff check` + `mypy --strict` (20 files)
-  clean.
-- `services/project-management`: `test_flowback.py` +
-  `test_flowback_consumer.py` + `test_appointment_flowback_guard.py` +
-  `test_appointments.py` — 109 passed; `ruff` + `mypy --strict` (23 files)
-  clean.
-- `packages/py-common`: `test_envelope_extensions.py` — 4 passed; `ruff` +
-  `mypy --strict` (16 files) clean.
-- `tests/contract/test_appointment_flowback_contract.py` — 11 passed.
-- `infra`: jest `integration-hub-stack` + `project-management-stack` — 77
-  passed.
+**Production-code delta since the previous PASS (build `32b0eb02` + infra +
+tests + docs) is limited to `services/integration-hub/src/integration_hub/notifications.py`
+and `services/integration-hub/src/integration_hub/registry.py`** (confirmed by
+`git diff --stat` against base `a56c4409`: the other changed files are the new
+spec requirement, contracts, design, tasks, docs, test-report and tests).
+Everything else in the change is unchanged from the previously verified build
+and was re-confirmed by the fresh suites below.
+
+**Changes since the prior PASS, verified against the real diff:**
+
+1. **RC-1 / m-2207 (hub ingress participant/place shape) — fixed, verified,
+   closed.** `notifications.Participant` and `notifications.Place` now mirror
+   the PM consumer's `_Participant` / `_Place` exactly (`id` + `role` required
+   non-empty, `name` optional; place `id`/`name` optional; `extra="forbid"`);
+   `NotificationMapped.relatedParty` is `list[Participant] | None` and
+   `relatedPlace` is `Place | None`; `_mapped_to_event` dumps them with
+   `exclude_none=True` so absent optional keys stay absent in the published
+   envelope. A malformed mapping now answers `400 InvalidNotificationPayload`
+   with a `rejected_mapping` audit row and zero envelopes (pinned by the 4
+   parametrized ingress tests + the positive closed-shape publish test). The
+   contract (asyncapi `additionalProperties: false` on the participant items
+   and `relatedPlace`, `minLength: 1` on `id`/`role`) and design are reconciled.
+2. **RC-2 / m-2204 (bare inbound mapping refs) — fixed, verified, closed.**
+   `_check_mapping_ref` gained `require_prefix`, and `validate_entry_payload`
+   passes `require_prefix=True` for `inbound.notification.mapping`, so a bare
+   id is rejected `400 InvalidInput` naming the required `<systemId>/<mappingId>`
+   form on both create and PATCH; operation `requestMapping`/`responseMapping`
+   keep the delivered bare-id rule; a not-yet-existing **prefixed** ref is still
+   accepted as forward-looking; `_check_inbound_mapping` keeps the
+   exists-then-ownership/direction check. Six new registry tests pin all of
+   these.
+3. **tm-1 landed:** the ADDED requirement "Native mutations of externally
+   sourced appointments are refused" and its 3 scenarios are in
+   `specs/project-management/spec.md`; `git diff` shows the requirement text
+   matches the implemented D8 guard (409 `code` `409`, `reason` `StateConflict`,
+   message naming system id + external reference, record unchanged, no event,
+   native rules unchanged). The three new tests in
+   `test_appointment_flowback_guard.py` assert observable behavior only (409
+   body, unchanged DB window/state/cancelled_at/source, zero publisher events
+   and zero outbox rows; native control 200 with the new window, state
+   `initialized`, zero events).
+4. **Contracts/design reconciled:** integration-hub OpenAPI prefixed inbound
+   ref descriptions and `PayloadTooLarge` prose; asyncapi closed
+   participant/place; design Dispositions note + Contracts 1/2, Workflows
+   Entry 1 steps 4/6, Handlers 3/4, traceability counts (5 PM / 14 scenarios,
+   3 hub / 8 scenarios).
+5. **tasks.md rewritten** to factory 0.1.0 grammar: 27 completed tasks with
+   `[files:]` + `verify:`, Global constraints, Review focus bullets; deploy
+   task 11.1 replaced by a non-task operator gate (`stages.deploy=false`,
+   human approval) — consistent with `.factory/config.json`; no executable
+   deploy automation remains.
+6. **Docs refreshed** (hub/PM READMEs, runbook, demo): prefixed inbound ref,
+   closed participant/place ingress, audit comment, demo setup order
+   entry → mapping → activate (consistent with the delivered save-time rules
+   and the fixed dev fixture).
+7. **Test stage refresh:** 22 scenarios (8 hub + 14 PM) traced to named passing
+   tests; RC-1/RC-2 rows; 5 review-focus rows; m-2216 (`operations: []` →
+   one valid `bookAppointment` operation) and m-3095 (fixture order
+   entry → mapping → activate) fixed in `tests/integration/test_appointment_flowback_dev.py`
+   (7 legs collect and skip by default).
 
 ---
 
-## Focus-area verification
+## Gates re-run during this review (all green)
 
-### 1. Hub notification ingress
+| Check | Command | Result |
+|---|---|---|
+| integration-hub lint | `uv run ruff check .` + `uv run ruff format --check .` | clean (45 files formatted) |
+| integration-hub types | `uv run mypy --strict src` | Success: 0 issues in 20 source files |
+| integration-hub tests | `uv run pytest -q` | **383 passed**, 0 failed, 1 warning (pre-existing `galaxy_common.testing` TEST-ONLY notice) |
+| project-management lint | `uv run ruff check .` + `uv run ruff format --check .` | clean (79 files formatted) |
+| project-management types | `uv run mypy --strict src` | Success: 0 issues in 33 source files |
+| project-management tests | `uv run pytest -q` | **790 passed**, 0 failed, 162 warnings (Powertools dimension/idempotency warnings — see RC-A8) |
+| py-common lint/types/tests | `uv run ruff check .`; `uv run mypy --strict src`; `uv run pytest -q` | clean; 0 issues in 17 files; **437 passed** |
+| flowback contract | `uv run --with schemathesis pytest tests/contract/test_appointment_flowback_contract.py -q` | **11 passed** |
+| OpenSpec strict | `npx openspec validate add-appointment-flowback --strict` | valid |
+| Evidence digest | `evidence digest add-appointment-flowback` before/after | identical `4cb15f09…2d1b` |
+| Migration bundle parity | `diff` service migrations vs infra bundled SQL (hub 0016–0023, PM 0115–0122) | byte-identical |
 
-- **Shared `verify_inbound` (one implementation, two routes):** verified —
-  `receiver.verify_inbound` dispatches on `entry.callback.verification`
-  (`hmac-sha256` / `oauth-bearer`, else fail-closed 401); `receive_callback`
-  and `notifications.receive_notification` both call it. The delivered
-  `_verify_hmac` lost its `system_id` parameter (it was unused in the canonical
-  string); the HMAC canonical string `"<X-Galaxy-Timestamp>.<raw body>"`,
-  constant-time compare and the 5-minute absolute replay window are unchanged.
-  `test_shared_helper_verifies_identically_for_both_routes` pins valid /
-  tampered / stale / future / unsigned against the same fixture secret for both
-  routes.
-- **Closed `NotificationMapped` model with per-eventKind rules:** verified —
-  `extra="forbid"`; `create` requires `validForStart < validForEnd`; `update`
-  requires ≥1 of state / window / place / participants; `state` is the TMF646
-  enum. Tests cover every rule, the unknown-eventKind and bad-state rejections,
-  and the 256 KB bound checked **before** evaluation
-  (`test_size_bound_is_checked_before_evaluation`).
-- **Accept transaction (dedupe + audit + outbox, event_id pre-linked):**
-  verified — `_ingest` writes the `hub_outbox` row first (its id **is** the
-  envelope `eventId`), then the `hub_notification` accepted row with
-  `event_id = outbox_row.id`; one OCC-retried DSQL transaction; `assert_no_secrets`
-  guards the full envelope (the raw vendor body never enters it). On the dedupe
-  triple's 23505 the transaction rolls back and the dedupe-hit branch runs
-  (point-read the winner → best-effort single republish of an unpublished row →
-  unconditional `200 duplicate`). The dedupe-hit republish reads the envelope
-  from the outbox `payload` column (confirmed: `OutboxWriter.write` stores the
-  full envelope there), so the republished envelope is byte-identical.
-- **Router arm covering the full response table:** verified —
-  `notification_handler` (`tmf_handler`, `exempt=True` like the callback
-  receiver — handler-side per-entry auth, never user tokens) dispatches
-  `POST /notifications/{systemId}`; the suite drives `router.handler` through
-  every branch: 404 ×2 (unknown + no-declaration), 401, 400 PayloadTooLarge,
-  400 InvalidNotificationPayload (+ audit row + `payload_hash` + zero
-  envelopes), 200 accepted, 200 duplicate, 503 (publish failure, rows
-  committed). The 500 leg rides the delivered `map_exception`.
-- **First-time hub event production:** verified — `_event_spec` sets
-  `component=integration-hub`, `subject=externalRef`, `order_id=None` (no
-  `orderid`); the envelope carries `source = urn:galaxy:integration-hub`
-  (boundary-enforced form, D3), extensions `systemid` / `externalid` /
-  `correlationid` (merged under the platform keys by `build_envelope`). The
-  asyncapi contract consts + required extensions + no-orderid are pinned by the
-  contract suite in both directions (contract→code examples and code→contract
-  envelopes). The `m2m.py` publisher identity reads the secret from Secrets
-  Manager at run time, caches the token 55 min, and never logs or echoes the
-  secret (one fixed log line; the failure path names only the exception type).
+Reported by the test stage and not re-executed here (no code change since):
+hub contract 90 passed; PM contract 193 passed / 9 xfailed / 3 xpassed / 0
+failed; redocly and asyncapi lint clean. Not re-run: `infra` jest suites
+(unchanged this round) and the deploy-gated dev suite (7 skipped by design).
 
-### 2. PM flowback
+---
 
-- **Pure transition policy (every row):** verified — `flowback.apply_notification`
-  is a pure module (no I/O, no clock); the states × notification table matches
-  design › Handlers › 3 row for row, including the D7 create rule (initial
-  state `initialized` default, `confirmed` accepted, any other rejected
-  `initial-state-not-allowed`), the D7 confirmed-reschedule bound, terminal
-  no-resurrection, the no-op (idempotent re-application, not a rejection) and
-  the closed reason set. `test_flowback.py` covers every row and every reason
-  code. The two bounded readings (m-1869, confirmed m-1902) are implemented and
-  pinned: the `initialized` row's wider machine and the registry inbound
-  save-time check.
-- **D8 409 native-mutation guard + tm-3 mass-assignment proof:** verified —
-  the guard sits after `_authorize_manage` and before any transaction, reads
-  the probe-loaded row's `source` (immutable for the row's lifetime, so the
-  probe-time check is sound), raises `409 StateConflict` naming system +
-  external reference, commits nothing and publishes no event. The tm-3 proof is
-  genuine: `source`/`sourceSystemId`/`sourceExternalRef` are outside
-  `APPOINTMENT_PATCHABLE`, and `domain.validate_patch_keys` rejects them with a
-  400 naming the key — the parameterized test asserts the row is unchanged and
-  zero events. The delivered appointment suite stays green unmodified (native
-  path bit-for-bit).
-- **Additive readOnly source fields:** verified — `appointment_to_resource`
-  serializes `source` (default `native`), `sourceSystemId`, `sourceExternalRef`
-  (null omitted by the platform convention); list/get serve both sources through
-  the delivered query with the same scoping and `X-Total-Count`/`X-Result-Count`
-  headers; `fields=` selection works unchanged; zero new Cedar policy (D11 —
-  the unassigned-PM 403 fixture passes with no new policy).
-- **Idempotent flowback_consumer with exactly-once announcements:** verified —
-  the consumer claims on `eventId` **before** any side effect (conditional
-  PutItem, TTL 7 days, claim released on transient failure), branches on
-  `detail.type` (the two hub types drive ingestion; other
-  `galaxy.integration-hub.*` → dedupe + log, no behavior), runs one OCC-retried
-  ingestion transaction (resolve projectRef → siteRef verified to belong →
-  match-first by `(source_system_id, source_external_ref)` → policy), and writes
-  the announcement into `project_outbox` **inside the same transaction** via the
-  delivered writers. The inbound event's `correlationid` is carried into the
-  announcement (D9 — processing runs under `use_correlation(inbound)`; pinned by
-  `test_completion_applies_publishes_one_state_change_event_with_carried_correlation`,
-  which asserts both the envelope `correlationid` and `data.correlationId`).
-  Applied reschedules and rejected flowbacks publish nothing (parameterized over
-  the closed reason set). The three dedupe layers (claim + in-transaction match
-  + unique-index backstop) and the rejection audit's unique `event_id` key are
-  all present.
+## Whole-change verification (fresh pass)
 
-### 3. The 15 migrations
-
-Verified against the DSQL rules and the design's data model:
-- **Hub 0016–0023:** `inbound` jsonb column (never filtered — jsonb correct);
-  `hub_notification` audit+dedupe with closed outcome/event_type CHECKs and
-  `payload_hash`; `CREATE UNIQUE INDEX ASYNC` on the dedupe triple (NULL-bearing
-  rejected rows distinct); `hub_outbox` statement-for-statement from
-  `OUTBOX_DDL` (parity-tested) + `CREATE INDEX ASYNC`; the `direction` CHECK
-  widening via the delivered 0013–0015 drop/recreate/async-validate precedent,
-  one DDL statement per file.
-- **PM 0115–0121:** additive `source`/`source_system_id`/`source_external_ref`
-  (typed columns for the match key; DEFAULT `native` backfills); `source` CHECK
-  NOT VALID + async validate; `CREATE UNIQUE INDEX ASYNC` backstop (native rows
-  `(NULL, NULL)` distinct — constrains external rows only);
-  `project_flowback_rejection` + unique `event_id` index + `created_at` index.
-- **Numbering discipline:** hub 0016–0023 contiguous after 0015; PM 0115–0121
-  inside the allocated 0115–0139 range, no collision with the parallel
-  cluster's 0090/0091 (below the range). The infra migration bundles are
-  byte-identical copies (spot-verified 0017 + 0119). No `CREATE TYPE`, no
-  `TRUNCATE`, no temp tables, no destructive change to a delivered table.
-
-### 4. AGENTS.md §8 standards
-
-- **Contracts/TMF:** the additive surfaces match the applied contracts
-  (integration-hub v1.2.0, asyncapi/integration-hub, project-management v1.4.0);
-  TMF630 conventions hold (TMF `Error` on every failure, `NotificationResponse`
-  enum, readOnly source fields, `fields=` unchanged); generated models not
-  hand-edited.
-- **Sync/async/idempotency:** the hub route uses the dedupe triple as the
-  natural key (no Powertools idempotency table — the unique key is the stronger
-  transactional mechanism, per design); the consumer uses the eventId claim +
-  match + unique backstop. Retry ownership is layered (the route performs no
-  internal retries beyond OCC; the consumer's retries are owned by SQS + DLQ).
-- **DSQL:** parameterized SQL only (every new statement); OCC retry via
-  `db.transaction`; typed columns for every filtered/matched field; small
-  transactions; outbox in the same transaction.
-- **Secrets:** the publisher secret is read from Secrets Manager at run time,
-  never in code/logs/events/step results; `assert_no_secrets` guards every
-  outbox and audit row; the raw vendor body is never stored (SHA-256
-  `payload_hash` only).
-- **Correlation:** `X-Correlation-Id` propagated; the inbound correlation id
-  carried into the announcements; structured logs with `correlation_id`.
-- **No `print`;** typed everywhere (`mypy --strict` clean); thin handlers (the
-  router arm delegates to `notifications.receive_notification`; the consumer
-  delegates to `_ingest`).
+- **Hub ingress:** `POST /notifications/{systemId}` arm in `router.py`
+  delegates to `notifications.receive_notification`; one shared `verify_inbound`
+  for both callback and notification routes; 256 KB bound before evaluation;
+  active mapping resolved without cache; closed `NotificationMapped` (now with
+  the closed Participant/Place); accept transaction writes the `hub_outbox`
+  row first and links `hub_notification.event_id` to it; dedupe-hit branch
+  republishes an unpublished row once and acks `200 duplicate`; post-commit
+  publish failure → `503`; envelope `source = urn:galaxy:integration-hub`,
+  `subject = externalRef`, extensions `systemid`/`externalid`/`correlationid`,
+  no `orderid`.
+- **PM flowback:** pure `flowback.apply_notification` transition policy matches
+  the design table (forward-only, confirmed reschedule bound, terminal refusal,
+  no-op, closed reason set); consumer claims on `eventId` before side effects,
+  resolves project/site in-transaction, matches on
+  `(source_system_id, source_external_ref)`, writes the announcement in the
+  same transaction via the delivered writers with the inbound correlation id
+  carried; rejected flowbacks and applied reschedules publish nothing.
+- **D8 guard:** `appointments.patch_appointment` refuses `source == "external"`
+  after `_authorize_manage` and before any transaction, with the 409 message
+  naming system + reference; migrates nothing, publishes nothing; native path
+  unchanged. The readOnly source fields cannot be set via merge-patch (closed
+  patch model rejects them; tested).
+- **Migrations:** hub 0016–0023 and PM 0115–0122 follow the DSQL rules —
+  parameterized DDL, `CREATE INDEX ASYNC`, no `CREATE TYPE`, `text` + CHECK,
+  drop/recreate/async-validate CHECK widening, DSQL-compatible nullable
+  `ADD COLUMN` (0115) plus the idempotent DML backfill (0122) and explicit
+  `'native'` on native inserts (`repository.py:1307-1316`); infra bundles
+  byte-identical.
+- **Infra:** additive publisher identity + Cedar `publishEvent` permit bound to
+  `sourceComponent == "integration-hub"`, `GALAXY_OUTBOX_TABLES += hub_outbox`,
+  flowback queue + DLQ (`maxReceiveCount` 5) + consumer role least privilege
+  (five DynamoDB verbs, no Cedar), second idempotent hub-registration CR; no new
+  stack, us-east-2 only.
+- **Contracts/TMF/standards:** additive surfaces match the applied contracts;
+  TMF `Error` on every failure; `NotificationResponse` enum; readOnly source
+  fields; `fields=` untouched; parameterized SQL; secrets only in Secrets
+  Manager; structured logs with correlation ids; thin handlers; no `print`;
+  `mypy --strict` clean; generated code not hand-edited.
 
 ---
 
 ## Findings
 
-| id | Severity | Finding | file:line | Owner | Board |
+### Resolved in this round (verified, threads closed)
+
+| id | Severity | Finding | Resolution verified | Owner | Board |
 |---|---|---|---|---|---|
-| RC-1 | nit | The hub `NotificationMapped` types `relatedParty`/`relatedPlace` as open dicts while the PM consumer's closed model is strict (`_Participant` requires non-empty `id`+`role`); a mapping yielding a participant without an id is accepted by the hub (200, published) then rejected downstream as `payload-invalid` — an accept-vs-reject divergence the design calls "should never occur". Suggest tightening the hub model to the same closed shape (catch at ingress) or documenting the divergence. | `services/integration-hub/src/integration_hub/notifications.py:134-135`; `services/project-management/src/project_management/flowback_consumer.py:136-144` | backend-developer | m-2207 |
-| RC-2 | nit | A bare (unprefixed) `inbound.notification.mapping` ref leaves a forward-looking ownership gap: `hub_mapping.id` is globally unique and `_check_mapping_ref` accepts a bare id, so system A can declare `m1` before it exists and, if system B later creates `m1`, A's next delivery resolves B's mapping (the save-time ownership/direction check applies only when the mapping exists; `resolve_active_mapping` checks neither). Contained (trusted-internal-author TB-5; worst case a 400 + audit or an event shaped by B's mapping). Suggest requiring the prefixed `<systemId>/<mappingId>` form for inbound declarations (the contract's own example already uses it). | `services/integration-hub/src/integration_hub/registry.py` (`_check_inbound_mapping`, `_check_mapping_ref`); `services/integration-hub/src/integration_hub/mappings.py:465-478` | backend-developer | m-2204 |
+| RC-1 | nit (resolved) | Hub ingress accepted malformed participant/place while the PM consumer rejected it downstream (`payload-invalid`) — accept-vs-reject divergence. | `notifications.py:104-126` closed `Participant`/`Place` models + `model_dump(exclude_none=True)` in `_mapped_to_event`; asyncapi/design updated; 4 ingress rejection tests + positive publish-shape test green in the 383. | backend-developer | m-2207 verified + closed |
+| RC-2 | nit (resolved) | Bare `inbound.notification.mapping` ref allowed a forward-looking ref to resolve another system's globally-unique mapping id. | `registry.py:336-362` `require_prefix`; `registry.py:626-630` passes `require_prefix=True`; `_check_inbound_mapping` unchanged; create + PATCH tests, forward-looking prefixed, wrong-direction, wrong-owner and operation-ref tests green in the 383. | backend-developer | m-2204 verified + closed |
 
-Both are minor/nit — **neither blocks the verdict**. They are filed as board
-challenges (raiser-closes) for backend-developer to adjudicate or fix in a
-follow-up.
+### Advisory findings (minor/nit — PASS allowed without a code fix)
 
-### Verified-acceptable observations (not findings)
+| id | Severity | Finding | file:line | Owner | Disposition |
+|---|---|---|---|---|---|
+| RC-A1 | minor | Proposal still states the Project Portal "already lists appointments" and is "the single PM view" (spec-validator adv-1). Verified false: the Portal has no appointment code (roadmap #22 planned); the delivered single view is the project-management appointment list API, which the spec scenarios and implementation use. `design.md:1459` echoes the claim (technical-designer's file). Wording only — no behavior or spec-scenario gap. | `proposal.md:32`, `proposal.md:51`; `design.md:1459` | product-analyst | advisory |
+| RC-A2 | minor | Merged-spec precedence is unstated (spec-validator adv-2): the delivered main-spec requirement "Appointment lifecycle follows TMF646" (reschedule only while `initialized`, disallowed transitions 409) has no source qualifier, while the ADDED external-lifecycle requirement applies externally sourced reschedules while `confirmed` and the new refusal requirement refuses native mutation of external records. The implementation correctly branches on `source` (D7/D8, ADR-0031; guard reads `row["source"]`, flowback policy only runs for external records). Add one sentence scoping the delivered rules to natively sourced records in the ADDED requirement before archive; no code change. | `specs/project-management/spec.md:36-38`, `:86-88` | product-analyst | advisory |
+| RC-A3 | minor | "External lifecycle changes are announced as events" opens "Each applied external appointment change SHALL publish exactly one event" (spec-validator adv-3), while D9, `test_applied_reschedule_publishes_nothing` and the demo state that an applied external reschedule publishes nothing (delivered semantics: a reschedule is not a state change). The implementation matches D9 and the requirement's own create/state-change enumeration. Tighten the sentence before archive; no code change. | `specs/project-management/spec.md:66` | product-analyst | advisory |
+| RC-A4 | minor | "Unresolvable flowback notifications are rejected and audited" requires a "4xx TMF-shaped error" on an event-consumer path with no HTTP responder (spec-validator adv-4). D10 records the reading (TMF-Error-shaped non-empty code/reason stored in `project_flowback_rejection` + logs); the implementation stores `error_code` default `'400'`, non-empty `reason_code`/`reason_message` and the correlation id. Reword for the async path; no code change. | `specs/project-management/spec.md:29-34` | product-analyst | advisory |
+| RC-A5 | minor | Design LLD data model is stale after the DSQL-compatibility fix `7c8cf348`: it still shows 0115 as `ADD COLUMN source text NOT NULL DEFAULT 'native'` with "backfill via the DEFAULT — no data migration" and "no data backfill", lists seven PM migrations `0115–0121` (range usage `0115–0121`, line 1088; "seven migration files (0115–0121 above)", line 1580). Delivered: 0115 adds nullable columns, 0122 idempotent DML backfill sets `'native'`, the native INSERT writes `source='native'` explicitly (`repository.py:1307-1316`), and the CHECKs stay NOT VALID + async validate. Behavior is correct; update the LLD to the delivered 8-file set. | `design.md:1007-1023`, `:1088`, `:1092`, `:342`, `:1580` | technical-designer | advisory |
+| RC-A6 | minor | Task 3.1 still says "(0115, DEFAULT 'native' backfills)" and its `[files:]` list omits `0122_backfill_project_appointment_source.sql`, so the plan's file inventory is one file short of the delivered migration set. | `tasks.md:47` | delivery-planner | advisory |
+| RC-A7 | nit | Docs cite the PM migration set as `0115–0121` and "DEFAULT `native` backfills"; delivered is `0115–0122` with the explicit backfill. | `docs/demo/add-appointment-flowback.md:39`, `docs/runbooks/appointment-flowback.md:28`, `services/project-management/README.md:259`, `:806` | tech-writer | advisory |
+| RC-A8 | nit | PM test run emits 162 warnings not mentioned in the test report: `PowertoolsUserWarning: Dimension 'outcome'/'entry' … has already been added` (16 from the new `test_flowback_consumer.py`, the rest from delivered `test_consumer.py`/`test_writes.py`/`test_projection.py`) plus an idempotency `register_lambda_context` UserWarning. Cause: the module-level `Metrics` instance re-adds dimensions per message/invocation (`flowback_consumer.py:706,744,761,776`), matching the delivered consumer pattern; behavior is unaffected (last value wins). Clear dimensions per invocation or record the noise in the test report. | `services/project-management/src/project_management/flowback_consumer.py:706-777` | backend-developer | advisory |
 
-- **Concurrent-create convergence (PM):** `db.transaction` retries only
-  `40001`/`OC000`, not `23505`; a concurrent same-pair create that loses on the
-  unique index converges via SQS redelivery (claim released → reprocess →
-  match-first → update branch) rather than an in-transaction retry. The design
-  text ("the losing transaction retries") describes the `40001` path; the
-  `23505` path is effect-free via redelivery. No double-create is possible once
-  the index exists. Accepted.
-- **Dedupe-hit republish under concurrent re-delivery** can duplicate the
-  envelope on the bus (the documented at-least-once guarantee with consumer
-  `eventId` dedupe as the final layer) — pinned in the test report's risky-spot
-  notes; the concurrency leg is a deploy-smoke observation. Accepted.
-- **Consumer claim ordering** (claim-before-process, release-on-transient)
-  differs from the delivered projection consumer's claim-after-commit (RC-2);
-  both are effect-free under their own invariants. Accepted (design Entry 2
-  step 2).
-- **The 24 pre-existing `test_project_management_contract.py` failures** on main
-  are out of this change's scope (parallel-cluster contract paths the delivered
-  router does not implement yet; red-flag m-2010, owner factory). The
-  appointment-flowback legs are 25/25 green and 32b0eb02 touched none of the
-  affected files.
+None of the advisory items affects an implemented behavior or a spec
+scenario; each is a wording/inventory/observability-noise follow-up. They are
+posted on the board as non-actionable messages for their owners.
 
 ---
 
 ## What was done well
 
-- **Reuse over duplication:** the shared `verify_inbound` (one auth
-  implementation, two routes), the delivered JSONata/outbox/consumer/writer
-  machinery, and the verbatim-shaped `m2m.py` — no second auth path, no envelope
-  drift, no duplicated py-common functionality.
-- **The pure policy module** (`flowback.py`) is genuinely pure and the test
-  suite covers every row of the transition table and every closed reason code —
-  the strongest part of the change.
-- **The tm-3 mass-assignment proof is sensitive:** it asserts the row is
-  unchanged and zero events, against the delivered closed patch model, not a
-  vacuous check.
-- **The dedupe-hit convergence pin** (republish-once + `200 duplicate` + one
-  row) and the three-layer PM idempotency are exactly the design's convergence
-  story, tested.
-- **Infra least-privilege:** the source-scoped Cedar permit, the five-verb
-  dedupe grant, the EventBridge-only + SSL-only queue policy, the per-callback
-  registration idempotency key (the fixed-key replay trap caught and fixed), and
-  the no-new-stack / no-new-Cedar-on-consumer discipline.
-- **Migration discipline:** parity-tested `hub_outbox`, the drop/recreate/
-  async-validate CHECK widenings, and the allocated-range numbering with the
-  parallel-cluster collision check.
+- **Reuse over duplication:** one shared `verify_inbound` (two routes, one auth
+  implementation), the delivered JSONata/outbox/consumer/writer machinery, and
+  the verbatim-shaped `m2m.py` — no second auth path, no envelope drift.
+- **RC-1/RC-2 fixes are exact and test-first:** the closed `Participant`/`Place`
+  models mirror the PM consumer field-for-field; the prefixed-ref check is
+  scoped to `inbound.notification.mapping` so operation refs stay unchanged;
+  both red→green transitions were observed and are pinned by named tests.
+- **D8 guard and its new tests:** the refusal sits after the Cedar decision and
+  before any transaction, names system + reference, and the new scenario tests
+  assert observable state (409 body, unchanged row, zero events) rather than
+  implementation details — including the native control case.
+- **Pure flowback policy** (`flowback.py`) with a row-for-row transition table
+  and closed reason set — the strongest part of the change.
+- **Idempotency story:** hub dedupe triple in one transaction with the outbox;
+  consumer eventId claim + match backstop + unique index; rejected flowbacks
+  and reschedules publish nothing.
+- **Migration discipline:** DSQL-compatible nullable ADD COLUMN + idempotent
+  backfill, drop/recreate/async-validate CHECK widenings, byte-identical infra
+  bundles, allocated-range numbering.
+- **Plan and docs hygiene:** tasks.md converted to the factory 0.1.0 grammar
+  with explicit files and verify conditions, deploy automation correctly
+  replaced by a human-approved operator gate, and the docs/demo re-ordered to
+  the delivered API's entry → mapping → activate sequence.
 
 ---
 
 ## Verdict
 
-**PASS.** Every spec requirement and design decision is implemented as designed;
-the contracts, DSQL rules and AGENTS.md §8 standards hold; the tests assert
-behavior and cover the error paths; the two findings are minor/nit follow-ups
-(RC-1, RC-2), filed on the board for backend-developer. No blocker or major.
-
-Handoff: `stage: review-code`, `next: factory`.
----
-
-# Docs-review addendum (tasks 10.1-10.3, commit 59e77e99)
-
-Verdict: **PASS** — reviewed 2026-12-19 · board thread m-2218 (tech-writer
-review-request). Verification pass on the docs diff against the delivered
-code; the build-stage verdict above stands.
-
-Checked the five risky spots the review-request named:
-
-1. **Accuracy against delivered code** — the ingress pipeline exists as
-   documented (router.py dispatch arm at the `notifications` segment →
-   `notifications.receive_notification`; `receiver.verify_inbound` is the
-   shared helper used by both inbound routes); the flowback consumer
-   (`flowback_consumer.py` + pure `flowback.py` policy) and the D8 409 guard
-   in `appointments.py` are present; the DLQ redrive path
-   (`dead_letters.py` list/retrieve/redrive) and the sweeper quarantine
-   (`event_sweep_state` + the `NOT EXISTS` eligibility exclusion) match the
-   runbook.
-2. **Operation count 19→21** — the 1.2.0 contract carries exactly 21
-   `operationId`s (verified by count); correcting the historical off-by-one
-   is right — the contract is the source of truth.
-3. **Demo registry shape** — the contract requires `operations` `minItems: 1`;
-   the demo's single minimal operation is valid. The dev-suite fixture's
-   `"operations": []` is the known red-flag m-2216 (test-engineer) — the demo
-   does not depend on it.
-4. **Quarantine redrive operator path** — confirmed intended: the sweeper's
-   success path deletes the `event_sweep_state` row, so the operator DELETE
-   (DSQL admin) + next-sweep republish is the only path, and the runbook
-   documents exactly that.
-5. **Pending markers** — the demo/runbook are written against the dev-suite
-   oracle with deploy task 11.1 pending; nothing is claimed delivered-and-
-   deployed that is not.
-
-Data-model claims spot-checked: hub migrations (incl. `hub_notification`
-0018) and PM migrations 0115-0121 exist as documented.
+**PASS.** Every spec requirement and design decision is implemented as
+designed; the contracts, DSQL rules and AGENTS.md §8 standards hold; the tests
+assert behavior and cover the error paths; RC-1 and RC-2 are verified fixed and
+closed; the eight remaining findings are advisory minor/nit follow-ups with no
+behavioral impact. No blocker or major.
 
 Handoff: `stage: review-code`, `next: factory`.

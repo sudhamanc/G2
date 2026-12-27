@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:43:24.904Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: lld PASS from technical-designer",
+  "body": "Reconciled the LLD and the two integration-hub contracts with the adopted code-review and security-review dispositions. contracts/openapi/integration-hub.yaml: InboundNotificationConfig and notification.mapping now require the prefixed <systemId>/<mappingId> inbound ref (bare id = 400 InvalidInput), keep the exists-then-direction check and the forward-looking acceptance of a not-yet-existing prefixed ref, and the receiveNotification processing-order step 3 now states an oversized body answers 400 with reason PayloadTooLarge (matching the response table and code; the only stale InvalidInput mention). contracts/asyncapi/integration-hub.yaml: relatedParty items and relatedPlace are closed (additionalProperties: false; participant requires id+role minLength 1, optional name; place optional id/name); existing examples already fit the closed shape. design.md: Contracts 1/2, Workflows Entry 1 steps 4 and 6, Handlers 3 payload-invalid and Handlers 4 updated — prefixed inbound ref wording (RC-2/m-2204), closed participant/place validation at ingress (RC-1/m-2207), PayloadTooLarge wording, D8 traceability now records the ADDED 'Native mutations of externally sourced appointments are refused' requirement (requirement + 3 scenarios) in specs/project-management/spec.md and that tm-1 is resolved, a dispositions note added at the top of Detailed design, and the traceability plan counts corrected to 5 PM requirements / 14 scenarios and 3 hub requirements / 8 scenarios. Board m-1869: follow-up answer m-2923 added recording the RC-2 tightening (not verified/closed; raiser closes). No schema or behavioral change beyond the dispositions; remaining risk: the backend-developer's parallel code change must implement the prefixed-ref rule and the closed participant/place model to match these contracts.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "410fd53f-2300-4a44-9860-0935d2fc4248",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2924"
+}
