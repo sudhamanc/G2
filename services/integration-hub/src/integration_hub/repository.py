@@ -1,8 +1,10 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`.
 
-Every statement is a fixed literal with ``%s`` placeholders — values are
-always parameters, never interpolated into the statement text (AGENTS.md
-§8.4; design §2.4). The PATCH ``SET`` clause is built from a **fixed
+Statements are composed through the validated ``galaxy_common.db`` helpers
+(``select_from`` / ``count_from``) with module-constant identifiers and
+``%s`` placeholders — values are always parameters, never interpolated into
+the statement text (AGENTS.md §8.4; design §2.4, ADR-0033). The PATCH ``SET``
+clause is built from a **fixed
 identifier→expression dict** (the contract's closed mutable-field
 allow-list): the identifiers are module constants, never user input, and
 every value is a parameter — the SQL shape is deterministic for a given set
@@ -30,7 +32,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 
 __all__ = [
     "ActivationOutcome",
@@ -69,10 +71,28 @@ __all__ = [
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_SYSTEM_COLUMNS = (
-    "id, name, description, kind, mode, base_url, auth, callback, timeouts, "
-    "retry, rate_limit, operations, health, queue, inbound, health_status, "
-    "health_checked_at, current_version, created_at, updated_at, deleted_at"
+_SYSTEM_COLUMNS: tuple[str, ...] = (
+    "id",
+    "name",
+    "description",
+    "kind",
+    "mode",
+    "base_url",
+    "auth",
+    "callback",
+    "timeouts",
+    "retry",
+    "rate_limit",
+    "operations",
+    "health",
+    "queue",
+    "inbound",
+    "health_status",
+    "health_checked_at",
+    "current_version",
+    "created_at",
+    "updated_at",
+    "deleted_at",
 )
 
 _INSERT_SYSTEM = (
@@ -88,17 +108,19 @@ _INSERT_SYSTEM_VERSION = (
     "VALUES (%s, %s, %s, %s, %s, %s)"
 )
 
-_SELECT_SYSTEM_BY_ID = (
-    f"SELECT {_SYSTEM_COLUMNS} FROM hub_system WHERE id = %s AND deleted_at IS NULL"
+_SELECT_SYSTEM_BY_ID = select_from(
+    _SYSTEM_COLUMNS,
+    "hub_system",
+    where=("id = %s", "deleted_at IS NULL"),
 )
 #: The soft-delete audit read: the just-deleted row is no longer visible to
 #: the live read, so the snapshot comes from this deleted-inclusive read.
-_SELECT_SYSTEM_ANY_BY_ID = f"SELECT {_SYSTEM_COLUMNS} FROM hub_system WHERE id = %s"
+_SELECT_SYSTEM_ANY_BY_ID = select_from(
+    _SYSTEM_COLUMNS, "hub_system", where=("id = %s",)
+)
 
 #: Fixed condition literals for the collection filters (values are parameters).
 _SYSTEM_LIST_CONDITIONS: dict[str, str] = {"kind": "kind = %s", "mode": "mode = %s"}
-_SYSTEM_LIST_ORDER = " ORDER BY id"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 #: The patchable columns (the contract's closed mutable-field allow-list;
 #: ``id``/``kind`` are immutable, ``version``/``healthStatus``/timestamps are
@@ -175,16 +197,36 @@ _REVIVE_SYSTEM = (
     "WHERE id = %s AND deleted_at IS NOT NULL"
 )
 
-_SELECT_SYSTEM_VERSIONS = (
-    "SELECT system_id, version, action, snapshot, changed_fields, actor, "
-    "created_at FROM hub_system_version WHERE system_id = %s "
-    "ORDER BY version DESC" + _LIST_LIMIT_OFFSET
+_SYSTEM_VERSION_COLUMNS: tuple[str, ...] = (
+    "system_id",
+    "version",
+    "action",
+    "snapshot",
+    "changed_fields",
+    "actor",
+    "created_at",
+)
+_SELECT_SYSTEM_VERSIONS = select_from(
+    _SYSTEM_VERSION_COLUMNS,
+    "hub_system_version",
+    where=("system_id = %s",),
+    order_by=("version DESC",),
+    limit_offset=True,
 )
 _COUNT_SYSTEM_VERSIONS = "SELECT COUNT(*) FROM hub_system_version WHERE system_id = %s"
 
-_MAPPING_COLUMNS = (
-    "id, version, system_id, direction, status, expression, description, "
-    "created_by, created_at, activated_at, retired_at"
+_MAPPING_COLUMNS: tuple[str, ...] = (
+    "id",
+    "version",
+    "system_id",
+    "direction",
+    "status",
+    "expression",
+    "description",
+    "created_by",
+    "created_at",
+    "activated_at",
+    "retired_at",
 )
 _INSERT_MAPPING = (
     "INSERT INTO hub_mapping "
@@ -200,20 +242,22 @@ _INSERT_MAPPING_ACTIVE = (
     "created_by, activated_at) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())"
 )
-_SELECT_MAPPING_BY_ID_VERSION = (
-    f"SELECT {_MAPPING_COLUMNS} FROM hub_mapping WHERE id = %s AND version = %s"
+_SELECT_MAPPING_BY_ID_VERSION = select_from(
+    _MAPPING_COLUMNS,
+    "hub_mapping",
+    where=("id = %s", "version = %s"),
 )
-_SELECT_ACTIVE_MAPPING = (
-    f"SELECT {_MAPPING_COLUMNS} FROM hub_mapping WHERE id = %s AND status = %s"
+_SELECT_ACTIVE_MAPPING = select_from(
+    _MAPPING_COLUMNS,
+    "hub_mapping",
+    where=("id = %s", "status = %s"),
 )
-_SELECT_MAPPINGS_BASE = f"SELECT {_MAPPING_COLUMNS} FROM hub_mapping"
 _MAPPING_LIST_CONDITIONS: dict[str, str] = {
     "system_id": "system_id = %s",
     "status": "status = %s",
     "id": "id = %s",
     "direction": "direction = %s",
 }
-_MAPPING_LIST_ORDER = " ORDER BY id, version"
 _SELECT_MAX_MAPPING_VERSION = (
     "SELECT COALESCE(MAX(version), 0) FROM hub_mapping WHERE id = %s"
 )
@@ -230,8 +274,6 @@ _RETIRE_TARGET_MAPPING = (
     "WHERE id = %s AND version = %s AND status = %s"
 )
 
-_COUNT_MAPPINGS_BASE = "SELECT COUNT(*) FROM hub_mapping"
-
 _INSERT_OPENAPI = (
     "INSERT INTO hub_openapi "
     "(system_id, version, format, s3_key, checksum, size_bytes, uploaded_by) "
@@ -240,19 +282,29 @@ _INSERT_OPENAPI = (
 _SELECT_MAX_OPENAPI_VERSION = (
     "SELECT COALESCE(MAX(version), 0) FROM hub_openapi WHERE system_id = %s"
 )
-_OPENAPI_COLUMNS = (
-    "id, system_id, version, format, s3_key, checksum, size_bytes, "
-    "uploaded_by, created_at"
+_OPENAPI_COLUMNS: tuple[str, ...] = (
+    "id",
+    "system_id",
+    "version",
+    "format",
+    "s3_key",
+    "checksum",
+    "size_bytes",
+    "uploaded_by",
+    "created_at",
 )
-_SELECT_OPENAPI_BASE = f"SELECT {_OPENAPI_COLUMNS} FROM hub_openapi"
-_SELECT_OPENAPI_BY_ID = f"SELECT {_OPENAPI_COLUMNS} FROM hub_openapi WHERE id = %s"
-_SELECT_OPENAPI_BY_SYSTEM_VERSION = (
-    f"SELECT {_OPENAPI_COLUMNS} FROM hub_openapi WHERE system_id = %s AND version = %s"
+_SELECT_OPENAPI_BY_ID = select_from(_OPENAPI_COLUMNS, "hub_openapi", where=("id = %s",))
+_SELECT_OPENAPI_BY_SYSTEM_VERSION = select_from(
+    _OPENAPI_COLUMNS,
+    "hub_openapi",
+    where=("system_id = %s", "version = %s"),
 )
-_SELECT_OPENAPI_LIST = (
-    _SELECT_OPENAPI_BASE
-    + " WHERE system_id = %s ORDER BY version DESC"
-    + _LIST_LIMIT_OFFSET
+_SELECT_OPENAPI_LIST = select_from(
+    _OPENAPI_COLUMNS,
+    "hub_openapi",
+    where=("system_id = %s",),
+    order_by=("version DESC",),
+    limit_offset=True,
 )
 _COUNT_OPENAPI = "SELECT COUNT(*) FROM hub_openapi WHERE system_id = %s"
 
@@ -287,11 +339,16 @@ _SELECT_CALLER_BY_COMPONENT = (
 #: index still serves the ``deleted_at``/``health_checked_at`` leg, and the
 #: sweeper runs once a minute. Promotion is a coordinated follow-up (backend
 #: migration + devops bundle re-sync) — see board thread m-0369.
-_SELECT_HEALTH_DUE = (
-    f"SELECT {_SYSTEM_COLUMNS} FROM hub_system "
-    "WHERE deleted_at IS NULL AND (health_checked_at IS NULL "
-    "OR health_checked_at + make_interval(mins => "
-    "(health ->> 'intervalMinutes')::int) <= %s)"
+_SELECT_HEALTH_DUE = select_from(
+    _SYSTEM_COLUMNS,
+    "hub_system",
+    where=(
+        "deleted_at IS NULL",
+        (
+            "(health_checked_at IS NULL OR health_checked_at + "
+            "make_interval(mins => (health ->> 'intervalMinutes')::int) <= %s)"
+        ),
+    ),
 )
 
 _UPDATE_HEALTH_STATUS = (
@@ -311,20 +368,36 @@ _INSERT_NOTIFICATION = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
-_NOTIFICATION_COLUMNS = (
-    "id, system_id, external_ref, notification_id, outcome, event_type, "
-    "event_id, payload_hash, correlation_id, received_at"
+_NOTIFICATION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "system_id",
+    "external_ref",
+    "notification_id",
+    "outcome",
+    "event_type",
+    "event_id",
+    "payload_hash",
+    "correlation_id",
+    "received_at",
 )
 
 #: The dedupe-hit branch's point read: the winning row for the triple (D4).
-_SELECT_NOTIFICATION_BY_TRIPLE = (
-    f"SELECT {_NOTIFICATION_COLUMNS} FROM hub_notification "
-    "WHERE system_id = %s AND external_ref = %s AND notification_id = %s"
+_SELECT_NOTIFICATION_BY_TRIPLE = select_from(
+    _NOTIFICATION_COLUMNS,
+    "hub_notification",
+    where=("system_id = %s", "external_ref = %s", "notification_id = %s"),
 )
 
-_OUTBOX_COLUMNS = "id, aggregate_id, event_type, payload, created_at, published_at"
+_OUTBOX_COLUMNS: tuple[str, ...] = (
+    "id",
+    "aggregate_id",
+    "event_type",
+    "payload",
+    "created_at",
+    "published_at",
+)
 
-_SELECT_OUTBOX_BY_ID = f"SELECT {_OUTBOX_COLUMNS} FROM hub_outbox WHERE id = %s"
+_SELECT_OUTBOX_BY_ID = select_from(_OUTBOX_COLUMNS, "hub_outbox", where=("id = %s",))
 
 
 def _notification_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
@@ -759,11 +832,12 @@ def list_systems(
     if mode is not None:
         filters["mode"] = mode
     clauses, params = _filter_clauses(filters, _SYSTEM_LIST_CONDITIONS)
-    where = " AND ".join(["deleted_at IS NULL", *clauses])
-    sql = (
-        f"SELECT {_SYSTEM_COLUMNS} FROM hub_system WHERE {where}"
-        + _SYSTEM_LIST_ORDER
-        + _LIST_LIMIT_OFFSET
+    sql = select_from(
+        _SYSTEM_COLUMNS,
+        "hub_system",
+        where=("deleted_at IS NULL", *clauses),
+        order_by=("id",),
+        limit_offset=True,
     )
     rows = _rows_of(conn.execute(sql, (*params, limit, offset)))
     return [_system_from_row(row) for row in rows]
@@ -778,8 +852,7 @@ def count_systems(
     if mode is not None:
         filters["mode"] = mode
     clauses, params = _filter_clauses(filters, _SYSTEM_LIST_CONDITIONS)
-    where = " AND ".join(["deleted_at IS NULL", *clauses])
-    sql = f"SELECT COUNT(*) FROM hub_system WHERE {where}"
+    sql = count_from("hub_system", where=("deleted_at IS NULL", *clauses))
     rows = _rows_of(conn.execute(sql, tuple(params)))
     return int(rows[0][0]) if rows else 0
 
@@ -905,8 +978,13 @@ def list_mappings(
     if direction is not None:
         filters["direction"] = direction
     clauses, params = _filter_clauses(filters, _MAPPING_LIST_CONDITIONS)
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    sql = _SELECT_MAPPINGS_BASE + where + _MAPPING_LIST_ORDER + _LIST_LIMIT_OFFSET
+    sql = select_from(
+        _MAPPING_COLUMNS,
+        "hub_mapping",
+        where=clauses,
+        order_by=("id", "version"),
+        limit_offset=True,
+    )
     rows = _rows_of(conn.execute(sql, (*params, limit, offset)))
     return [_mapping_from_row(row) for row in rows]
 
@@ -929,8 +1007,7 @@ def count_mappings(
     if direction is not None:
         filters["direction"] = direction
     clauses, params = _filter_clauses(filters, _MAPPING_LIST_CONDITIONS)
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    sql = _COUNT_MAPPINGS_BASE + where
+    sql = count_from("hub_mapping", where=clauses)
     rows = _rows_of(conn.execute(sql, tuple(params)))
     return int(rows[0][0]) if rows else 0
 

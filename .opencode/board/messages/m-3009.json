@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-26T22:32:00.715Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan revision decisions: tasks format, spec-delta traceability, operator gate, CHANGELOG follow-up",
+  "body": "Plan revision decisions for refactor-shared-outbox-sweeper (run 782b09e4-5348-4f2f-b54f-36c27634b113, attempt 1):\n\n1. Every task line (including checked Phase A tasks 1.5-1.7, test-engineer and tech-writer tasks) now carries [owner], a non-empty literal [files: ...] list inside that owner's write scope, and a verify: condition. Build tasks carry [after: ...]: Phase A intra-dependencies (1.2 after 1.1; 1.3 after 1.1; 1.4 after 1.1, 1.3), Phase B service migrations after 1.4 (the shared tail they import), 2.4 after 2.3, 2.11 after 2.10, and 2.13 after 2.1-2.12. Phase C tasks intentionally carry no [after:] so the group barrier keeps the design's A-B-C-D phase order (HLD D-H7). Alternative rejected: per-service [after: 2.x] on Phase C tasks, which would start SQL groups while Phase B is still in flight.\n\n2. Spec delta: header prose, task 5.2 and the Workflow follow-up no longer say skip_specs. Task 5.2 maps all 5 requirements / 16 scenarios of specs/py-common/spec.md by requirement and scenario name plus the design/ADR contracts; the archive step syncs the delta into openspec/specs/py-common/spec.md (board decision m-2886). New task 5.3 adds tests/integration/test_shared_outbox_tail_contract.py pinning the cross-component scenarios no single existing test covers (two-emitter identical 503 outcome, tail failure -> sweep republish -> consumer dedupe, original event id). Alternative rejected: relying on the existing event-hub sweeper and notifications dedupe tests alone, which do not pin the two-emitter consistency scenario.\n\n3. Section 7 restructured from deploy tasks to an operator-gate prose section: stages.deploy is false, so no devops-engineer deployment task exists; pre-release synth/cdk-nag with empty diff, human-executed dev release, dev smoke checks and the cleanup decision are documented for the operator per AGENTS.md 4.4/8.7 item 6.\n\n4. CHANGELOG.md is not a task target: roadmap row 25 has no Writes column, so the validator rejects CHANGELOG.md (Reserve CHANGELOG.md for one integration writer). Release-note content moved to task 6.2 (docs/demo/refactor-shared-outbox-sweeper.md); the CHANGELOG follow-up is recorded for the coordinator. Separate challenge thread m-3008 is posted to @factory.\n\n5. Review focus (5 plain bullets) pins: malformed/request-derived SQL identifiers and sort terms -> 1.2 and 3.9; secret-shaped outbox payload -> 1.5 (cases 11, 12) and 5.3; model-registry GALAXY_OUTBOX_TABLE -> 2.11; integration-hub ingress 503 unchanged by the SQL-only migration -> 3.8 and 5.1; guard residual and statically-constant concatenation -> 4.1 and 4.2. Global constraints copy the binding values verbatim (Python 3.13, SQL safety 8.4, fullmatch identifier family, fragment rejection, shared-tail error semantics, PublishFailures metric, allow-list, coverage >= 80%, strict validate).\n\nThread survives for challenge in-thread.",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/tasks.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md"
+  ],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3009"
+}

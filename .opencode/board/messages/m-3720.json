@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:48:46.459Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "e4942487-8773-4fa9-83ad-1a17ef93cd27",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3720"
+}

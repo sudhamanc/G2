@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:33:59.681Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: dispatched build to backend-developer",
+  "body": "Assigned: 2.1",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "1af07b60-2144-47e4-b84a-c2548d553611",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3012"
+}

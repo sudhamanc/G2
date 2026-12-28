@@ -3,8 +3,9 @@
 Parameterized SQL work functions for :func:`galaxy_common.db.transaction` —
 every statement composed through the validated helpers
 (:func:`galaxy_common.db.select_from` / :func:`count_from` /
-:func:`insert_into` / :func:`update_from`), every value a ``%s``-bound
-parameter, never interpolated (threat-model T-1 — pinned by test).
+:func:`insert_into` / :func:`update_from` / :func:`delete_from`), every value
+a ``%s``-bound parameter, never interpolated (threat-model T-1 — pinned by
+test).
 
 The load-bearing access patterns:
 
@@ -41,6 +42,7 @@ import psycopg.errors
 from galaxy_common.db import (
     Executor,
     count_from,
+    delete_from,
     insert_into,
     safe_identifier,
     select_from,
@@ -945,13 +947,8 @@ def delete_older_than(
     safe_identifier(table)
     if table not in RETENTION_TABLES:
         raise ValueError("table is not in the retention set")
-    sql = (
-        "DELETE FROM "
-        + table
-        + " WHERE created_at < %s AND id IN (SELECT id FROM "
-        + table
-        + " WHERE created_at < %s LIMIT %s)"
-    )
+    inner = select_from(("id",), table, where=("created_at < %s",)) + " LIMIT %s"
+    sql = delete_from(table, where=("created_at < %s", f"id IN ({inner})"))
     result = conn.execute(sql, (cutoff, cutoff, limit))
     return _rowcount_of(result)
 

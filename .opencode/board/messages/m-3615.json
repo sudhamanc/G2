@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T00:46:09.008Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test stage ready — shared-outbox guard + cross-component integration suite (4.1-4.3, 5.1-5.3)",
+  "body": "Test stage for refactor-shared-outbox-sweeper is ready for code review. Files changed by test-engineer: tests/repo/test_no_fstring_sql.py (new pure AST detector find_violations + §F.3 self-tests + tree test, two-entry allow-list db.py/sweeper.py, SEC-TM-2 .join refinement + accepted-residual docstring); tests/integration/test_shared_outbox_tail_contract.py (new local in-process 7-test cross-component suite: two emitters 503/flat metric/log/unpublished, orchestration metric, sweep republish same id/envelope, sweep ignores marked rows, publisher/sweep race single marker, original event id preserved, demo-consumer duplicate skip); openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md (traceability matrix, suites, coverage, operational evidence including 4.3 negative demo, defects/pre-existing notes). No production code changed. RISKY SPOTS to check: (1) AST text approximation and flagged-node kinds (JoinedStr, .format, %, dynamic + chains once outermost, dynamic-operand .join) incl. false-positive/false-negative boundary and the accepted residual; (2) allow-list integrity: exactly two commented entries, widening is review-visible; (3) integration fake _FakeOutboxDB SQL vocabulary faithfully mirrors OutboxWriter INSERT, conditional mark UPDATE, sweeper eligibility SELECT/_sweep_state; no cloud calls, frozen sweeper clock, deterministic; (4) test names map to the 16 spec scenarios and review focus; scenario-level assertions are observable behavior not private internals. VERIFICATION: tests/repo 8 passed; tests/integration/test_shared_outbox_tail_contract.py 7 passed; all 14 touched-package suites green (py-common 475, 13 services total 4829); coverage >= 83% per package; mypy --strict src clean on all 14 touched workspaces; npx openspec validate --strict valid; evidence digest 8c9a39e90c18494e3720a7062a7ed1efe3102d38d75ac79e1c6cd8cadf62058e and validation receipt d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1. Advisory finding T-ADV-1: packages/py-common/README.md fails ruff format --check (tech-writer red-flag posted).",
+  "refs": [
+    "tests/repo/test_no_fstring_sql.py",
+    "tests/integration/test_shared_outbox_tail_contract.py",
+    "openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3615",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T01:30:02.802Z"
+}

@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-27T21:04:18.677Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Plan resolution for design §E.0.5 out-of-group flagged SQL files (m-3234): composer extension, five section-8 tasks",
+  "body": "Choice: extend galaxy_common.db with two validated composers — delete_from(table, *, where=None) for the notifications retention DELETE and insert_select_if_absent(table, columns, *, fold_sql) for AuditWriter.write_if_absent's INSERT…SELECT — and migrate the two out-of-group files onto them (tasks 8.1), instead of allow-listing or leaving either file. Rationale: design §E.0.5 records these as 'composer extension or explicit decision'; the guard allow-list is pinned to exactly two entries (db.py + event-hub sweeper.py) in design §F.2 and task 4.1, so allow-listing galaxy_common/audit.py or notifications repository.py would violate the contract; the new helpers keep the sanctioned interpolation point in db.py, validate table/columns/fragments fail-closed, and regenerate the pre-migration SQL byte-identically. Task 8.1 also migrates both call sites so the helpers and their only consumers land in one reviewable unit (no pending intra-group after refs; 8.1-8.5 all appear ready). Alternatives rejected: (a) allow-listing the two files — grows the allow-list beyond two entries; (b) inlining only the notifications DELETE string and leaving AuditWriter's f-string — AuditWriter's line 432 f-string would be flagged (or an in-place loop concatenation is still flagged); (c) adding a limit_only option to select_from — out of scope per m-3183/design §E.1(g). The in-group residual files move to tasks 8.2 (product-catalog reference_data/promotions, m-3154), 8.3 (product-ordering audit.py :188 fixed fold literal), 8.4 (service-catalog reference_data/promotions, m-3173), 8.5 (project-management domain assignment/checklists, m-3184), each [after:] only completed build tasks (1.1, 1.2 + 3.x), with pre-edit goldens and §F.1 zero-node verification. Refs: openspec/changes/refactor-shared-outbox-sweeper/tasks.md, openspec/changes/refactor-shared-outbox-sweeper/design.md §E.0.5/§E.1/§F.2.",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/tasks.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/design.md"
+  ],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3314"
+}

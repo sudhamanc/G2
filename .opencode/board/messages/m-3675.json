@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:22:48.958Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3614",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security review complete — PASS. Report: openspec/changes/refactor-shared-outbox-sweeper/factory/review-security.md. Verified against the threat model and delivered code: SEC-TM-1 resolved (SQL_IDENTIFIER_RE carries no $ anchor; safe_identifier uses re.fullmatch; trailing-newline rejection test green); SEC-TM-2 resolved (accepted-residual docstring + dynamic-operand .join flagged when SQL-shaped; reply m-3545 confirmed; m-1585 closed); SQL helpers fail closed with non-echoing ValueError and fragment ; / -- / /* rejection; allow-list exactly db.py + event_hub/sweeper.py (tests/repo 8 passed); values stay %s-bound and goldens byte-identical (py-common 475 passed / 94% coverage; targeted goldens + hostile tests across 6 groups passed); shared tail logs only eventId/status/error_type, assert_no_secrets ordering unchanged, never raises, no added dedupe, no new auth/egress/secrets surface, integration-hub ingress untouched (17 notifications tests passed); new tests make no cloud/network calls. Digest verified before and after review: 4fba2e8cb1a8ce98801b84645bf26f1d15b225673e468f9eba474bf0daa26c25; test run 67e101fa-0c44-41fe-98ae-ece55c71bcaa:1. One pre-existing advisory (pillow 13.0.0 CVE-2026-137940, uv.lock unchanged) recorded as non-blocking advisory to devops-engineer; no blocker or major findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3675"
+}

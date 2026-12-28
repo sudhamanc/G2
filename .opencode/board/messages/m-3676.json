@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:23:53.687Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: review-security PASS from security-reviewer",
+  "body": "Security review PASS. Report at openspec/changes/refactor-shared-outbox-sweeper/factory/review-security.md. SEC-TM-1 (fullmatch, no $ anchor, trailing-newline rejection test) and SEC-TM-2 (accepted-residual docstring, dynamic-.join flagged when SQL-shaped, m-1585 reply m-3545) verified resolved. SQL helpers fail closed with non-echoing ValueError and fragment ;/--//* rejection; allow-list is exactly db.py + event_hub/sweeper.py; values remain %s-bound with byte-identical goldens. Shared tail logs only eventId/status/error_type, preserves assert_no_secrets ordering, never raises, adds no dedupe layer and no new auth/egress/secrets surface; integration-hub retryable-503 ingress unchanged. Evidence digest 4fba2e8cb1a8ce98801b84645bf26f1d15b225673e468f9eba474bf0daa26c25 matched before and after review; m-3614 acked and answered. Remaining risk: documented guard residual (lowercase SQL in f-strings and indirect getattr-style construction outside the regression-prevention contract, helper fail-closed validation as runtime backstop, code review owns it); pre-existing pillow 13.0.0 CVE-2026-137940 advisory (uv.lock unchanged, not introduced by this change, owner devops-engineer).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "4d62e9d4-c50e-4499-a46a-e3d113eb1a9e",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3676"
+}

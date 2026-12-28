@@ -3,10 +3,14 @@
 
 Every function takes the transaction's ``Executor`` and runs **inside** the
 caller's ``db.transaction`` (bounded OCC retry lives in the library). Rules
-honored throughout (AGENTS.md §8.4):
+honored throughout (AGENTS.md §8.4, ADR-0033):
 
-- parameterized SQL only — identifiers are static literals, values are
-  parameters (never interpolated);
+- parameterized SQL only — values are ``%s``-bound parameters (never
+  interpolated); statements that interpolate identifiers (column lists, table
+  names, ORDER BY terms) or assemble WHERE/SET clauses are composed through
+  the validated :mod:`galaxy_common.db` helpers (``select_from`` /
+  ``count_from`` / ``update_from``), so every identifier is checked
+  fail-closed before SQL text exists;
 - the natural-key inserts (profile ``name``, binding ``agent``) carry their
   unique constraints: a ``UniqueViolation`` (SQLSTATE 23505) **aborts the
   transaction and propagates** — it is **not** retried (a retry would hit the
@@ -14,10 +18,7 @@ honored throughout (AGENTS.md §8.4):
   (party-account test-4); the handler maps it to the documented ``409``
   naming the existing record (design §2 OCC hot spots);
 - the delete-protection reference checks are plain SELECTs on the typed
-  columns (``binding.profile_name``, ``profile.fallback_profile_name``);
-- the outbox publish mark is the conditional
-  ``UPDATE … WHERE id = %s AND published_at IS NULL`` (OCC-safe by
-  construction — the event-hub sweeper's pattern).
+  columns (``binding.profile_name``, ``profile.fallback_profile_name``).
 
 Rows are returned as plain dicts (the handlers map them to TMF resources);
 the ``jsonb`` columns (``changed_fields``, the outbox ``payload``) come back
@@ -30,7 +31,13 @@ import json
 import uuid
 from typing import Any
 
-from galaxy_common.db import Executor, _rows_of
+from galaxy_common.db import (
+    Executor,
+    _rows_of,
+    count_from,
+    select_from,
+    update_from,
+)
 from galaxy_common.secrets import assert_no_secrets
 
 __all__ = [
@@ -47,7 +54,6 @@ __all__ = [
     "list_audit",
     "list_bindings",
     "list_profiles",
-    "mark_outbox_published",
     "profiles_referencing_fallback",
     "set_profile_state",
     "update_binding_profile_name",
@@ -119,6 +125,39 @@ _PATCHABLE_PROFILE_COLUMNS: dict[str, str] = {
     "fallbackProfileName": "fallback_profile_name",
 }
 
+#: Fixed filter-condition literals for the paged collections (values are
+#: bound parameters; the statement composers join them with ``AND``).
+_PROFILE_LIST_CONDITIONS: dict[str, str] = {
+    "state": "state = %s",
+    "provider": "provider = %s",
+}
+_PROFILE_LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "provider")
+
+_BINDING_LIST_CONDITIONS: dict[str, str] = {
+    "agent": "agent = %s",
+}
+_BINDING_LIST_CONDITION_ORDER: tuple[str, ...] = ("agent",)
+
+_AUDIT_LIST_CONDITIONS: dict[str, str] = {
+    "target_type": "target_type = %s",
+    "target_id": "target_id = %s",
+    "action": "action = %s",
+}
+_AUDIT_LIST_CONDITION_ORDER: tuple[str, ...] = ("target_type", "target_id", "action")
+
+
+def _where_and_params(
+    conditions: dict[str, str],
+    order: tuple[str, ...],
+    values: dict[str, Any],
+) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+    """The active fixed WHERE-condition fragments (and bound values) in
+    evaluation order — the statement composers join them with ``AND``."""
+    active = {key: values[key] for key in order if values.get(key) is not None}
+    clauses = tuple(conditions[key] for key in order if key in active)
+    params: tuple[Any, ...] = tuple(active[key] for key in order if key in active)
+    return clauses, params
+
 
 # --------------------------------------------------------------------------
 # Profiles
@@ -189,23 +228,25 @@ def list_profiles(
 ) -> tuple[int, list[dict[str, Any]]]:
     """The profile collection (filters on the typed ``state``/``provider``
     columns; stable paging on ``created_at`` with an ``id`` tie-breaker)."""
-    where: list[str] = []
-    params: list[Any] = []
-    if state is not None:
-        where.append("state = %s")
-        params.append(state)
-    if provider is not None:
-        where.append("provider = %s")
-        params.append(provider)
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    where, params = _where_and_params(
+        _PROFILE_LIST_CONDITIONS,
+        _PROFILE_LIST_CONDITION_ORDER,
+        {"state": state, "provider": provider},
+    )
     total_rows = _rows_of(
-        conn.execute("SELECT COUNT(*) FROM model_registry_profile" + clause, params)
+        conn.execute(count_from("model_registry_profile", where=where), params)
     )
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_PROFILE + clause + " ORDER BY created_at, id LIMIT %s OFFSET %s",
-            [*params, limit, offset],
+            select_from(
+                _PROFILE_COLUMNS,
+                "model_registry_profile",
+                where=where,
+                order_by=("created_at", "id"),
+                limit_offset=True,
+            ),
+            params + (limit, offset),
         )
     )
     return total, [_row_to_dict(_PROFILE_COLUMNS, row) for row in rows]
@@ -231,12 +272,13 @@ def update_profile(
             params.append(patch[field])
     if not assignments:
         return get_profile_by_id(conn, profile_id)
-    params.append(profile_id)
     conn.execute(
-        "UPDATE model_registry_profile SET "
-        + ", ".join(assignments)
-        + ", updated_at = now() WHERE id = %s",
-        params,
+        update_from(
+            "model_registry_profile",
+            set_fragments=(*assignments, "updated_at = now()"),
+            where=("id = %s",),
+        ),
+        (*params, profile_id),
     )
     return get_profile_by_id(conn, profile_id)
 
@@ -312,20 +354,25 @@ def list_bindings(
 ) -> tuple[int, list[dict[str, Any]]]:
     """The binding collection (the ``agent`` filter is the runtime's lookup —
     design §6)."""
-    where: list[str] = []
-    params: list[Any] = []
-    if agent is not None:
-        where.append("agent = %s")
-        params.append(agent)
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    where, params = _where_and_params(
+        _BINDING_LIST_CONDITIONS,
+        _BINDING_LIST_CONDITION_ORDER,
+        {"agent": agent},
+    )
     total_rows = _rows_of(
-        conn.execute("SELECT COUNT(*) FROM model_registry_binding" + clause, params)
+        conn.execute(count_from("model_registry_binding", where=where), params)
     )
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_BINDING + clause + " ORDER BY created_at, id LIMIT %s OFFSET %s",
-            [*params, limit, offset],
+            select_from(
+                _BINDING_COLUMNS,
+                "model_registry_binding",
+                where=where,
+                order_by=("created_at", "id"),
+                limit_offset=True,
+            ),
+            params + (limit, offset),
         )
     )
     return total, [_row_to_dict(_BINDING_COLUMNS, row) for row in rows]
@@ -450,46 +497,25 @@ def list_audit(
 ) -> tuple[int, list[dict[str, Any]]]:
     """The audit collection — **newest first** (``created_at DESC`` with an
     ``id`` tie-breaker — CR-6 stable paging); filters on the typed columns."""
-    where: list[str] = []
-    params: list[Any] = []
-    if target_type is not None:
-        where.append("target_type = %s")
-        params.append(target_type)
-    if target_id is not None:
-        where.append("target_id = %s")
-        params.append(target_id)
-    if action is not None:
-        where.append("action = %s")
-        params.append(action)
-    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    where, params = _where_and_params(
+        _AUDIT_LIST_CONDITIONS,
+        _AUDIT_LIST_CONDITION_ORDER,
+        {"target_type": target_type, "target_id": target_id, "action": action},
+    )
     total_rows = _rows_of(
-        conn.execute("SELECT COUNT(*) FROM model_registry_audit" + clause, params)
+        conn.execute(count_from("model_registry_audit", where=where), params)
     )
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_AUDIT
-            + clause
-            + " ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
-            [*params, limit, offset],
+            select_from(
+                _AUDIT_COLUMNS,
+                "model_registry_audit",
+                where=where,
+                order_by=("created_at DESC", "id DESC"),
+                limit_offset=True,
+            ),
+            params + (limit, offset),
         )
     )
     return total, [_row_to_dict(_AUDIT_COLUMNS, row) for row in rows]
-
-
-# --------------------------------------------------------------------------
-# Outbox publish mark (conditional — OCC-safe by construction)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """``UPDATE … WHERE id = %s AND published_at IS NULL`` — the conditional
-    publish mark (OCC-safe by construction: a concurrent publisher or the
-    sweeper marking the same row cannot double-publish — the second UPDATE
-    matches no row; and a double-publish is effect-free anyway, consumers
-    dedupe on ``eventId``)."""
-    conn.execute(
-        "UPDATE model_registry_outbox SET published_at = now() "
-        "WHERE id = %s AND published_at IS NULL",
-        (row_id,),
-    )

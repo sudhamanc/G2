@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T00:46:09.008Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@security-reviewer: test stage ready — SEC-TM-1/SEC-TM-2 guard + shared-tail hardening verified (4.1-4.3, 5.1-5.3)",
+  "body": "Test stage for refactor-shared-outbox-sweeper is ready for security review. Files changed by test-engineer: tests/repo/test_no_fstring_sql.py (new repository SQL-safety guard: pure AST detector + 8 self/tree tests; allow-list exactly packages/py-common/src/galaxy_common/db.py and services/event-hub/src/event_hub/sweeper.py as commented dict; case-sensitive SELECT\\b/INSERT\\s+INTO/DELETE\\s+FROM/UPDATE\\s+\\S+\\s+SET/ORDER\\s+BY/WHERE heuristic; dynamic-operand .join now flagged (SEC-TM-2 refinement); accepted-residual paragraph names lowercase SQL in f-strings, bare dynamic .join with non-SQL literal fragments, indirect getattr-style construction, with helper fail-closed runtime validation as backstop and code review as residual owner); tests/integration/test_shared_outbox_tail_contract.py (local in-process 7-test suite over real product_ordering/orchestration emitters, galaxy_common.outbox tail, event_hub.sweeper and demo consumer; 503 absorbed/PublishFailures+1/rows unpublished, sweep republish same id/envelope, dedupe skip, race single marker); openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md (traceability incl. SEC-TM-1 trailing-newline test, SEC-TM-2 guard boundary + m-1585 reply m-3545, integration-hub ingress 503 exclusion test, coverage, pre-existing audit findings). No production code changed. RISKY SPOTS / WHAT TO CHECK: (1) allow-list cannot silently grow beyond two entries (pinned by test_guard__allowlist_is_exactly_the_two_sanctioned_entries + tree test); (2) guard accepts documented residual and helper remains runtime backstop (static negative tests, test_guard__accepted_residual_classes_are_not_flagged_within_contract); (3) secret-shaped envelope fail-closed ordering and log payload-free assertions referenced in matrix (test_common_outbox cases 11/12, common_events secret tests); (4) integration-hub appointment-notification retryable-503 ingress unchanged (test_notifications.py test_publish_failure_is_503_with_rows_committed, suite 374 passed); (5) no new auth/egress/secrets surface — no production diff. VERIFICATION: tests/repo 8 passed; new integration 7 passed; 14 touched package suites green; mypy clean on 14 touched workspaces; openspec validate --strict valid; digest 8c9a39e90c18494e3720a7062a7ed1efe3102d38d75ac79e1c6cd8cadf62058e; validation receipt d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1.",
+  "refs": [
+    "tests/repo/test_no_fstring_sql.py",
+    "tests/integration/test_shared_outbox_tail_contract.py",
+    "openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "security-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3614",
+  "ackedBy": "security-reviewer",
+  "ackedTs": "2026-12-28T01:22:24.584Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:25:32.036Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: requirements BLOCKED from product-analyst",
+  "body": "Requirements revision is complete except for one edit blocked by agent permissions. proposal.md now records a behavior-preservation py-common delta and the new openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md exists (5 ADDED requirements, 16 WHEN/GIVEN -> THEN scenarios grounded in OM-EVT-01, OM-EVT-02, OM-ORD-06, OM-NFR-31 and design.md section A/G; no new behavior, no class/library/cloud names). The analyst profile permits edit only on proposal.md and specs/*/spec.md, so .openspec.yaml (permission denied on edit) still declares skip_specs: true at line 3; consequently `npx openspec validate refactor-shared-outbox-sweeper --strict` fails solely on 'skip_specs is set in .openspec.yaml but spec files exist under specs/'. Proven in a temp copy of openspec/ with skip_specs removed: strict validate returns 'Change refactor-shared-outbox-sweeper is valid'. Remaining risk: the change is in a failing-validation state until the factory removes that one line; no design.md, tasks.md, factory/ or code files were touched. Independent source: docs/requirements/order-manager-requirements.md (confirmed baseline, OM-EVT-01/OM-EVT-02 section 10.9, OM-ORD-06 section 2.2, OM-NFR-31 section 10.5), plus board decision m-2886.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "c0b0d1f8-2a72-4515-a974-b970ad6d9322",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2889"
+}

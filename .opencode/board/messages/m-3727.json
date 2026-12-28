@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:51:43.016Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3614",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review at new test receipt — PASS. Report updated: openspec/changes/refactor-shared-outbox-sweeper/factory/review-security.md. Delta since prior PASS is docs/report text only (AD-1 README/demo entry 51; R-1 test-report correction entries 52-53); no production or test .py file changed since the prior review (mtime scan + git diff scope unchanged), and the updated docs describe the delivered guard (8 tests), integration suite (7 tests), two-entry allow-list and SEC-TM-2 residual accurately with no weakened claim. Re-verified at digest 2ca9a81f66693eedfbccace34d6aacf93d0a452c16a3205c6aa5fe0f5fdf8d5d (before and after review, unchanged) and test run 6bd5aaa6-d8d5-4c93-9cef-a10359aa0d6a:1: tests/repo 8 passed; integration 7 passed; py-common 475 passed; orchestration events 29 passed; integration-hub notifications 17 passed; targeted SQL hostile/golden tests 23 passed; secret/eval scans clean; no changes under infra/contracts/agents/apps/m2m/deps/lockfiles; npm audit --omit=dev 0. SEC-TM-1 and SEC-TM-2 remain resolved; pre-existing pillow 13.0.0 CVE-2026-137940 advisory remains non-blocking (uv.lock unchanged). No blocker or major findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3727"
+}

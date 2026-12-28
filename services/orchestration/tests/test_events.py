@@ -30,6 +30,7 @@ import pytest
 
 from galaxy_common import db
 from galaxy_common.events import HubPublishError
+from galaxy_common.observability import use_correlation
 from galaxy_common.secrets import SecretLeakError
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
@@ -524,6 +525,78 @@ def test_publish_rows_absorbs_hub_publish_error(
     assert publisher.published == []
     assert dsql.tables["orchestration_outbox"][0]["published_at"] is None
     assert _logged_event_ids(caplog) == {row.id}
+
+
+class _RecordingMetrics:
+    """The metric seam (mirrors the §C.1 case 2 recorder): Powertools Metrics
+    is a no-op outside Lambda, so the shared tail's metric is asserted by
+    monkeypatching ``galaxy_common.outbox._metrics``."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[str, str, float]] = []
+
+    def add_metric(self, name: str, unit: str, value: float) -> None:
+        self.records.append((name, unit, value))
+
+    def count(self, name: str) -> float:
+        return sum(value for metric, _unit, value in self.records if metric == name)
+
+
+def test_publish_failure_emits_publish_failures_metric(
+    dsql: Any,
+    publisher: Any,
+    caplog: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Design §G.1 / D-H2 convergence: a ``HubPublishError`` during
+    ``publish_rows`` emits ``PublishFailures`` (Count 1) through the shared
+    ``galaxy_common.outbox`` metric seam — closing the hub-alarm blind spot
+    orchestration's old local tail had. The row stays unpublished, so the
+    sweeper still recovers it."""
+    caplog.set_level(logging.WARNING)
+    recorder = _RecordingMetrics()
+    monkeypatch.setattr("galaxy_common.outbox._metrics", recorder)
+    row = events.write_outbox(
+        dsql, events.plan_create_spec(plan_row()), correlation_id=CORR
+    )
+    publisher.raises = HubPublishError(503, "hub unavailable")
+    events.publish_rows([row], provider=FakeDSQLProvider(dsql))  # must not raise
+    assert recorder.records == [("PublishFailures", "Count", 1)]
+    assert dsql.tables["orchestration_outbox"][0]["published_at"] is None
+    assert _logged_event_ids(caplog) == {row.id}
+
+
+def test_publish_failure_warning_carries_status_and_correlation_id(
+    dsql: Any,
+    publisher: Any,
+    caplog: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Convergence acceptance (design §G.1, task 2.13; py-common › Publish
+    failure is absorbed and the command succeeds): orchestration's failure
+    warning carries ``eventId``, ``status`` and the request's
+    ``correlation_id`` through the shared tail's logger, and the metric is
+    emitted once — the same observable outcome every shared-tail emitter
+    produces."""
+    caplog.set_level(logging.WARNING)
+    recorder = _RecordingMetrics()
+    monkeypatch.setattr("galaxy_common.outbox._metrics", recorder)
+    row = events.write_outbox(
+        dsql, events.plan_create_spec(plan_row()), correlation_id=CORR
+    )
+    publisher.raises = HubPublishError(503, "hub unavailable")
+    with use_correlation(CORR):
+        events.publish_rows([row], provider=FakeDSQLProvider(dsql))  # must not raise
+    failed = [
+        record
+        for record in caplog.records
+        if getattr(record, "eventId", None) == row.id
+    ]
+    assert len(failed) == 1
+    assert getattr(failed[0], "status", None) == 503
+    assert getattr(failed[0], "correlation_id", None) == CORR
+    assert recorder.count("PublishFailures") == 1
+    assert dsql.tables["orchestration_outbox"][0]["published_at"] is None
 
 
 def test_publish_rows_absorbs_unexpected_errors(dsql: Any, publisher: Any) -> None:

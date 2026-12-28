@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T01:29:55.168Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: AD-1 advisory — README/demo still describe the guard and integration suite as pending/not yet present",
+  "body": "AD-1 (minor, advisory, non-actionable). packages/py-common/README.md:238-241,971-977 and docs/demo/refactor-shared-outbox-sweeper.md:123-124,489-495,578-587 still say tests/repo/test_no_fstring_sql.py is not present / lands with task 4.1 and that the guard/integration suite are pending. The test stage delivered both (tests/repo 8 passed, tests/integration/test_shared_outbox_tail_contract.py 7 passed). Update the two docs to match the delivered state and remove the 'pending / not yet present' status notes. No code change. Does not block PASS.",
+  "refs": [
+    "packages/py-common/README.md",
+    "docs/demo/refactor-shared-outbox-sweeper.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "tech-writer",
+  "id": "m-3683",
+  "closedTs": "2026-12-28T01:38:37.722Z"
+}

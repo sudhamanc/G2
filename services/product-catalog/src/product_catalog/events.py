@@ -25,21 +25,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
-from galaxy_common.events import (
-    EventSpec,
-    HubPublishError,
-    OutboxRow,
-    OutboxWriter,
-)
-from galaxy_common.observability import setup_observability
+from galaxy_common.events import EventSpec, OutboxRow, OutboxWriter
+from galaxy_common.outbox import OutboxBinding
 
-from product_catalog import deps, repository
+from product_catalog import deps
 
 __all__ = [
     "COMPONENT",
     "EVENT_TYPE",
+    "OUTBOX",
     "OUTBOX_TABLE",
     "PROMOTION_EVENT_TYPE",
     "REFERENCE_DATA_EVENT_TYPE",
@@ -52,10 +47,6 @@ __all__ = [
     "write_state_change_event",
 ]
 
-_observability = setup_observability()
-_logger = _observability.logger
-_metrics = _observability.metrics
-
 #: The publishing component (envelope ``source`` = ``urn:galaxy:<component>``).
 COMPONENT = "product-catalog"
 
@@ -65,6 +56,11 @@ EVENT_TYPE = "ProductSpecificationStateChangeEvent"
 #: The component-prefixed outbox table (m-0027/D9 resolution; added to the
 #: hub sweeper's ``GALAXY_OUTBOX_TABLES`` registry).
 OUTBOX_TABLE = "product_catalog_outbox"
+
+#: The shared post-commit publish tail bound to this component's outbox table
+#: (ADR-0032): the publisher factory (``deps.get_publisher``) is resolved per
+#: publish call.
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 #: The reference-data TMF event type (add-reference-data-management; envelope
 #: ``type`` = ``galaxy.product-catalog.ReferenceDataStateChangeEvent``).
@@ -280,38 +276,12 @@ def publish_state_change(
 ) -> None:
     """Publish the committed row after the transaction; never raise.
 
-    On success the row is marked published with a conditional
-    ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
-    effect-free). On ``HubPublishError`` — or a marking failure — the row stays
-    unpublished and the hub sweeper recovers it; the API response is unaffected
-    (the transition already committed).
+    Signature-identical shim over the shared post-commit publish tail
+    (design §D row 8 / ADR-0032): the single row is handed to the component's
+    :data:`OUTBOX` binding. On success the row is marked published with a
+    conditional ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper
+    races are effect-free). On ``HubPublishError`` — or a marking failure — the
+    row stays unpublished and the hub sweeper recovers it; the API response is
+    unaffected (the transition already committed).
     """
-    publisher = deps.get_publisher()
-    try:
-        publisher.publish(row.envelope)
-    except HubPublishError as exc:
-        _logger.warning(
-            "hub publish failed; the outbox sweeper will recover the row",
-            extra={"eventId": row.id, "status": exc.status},
-        )
-        _metrics.add_metric("PublishFailures", "Count", 1)
-        return
-    except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-        _logger.warning(
-            "hub publish errored; the outbox sweeper will recover the row",
-            extra={"eventId": row.id, "error_type": type(exc).__name__},
-        )
-        _metrics.add_metric("PublishFailures", "Count", 1)
-        return
-
-    def work(conn: Executor) -> None:
-        repository.mark_outbox_published(conn, row.id)
-
-    try:
-        db.transaction(work, provider=provider)
-    except Exception as exc:  # noqa: BLE001 — marking is best-effort
-        _logger.warning(
-            "outbox publish marking failed; the sweeper will republish (consumers "
-            "dedupe on eventId)",
-            extra={"eventId": row.id, "error_type": type(exc).__name__},
-        )
+    OUTBOX.publish([row], provider=provider)

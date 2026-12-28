@@ -3,8 +3,9 @@
 `galaxy_common` is the single implementation of the platform's cross-cutting
 conventions (AGENTS.md §2.4, §8.1–§8.6) that every Galaxy component inherits:
 correlation-aware structured logging, TMF base resource and error models,
-optimistic-concurrency-safe data access, transactional outbox events in the
-CloudEvents/TMF688 envelope, idempotent command handling, handler-side JWT
+optimistic-concurrency-safe data access, validated SQL composition,
+transactional outbox events in the CloudEvents/TMF688 envelope and the shared
+post-commit outbox publish tail, idempotent command handling, handler-side JWT
 authentication, fail-closed policy-service authorization, secret hygiene, the
 immutable entity audit trail, and the shared reference-data validation
 (no catch-all values, OM-CAT-19). One distribution, src layout, consumed by
@@ -16,15 +17,15 @@ environment at import time, so unit tests import `galaxy_common` anywhere.
 
 ## Public API surface
 
-`galaxy_common/__init__.py` re-exports exactly these names (the curated
-public surface):
+`galaxy_common/__init__.py` re-exports the curated public surface:
 
 | Area | Re-exports |
 |---|---|
 | observability | `CORRELATION_HEADER`, `new_correlation_id`, `use_correlation`, `get_correlation`, `stamp_async_invocation`, `invoke_async`, `restore_correlation` |
 | tmf | `TmfResource`, `TmfError`, `TmfApiError`, `TmfErrorKind`, `tmf_error_response` |
-| db | `transaction`, `DbConfig`, `DsqlConnectionProvider`, `Executor`, `OccExhaustedError`, `is_retryable`, `migrate` |
+| db | `transaction`, `DbConfig`, `DsqlConnectionProvider`, `Executor`, `OccExhaustedError`, `is_retryable`, `migrate`, `column_list`, `count_from`, `delete_from`, `insert_into`, `insert_select_if_absent`, `order_by_clause`, `safe_identifier`, `select_from`, `update_from` |
 | events | `OutboxWriter`, `EventSpec`, `OutboxRow`, `build_envelope`, `tmf_event_payload`, `Publisher`, `HubPublisher`, `HubPublishError`, `envelope_identifier_values`, `OUTBOX_DDL` |
+| outbox | `OutboxBinding`, `mark_outbox_published` |
 | idempotency | `IdempotencySpec`, `IdempotencyGateway`, `resolve_idempotency_key`, `build_effective_key`, `resolve_principal` |
 | auth | `AuthConfig`, `Caller`, `authenticate`, `current_caller`, `use_caller` |
 | policy | `authorize`, `PolicyClient`, `IsAuthorizedResult` |
@@ -32,7 +33,9 @@ public surface):
 | audit | `AuditEntry`, `AuditWriter`, `resolve_actor`, `redact_values`, `REDACTION_FIELD_PATTERNS`, `REDACTED_VALUE`, `PatternRedactionClassifier`, `RedactionClassifier`, `ActorType`, `ACTOR_TYPES`, the six per-component vocabulary constants |
 | handler | `tmf_handler`, `TmfRequest`, `TmfResponse` |
 
-`galaxy_common.testing` is a separate, **test-only** surface (see below).
+`SQL_IDENTIFIER_RE` is exported from `galaxy_common.db` (not re-exported at
+the package root). `galaxy_common.testing` is a separate, **test-only**
+surface (see below).
 
 ## The areas
 
@@ -88,11 +91,12 @@ assert (status, body["reason"]) == (400, "InvalidInput")
 conflicts (SQLSTATE `40001` / DSQL `OC000`, detected on error attributes —
 never message strings) with full-jitter exponential backoff, bounded at 5
 attempts by default; exhaustion raises `OccExhaustedError` (mapped to a TMF
-503). Parameterized statements only — the library exposes no string-building
-path. `DsqlConnectionProvider` caches one IAM-auth connection per
-`(host, region, user)`; `migrate(conn, migrations_dir)` applies versioned
-`NNNN_<name>.sql` files with `schema_migrations` bookkeeping and waits for
-`CREATE INDEX ASYNC` jobs.
+503). Values are always bound parameters, and every statement that interpolates
+an identifier is composed through the validated helpers below (AGENTS.md §8.4)
+— the library exposes no raw string-building path. `DsqlConnectionProvider`
+caches one IAM-auth connection per `(host, region, user)`; `migrate(conn,
+migrations_dir)` applies versioned `NNNN_<name>.sql` files with
+`schema_migrations` bookkeeping and waits for `CREATE INDEX ASYNC` jobs.
 
 ```python
 from contextlib import contextmanager
@@ -129,6 +133,139 @@ def work(conn):
 transaction(work, provider=provider)  # injectable provider — no cluster needed
 ```
 
+#### SQL composition — validated identifiers (ADR-0033)
+
+AGENTS.md §8.4 forbids f-string or concatenation-built SQL. Identifiers (table
+names, column lists, ORDER BY terms) cannot be parameterized, so every
+statement that interpolates one is composed by these helpers, which validate
+each identifier before any SQL text exists and **fail closed**:
+
+- **Identifier family:** `SQL_IDENTIFIER_RE = [a-z_][a-z0-9_]*`, matched with
+  `re.Pattern.fullmatch` — never `$`-anchored (Python's `$` also matches before
+  a trailing newline, so `"product_ordering_outbox\n"` is rejected; SEC-TM-1).
+  Uppercase, leading digits, spaces, dots, quotes, `;`, `--`, `/*`, the empty
+  string and any non-identifier character raise `ValueError`. The message names
+  the helper and the rule and **never echoes the rejected value** (no log
+  injection).
+- **ORDER BY terms:** `order_by_clause` accepts a bare identifier or an
+  identifier plus optional `ASC`/`DESC` (direction matched case-insensitively,
+  the term emitted as passed), joined with `", "`. `"1=1"`,
+  `"created_at; DROP TABLE x"` and a comma inside a term are rejected.
+- **Clause fragments** (`where`, `set_fragments`, `fold_sql`) are fixed literals
+  joined **inside** the composers with `" AND "` / `", "` (there is no
+  standalone fragment helper). Any fragment containing `;`, `--` or `/*` raises
+  `ValueError` (defense in depth; the structural guarantee is the repository
+  guard below). Values stay `%s`-bound everywhere.
+- **Byte identity:** every migrated statement composes to the exact text it
+  produced before the migration (golden assertions in each repository test).
+
+| Helper | Composes |
+|---|---|
+| `safe_identifier(name)` | validated pass-through of one identifier |
+| `column_list(*columns)` | `col1, col2` |
+| `order_by_clause(*terms)` | `term1, term2 DESC` |
+| `select_from(columns, table, *, where=None, order_by=None, limit_offset=False)` | `SELECT <columns> FROM <table> [WHERE …] [ORDER BY …]`; `limit_offset=True` appends `" LIMIT %s OFFSET %s"` |
+| `count_from(table, *, where=None)` | `SELECT COUNT(*) FROM <table> [WHERE …]` |
+| `insert_into(table, columns)` | `INSERT INTO <table> (<columns>) VALUES (%s, …)` — one placeholder per column |
+| `update_from(table, *, set_fragments, where=None)` | `UPDATE <table> SET <fragments> [WHERE …]` |
+| `delete_from(table, *, where=None)` | `DELETE FROM <table> [WHERE …]` (an omitted or empty `where` emits the unbounded form) |
+| `insert_select_if_absent(table, columns, *, fold_sql)` | `INSERT INTO <table> (<columns>) SELECT %s, … WHERE NOT EXISTS (<fold_sql>)` |
+
+```python
+from galaxy_common.db import (
+    column_list,
+    count_from,
+    delete_from,
+    insert_into,
+    insert_select_if_absent,
+    order_by_clause,
+    safe_identifier,
+    select_from,
+    update_from,
+)
+
+assert safe_identifier("product_ordering_outbox") == "product_ordering_outbox"
+assert column_list("id", "state") == "id, state"
+assert (
+    order_by_clause("generated_at DESC", "created_at")
+    == "generated_at DESC, created_at"
+)
+assert (
+    select_from(("id", "state"), "sample_order", where=("state = %s",))
+    == "SELECT id, state FROM sample_order WHERE state = %s"
+)
+assert (
+    select_from(
+        ("id",), "sample_order", order_by=("created_at DESC",), limit_offset=True
+    )
+    == "SELECT id FROM sample_order ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+assert (
+    count_from("sample_order", where=("state = %s",))
+    == "SELECT COUNT(*) FROM sample_order WHERE state = %s"
+)
+assert (
+    insert_into("sample_order", ("id", "state"))
+    == "INSERT INTO sample_order (id, state) VALUES (%s, %s)"
+)
+assert (
+    update_from(
+        "sample_outbox",
+        set_fragments=("published_at = now()",),
+        where=("id = %s", "published_at IS NULL"),
+    )
+    == "UPDATE sample_outbox SET published_at = now() "
+    "WHERE id = %s AND published_at IS NULL"
+)
+assert (
+    delete_from("sample_outbox", where=("created_at < %s",))
+    == "DELETE FROM sample_outbox WHERE created_at < %s"
+)
+assert (
+    insert_select_if_absent(
+        "sample_audit", ("id",), fold_sql="SELECT 1 FROM sample_audit WHERE id = %s"
+    )
+    == "INSERT INTO sample_audit (id) SELECT %s "
+    "WHERE NOT EXISTS (SELECT 1 FROM sample_audit WHERE id = %s)"
+)
+
+try:
+    order_by_clause("created_at; DROP TABLE x")
+except ValueError as exc:
+    assert "created_at" not in str(exc)  # the rejected value is never echoed
+```
+
+**The repository guard — `tests/repo/test_no_fstring_sql.py` (ADR-0033).**
+The rule is enforced by a pytest AST check delivered by the test stage (tasks
+4.1–4.3): 8 tests — the pure-detector self-tests plus the production-tree
+test. It scans every `*.py` under
+`services/*/src`, `packages/*/src` and `simulators/*/src` (`tests/` is excluded
+everywhere — hostile SQL fixtures live there) and fails on SQL-shaped
+construction outside an explicit allow-list. Flagged kinds: f-strings
+(`JoinedStr`), `.format()` calls, `%`-formatting, `+` chains carrying a
+runtime-determined operand, and dynamic-operand `.join` calls (the SEC-TM-2
+refinement). The SQL-shape heuristic is case-sensitive —
+`SELECT\b`, `INSERT\s+INTO`, `DELETE\s+FROM`, `UPDATE\s+\S+\s+SET`,
+`ORDER\s+BY`, `WHERE` — and statically-constant concatenation
+(`_SELECT_X + " WHERE id = %s"`) is **not** migrated and **not** flagged. It is
+collected by the bare root `uv run pytest` and by `npm run check` (no separate
+CI). The **allow-list has exactly two commented entries**, and widening it is a
+review-visible diff:
+
+- `packages/py-common/src/galaxy_common/db.py` — the sanctioned interpolation
+  point (every identifier it interpolates is regex-validated, fail closed);
+- `services/event-hub/src/event_hub/sweeper.py` — its two `{table}`
+  interpolations are regex-validated per call and the sweeper is the recovery
+  owner, out of scope for this change (migrating them to the helper is a
+  recorded follow-up that would shrink the list to the helper alone).
+
+**Stated boundary (SEC-TM-2).** The guard is regression prevention, not a
+sandbox. Three construction shapes are accepted residuals outside its stated
+contract: lowercase SQL in f-strings (the heuristic is case-sensitive), a bare
+dynamic `.join` whose literal fragments individually look non-SQL, and indirect
+(getattr-style) construction. The helper's fail-closed runtime validation is
+the backstop for all three; code review owns the residual.
+
 ### events — transactional outbox and the CloudEvents envelope
 
 `OutboxWriter.write(conn, spec, correlation_id)` inserts the event row
@@ -150,13 +287,19 @@ worked example is `services/event-hub`'s demo publisher):
    its state-change transaction (the row and the state change commit atomically
    or not at all). The row `id` **is** the envelope `eventId` — one source of
    truth the sweeper and consumers dedupe on.
-2. **Publish** — right after commit, the component calls
-   `HubPublisher.publish(envelope)` (the hub-boundary publish API, ADR-0001).
-   On success the row is marked published; on failure the component **logs and
-   moves on** — the outbox row stays unpublished and the sweeper recovers it.
-   A `400 InvalidEnvelope` raises `HubPublishError` carrying the hub's message
-   (it names the missing/inconsistent field); a permanently malformed row is
-   quarantined by the sweeper after 5 attempts, not retried forever.
+2. **Publish** — right after commit, the component publishes through the
+   shared tail `OutboxBinding.publish(rows, provider=…)` (below): per row, in
+   write order, it calls the publisher's `HubPublisher.publish(envelope)` (the
+   hub-boundary publish API, ADR-0001) and marks the row published only on
+   success. On failure the tail **logs and moves on** — the outbox row stays
+   unpublished and the sweeper recovers it. A `400 InvalidEnvelope` raises
+   `HubPublishError` carrying the hub's message (it names the
+   missing/inconsistent field), which the tail absorbs; a permanently
+   malformed row is quarantined by the sweeper after 5 attempts, not retried
+   forever. (The event-hub demo publisher still calls `HubPublisher` directly
+   for its `demo_outbox` row; the integration-hub appointment-notification
+   ingress publishes outside the shared tail and keeps its retryable 503 —
+   see `outbox` below.)
 3. **Sweep** — the hub's scheduled sweeper republishes rows still unpublished
    past a bounded delay (60 s) and marks them published. A rare double-publish
    is effect-free: consumers dedupe on `eventId` (at-least-once delivery +
@@ -194,6 +337,220 @@ assert envelope["type"] == "galaxy.sample.SampleOrderCreateEvent"
 assert envelope["correlationid"] == "corr-example"
 assert envelope["orderid"] == "ext-1"
 ```
+
+### outbox — the shared post-commit publish tail (ADR-0032)
+
+`galaxy_common.outbox` owns the **post-commit** phase of the transactional
+outbox; `events.py` keeps the in-transaction phase (envelope, the fail-closed
+`assert_no_secrets` guard, the atomic INSERT). One implementation serves every
+shared-tail emitter, so the recovery contract is structurally identical
+everywhere and cannot drift. Added by `refactor-shared-outbox-sweeper`;
+`events.py` never imports `outbox.py` (no cycle).
+
+**`OutboxBinding(table, publisher, provider_default=None)`** — frozen dataclass
+holding the three irreducible per-component values and nothing else:
+
+- `table` — the registry key, e.g. `"product_ordering_outbox"` (the
+  `GALAXY_OUTBOX_TABLES` name the hub sweeper iterates). Validated fail-closed
+  at construction with `safe_identifier` and handed to the owned
+  `OutboxWriter`, so a bad registry key fails at import time.
+- `publisher` — a **factory** `() -> Publisher | None`, resolved **per row**
+  inside `publish` (services swap their `deps.get_publisher` seam between
+  calls; `None` is the canonical no-publisher case).
+- `provider_default` — optional default `ConnectionProvider` for the marking
+  transaction; `None` → `db.transaction` builds the env-default provider.
+
+Methods:
+
+- `write(conn, spec, *, correlation_id) -> OutboxRow` — pass-through to the
+  owned writer; identical fail-closed `assert_no_secrets` ordering (runs before
+  any row is written) and identical envelope/row-id behavior.
+- `publish(rows, *, provider=None) -> None` — the canonical tail (below).
+  **Never raises.**
+
+Like every service logger, the module logs through `setup_observability()`, so
+`CorrelationFilter` stamps `correlation_id` on every record (AGENTS.md §8.5)
+and `RedactionFilter` applies (§8.6). Metric: `PublishFailures` (`Count` 1)
+in `POWERTOOLS_METRICS_NAMESPACE` (`Galaxy` in Lambda) — the namespace the
+existing hub alarm watches.
+
+**Per-row algorithm, in write order:**
+
+| Case | Warning log (extras) | Metric | Row outcome |
+|---|---|---|---|
+| Publisher factory returns `None` | `"no hub publisher configured; the sweeper will publish"` `{eventId}` | none | skip; row stays unpublished for the sweep |
+| `HubPublishError` from `publish` | `"hub publish failed; the outbox sweeper will recover the row"` `{eventId, status}` | `PublishFailures` +1 | continue to next row |
+| Any other exception from `publish` | `"hub publish errored; the outbox sweeper will recover the row"` `{eventId, error_type}` | `PublishFailures` +1 | continue to next row |
+| Publish succeeded | — | — | conditional mark in **its own** `db.transaction` per row (OCC retry unchanged) |
+| Marking fails (any exception, incl. `OccExhaustedError`, connection loss) | `"outbox publish marking failed; the sweeper will republish (consumers dedupe on eventId)"` `{eventId, error_type}` | — | absorbed; row stays unpublished; sweeper republishes |
+| `rows` empty | — | — | no-op |
+
+Hard properties: the function never raises (the state change already
+committed and the response is unaffected); one failing row never blocks later
+rows; **no idempotency layer is added** — delivery stays at-least-once with
+consumer dedupe on `eventId` and the conditional mark makes publisher/sweeper
+races effect-free; tail logs carry `eventId` / `status` / `error_type` only,
+never the envelope or payload.
+
+**The shared conditional mark — `mark_outbox_published(conn, row_id, table)`.**
+Composed through `update_from` (dogfooded), with the table validated on every
+call and `row_id` always a bound parameter. The SQL text is byte-identical to
+the ten repository copies it replaced:
+
+```sql
+UPDATE <table> SET published_at = now() WHERE id = %s AND published_at IS NULL
+```
+
+The two injection-style scenarios (service-catalog `EVIL`, orchestration
+`hostile` row id) now guard this shared statement. The event-hub sweeper keeps
+its own copy of the mark (it is the recovery owner, out of scope); the texts
+are identical.
+
+**Per-component wiring — the two-line shim.** Each of the ten shared-tail
+emitters keeps its `OUTBOX_TABLE` constant and a module-level binding, and its
+existing `publish_rows` / `publish_state_change` keeps its exact signature as a
+shim (so the ~25 production call sites and their tests are untouched):
+
+```python
+# services/<component>/src/<pkg>/events.py — the delivered shape (a service's
+# publisher factory is its deps.get_publisher; None is the canonical
+# no-publisher case)
+from collections.abc import Sequence
+
+from galaxy_common.db import ConnectionProvider
+from galaxy_common.events import OutboxRow
+from galaxy_common.outbox import OutboxBinding
+
+OUTBOX_TABLE = "sample_outbox"  # the component's GALAXY_OUTBOX_TABLES name
+
+
+def get_publisher():  # in a service: deps.get_publisher
+    return None
+
+
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=get_publisher)
+
+
+def publish_rows(
+    rows: Sequence[OutboxRow], *, provider: ConnectionProvider | None
+) -> None:
+    OUTBOX.publish(rows, provider=provider)
+
+
+publish_rows([], provider=None)  # empty rows: no-op
+```
+
+Deviant shapes preserved: product-catalog's single-row `publish_state_change`
+delegates `OUTBOX.publish([row], provider=provider)`; model-registry resolves
+`OUTBOX_TABLE` from `GALAXY_OUTBOX_TABLE` at import time (`outbox_table()`) and
+binds the resolved constant; service-catalog has no module-level binding — its
+`OutboxSink` builds `OutboxBinding(table=OUTBOX_TABLE, publisher=publisher,
+provider_default=provider)` from constructor-injected seams, and its two
+module-level single-row publishers build a per-call binding from the live
+`deps` seams. The notifications service also publishes and recovers through
+the same tail.
+
+```python
+from contextlib import contextmanager
+
+from galaxy_common import EventSpec, OutboxBinding, OutboxRow, transaction
+
+
+class DemoConn:
+    def __init__(self):
+        self.statements = []
+
+    def execute(self, sql, params=None):
+        self.statements.append((sql, params))
+
+    @contextmanager
+    def transaction(self):
+        yield
+
+
+class DemoProvider:
+    def __init__(self):
+        self.conn = DemoConn()
+
+    def connect(self):
+        return self.conn
+
+
+class DemoPublisher:
+    def __init__(self):
+        self.published = []
+
+    def publish(self, envelope):
+        self.published.append(envelope)
+
+
+provider = DemoProvider()
+publisher = DemoPublisher()
+binding = OutboxBinding(table="sample_outbox", publisher=lambda: publisher)
+
+
+def work(conn):
+    return binding.write(
+        conn,
+        EventSpec(
+            component="sample",
+            event_type="SampleOrderStateChangeEvent",
+            subject="po-1",
+            event={"sampleOrder": {"id": "po-1", "state": "accepted"}},
+        ),
+        correlation_id="corr-example",
+    )
+
+
+row = transaction(work, provider=provider)  # state change + outbox row, one tx
+binding.publish([row], provider=provider)  # post-commit tail: publish, then mark
+
+assert isinstance(row, OutboxRow)
+assert row.envelope["id"] == row.id == publisher.published[0]["id"]
+assert provider.conn.statements[-1][0] == (
+    "UPDATE sample_outbox SET published_at = now() "
+    "WHERE id = %s AND published_at IS NULL"
+)
+```
+
+**The publish-tail contract** (recorded by the `py-common` spec delta of
+`refactor-shared-outbox-sweeper` — 5 requirements, 16 scenarios):
+
+- A committed event is published **after** the transaction commits, in the
+  order the outbox records were written; one id is shared by the outbox record,
+  the envelope `id` and the payload `eventId`.
+- The record is marked published **only after** the publish succeeds, and the
+  mark is conditional on the record still being unpublished (re-marking an
+  already-published row is a no-op).
+- A publish or marking failure never raises to the caller, never alters the
+  command response and never rolls back the committed state change; a publish
+  failure logs a warning (event id plus error status or type — never the
+  payload) and increments the publish-failure count metric; the record stays
+  unpublished. A missing publisher skips the row with a warning and **no**
+  metric.
+- The scheduled recovery sweep (event-hub's unchanged sweeper) republishes
+  unpublished records with the same event id and envelope and marks them
+  published; it never republishes an already-marked record. Delivery is
+  at-least-once; the tail adds no duplicate-suppression layer.
+- Every consumer deduplicates on the event id, so a republished event is
+  applied at most once; a publisher/sweeper race leaves a single published
+  marker.
+- The ten shared-tail emitters — product-catalog, service-catalog,
+  product-ordering, service-ordering, orchestration, inventory-sync,
+  party-account, billing-bridge, project-management and model-registry —
+  exhibit the same observable tail behavior, including the
+  `PublishFailures` metric. **Integration-hub's appointment-notification ingress
+  is excluded**: it publishes outside the shared tail, answers a retryable 503
+  on publish failure (acceptance stands; the sweep recovers the row) and emits
+  no `PublishFailures` metric; it uses the shared `mark_outbox_published` for
+  the conditional mark.
+
+**Deliberate additive-observability convergences** (design §G): through the
+shared tail, orchestration now emits the `PublishFailures` metric like the
+other nine emitters (closing a hub-alarm blind spot — the existing alarm is
+unchanged), and the tail's warning-log wording is unified across the ten
+emitters (log content rules unchanged: event id and error status or type only,
+never the payload; no test asserts exact tail log text).
 
 ### idempotency — at-most-once commands
 
@@ -604,7 +961,21 @@ Idempotency record retention is fixed at 24 h (`expires_after_seconds=86400`).
 
 ```bash
 uv sync                                          # repo root — workspace install
-cd packages/py-common && uv run pytest -q        # library tests (160 passing)
+cd packages/py-common && uv run pytest -q        # library tests (475 passing)
+
+# publish-tail error matrix + SQL-composition suites only (151 tests):
+uv run pytest packages/py-common/tests/test_common_outbox.py \
+  packages/py-common/tests/test_sql_composition.py -q
+```
+
+The repository SQL-safety guard (`tests/repo/test_no_fstring_sql.py`) and the
+cross-component integration suite
+(`tests/integration/test_shared_outbox_tail_contract.py`) are collected by the
+bare root `uv run pytest`:
+
+```bash
+uv run pytest tests/repo -q                                          # 8 passed — zero violations
+uv run pytest tests/integration/test_shared_outbox_tail_contract.py -q   # 7 passed
 ```
 
 Both workspaces are auto-discovered by the root tooling — no configuration:
@@ -625,21 +996,21 @@ direction) rather than leaking.
 
 ## Links
 
-- Spec: `openspec/changes/add-py-common-library/specs/py-common/spec.md`
+- Spec: `openspec/changes/archive/2026-12-04-add-py-common-library/specs/py-common/spec.md`
   (12 requirements / 28 scenarios; archived into `openspec/specs/py-common/`)
-- Design: `openspec/changes/add-py-common-library/design.md` (HLD + LLD)
-- Test report: `openspec/changes/add-py-common-library/factory/test-report.md`
+- Design: `openspec/changes/archive/2026-12-04-add-py-common-library/design.md` (HLD + LLD)
+- Test report: `openspec/changes/archive/2026-12-04-add-py-common-library/factory/test-report.md`
 - Reference consumer: `services/sample-handler/` (executable documentation)
 - The `auth`/`policy` areas and the required-by-default `tmf_handler` auth
   contract were added by `add-identity-access`
-  (`openspec/changes/add-identity-access/design.md` › Authentication and
+  (`openspec/changes/archive/2026-12-04-add-identity-access/design.md` › Authentication and
   authorization architecture); reference consumer:
   `services/identity-access/`.
 - `HubPublisher` and the outbox → publish → sweep contract were added by
-  `add-event-hub` (`openspec/changes/add-event-hub/design.md` › Contracts);
+  `add-event-hub` (`openspec/changes/archive/2026-12-05-add-event-hub/design.md` › Contracts);
   reference consumer: `services/event-hub/` (demo publisher).
 - The `audit` area was added by `add-entity-audit-trail`
-  (`openspec/changes/add-entity-audit-trail/design.md` › Shared library;
+  (`openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md` › Shared library;
   ADR-0021 per-component transactional audit trail); reference consumers:
   `services/{product-ordering,project-management,orchestration}/src/*/audit.py`.
 - The `reference_data` module was added by `add-reference-data-management`
@@ -647,3 +1018,19 @@ direction) rather than leaking.
   "Shared py-common module"; ADR-0021
   `docs/adr/0021-reference-data-registry-per-component-tmf630.md`); reference
   consumers: `services/{product-catalog,service-catalog}/src/*/reference_data.py`.
+- The shared post-commit publish tail (`galaxy_common.outbox`) and the validated
+  SQL composition helpers (`galaxy_common.db`) were added by
+  `refactor-shared-outbox-sweeper` (roadmap #25): ADR-0032
+  `docs/adr/0032-shared-outbox-publish-tail-galaxy-common.md`, ADR-0033
+  `docs/adr/0033-validated-sql-composition-and-fstring-sql-guard.md`;
+  proposal `openspec/changes/refactor-shared-outbox-sweeper/proposal.md`;
+  design `openspec/changes/refactor-shared-outbox-sweeper/design.md` (§A shared
+  tail, §B SQL composition, §G convergences, §F guard); spec delta
+  `openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md`
+  (5 requirements / 16 scenarios); threat model
+  `openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md`;
+  release notes and demo
+  `docs/demo/refactor-shared-outbox-sweeper.md`. The repository SQL-safety guard
+  is `tests/repo/test_no_fstring_sql.py` (test-stage tasks 4.1–4.3); the
+  cross-component tail suite is
+  `tests/integration/test_shared_outbox_tail_contract.py` (test task 5.3).

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:37:13.694Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.1 (product-catalog SQL migration to validated db helpers)",
+  "body": "Task 3.1 complete. Files changed: services/product-catalog/src/product_catalog/repository.py (imports select_from/count_from; _SPEC_COLUMNS and _AUDIT_COLUMNS become tuple[str, ...]; _SELECT_SPEC_BY_ID, _AUDIT_SELECT_BASE, _AUDIT_SELECT_BY_ID composed via select_from; list_specifications/list_audit_records composed via count_from + select_from(..., limit_offset=True) with _LIST_CONDITIONS/_AUDIT_CONDITIONS as where fragments and order_by terms 'created_at' / 'recorded_at DESC'; deleted _COUNT_BASE, _SELECT_SPEC_BASE, _LIST_ORDER_BY, _LIST_LIMIT_OFFSET, _AUDIT_COUNT_BASE, _AUDIT_ORDER_BY, _AUDIT_LIMIT_OFFSET; statically-constant _SELECT_CHARACTERISTICS/_SELECT_LINKS concatenations left per §E.1(f)); services/product-catalog/tests/test_product_catalog_repository.py (new '# composed-statement goldens' section: byte-exact SQL goldens captured before the migration for the three moved constants and both paged queries with and without filters, plus test_repository_composes_sql_through_validated_helpers proving composition goes through the helpers with the fixed fragments and limit_offset=True). Risky spots to check: byte-identity of all migrated statements against pre-migration text (goldens pin it), parameter order (limit, offset still bound after filter params), and whether the Phase C guard's node inventory expects any other product-catalog file (see red-flag m-3154 for reference_data.py/promotions.py outside task 3.1 files). Checks run fresh: uv run pytest services/product-catalog/tests -q (354 passed), ruff check + ruff format --check on package (clean), uv run mypy --strict src (clean), uv run pytest packages/py-common/tests -q (437 passed).",
+  "refs": [
+    "services/product-catalog/src/product_catalog/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3157",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:17.199Z"
+}

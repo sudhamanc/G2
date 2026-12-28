@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:38:17.230Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-3683",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "AD-1 fixed in the two declared docs files only (packages/py-common/README.md, docs/demo/refactor-shared-outbox-sweeper.md).\n\n- README: the guard paragraph now says the pytest AST check is delivered by the test stage (tasks 4.1–4.3; 8 tests — detector self-tests + production-tree test); the Run-and-test block now cites both ........                                                                 [100%]\n8 passed in 0.58s (8 passed) and .......                                                                  [100%]\n7 passed in 0.29s (7 passed); the Links bullet lists the guard (tasks 4.1–4.3) and the cross-component tail suite (task 5.3) as present. Removed the 'created by the test stage / not present' wording.\n- Demo doc: the release-notes guard bullet now reads 'test-stage tasks 4.1–4.3; 8 tests passing' (no 'not yet present at the docs stage'); step 4(d) Expected is '8 passed — detector self-tests plus the tree test, zero violations' with the task 4.3 negative demonstration recorded in factory/test-report.md; new step 4(e) runs and explains tests/integration/test_shared_outbox_tail_contract.py (7 passed); the status note now records the test-stage deliverables (guard 8 tests, integration suite 7 tests, traceability matrix in factory/test-report.md) as delivered and verified, leaving only the human-operated dev release/smoke checks (tasks §7) unclaimed.\n\nVerification in this worktree: cd packages/py-common && uv run ruff format --check . -> 39 files already formatted (exit 0); uv run ruff check . -> All checks passed! (exit 0); all three README Python examples re-executed under uv run python (exit 0); both demo offline Python snippets re-executed under uv run python (exit 0); uv run pytest tests/repo -q -> 8 passed; uv run pytest tests/integration/test_shared_outbox_tail_contract.py -q -> 7 passed; path/link check over both docs -> 0 missing. Only the two declared docs files changed; no code/test files touched; nothing committed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3704"
+}

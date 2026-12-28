@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:45:50.363Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: project-management domain/assignment.py and domain/checklists.py carry flagged concatenated SQL outside task 3.9's files",
+  "body": "design §E.0.3 inventories project-management at 5 flagged nodes (all in repository.py), but domain/assignment.py (lines ~625-637) and domain/checklists.py (lines ~290-304, 528-541, 578-591, 835-849) land after the 2026-12-14 audit (commits ecddb663/aef279c4, 2026-12-19) and build dynamic SQL as where_sql = \" WHERE \" + \" AND \".join(where) then query + where_sql + ORDER BY/LIMIT. Under the design §F.1 heuristic those are BinOp+ chains with runtime-determined operands and SQL-shaped text, so the Phase D guard (task 4.1) fails on arrival with only the two-entry allow-list. Task 3.9's files: line covers only repository.py, so these cannot be migrated here. Request: extend the plan (delivery-planner) with a task / files reservation for both domain files (same pattern (b): count_from + select_from(..., limit_offset=True) with fixed WHERE fragments), or update the design inventory.",
+  "refs": [
+    "services/project-management/src/project_management/domain/assignment.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3184",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-26T23:59:52.247Z"
+}

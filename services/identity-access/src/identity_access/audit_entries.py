@@ -27,7 +27,7 @@ from galaxy_common import (
     db,
     tmf_handler,
 )
-from galaxy_common.db import _rows_of
+from galaxy_common.db import _rows_of, count_from, select_from
 from galaxy_common.policy import authorize
 
 from identity_access import deps
@@ -49,21 +49,32 @@ __all__ = ["audit_entry_business", "handler"]
 _READ_AUDIT = "readAudit"
 _AUDIT_RESOURCE = "AuditEntry"
 
-_SELECT_AUDIT = (
-    "SELECT id, actor, actor_kind, action, target, outcome, correlation_id, "
-    "created_at FROM identity_audit_entry"
+#: The audit trail projection (canonical column order) and its table — every
+#: statement that interpolates them is composed through the validated
+#: ``galaxy_common.db`` helpers (design §E.1(a)/(b), ADR-0033).
+_AUDIT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "actor",
+    "actor_kind",
+    "action",
+    "target",
+    "outcome",
+    "correlation_id",
+    "created_at",
 )
-_SELECT_ALL_AUDIT = _SELECT_AUDIT
-_SELECT_AUDIT_BY_ID = _SELECT_AUDIT + " WHERE id = %s"
+_AUDIT_TABLE = "identity_audit_entry"
+_SELECT_AUDIT = select_from(_AUDIT_COLUMNS, _AUDIT_TABLE)
+_SELECT_AUDIT_BY_ID = select_from(_AUDIT_COLUMNS, _AUDIT_TABLE, where=("id = %s",))
 
 # ICA-09: the audit trail is keep-all and grows with every denied request, so
 # its list query must not be an unbounded full-table scan. Filters and paging
 # are pushed into parameterized SQL (typed actor/action/outcome columns and
 # the created_at window use the async indexes of migrations 0010/0011; the
-# trail is read newest first). The WHERE clause is assembled **only** from
+# trail is read newest first). The WHERE clause is composed **only** from
 # these fixed condition literals — values are always parameters, never
-# interpolated into the statement (§8.4 parameterized SQL only).
-_AUDIT_COUNT_BASE = "SELECT COUNT(*) FROM identity_audit_entry"
+# interpolated into the statement (§8.4 parameterized SQL only). The fragments
+# and the ORDER BY/paging tail are handed to ``count_from`` / ``select_from``,
+# which join them inside the helpers (design §E.1(b)).
 _AUDIT_CONDITIONS: dict[str, str] = {
     "actor": "actor = %s",
     "action": "action = %s",
@@ -80,16 +91,17 @@ _AUDIT_CONDITION_ORDER: tuple[str, ...] = (
     "createdFrom",
     "createdTo",
 )
-_AUDIT_ORDER_BY = " ORDER BY created_at DESC"
-_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+#: Newest first — the trail's read order (an ``order_by_clause`` term).
+_AUDIT_ORDER_BY_TERM = "created_at DESC"
 
 
-def _audit_filter(request: TmfRequest) -> tuple[str, tuple[Any, ...]]:
-    """The ``(where_clause, params)`` pair for the present query filters.
+def _audit_filter(request: TmfRequest) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+    """The ``(where_fragments, params)`` pair for the present query filters.
 
-    The where clause is built from the fixed :data:`_AUDIT_CONDITIONS`
-    literals joined with ``AND`` (empty string when no filter is present);
-    every value is a parameter.
+    The fragments are the fixed :data:`_AUDIT_CONDITIONS` literals in the fixed
+    condition order (empty when no filter is present); every value is a
+    parameter. :func:`count_from` / :func:`select_from` join the fragments into
+    the WHERE clause.
     """
     query = request.query
     values: dict[str, Any] = {}
@@ -109,12 +121,11 @@ def _audit_filter(request: TmfRequest) -> tuple[str, tuple[Any, ...]]:
     if created_to is not None:
         values["createdTo"] = created_to
 
-    conditions = [
+    conditions = tuple(
         _AUDIT_CONDITIONS[name] for name in _AUDIT_CONDITION_ORDER if name in values
-    ]
+    )
     params = tuple(values[name] for name in _AUDIT_CONDITION_ORDER if name in values)
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
-    return where, params
+    return conditions, params
 
 
 def _iso(value: Any) -> str | None:
@@ -172,15 +183,25 @@ def list_audit_entry(request: TmfRequest) -> TmfResponse:
 
     # ICA-09: filtering, newest-first ordering and paging run in parameterized
     # SQL (fixed condition literals; values are parameters) — the keep-all
-    # audit trail is never scanned in full.
-    where, filter_params = _audit_filter(request)
+    # audit trail is never scanned in full. The statements are composed through
+    # ``count_from`` / ``select_from`` (design §E.1(b), ADR-0033).
+    conditions, filter_params = _audit_filter(request)
+    where = conditions or None
 
     def work(conn: Any) -> tuple[int, list[tuple[Any, ...]]]:
-        count_rows = _rows_of(conn.execute(_AUDIT_COUNT_BASE + where, filter_params))
+        count_rows = _rows_of(
+            conn.execute(count_from(_AUDIT_TABLE, where=where), filter_params)
+        )
         total = int(count_rows[0][0]) if count_rows else 0
         rows = _rows_of(
             conn.execute(
-                _SELECT_ALL_AUDIT + where + _AUDIT_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+                select_from(
+                    _AUDIT_COLUMNS,
+                    _AUDIT_TABLE,
+                    where=where,
+                    order_by=(_AUDIT_ORDER_BY_TERM,),
+                    limit_offset=True,
+                ),
                 filter_params + (limit, offset),
             )
         )

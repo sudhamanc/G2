@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-27T22:50:41.601Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 8.1: delete_from/insert_select_if_absent composers + audit/notifications residuals",
+  "body": "Task 8.1 done (backend-developer). Changed: packages/py-common/src/galaxy_common/db.py (new validated delete_from + insert_select_if_absent; __all__, module docstring), packages/py-common/src/galaxy_common/__init__.py (curated re-exports), packages/py-common/tests/test_sql_composition.py (codes/goldens/rejections incl. empty fold_sql, no-echo, re-export), packages/py-common/src/galaxy_common/audit.py (AuditWriter._insert_sql -> insert_into; write_if_absent -> insert_select_if_absent, _TABLE_NAME_RE + guard ordering + signatures/docstrings unchanged), packages/py-common/tests/test_audit.py (write/write_if_absent goldens order+catalog; hostile fold rejection before any SQL), services/notifications/src/notifications/repository.py (delete_older_than inner select_from LIMIT-only tail pattern (g) + delete_from; safe_identifier + RETENTION_TABLES whitelist first; (cutoff, cutoff, limit) order kept), services/notifications/tests/test_repository.py (RETENTION_TABLES goldens, reject-before-SQL + no-echo tests). Risky spots: fold_sql/fragment rejection reuses existing _validated_fragment (rejects ;, --, /*; never echoes); empty fold_sql raises ValueError; inner notifications fragment f'id IN ({inner})' is non-SQL-shaped (guard-safe, pattern (g)); guard allow-list untouched (two entries). Checks: pytest py-common 475 passed; pytest notifications 260 passed; ruff check/format and mypy --strict src clean for both; §F.1 prototype reports 0 flagged nodes in audit.py and notifications/repository.py. Please review: goldens byte-identical, rejection messages no-echo, re-exports, and notifications parameter order.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/db.py",
+    "packages/py-common/src/galaxy_common/__init__.py",
+    "packages/py-common/tests/test_sql_composition.py",
+    "packages/py-common/src/galaxy_common/audit.py",
+    "packages/py-common/tests/test_audit.py",
+    "services/notifications/src/notifications/repository.py",
+    "services/notifications/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3398",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.828Z"
+}

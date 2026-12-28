@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:33:42.577Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: plan PASS from delivery-planner",
+  "body": "tasks.md revised to the upgraded factory format and the py-common spec delta. 40 tasks (7 Phase A checked [x] 1.1-1.7; 33 open): backend-developer 29, test-engineer 9, tech-writer 2. Every line has [owner], a non-empty literal [files:] list inside that owner's write scope, and verify:. Groups: 1 Phase A (checked) -> 2 Phase B (2.1-2.13) -> 3 Phase C (3.1-3.12, no [after:] so the group barrier keeps D-H7 A-B-C-D order) -> 4 Phase D guard (4.1-4.3) -> 5 test hardening (5.1 sweep, 5.2 traceability matrix over all 5 requirements / 16 spec scenarios plus design/ADR contracts, new 5.3 cross-component integration suite) -> 6 docs (6.1 README, 6.2 docs/demo/refactor-shared-outbox-sweeper.md) -> 7 operator gate in prose (stages.deploy false; no deployment tasks). Build dependencies: 1.2 after 1.1; 1.3 after 1.1; 1.4 after 1.1,1.3; Phase B migrations after 1.4; 2.4 after 2.3; 2.11 after 2.10; 2.13 after 2.1-2.12. Parallel at dispatch: ready 2.1, 2.2, 2.3, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 2.12; deferred 2.4, 2.11, 2.13. Longest chain: 1.1 -> 1.4 -> 2.10 -> 2.11 -> 2.13 -> Phase C barrier -> 3.x -> 4.1 -> 4.2 -> 4.3 -> 5.1 -> 5.2(5.3). Review focus (5 bullets, each pinned): malformed/request-derived SQL identifier and sort term -> 1.2 and 3.9; secret-shaped outbox payload -> 1.5 (cases 11,12) and 5.3; model-registry GALAXY_OUTBOX_TABLE -> 2.11; integration-hub ingress retryable-503 unchanged -> 3.8 and 5.1; guard residual and statically-constant concatenation -> 4.1 and 4.2. CHANGELOG (option b chosen): roadmap row 25 has no Writes column so the validator rejects CHANGELOG.md as a task target; release-note/demo content moved to docs/demo/refactor-shared-outbox-sweeper.md (6.2) and the CHANGELOG entry recorded as a coordinator follow-up in Workflow follow-up; board challenge m-3008 posted to @factory, decision m-3009 posted. Remaining risk: CHANGELOG.md entry is deferred until a coordinator Writes reservation exists; Phase C runs after the full Phase B barrier (sequential, no extra parallelism).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "782b09e4-5348-4f2f-b54f-36c27634b113",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3011"
+}

@@ -1,11 +1,14 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`.
 
-Every statement is a fixed literal with ``%s`` placeholders — values are
-always parameters, never interpolated into the statement text (AGENTS.md
-§8.4; threat-model T-7). The ``fields=`` selection is a **post-query
-projection** applied in the handler modules — it never reaches the SQL text;
-the ``state`` / ``productOrderId`` filters and the ``{id}`` path values are
-bound parameters.
+Statements that interpolate identifiers (column lists, table names, ORDER BY
+terms) are composed through the validated :mod:`galaxy_common.db` helpers
+(``select_from`` / ``count_from`` / ``update_from`` — AGENTS.md §8.4,
+ADR-0033): identifiers are validated fail-closed at composition time and
+every value stays a ``%s``-bound parameter, never interpolated into the
+statement text (threat-model T-7). The ``fields=`` selection is a
+**post-query projection** applied in the handler modules — it never reaches
+the SQL text; the ``state`` / ``productOrderId`` filters and the ``{id}``
+path values are bound parameters.
 
 The PATCH content update builds its ``SET`` clause from a **fixed
 identifier→expression dict** (the patchable allowlist, design §1/§11): the
@@ -21,7 +24,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from, update_from
 
 __all__ = [
     "ACTIVE_CANCELLATION_STATES",
@@ -39,7 +42,6 @@ __all__ = [
     "load_revision_by_revision_order",
     "load_service_order",
     "load_service_orders_by_product_order",
-    "mark_outbox_published",
     "update_cancellation_state",
     "update_item_ponr",
     "update_service_order_content",
@@ -56,10 +58,18 @@ ACTIVE_CANCELLATION_STATES: tuple[str, ...] = ("accepted", "inProgress")
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_ORDER_COLUMNS = (
-    "id, product_order_id, state, category, description, priority, "
-    "requested_start_date, requested_completion_date, order_payload, "
-    "created_at, updated_at"
+_ORDER_COLUMNS: tuple[str, ...] = (
+    "id",
+    "product_order_id",
+    "state",
+    "category",
+    "description",
+    "priority",
+    "requested_start_date",
+    "requested_completion_date",
+    "order_payload",
+    "created_at",
+    "updated_at",
 )
 
 _INSERT_ORDER = (
@@ -69,22 +79,20 @@ _INSERT_ORDER = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
-_SELECT_ORDER_BY_ID = f"SELECT {_ORDER_COLUMNS} FROM service_order WHERE id = %s"
-_SELECT_ORDERS_BY_PRODUCT_ORDER = (
-    f"SELECT {_ORDER_COLUMNS} FROM service_order "
-    "WHERE product_order_id = %s ORDER BY created_at"
+_SELECT_ORDER_BY_ID = select_from(_ORDER_COLUMNS, "service_order", where=("id = %s",))
+_SELECT_ORDERS_BY_PRODUCT_ORDER = select_from(
+    _ORDER_COLUMNS,
+    "service_order",
+    where=("product_order_id = %s",),
+    order_by=("created_at",),
 )
 
-_COUNT_ORDERS = "SELECT COUNT(*) FROM service_order"
-_SELECT_ORDERS_BASE = f"SELECT {_ORDER_COLUMNS} FROM service_order"
 #: Fixed condition literals for the collection filters (values are parameters).
 _LIST_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
     "product_order_id": "product_order_id = %s",
 }
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "product_order_id")
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 _ITEM_COLUMNS = (
     "id, service_order_id, action, state, product_order_item_id, "
@@ -180,9 +188,6 @@ _UPDATE_ORDER_STATE_IF_STATE = (
     "UPDATE service_order SET state = %s, updated_at = now() "
     "WHERE id = %s AND state = %s"
 )
-_UPDATE_ORDER_CONTENT = (
-    "UPDATE service_order SET {sets}, updated_at = now() WHERE id = %s"
-)
 #: The patchable typed columns (design §1 allowlist; the jsonb-resident field
 #: — relatedParty — travels in ``order_payload``).
 _PATCHABLE_COLUMNS: dict[str, str] = {
@@ -198,11 +203,6 @@ _PATCHABLE_ORDER: tuple[str, ...] = (
     "priority",
     "requestedStartDate",
     "requestedCompletionDate",
-)
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE service_ordering_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
 )
 
 
@@ -375,13 +375,20 @@ def list_service_orders(
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_ORDERS + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("service_order", where=conditions), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_ORDERS_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _ORDER_COLUMNS,
+                "service_order",
+                where=conditions,
+                order_by=("created_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -725,17 +732,11 @@ def update_service_order_content(
             (order_id,),
         )
         return
-    sql = _UPDATE_ORDER_CONTENT.format(sets=", ".join(sets))
-    conn.execute(sql, tuple(params) + (order_id,))
-
-
-# --------------------------------------------------------------------------
-# Outbox publish marking (design §7)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update — publisher/sweeper races are
-    effect-free (a no-op means the other side won; consumers dedupe on
-    ``eventId``)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
+    conn.execute(
+        update_from(
+            "service_order",
+            set_fragments=(*sets, "updated_at = now()"),
+            where=("id = %s",),
+        ),
+        tuple(params) + (order_id,),
+    )

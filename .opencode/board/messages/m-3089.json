@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:04:30.717Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 2.12 done: OutboxSink owns OutboxBinding(table=OUTBOX_TABLE, publisher=publisher, provider_default=provider) built from its injected seams (no module-level binding); _publish delegates to OutboxBinding.publish([row]); lifecycle glue unchanged. The repo's two other module-level tails (publish_outbox_row, publish_reference_data_event) also called the deleted repository mark, so they delegate via a per-call binding from live deps seams. Repository mark_outbox_published/_MARK_OUTBOX_PUBLISHED and __all__ entry deleted; EVIL mark entry and test_guards mark lines removed (find_active_rule kept). Remaining risk: package-wide mypy --strict . reports 18 pre-existing errors in 4 untouched test files; canonical mypy --strict src is clean.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "0e3716f0-cb91-4ebd-8e03-2b0e567ef6f8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3089"
+}

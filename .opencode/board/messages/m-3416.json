@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T22:58:35.922Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 8.5 project-management domain SQL composition migration",
+  "body": "Task 8.5 (design §E.0.5 / §E.1(a)/(b)/(f), m-3184) migrated the 15 flagged SQL nodes: services/project-management/src/project_management/domain/assignment.py (3: where builder, COUNT concat, select/where/ORDER-BY/LIMIT concat) and domain/checklists.py (12: four list helpers x three nodes). assignment.py: _SELECT_PROJECT_BY_ID/_SELECT_ACTIVE_RULES/_SELECT_RULE_BY_ID via select_from from _PROJECT_COLUMNS/_RULE_COLUMNS; _SELECT_UNASSIGNED via select_from(..., where=('owner_user_id IS NULL',), order_by=('created_at ASC',), limit_offset=True) and _COUNT_UNASSIGNED via count_from treating the _UNASSIGNED_WHERE fragment as one source; list_rules composes count_from + select_from(..., order_by=('priority ASC',), limit_offset=True) from fixed fragments (active, customer_external_id) with params order preserved. checklists.py: _SELECT_TEMPLATE_BY_ID/_SELECT_TEMPLATES_BY_KIND/_SELECT_TEMPLATE_ITEMS/_SELECT_CHECKLIST_BY_ID/_SELECT_CHECKLIST_BY_PROJECT_KIND/_SELECT_ITEM_BY_ID/_SELECT_ITEMS_BY_CHECKLIST/_SELECT_ACCEPTANCE_BY_ID/_SELECT_ACCEPTANCE_BY_PROJECT via select_from; _COUNT_CHECKLISTS_BY_TEMPLATE/_COUNT_OPEN_MANDATORY/_LIST_OPEN_MANDATORY via count_from/select_from; list_templates/list_checklists/list_checklist_items/list_acceptances compose count_from + select_from(..., order_by=('priority ASC'|'created_at ASC'|'accepted_at ASC'), limit_offset=True) from fixed fragments in order. Deleted the where_sql builders and hand-built SQL phrases; deleted now-unused base SELECT constants (_SELECT_RULE/_SELECT_PROJECT/_SELECT_TEMPLATE/_SELECT_CHECKLIST/_SELECT_ITEM/_SELECT_ACCEPTANCE) because every consumer composes from the column tuples (keeping them would be dead code). Statically-constant literals duplicating no tuple (_INSERT_*/_UPDATE_*/_DELETE_*, _CLAIM_UPDATE/_ASSIGN_UPDATE/_INSERT_HISTORY, _SET_READY) stay per §E.1(f). Risky spots to check: byte identity of generated SQL (goldens captured pre-edit in both test modules: each migrated SELECT/COUNT constant plus list helper count+page for zero, one and all filters with params); _SELECT_UNASSIGNED now embeds the LIMIT %s OFFSET %s tail via limit_offset=True (same statement list_unassigned_projects executed before); list_unassigned_projects count still executes with no params. Checks: project-management 817 passed; domain files 57 passed; py-common 475 passed; ruff check + format --check clean on the four files; mypy --strict src clean (33 files); §F.1 prototype reports [] flagged nodes in both domain modules (pre-edit it reported 3 and 12). Files: services/project-management/src/project_management/domain/assignment.py, services/project-management/src/project_management/domain/checklists.py, services/project-management/tests/test_assignment_domain.py, services/project-management/tests/test_checklist_domain.py. What to check: the goldens pin exact statement text and params; the existing rule/template/checklist/item/acceptance suites stayed green unmodified.",
+  "refs": [
+    "services/project-management/src/project_management/domain/assignment.py",
+    "services/project-management/src/project_management/domain/checklists.py",
+    "services/project-management/tests/test_assignment_domain.py",
+    "services/project-management/tests/test_checklist_domain.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3416",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:19.096Z"
+}

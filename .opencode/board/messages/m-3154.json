@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:36:59.112Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: Phase C scope gap — product-catalog reference_data.py and promotions.py carry flagged SQL nodes not in any task's files list",
+  "body": "While migrating product-catalog repository.py for task 3.1, a prototype of the design §F.1 guard heuristic run over services/product-catalog/src found flagged SQL-construction nodes outside the assigned files: reference_data.py has 6 (lines 140, 144, 175: f-string SELECTs interpolating _ENTRY_COLUMNS; line 291: ' WHERE ' + ' AND '.join(...); line 293: _COUNT_BASE + where; line 297: _SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET) and promotions.py has 4 (line 170: f-string SELECT interpolating _PROMOTION_COLUMNS; line 385: where builder; line 387: _COUNT_BASE + where; line 391: _SELECT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET). Neither file appears in any task's files: list (grep of tasks.md) and the design §E.0 inventory (product-catalog 5) does not enumerate them; task 3.1 covers only repository.py and test_product_catalog_repository.py. The Phase D tree test (task 4.1) will fail on arrival on these 10 nodes unless the Phase C product-catalog scope is extended (e.g. task 3.1 or 3.7 files: line includes both files) or the design inventory records the exclusion with rationale. Per my write scope I changed only the two files in the task 3.1 handoff; reference_data.py and promotions.py are untouched. Task 3.1 itself is complete: the flagged nodes in repository.py are migrated (select_from/count_from, goldens byte-identical to captured text, all suites/checks green).",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3154",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-26T23:59:26.049Z"
+}

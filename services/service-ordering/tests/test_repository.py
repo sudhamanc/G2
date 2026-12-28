@@ -4,12 +4,16 @@ interpolated into SQL text)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import pytest
 from fakedb import FakeDSQL
+from galaxy_common.db import ConnectionProvider
+from galaxy_common.events import OutboxRow
+from galaxy_common.outbox import OutboxBinding
 
-from service_ordering import repository
+from service_ordering import events, repository
 
 
 @pytest.fixture
@@ -361,7 +365,7 @@ def test_update_item_ponr_is_monotonic_true(conn: FakeDSQL) -> None:
 
 
 # --------------------------------------------------------------------------
-# content patch + outbox marking
+# content patch
 # --------------------------------------------------------------------------
 
 
@@ -405,12 +409,31 @@ def test_update_service_order_content_touch_only(conn: FakeDSQL) -> None:
     assert loaded is not None  # still there; updated_at touched
 
 
-def test_mark_outbox_published_is_conditional(conn: FakeDSQL) -> None:
-    repository.mark_outbox_published(conn, "row-1")
-    sql, params = conn.executed[-1]
-    assert "published_at = now()" in sql
-    assert "published_at IS NULL" in sql  # the conditional guard (T-14)
-    assert params == ("row-1",)
+def test_publish_rows_delegates_to_the_shared_outbox_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 2.2 (ADR-0032): the service publish tail is a signature-identical
+    shim — ``publish_rows`` hands the rows and the provider straight to the
+    shared :class:`~galaxy_common.outbox.OutboxBinding` bound to the
+    component table."""
+    binding = getattr(events, "OUTBOX", None)
+    assert isinstance(binding, OutboxBinding), "no shared OUTBOX binding"
+    assert binding.table == events.OUTBOX_TABLE
+
+    captured: list[tuple[list[OutboxRow], ConnectionProvider | None]] = []
+
+    def fake_publish(
+        self: OutboxBinding,
+        rows: Sequence[OutboxRow],
+        *,
+        provider: ConnectionProvider | None = None,
+    ) -> None:
+        captured.append((list(rows), provider))
+
+    monkeypatch.setattr(OutboxBinding, "publish", fake_publish)
+    rows = [OutboxRow(id="row-1", envelope={"id": "row-1"})]
+    events.publish_rows(rows, provider=None)
+    assert captured == [(rows, None)]
 
 
 # --------------------------------------------------------------------------
@@ -459,3 +482,104 @@ def test_fields_selection_never_reaches_sql(conn: FakeDSQL) -> None:
     )
     for sql, _ in conn.executed:
         assert "fields" not in sql.lower()
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (design §E.3): the Phase C migration onto the
+# galaxy_common.db helpers regenerates byte-identical SQL text
+# --------------------------------------------------------------------------
+
+_ORDER_COLUMNS_GOLDEN = (
+    "SELECT id, product_order_id, state, category, description, priority, "
+    "requested_start_date, requested_completion_date, order_payload, "
+    "created_at, updated_at FROM service_order"
+)
+
+
+def test_order_select_goldens_are_byte_identical() -> None:
+    assert repository._SELECT_ORDER_BY_ID == (f"{_ORDER_COLUMNS_GOLDEN} WHERE id = %s")
+    assert repository._SELECT_ORDERS_BY_PRODUCT_ORDER == (
+        f"{_ORDER_COLUMNS_GOLDEN} WHERE product_order_id = %s ORDER BY created_at"
+    )
+
+
+def test_list_service_orders_sql_goldens_are_byte_identical(
+    conn: FakeDSQL,
+) -> None:
+    repository.list_service_orders(
+        conn, state=None, product_order_id=None, offset=7, limit=3
+    )
+    count_sql, count_params = conn.executed[0]
+    select_sql, select_params = conn.executed[1]
+    assert count_sql == "SELECT COUNT(*) FROM service_order"
+    assert count_params == ()
+    assert select_sql == (
+        f"{_ORDER_COLUMNS_GOLDEN} ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    assert select_params == (3, 7)
+
+    repository.list_service_orders(
+        conn, state="inProgress", product_order_id="po-1", offset=5, limit=10
+    )
+    count_sql, count_params = conn.executed[2]
+    select_sql, select_params = conn.executed[3]
+    assert count_sql == (
+        "SELECT COUNT(*) FROM service_order WHERE state = %s AND product_order_id = %s"
+    )
+    assert count_params == ("inProgress", "po-1")
+    assert select_sql == (
+        f"{_ORDER_COLUMNS_GOLDEN} "
+        "WHERE state = %s AND product_order_id = %s "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    assert select_params == ("inProgress", "po-1", 10, 5)
+
+
+def test_update_service_order_content_sql_golden(conn: FakeDSQL) -> None:
+    repository.update_service_order_content(
+        conn,
+        "order-1",
+        typed={"description": "new", "priority": "2"},
+        payload={"relatedParty": []},
+    )
+    sql, params = conn.executed[-1]
+    assert sql == (
+        "UPDATE service_order SET description = %s, priority = %s, "
+        "order_payload = %s, updated_at = now() WHERE id = %s"
+    )
+    assert params == ("new", "2", '{"relatedParty": []}', "order-1")
+
+
+# --------------------------------------------------------------------------
+# SQL composition is validated fail-closed (design §B semantics 1–3, §E.1)
+# --------------------------------------------------------------------------
+
+
+def test_hostile_column_identifier_is_rejected_at_composition_time(
+    conn: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hostile column reaching the paging composer raises ``ValueError``
+    before any SQL text exists; the message never echoes the rejected value."""
+    hostile = "id; DROP TABLE service_order"
+    monkeypatch.setattr(repository, "_ORDER_COLUMNS", ("id", hostile))
+    with pytest.raises(ValueError) as excinfo:
+        repository.list_service_orders(
+            conn, state=None, product_order_id=None, offset=0, limit=10
+        )
+    assert hostile not in str(excinfo.value)
+    assert all("DROP TABLE" not in sql for sql, _ in conn.executed)
+
+
+def test_hostile_patch_fragment_is_rejected_at_composition_time(
+    conn: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hostile SET fragment raises ``ValueError`` before any SQL text
+    exists; the message never echoes the rejected value."""
+    hostile = "description = %s; DROP TABLE service_order"
+    monkeypatch.setitem(repository._PATCHABLE_COLUMNS, "description", hostile)
+    with pytest.raises(ValueError) as excinfo:
+        repository.update_service_order_content(
+            conn, "order-1", typed={"description": "new"}, payload=None
+        )
+    assert hostile not in str(excinfo.value)
+    assert conn.executed == []

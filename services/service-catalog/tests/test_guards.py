@@ -430,9 +430,7 @@ def test_referrer_query_joins_targets_to_rules_by_state() -> None:
     assert repo.pattern_referrer(empty, PAT) is None
 
 
-def test_find_active_rule_and_mark_published() -> None:
+def test_find_active_rule() -> None:
     db = ScriptedDB()
     db.on("lifecycle_status = 'active' ORDER BY", [])
     assert repo.find_active_rule(db, PSV) is None
-    repo.mark_outbox_published(db, "1")
-    assert "published_at IS NULL" in db.executed[-1][0]

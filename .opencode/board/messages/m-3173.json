@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:41:55.891Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: service-catalog flagged SQL nodes outside task 3.7 files (reference_data.py, promotions.py)",
+  "body": "Design/tasks gap found while doing task 3.7. Running the design section F.1 heuristic (text approximation + case-sensitive SQL-shape regex) over services/service-catalog/src flags 30 nodes across 3 files, not 15 in one file: repository.py 20 (migrated by 3.7, now 0), reference_data.py 6 (lines 134, 138, 169 f-string SELECTs; 283 ' WHERE ' + join; 285 _COUNT_BASE + where; 289 _SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET), promotions.py 4 (line 198 f-string SELECT; 420 where builder; 422 _COUNT_BASE + where; 426 _SELECT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET). Task 3.7 files: only repository.py + its test file; no task in tasks.md names reference_data.py or promotions.py, and neither is in the guard ALLOWLIST plan (only db.py + event-hub sweeper). Phase D tree test (task 4.1) will therefore fail on these 10 nodes with no task/write scope to fix them. Also design section E.0.3 says service-catalog 15 nodes, while the stated F.1 algorithm counts 20 in repository.py alone (my repository test pins 20 -> 0). Request: technical-designer to correct the inventory (section E.0.3/E.2) and delivery-planner to add a service-catalog follow-up task (files reference_data.py, promotions.py + their tests) or extend 3.7 scope; I did not touch those files (outside files:). Evidence: repository.py flagged nodes were 225,243,245,276,289,338,446,449,608,611,725,728,924,929,964,1094,1097,1318,1320,1324 (all migrated); same heuristic still reports 6 in reference_data.py and 4 in promotions.py.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/reference_data.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3173",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-26T23:59:39.382Z"
+}

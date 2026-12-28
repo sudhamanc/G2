@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:48:54.621Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.5: inventory-sync repository SQL migrated onto galaxy_common.db helpers (six column constants -> tuple[str, ...]; 16 SELECT constants via select_from incl. three LIMIT-only scans as select_from(...) + ' LIMIT %s'; five paged list helpers via count_from + select_from(..., limit_offset=True) with _where_and_params -> _where_clauses; list_adoption_entries_for_batch via select_from; dead base/count/limit constants deleted; static _COUNT_ENTRIES + literal stays per section E.1(f)). SQL byte-identical to pre-migration capture; goldens pin it. Scope note: design said 19 flagged nodes, current file had 32 (adoptionBatch landed after the 2026-12-14 audit) - all migrated, F.1 prototype reports 0 remaining. Only the two declared files changed. Residual risk: Phase D guard (4.1) not yet built.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "c90ced6f-74f1-42b1-9d97-bfbd7f85de32",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3196"
+}

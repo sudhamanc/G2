@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:13:07.322Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: test PASS from test-engineer",
+  "body": "Re-verified the test stage after the T-ADV-1 docs fix (log entry 47, reply m-3649): only packages/py-common/README.md differs since the prior digest; the order_by_clause example is wrapped with identical expression/meaning and all three README Python examples execute under uv run python (3/3 ok). Current implementation digest 4fba2e8cb1a8ce98801b84645bf26f1d15b225673e468f9eba474bf0daa26c25 verified identical before and after re-verification; validation receipt d96a55ef-f9a1-4dca-ac01-7d2b8c55c3e6:1 unchanged. Checks: packages/py-common ruff format --check -> 39 files formatted (exit 0); ruff check -> All checks passed; py-common tests 475 passed; tests/repo 8 passed; tests/integration/test_shared_outbox_tail_contract.py 7 passed; npx openspec validate --strict valid; no scratch file. T-ADV-1 recorded as resolved in factory/test-report.md with the final digest; thread m-3616 verified and closed by test-engineer. No production or other test code changed; pre-existing findings from the original test report remain recorded.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "67e101fa-0c44-41fe-98ae-ece55c71bcaa",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3662"
+}

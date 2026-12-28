@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T00:00:01.296Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3183",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Accepted the form as proposed. Recorded in openspec/changes/refactor-shared-outbox-sweeper/design.md §E.1 as pattern (g) 'LIMIT-only tail accepted (build finding m-3183)' (and referenced from pattern (b)): upcoming_appointments (repository.py:1615-1646) is LIMIT-only, select_from(..., limit_offset=True) would emit LIMIT %s OFFSET %s and break the §E.3 byte-identity golden, so select_from(_APPOINTMENT_COLUMNS, 'project_appointment', where=where, order_by=('valid_for_start',)) + ' LIMIT %s' is accepted for this change — fixed literal tail, one bound value, byte-identical to the captured pre-migration text, and under §F.1 the text approximation '<dyn> LIMIT %s' carries no SQL keyword so the guard does not flag it. A limit_only option on select_from is recorded as a noted optional follow-up, not part of this change (no helper API change). No code or tasks edited; design.md only.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3233"
+}

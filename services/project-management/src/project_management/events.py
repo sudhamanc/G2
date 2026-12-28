@@ -50,17 +50,12 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
-from galaxy_common.events import (
-    EventSpec,
-    HubPublishError,
-    OutboxRow,
-    OutboxWriter,
-)
-from galaxy_common.observability import get_correlation, setup_observability
+from galaxy_common.events import EventSpec, OutboxRow, OutboxWriter
+from galaxy_common.observability import get_correlation
+from galaxy_common.outbox import OutboxBinding
 
-from project_management import deps, domain, repository
+from project_management import deps, domain
 
 __all__ = [
     "APPOINTMENT_CREATE",
@@ -74,6 +69,7 @@ __all__ = [
     "MILESTONE_STATE_CHANGE",
     "NOTE_CREATE",
     "NOTE_DELETE",
+    "OUTBOX",
     "OUTBOX_TABLE",
     "PROJECT_CHECKLIST_STATE_CHANGE",
     "PROJECT_TASK_ASSIGNMENT_CHANGE",
@@ -120,10 +116,6 @@ __all__ = [
     "write_task_state_change_event",
 ]
 
-_observability = setup_observability()
-_logger = _observability.logger
-_metrics = _observability.metrics
-
 #: The publishing component (envelope ``source`` = ``urn:galaxy:<component>``).
 COMPONENT = "project-management"
 
@@ -152,6 +144,10 @@ PROJECT_CHECKLIST_STATE_CHANGE = "ProjectChecklistStateChangeEvent"
 
 #: The writer for this component's outbox table (validated table name).
 _writer = OutboxWriter(OUTBOX_TABLE)
+
+#: The shared post-commit publish tail bound to this component's outbox
+#: (galaxy_common.outbox — ADR-0032).
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 
 # --------------------------------------------------------------------------
@@ -767,37 +763,9 @@ def publish_rows(
     ``UPDATE ... WHERE published_at IS NULL`` (publisher/sweeper races are
     effect-free). On ``HubPublishError`` — or a marking failure — the row
     stays unpublished and the hub sweeper recovers it; the change is
-    unaffected (it already committed)."""
-    publisher = deps.get_publisher()
-    for row in rows:
-        try:
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            _logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-            _logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-
-        def work(conn: Executor, row_id: str = row.id) -> None:
-            repository.mark_outbox_published(conn, row_id)
-
-        try:
-            db.transaction(work, provider=provider)
-        except Exception as exc:  # noqa: BLE001 — marking is best-effort
-            _logger.warning(
-                "outbox publish marking failed; the sweeper will republish "
-                "(consumers dedupe on eventId)",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+    unaffected (it already committed). Delegates to the shared tail
+    (:class:`galaxy_common.outbox.OutboxBinding`)."""
+    OUTBOX.publish(rows, provider=provider)
 
 
 # --------------------------------------------------------------------------

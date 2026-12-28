@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-26T22:47:31.823Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: orchestration shared outbox tail migration (task 2.3) ready for review",
+  "body": "Task 2.3 migrated orchestration onto the shared OutboxBinding publish tail (design §D row 3). events.py adds OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher) and publish_rows is now a signature-identical shim calling OUTBOX.publish(rows, provider=provider); commands.py::_publish_outbox_rows is untouched. repository.py deletes mark_outbox_published, _MARK_OUTBOX_PUBLISHED and the __all__ entry; test_repository.py deletes the relocated conditional-mark test, drops the hostile-line call in test_filter_and_path_values_are_bound_parameters, and adds test_publish_tail_uses_the_shared_outbox_binding (red: AttributeError no OUTBOX; green after shim+deletion). Behavior unchanged except the deliberate §G.1 metric convergence (regression pin is task 2.4). Checks: uv run pytest services/orchestration/tests -q (563 passed), packages/py-common/tests -q (437 passed), ruff check/format --check clean, mypy --strict src tests/test_repository.py clean. Risky spots: publish_rows now routes through galaxy_common.outbox (tail logs use setup_observability logger, PublishFailures metric added); the new wiring test asserts no repository mark copy remains. Check: existing test_events.py publish_rows cases cover success/absorb/marking-failure unchanged; the hostile-value test still exercises the shared mark through py-common; py-common relocated orchestration scenarios still green.",
+  "refs": [
+    "services/orchestration/src/orchestration/events.py",
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3043",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.292Z"
+}

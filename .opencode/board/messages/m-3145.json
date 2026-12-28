@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T23:35:12.560Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.4: orchestration repository SQL migrated to galaxy_common.db helpers",
+  "body": "Changed: services/orchestration/src/orchestration/repository.py, services/orchestration/tests/test_repository.py. Migrated the 15 flagged nodes: column-list SELECT constants to _PLAN_COLUMNS/_ITEM_COLUMNS/_FALLOUT_COLUMNS/_REVISION_COLUMNS/_STATUS_COLUMNS/_AUDIT_COLUMNS tuples + select_from; _list_page now takes table/columns/order_by (tuple) and composes through count_from + select_from(..., limit_offset=True) with the fixed _*_LIST_CONDITIONS literals as fragments; deleted _COUNT_* / _SELECT_*_BASE / _*_LIST_ORDER_BY / _LIST_LIMIT_OFFSET constants. No dynamic patch builders existed in this repository (fixed UPDATE literals untouched per design E.1(f)). Goldens section added: composed SELECT constants and the filtered/unfiltered paging count+select SQL assert exact pre-migration text (byte identity). Fail-closed test pins ValueError from _list_page on malformed table/column/order-by/where fragment. Checks: uv run pytest services/orchestration/tests -q (568 passed), focused test_repository.py (27 passed), uv run mypy --strict src (clean), ruff check + format --check on both files (clean), uv run pytest packages/py-common/tests -q (437 passed). Risky spots to review: fakedb SELECT regex supports ORDER BY single column + LIMIT/OFFSET (goldens match); parameter order unchanged (filters, then limit, offset).",
+  "refs": [
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": "3.4",
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3145",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:17.064Z"
+}

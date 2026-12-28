@@ -16,11 +16,12 @@ import json
 import uuid
 from typing import Any
 
+import pytest
 from galaxy_common.testing import make_api_event
 from sc_fakedb import FakeDSQL
 from service_catalog_principals import ADMIN, CATALOG_MANAGER, PM, SERVICE_DESIGNER
 
-from service_catalog import router
+from service_catalog import promotions, router
 
 BASE = "/tmf-api/serviceCatalogManagement/v5"
 PROMOTIONS = f"{BASE}/promotionRequest"
@@ -1215,3 +1216,225 @@ def test_rollback_tm03_applied_not_active_returns_409(
     # The request stays promoted (nothing changed).
     row = next(r for r in _promotion_rows(dsql) if r["id"] == request_id)
     assert row["state"] == "promoted"
+
+
+# ==========================================================================
+# Composed-statement goldens (design §E.3; task 8.4)
+# ==========================================================================
+
+_PROMOTION_COLUMNS_TEXT = (
+    "id, source_type, family_key, source_version_id, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at"
+)
+
+
+def test_composed_statement_column_constant_is_a_tuple_with_legacy_text() -> None:
+    """Task 8.4 (design §E.1(a) / §E.3): ``_PROMOTION_COLUMNS`` is a tuple of
+    column names whose ``", "`` join is byte-identical to the legacy text, and
+    the hand-built list SQL constants are gone."""
+    assert promotions._PROMOTION_COLUMNS == tuple(_PROMOTION_COLUMNS_TEXT.split(", "))
+    for deleted in (
+        "_COUNT_BASE",
+        "_SELECT_BASE",
+        "_LIST_ORDER_BY",
+        "_LIST_LIMIT_OFFSET",
+    ):
+        assert not hasattr(promotions, deleted)
+
+
+def test_composed_statement_select_constants_are_byte_identical() -> None:
+    """Task 8.4 (design §E.3): the migrated SELECT constant equals the text
+    captured before the migration."""
+    assert promotions._SELECT_PROMOTION_BY_ID == (
+        f"SELECT {_PROMOTION_COLUMNS_TEXT} FROM service_catalog_promotion_request "
+        "WHERE id = %s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        pytest.param(
+            {
+                "state": None,
+                "target_environment": None,
+                "source_type": None,
+                "family_key": None,
+                "offset": 0,
+                "limit": 10,
+            },
+            [
+                ("SELECT COUNT(*) FROM service_catalog_promotion_request", ()),
+                (
+                    (
+                        f"SELECT {_PROMOTION_COLUMNS_TEXT} "
+                        "FROM service_catalog_promotion_request "
+                        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+                    ),
+                    (10, 0),
+                ),
+            ],
+            id="zero-filters",
+        ),
+        pytest.param(
+            {
+                "state": "pendingApproval",
+                "target_environment": None,
+                "source_type": None,
+                "family_key": None,
+                "offset": 1,
+                "limit": 5,
+            },
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_promotion_request "
+                        "WHERE state = %s"
+                    ),
+                    ("pendingApproval",),
+                ),
+                (
+                    (
+                        f"SELECT {_PROMOTION_COLUMNS_TEXT} "
+                        "FROM service_catalog_promotion_request "
+                        "WHERE state = %s "
+                        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+                    ),
+                    ("pendingApproval", 5, 1),
+                ),
+            ],
+            id="state-filter",
+        ),
+        pytest.param(
+            {
+                "state": None,
+                "target_environment": "test",
+                "source_type": None,
+                "family_key": None,
+                "offset": 0,
+                "limit": 3,
+            },
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_promotion_request "
+                        "WHERE target_environment = %s"
+                    ),
+                    ("test",),
+                ),
+                (
+                    (
+                        f"SELECT {_PROMOTION_COLUMNS_TEXT} "
+                        "FROM service_catalog_promotion_request "
+                        "WHERE target_environment = %s "
+                        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+                    ),
+                    ("test", 3, 0),
+                ),
+            ],
+            id="target-environment-filter",
+        ),
+        pytest.param(
+            {
+                "state": None,
+                "target_environment": None,
+                "source_type": "specification",
+                "family_key": None,
+                "offset": 2,
+                "limit": 4,
+            },
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_promotion_request "
+                        "WHERE source_type = %s"
+                    ),
+                    ("specification",),
+                ),
+                (
+                    (
+                        f"SELECT {_PROMOTION_COLUMNS_TEXT} "
+                        "FROM service_catalog_promotion_request "
+                        "WHERE source_type = %s "
+                        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+                    ),
+                    ("specification", 4, 2),
+                ),
+            ],
+            id="source-type-filter",
+        ),
+        pytest.param(
+            {
+                "state": None,
+                "target_environment": None,
+                "source_type": None,
+                "family_key": "family-a",
+                "offset": 0,
+                "limit": 1,
+            },
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_promotion_request "
+                        "WHERE family_key = %s"
+                    ),
+                    ("family-a",),
+                ),
+                (
+                    (
+                        f"SELECT {_PROMOTION_COLUMNS_TEXT} "
+                        "FROM service_catalog_promotion_request "
+                        "WHERE family_key = %s "
+                        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+                    ),
+                    ("family-a", 1, 0),
+                ),
+            ],
+            id="family-key-filter",
+        ),
+        pytest.param(
+            {
+                "state": "promoted",
+                "target_environment": "prod",
+                "source_type": "decompositionRule",
+                "family_key": "ps-1",
+                "offset": 1,
+                "limit": 2,
+            },
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_promotion_request "
+                        "WHERE state = %s AND target_environment = %s "
+                        "AND source_type = %s AND family_key = %s"
+                    ),
+                    ("promoted", "prod", "decompositionRule", "ps-1"),
+                ),
+                (
+                    (
+                        f"SELECT {_PROMOTION_COLUMNS_TEXT} "
+                        "FROM service_catalog_promotion_request "
+                        "WHERE state = %s AND target_environment = %s "
+                        "AND source_type = %s AND family_key = %s "
+                        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+                    ),
+                    ("promoted", "prod", "decompositionRule", "ps-1", 2, 1),
+                ),
+            ],
+            id="all-filters",
+        ),
+    ],
+)
+def test_composed_statement_list_promotion_requests_are_byte_identical(
+    kwargs: dict[str, Any], expected: list[tuple[str, tuple[Any, ...] | None]]
+) -> None:
+    """Task 8.4 (design §E.1(b) / §E.3): the count and page statements composed
+    by ``count_from`` + ``select_from(..., limit_offset=True)`` equal the text
+    captured before the migration, with every filter value bound."""
+    fake = FakeDSQL()
+    total, rows = promotions.list_promotion_requests(fake, **kwargs)
+    assert total == 0
+    assert rows == []
+    assert fake.executed == expected

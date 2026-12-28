@@ -1,8 +1,10 @@
 """Parameterized SQL work functions and the OCC unit of work (design › Data model).
 
-Every statement is a fixed literal with ``%s`` placeholders; values are only ever
-parameters (AGENTS.md §8.4). Optional collection filters use fixed condition
-literals joined with ``AND`` in a fixed order, so the SQL shape is deterministic
+Every statement is composed through the validated helpers
+(:func:`galaxy_common.db.select_from` / :func:`galaxy_common.db.count_from`) or
+is a fixed literal; values are only ever ``%s``-bound parameters (AGENTS.md
+§8.4). Optional collection filters use fixed condition literals joined with
+``AND`` in a fixed order inside the composers, so the SQL shape is deterministic
 for a given set of present filters. ``fields=`` is a post-query projection done
 by the handlers and never reaches SQL.
 
@@ -36,6 +38,8 @@ from galaxy_common.db import (
     Executor,
     OccExhaustedError,
     RetryPolicy,
+    count_from,
+    select_from,
 )
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -72,7 +76,6 @@ __all__ = [
     "load_spec",
     "load_spec_environment",
     "load_spec_summary",
-    "mark_outbox_published",
     "pattern_referrer",
     "query_expired_batch",
     "reactivate_rule_version",
@@ -219,15 +222,12 @@ def _already_processed(message: str) -> TmfApiError:
 
 def _where(
     conditions: dict[str, str], order: Sequence[str], values: dict[str, Any]
-) -> tuple[str, tuple[Any, ...]]:
+) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+    """Present fixed condition fragments (in order) and their bound params."""
     present = [key for key in order if values.get(key) is not None]
-    if not present:
-        return "", ()
-    clause = " WHERE " + " AND ".join(conditions[k] for k in present)
-    return clause, tuple(values[k] for k in present)
-
-
-_ORDER_PAGE = " ORDER BY created_at, id LIMIT %s OFFSET %s"
+    return tuple(conditions[key] for key in present), tuple(
+        values[key] for key in present
+    )
 
 
 # --------------------------------------------------------------------------
@@ -236,14 +236,22 @@ _ORDER_PAGE = " ORDER BY created_at, id LIMIT %s OFFSET %s"
 # router refuses every write method with a 405, so no DML path exists here)
 # --------------------------------------------------------------------------
 
-_AUDIT_COLUMNS = (
-    "id, entity_type, entity_id, action, actor_id, actor_type, environment, "
-    "correlation_id, old_values, new_values, context, recorded_at"
+_AUDIT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "entity_type",
+    "entity_id",
+    "action",
+    "actor_id",
+    "actor_type",
+    "environment",
+    "correlation_id",
+    "old_values",
+    "new_values",
+    "context",
+    "recorded_at",
 )
-_AUDIT_COUNT_BASE = "SELECT COUNT(*) FROM service_catalog_audit_record"
-_AUDIT_SELECT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM service_catalog_audit_record"
-_AUDIT_SELECT_BY_ID = (
-    f"SELECT {_AUDIT_COLUMNS} FROM service_catalog_audit_record WHERE id = %s"
+_AUDIT_SELECT_BY_ID = select_from(
+    _AUDIT_COLUMNS, "service_catalog_audit_record", where=("id = %s",)
 )
 #: Collection filters (fixed condition literals joined with AND; values are
 #: parameters). ``fields=`` is a post-query projection, never in the SQL text.
@@ -261,20 +269,30 @@ _AUDIT_CONDITION_ORDER: tuple[str, ...] = (
     "actorId",
     "environment",
 )
-_AUDIT_ORDER_BY = " ORDER BY recorded_at DESC"
-_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 
 # --------------------------------------------------------------------------
 # Service specifications (+ characteristics)
 # --------------------------------------------------------------------------
 
-_SPEC_COLUMNS = (
-    "id, family_key, family_name, version_number, name, description, service_role, "
-    "lifecycle_status, fulfillment_pattern_id, row_version, created_at, updated_at, "
-    "environment, valid_from, valid_to"
+_SPEC_COLUMNS: tuple[str, ...] = (
+    "id",
+    "family_key",
+    "family_name",
+    "version_number",
+    "name",
+    "description",
+    "service_role",
+    "lifecycle_status",
+    "fulfillment_pattern_id",
+    "row_version",
+    "created_at",
+    "updated_at",
+    "environment",
+    "valid_from",
+    "valid_to",
 )
-_SELECT_SPEC = f"SELECT {_SPEC_COLUMNS} FROM service_catalog_spec WHERE id = %s"
+_SELECT_SPEC = select_from(_SPEC_COLUMNS, "service_catalog_spec", where=("id = %s",))
 #: Version numbering is per ``(family_key, environment)`` (D2/ADR-0026 §1).
 _SELECT_SPEC_MAX_VERSION = (
     "SELECT COALESCE(MAX(version_number), 0) FROM service_catalog_spec "
@@ -286,8 +304,8 @@ _INSERT_SPEC = (
     "valid_to) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s)"
 )
-_SPEC_COUNT = "SELECT COUNT(*) FROM service_catalog_spec"
-_SPEC_LIST = f"SELECT {_SPEC_COLUMNS} FROM service_catalog_spec"
+_SPEC_COUNT = count_from("service_catalog_spec")
+_SPEC_LIST = select_from(_SPEC_COLUMNS, "service_catalog_spec")
 _SPEC_CONDITIONS = {
     "lifecycle_status": "lifecycle_status = %s",
     "service_role": "service_role = %s",
@@ -334,10 +352,19 @@ _UPDATE_SPEC_EFFECTIVE_DATES = (
 #: context source for patch/delete).
 _SELECT_SPEC_ENVIRONMENT = "SELECT environment FROM service_catalog_spec WHERE id = %s"
 
-_CHAR_COLUMNS = "name, value_type, required, min_value, max_value, allowed_values"
-_SELECT_CHARS = (
-    f"SELECT {_CHAR_COLUMNS} FROM service_catalog_characteristic "
-    "WHERE spec_id = %s ORDER BY position"
+_CHAR_COLUMNS: tuple[str, ...] = (
+    "name",
+    "value_type",
+    "required",
+    "min_value",
+    "max_value",
+    "allowed_values",
+)
+_SELECT_CHARS = select_from(
+    _CHAR_COLUMNS,
+    "service_catalog_characteristic",
+    where=("spec_id = %s",),
+    order_by=("position",),
 )
 _INSERT_CHAR = (
     "INSERT INTO service_catalog_characteristic (id, spec_id, position, name, "
@@ -444,10 +471,21 @@ def list_specs(
             "environment": environment,
         },
     )
-    total_rows = _rows(conn.execute(_SPEC_COUNT + where, params))
+    total_rows = _rows(
+        conn.execute(count_from("service_catalog_spec", where=where), params)
+    )
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows(
-        conn.execute(_SPEC_LIST + where + _ORDER_PAGE, (*params, limit, offset))
+        conn.execute(
+            select_from(
+                _SPEC_COLUMNS,
+                "service_catalog_spec",
+                where=where,
+                order_by=("created_at", "id"),
+                limit_offset=True,
+            ),
+            (*params, limit, offset),
+        )
     )
     return total, [_spec_from_row(r) for r in rows]
 
@@ -601,15 +639,26 @@ def load_spec_environment(conn: Executor, spec_id: str) -> str:
 # Fulfillment patterns and dry runs
 # --------------------------------------------------------------------------
 
-_PATTERN_COLUMNS = (
-    "id, spec_id, version_number, name, description, lifecycle_status, dsl_version, "
-    "step_count, content, content_sha256, row_version, created_at, updated_at"
+_PATTERN_COLUMNS: tuple[str, ...] = (
+    "id",
+    "spec_id",
+    "version_number",
+    "name",
+    "description",
+    "lifecycle_status",
+    "dsl_version",
+    "step_count",
+    "content",
+    "content_sha256",
+    "row_version",
+    "created_at",
+    "updated_at",
 )
-_SELECT_PATTERN = (
-    f"SELECT {_PATTERN_COLUMNS} FROM service_catalog_pattern WHERE id = %s"
+_SELECT_PATTERN = select_from(
+    _PATTERN_COLUMNS, "service_catalog_pattern", where=("id = %s",)
 )
-_PATTERN_COUNT = "SELECT COUNT(*) FROM service_catalog_pattern"
-_PATTERN_LIST = f"SELECT {_PATTERN_COLUMNS} FROM service_catalog_pattern"
+_PATTERN_COUNT = count_from("service_catalog_pattern")
+_PATTERN_LIST = select_from(_PATTERN_COLUMNS, "service_catalog_pattern")
 _PATTERN_CONDITIONS = {
     "spec_id": "spec_id = %s",
     "lifecycle_status": "lifecycle_status = %s",
@@ -723,10 +772,21 @@ def list_patterns(
         _PATTERN_CONDITION_ORDER,
         {"spec_id": spec_id, "lifecycle_status": lifecycle_status},
     )
-    total_rows = _rows(conn.execute(_PATTERN_COUNT + where, params))
+    total_rows = _rows(
+        conn.execute(count_from("service_catalog_pattern", where=where), params)
+    )
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows(
-        conn.execute(_PATTERN_LIST + where + _ORDER_PAGE, (*params, limit, offset))
+        conn.execute(
+            select_from(
+                _PATTERN_COLUMNS,
+                "service_catalog_pattern",
+                where=where,
+                order_by=("created_at", "id"),
+                limit_offset=True,
+            ),
+            (*params, limit, offset),
+        )
     )
     return total, [_pattern_from_row(r) for r in rows]
 
@@ -918,16 +978,24 @@ def record_dry_run(
 # Decomposition rules (+ targets, rule head guard row)
 # --------------------------------------------------------------------------
 
-_RULE_COLUMNS = (
-    "id, product_spec_id, version_number, lifecycle_status, condition_version, "
-    "condition, row_version, created_at, updated_at, environment"
+_RULE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "product_spec_id",
+    "version_number",
+    "lifecycle_status",
+    "condition_version",
+    "condition",
+    "row_version",
+    "created_at",
+    "updated_at",
+    "environment",
 )
-_SELECT_RULE = f"SELECT {_RULE_COLUMNS} FROM service_catalog_rule WHERE id = %s"
+_SELECT_RULE = select_from(_RULE_COLUMNS, "service_catalog_rule", where=("id = %s",))
 #: The read-only pre-read of the stored rule version's environment (the Cedar
 #: context for patch/delete — TM-01; mirrors ``_SELECT_SPEC_ENVIRONMENT``).
 _SELECT_RULE_ENVIRONMENT = "SELECT environment FROM service_catalog_rule WHERE id = %s"
-_RULE_COUNT = "SELECT COUNT(*) FROM service_catalog_rule"
-_RULE_LIST = f"SELECT {_RULE_COLUMNS} FROM service_catalog_rule"
+_RULE_COUNT = count_from("service_catalog_rule")
+_RULE_LIST = select_from(_RULE_COLUMNS, "service_catalog_rule")
 _RULE_CONDITIONS = {
     "product_spec_id": "product_spec_id = %s",
     "lifecycle_status": "lifecycle_status = %s",
@@ -960,10 +1028,18 @@ _SET_RULE_STATE = (
 )
 _DELETE_RULE = "DELETE FROM service_catalog_rule WHERE id = %s"
 
-_TARGET_COLUMNS = "spec_id, service_role, multiplicity, mappings, product_link_check"
-_SELECT_TARGETS = (
-    f"SELECT {_TARGET_COLUMNS} FROM service_catalog_rule_target "
-    "WHERE rule_id = %s ORDER BY position"
+_TARGET_COLUMNS: tuple[str, ...] = (
+    "spec_id",
+    "service_role",
+    "multiplicity",
+    "mappings",
+    "product_link_check",
+)
+_SELECT_TARGETS = select_from(
+    _TARGET_COLUMNS,
+    "service_catalog_rule_target",
+    where=("rule_id = %s",),
+    order_by=("position",),
 )
 _INSERT_TARGET = (
     "INSERT INTO service_catalog_rule_target (id, rule_id, position, spec_id, "
@@ -1092,10 +1168,21 @@ def list_rules(
             "environment": environment,
         },
     )
-    total_rows = _rows(conn.execute(_RULE_COUNT + where, params))
+    total_rows = _rows(
+        conn.execute(count_from("service_catalog_rule", where=where), params)
+    )
     total = int(total_rows[0][0]) if total_rows else 0
     rows = _rows(
-        conn.execute(_RULE_LIST + where + _ORDER_PAGE, (*params, limit, offset))
+        conn.execute(
+            select_from(
+                _RULE_COLUMNS,
+                "service_catalog_rule",
+                where=where,
+                order_by=("created_at", "id"),
+                limit_offset=True,
+            ),
+            (*params, limit, offset),
+        )
     )
     rules = [_rule_from_row(r) for r in rows]
     for rule in rules:
@@ -1261,21 +1348,6 @@ def rule_referrer_of_spec(
 
 
 # --------------------------------------------------------------------------
-# Outbox publish marking
-# --------------------------------------------------------------------------
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE service_catalog_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
-)
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update (publisher/sweeper races are no-ops)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
-
-
-# --------------------------------------------------------------------------
 # Audit-record reads (task 5.2 — auth-only; newest first by ``recordedAt``)
 # --------------------------------------------------------------------------
 
@@ -1331,13 +1403,21 @@ def list_audit_records(
     params: tuple[Any, ...] = tuple(
         values[key] for key in _AUDIT_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
-
-    count_rows = _rows(conn.execute(_AUDIT_COUNT_BASE + where, params))
+    count_rows = _rows(
+        conn.execute(
+            count_from("service_catalog_audit_record", where=conditions), params
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows(
         conn.execute(
-            _AUDIT_SELECT_BASE + where + _AUDIT_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+            select_from(
+                _AUDIT_COLUMNS,
+                "service_catalog_audit_record",
+                where=conditions,
+                order_by=("recorded_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )

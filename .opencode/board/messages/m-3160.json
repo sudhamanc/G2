@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:38:48.549Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.1 done: product-catalog repository.py SQL migrated to galaxy_common.db composers (4 column-list f-string SELECTs -> select_from; list_specifications/list_audit_records paged queries -> count_from + select_from(..., limit_offset=True)); generated SQL byte-identical to pre-migration text (goldens captured before editing), values stay %s-bound, statically-constant concatenations left per section E.1(f). Changed files: services/product-catalog/src/product_catalog/repository.py, services/product-catalog/tests/test_product_catalog_repository.py. Commands: uv run pytest services/product-catalog/tests -q PASS (354); ruff check/format PASS; uv run mypy --strict src PASS; py-common PASS (437). Remaining risk: red-flag m-3154 records that services/product-catalog/src/product_catalog/reference_data.py and promotions.py carry the same flagged SQL shapes but are outside task 3.1 files (Phase D guard will flag them unless scope is extended); untouched here.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "7157fca4-01c3-4661-9b9f-5bf2dfd50265",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3160"
+}

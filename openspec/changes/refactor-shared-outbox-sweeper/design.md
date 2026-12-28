@@ -1307,18 +1307,44 @@ tree (`services/*/src`, `packages/*/src`, `simulators/*/src`, repo Python 3.13)
    is recorded as an LLD decision on the board (reply in-thread on m-1549) for
    challenge; it adds scope inside the already-bundled SQL half, contradicts no
    spec (`skip_specs`), and shrinks rather than grows the guard's allow-list.
+   A build-time re-audit on 2026-12-26 (committed baseline `a56c4409`, after
+   Phase A, same § F.1 heuristic) confirms the 12-group set and finds further
+   flagged files inside
+   those groups plus two files outside the 12 repository groups — see § E.0.5
+   (board m-3154, m-3173, m-3184). These are inventory/scope corrections to this
+   section, not new decisions: the group order is unchanged and the allow-list
+   stays the two entries.
 2. **One false positive proves the regex needs care:** `simulators/inventory/
    store.py:141` builds the DynamoDB key `f"UPDATE#{update_id}"` — a bare
    `\bUPDATE\b` keyword flags it. The § F heuristic therefore requires
    `UPDATE <ident> SET` (never bare `UPDATE`), which removes it; the simulator
    needs no change and no allow-list entry.
-3. **Per-file flagged-node inventory** (outermost construction nodes; the guard
-   is authoritative at implementation time): billing-bridge 17 · identity-access
-   3 · integration-hub 17 · inventory-sync 19 · model-registry 10 ·
-   orchestration 15 · party-account 4 · product-catalog 5 · product-ordering 15
-   · project-management 5 · service-catalog 15 · service-ordering 7 ·
-   py-common `events.py` 1 (Phase A, § B) · **134 total** (133 after the
-   simulator false positive is removed by the tightened regex).
+3. **Per-file flagged-node inventory (re-audit 2026-12-26 against the
+   committed baseline `a56c4409`, after Phase A; outermost construction nodes
+   under § F.1):**
+   billing-bridge `repository.py` 17 · identity-access `audit_entries.py` 3 ·
+   integration-hub `repository.py` 18 · inventory-sync `repository.py` 33 ·
+   model-registry `repository.py` 10 · notifications `repository.py` 1 ·
+   orchestration `repository.py` 16 · party-account `repository.py` 4 ·
+   product-catalog `repository.py` 10 · product-catalog `reference_data.py` 6 ·
+   product-catalog `promotions.py` 4 · product-ordering `repository.py` 19 ·
+   product-ordering `audit.py` 1 · project-management `repository.py` 6 ·
+   project-management `domain/assignment.py` 3 · project-management
+   `domain/checklists.py` 12 · service-catalog `repository.py` 20 ·
+   service-catalog `reference_data.py` 6 · service-catalog `promotions.py` 4 ·
+   service-ordering `repository.py` 7 · py-common `audit.py` 2 · **202
+   actionable nodes**, plus **10 allow-listed nodes** (`galaxy_common/db.py` 8 +
+   `event_hub/sweeper.py` 2) = **212 construction nodes** in the tree (the
+   simulator false positive stays outside the tightened `UPDATE … SET` regex,
+   § E.0.2; `events.py` is 0 after Phase A's `insert_into` migration). The
+   2026-12-14 inventory's 134 (133 after the simulator false positive) was taken
+   before the parallel wave added notifications (2026-12-16), the audit-trail
+   writers (2026-12-17) and the catalog promotions/reference-data + PM
+   assignment/checklist modules (2026-12-19); it also undercounted the F.1 nodes
+   in several repository files (`product-catalog`/`service-catalog`
+   `repository.py` 5/15 → 10/20, `integration-hub` 17 → 18, `inventory-sync`
+   19 → 33, `orchestration` 15 → 16, `product-ordering` 15 → 19,
+   `project-management` 5 → 6).
 4. The nine HLD repositories also carry **dynamic paging-helper concatenation**
    (`select_sql + where + order_by + _LIST_LIMIT_OFFSET` shapes in orchestration
    `_list_page`, product-ordering/service-ordering/inventory-sync/billing-bridge/
@@ -1326,6 +1352,80 @@ tree (`services/*/src`, `packages/*/src`, `simulators/*/src`, repo Python 3.13)
    **dynamic patch-UPDATE builders** (product-ordering `.format(sets=...)` at
    repository.py:663, :986, :1105; service-ordering :728; model-registry :236) —
    all inside the migration set, covered by patterns (b) and (c) below.
+5. **Build-time re-audit (2026-12-26, committed baseline `a56c4409`, after
+   Phase A) — scope
+   gaps recorded for the delivery planner (board m-3154, m-3173, m-3184).** The
+   § F.1 heuristic (module-constant map, text approximation, case-sensitive
+   SQL-shape regex) was re-run over the production tree; every gap below falls
+   under the existing E.1 patterns except where noted:
+   - **product-catalog — joins group 1 (m-3154).** `reference_data.py` 6 nodes
+     (140, 144, 175: f-string `SELECT`/`SELECT COUNT(*)` interpolating
+     `_ENTRY_COLUMNS`/the list base; 291: `" WHERE " + " AND ".join(...)`; 293:
+     `_COUNT_BASE + where`; 297: `_SELECT_LIST_BASE + where + _LIST_ORDER_BY +
+     _LIST_LIMIT_OFFSET`) and `promotions.py` 4 nodes (170: `_SELECT_BASE =
+     f"SELECT {_PROMOTION_COLUMNS} FROM product_promotion_request"`; 385: where
+     builder; 387: `_COUNT_BASE + where`; 391: `_SELECT_BASE + where +
+     _LIST_ORDER_BY + _LIST_LIMIT_OFFSET`). Migration: pattern (a) —
+     `_ENTRY_COLUMNS`/`_PROMOTION_COLUMNS` become `tuple[str, ...]`;
+     `_SELECT_ENTRY_BY_ID`, `_SELECT_ENTRY_BY_TYPE_CODE`, `_SELECT_LIST_BASE`
+     and `_SELECT_BASE` compose through `select_from`; pattern (b) —
+     `list_entries` and `list_promotion_requests` compose `count_from` +
+     `select_from(..., order_by=..., limit_offset=True)` with the fixed
+     `_LIST_CONDITIONS` fragments (`type`/`status`; `state`/`targetEnvironment`/
+     `familyKey`), deleting `_COUNT_BASE`/`_SELECT_*_BASE`/`_LIST_ORDER_BY`/
+     `_LIST_LIMIT_OFFSET`; `promotions.py:111` (`_SELECT_PROMOTION_BY_ID`, a
+     statically-constant `+` of constants) stays per pattern (f). The group's
+     files and tests must include both files (plus their existing test modules
+     and § E.3 goldens).
+   - **service-catalog — joins group 7 (m-3173).** `reference_data.py` 6 nodes
+     (134, 138, 169 f-string `SELECT`s; 283 where builder; 285 `_COUNT_BASE +
+     where`; 289 `_SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET`)
+     and `promotions.py` 4 nodes (198 `_SELECT_BASE` f-string; 420 where
+     builder; 422 `_COUNT_BASE + where`; 426 `_SELECT_BASE + where +
+     _LIST_ORDER_BY + _LIST_LIMIT_OFFSET`). Same patterns (a)/(b); the
+     promotions `_LIST_CONDITIONS` carries four fixed conditions
+     (`state`/`targetEnvironment`/`sourceType`/`familyKey`). Both files must be
+     added to the group's files/tests; statically-constant concat sites stay
+     per pattern (f).
+   - **product-ordering — joins group 2.** `audit.py` 1 node (line 188:
+     `f"SELECT 1 FROM {AUDIT_TABLE} WHERE entity_type = %s …"` passed as
+     `fold_sql` to `AuditWriter.write_if_absent`). The literal column `1` is not
+     an identifier, so `select_from` cannot express it directly; the group task
+     settles the target (inline the fixed `audit_record` table literal — the
+     statement is a fixed fold subquery, byte-identical with no interpolation —
+     or route through a validated composer) and adds the file to the group.
+   - **project-management — joins group 9 (m-3184).** `domain/assignment.py`
+     3 nodes (625 where builder; 630 `"SELECT COUNT(*) FROM
+     project_assignment_rule" + where_sql`; 637 `_SELECT_RULE + where_sql +
+     " ORDER BY priority ASC LIMIT %s OFFSET %s"`) and `domain/checklists.py`
+     12 nodes (four list helpers × three nodes: 290/295/302, 528/533/539,
+     578/583/589, 835/840/847 — `where_sql` builder + COUNT concat + select +
+     where + ORDER BY/LIMIT concat). Pattern (b): `count_from(table, where=…)` +
+     `select_from(columns, table, where=…, order_by=…, limit_offset=True)` with
+     the fixed `"column = %s"` literals as fragments; order-by terms
+     `priority ASC`, `created_at ASC`, `accepted_at ASC` pass
+     `order_by_clause` (case-insensitive direction, emitted as passed); the
+     existing column tuples are the single source. The group's files/tests must
+     include both domain modules.
+   - **py-common — outside the 12 repository groups (needs a plan decision).**
+     `audit.py` 2 nodes: line 390 `f"INSERT INTO {table} ({', '.
+     join(self._columns)}) VALUES ({placeholders})"` (`AuditWriter.__init__`)
+     composes byte-identically via `insert_into(table, self._columns)`; line 432
+     `f"INSERT INTO {self._table} ({cols}) SELECT {placeholders} WHERE NOT
+     EXISTS ({fold_sql})"` (`write_if_absent`) is an INSERT…SELECT shape the
+     current composers do not express (caller-provided subquery) — needs a
+     composer extension or an explicit decision. This touches the
+     `galaxy_common` write scope (Phase A surface), so the planner must add a
+     task (and tests) rather than fold it into a service group.
+   - **notifications — outside the 12 repository groups (needs a plan decision).**
+     `services/notifications/src/notifications/repository.py` 1 node (line 949:
+     `"DELETE FROM " + table + " WHERE created_at < %s AND id IN (SELECT id
+     FROM " + table + " WHERE created_at < %s LIMIT %s)"` in the retention
+     sweep; `table` already passes `safe_identifier` and the
+     `RETENTION_TABLES` whitelist). The guard's `+` rule flags the dynamic
+     concatenation; needs a composer (`delete_from`-style) or an explicit
+     allow-list decision, and a task/plan entry — notifications is a parallel
+     wave component outside this change's 12 groups.
 
 **E.1 — The migration patterns (all mechanical; generated SQL byte-identical):**
 
@@ -1339,6 +1439,13 @@ tree (`services/*/src`, `packages/*/src`, `simulators/*/src`, repo Python 3.13)
   Where a constant bakes in a tail (`"... WHERE spec_id = %s ORDER BY position"`),
   the tail rides `where=` / `order_by=`. Column tuples reused by `_row_to_dict`
   (project-management already keeps them as tuples) are shared, not duplicated.
+  The re-audit's additions use the same pattern — product-catalog/service-catalog
+  `reference_data.py`/`promotions.py` (`_ENTRY_COLUMNS`/`_PROMOTION_COLUMNS` →
+  tuples; SELECT constants via `select_from`) and project-management's
+  `domain/assignment.py`/`domain/checklists.py` SELECT constants (their
+  `_*_COLUMNS` tuples already exist). product-ordering `audit.py`'s `SELECT 1
+  FROM {AUDIT_TABLE}` fold subquery is a variant (literal column `1`, not an
+  identifier) — see § E.0.5.
 - **(b) Paging helpers → `count_from` + `select_from(..., limit_offset=True)`.**
   The `where = " WHERE " + " AND ".join(clauses)` builder disappears (joining
   lives inside the helper); fragments are the fixed condition literals from the
@@ -1353,6 +1460,14 @@ tree (`services/*/src`, `packages/*/src`, `simulators/*/src`, repo Python 3.13)
   (verified 2026-12-14), so the helper shape covers every one; `order_by`
   arrives as a term string exactly as today (`"generated_at DESC"` et al.) and
   `order_by_clause` validates it.
+  The re-audit's paging helpers use the same pattern: product-catalog and
+  service-catalog `reference_data.py` (`list_entries`; ordering `created_at`)
+  and `promotions.py` (`list_promotion_requests`; ordering `created_at DESC`),
+  plus project-management `domain/assignment.py` (`list_rules`, ordering
+  `priority ASC`) and `domain/checklists.py` (four list helpers; orderings
+  `priority ASC`, `created_at ASC`, `accepted_at ASC`). `select_from` has no
+  LIMIT-only form — the one LIMIT-only query keeps a fixed literal tail
+  (pattern (g), m-3183).
 - **(c) Dynamic patch-UPDATEs → `update_from`.** The `sets`/`assignments`
   fragments come from the fixed `_*_PATCHABLE_*_COLUMNS` dicts
   (`"column = %s"` literals) plus fixed extras (`"order_payload = %s"`,
@@ -1380,13 +1495,43 @@ tree (`services/*/src`, `packages/*/src`, `simulators/*/src`, repo Python 3.13)
   is a **noted optional follow-up**, not this change — migrating them would
   roughly double the Phase C diff for zero safety gain (the HLD's
   behavior-preservation budget goes to the flagged nodes).
+- **(g) LIMIT-only tail accepted (build finding m-3183).**
+  project-management's `upcoming_appointments` (`repository.py:1615-1646`) is
+  LIMIT-only (`SELECT … WHERE … ORDER BY valid_for_start LIMIT %s`). Because
+  `select_from(..., limit_offset=True)` emits `" LIMIT %s OFFSET %s"` (wrong text
+  and a missing OFFSET parameter), the migrated form is
+  `select_from(_APPOINTMENT_COLUMNS, "project_appointment", where=where,
+  order_by=("valid_for_start",)) + " LIMIT %s"`. Accepted for this change: the
+  tail is a fixed literal with one bound value, the text is byte-identical to
+  the captured pre-migration statement (§ E.3), and under § F.1 its text
+  approximation (`<dyn> LIMIT %s`) contains no SQL keyword so the guard does not
+  flag it. A `limit_only` option on `select_from` is a noted optional follow-up,
+  not part of this change.
 
-**E.2 — Group order (12):** product-catalog → product-ordering →
-service-ordering → orchestration → inventory-sync → billing-bridge →
-service-catalog → integration-hub → project-management → party-account →
-model-registry → identity-access. (HLD order for the nine — column-list-only
-first, the two composition-heavy cases last — then the three audit-found
-groups, smallest first.)
+**E.2 — Group order (12) and group file scope (re-audit 2026-12-26):**
+
+1. **product-catalog** — `repository.py` 10 · `reference_data.py` 6 ·
+   `promotions.py` 4 (m-3154) → 20 nodes
+2. **product-ordering** — `repository.py` 19 · `audit.py` 1 → 20 nodes
+3. **service-ordering** — `repository.py` 7
+4. **orchestration** — `repository.py` 16
+5. **inventory-sync** — `repository.py` 33
+6. **billing-bridge** — `repository.py` 17
+7. **service-catalog** — `repository.py` 20 · `reference_data.py` 6 ·
+   `promotions.py` 4 (m-3173) → 30 nodes
+8. **integration-hub** — `repository.py` 18
+9. **project-management** — `repository.py` 6 · `domain/assignment.py` 3 ·
+   `domain/checklists.py` 12 (m-3184) → 21 nodes
+10. **party-account** — `repository.py` 4
+11. **model-registry** — `repository.py` 10
+12. **identity-access** — `audit_entries.py` 3
+
+(HLD order for the nine — column-list-only first, the two composition-heavy cases
+last — then the three audit-found groups, smallest first.) Scope pending a plan
+update (§ E.0.5): py-common `audit.py` (2) and notifications `repository.py` (1)
+are outside these 12 repository groups. Every group's files list and test list
+must cover the listed source files (plus the existing repository/service test
+modules and the § E.3 goldens).
 
 **E.3 — Byte-shape verification per group (answer to HLD Q6).** For every
 migrated constant in the group:
@@ -1400,6 +1545,10 @@ migrated constant in the group:
 3. Existing suite green per group (the fakedb `on(...)` substring patterns and
    the SQL-substring asserts keep matching because the text does not change);
    ruff/mypy clean for touched files.
+
+For the re-audit's additional files (§ E.0.5) the same capture-before-edit /
+golden protocol applies; each group's existing test suite (and the
+reference_data/promotion/domain test modules) remains the regression net.
 
 No behavior change is possible beyond text identity: values stay `%s`-bound,
 parameter order and placeholders are unchanged, and the helpers only regenerate
@@ -1619,11 +1768,16 @@ the untouched call-site tests).
    tests plus the tree test. Location: `tests/repo/test_no_fstring_sql.py`.
 6. **Phase C mechanics (§ E):** 12 groups (audit-corrected — party-account,
    model-registry, identity-access join because the guard's concatenation rule
-   reaches their dynamic sites); six migration patterns (a)–(f); byte-shape
-   equality proven per group by captured-text golden assertions plus the
-   existing suites; integration-hub's fragment joining and project-management's
+   reaches their dynamic sites); seven migration patterns (a)–(g) (g records
+   the accepted LIMIT-only tail, m-3183); byte-shape equality proven per group
+   by captured-text golden assertions plus the existing suites;
+   integration-hub's fragment joining and project-management's
    `_paged_query`/INSERT lists are patterns (b)/(d)/(e), done last among the
-   nine as the HLD ordered.
+   nine as the HLD ordered. The 2026-12-26 re-audit (§ E.0.3, § E.0.5)
+   corrects the per-file node counts and adds flagged files inside groups 1, 2,
+   7 and 9 (m-3154, m-3173, m-3184), plus two files outside the 12 groups
+   (py-common `audit.py`, notifications `repository.py`) pending a planner
+   scope update.
 7. **`OutboxWriter` INSERT migration (§ B):** internal composition only —
    `insert_into` regenerates the identical statement; no `events.py` public
    surface change; its existing table validation and error message stay.
@@ -1643,7 +1797,11 @@ the § F.1 algorithm.
 - **Phase B**: unchanged (10 groups, order, per-group green). One refinement:
   service-catalog's binding is sink-owned, not module-level (§ D.10).
 - **Phase C**: **12 groups, not 9** (§ E.0 — audit evidence; board decision
-  posted on m-1549). Everything else as the HLD ordered.
+  posted on m-1549). Everything else as the HLD ordered. The 2026-12-26
+  re-audit (§ E.0.3, § E.0.5) corrects the per-file node counts and records the
+  in-group file additions (m-3154, m-3173, m-3184) plus the two out-of-group
+  files pending a planner scope update; the accepted LIMIT-only tail is
+  pattern (g) (m-3183).
 - **Phase D**: unchanged (1 group, two-entry allow-list, green on arrival),
   with the heuristic and tree location pinned (§ F).
 - **Exit criteria**: unchanged — all suites, py-common, contract suites and

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:51:56.264Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "service-ordering migrated to shared OutboxBinding publish tail: OUTBOX binding added, publish_rows reduced to signature-identical shim, repository mark copy + relocated duplicate test deleted, delegation pin test added. All fresh checks green. Pre-existing (unrelated) mypy errors exist in service-ordering test files when running mypy over tests/; canonical check mypy --strict src is clean and changed test lines have no errors.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "e7b50109-8144-4de1-8c2f-c79759461b2b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3064"
+}

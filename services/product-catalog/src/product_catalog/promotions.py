@@ -46,7 +46,7 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
@@ -100,15 +100,27 @@ def next_environment(environment: str) -> str | None:
 # SQL statement literals (fixed; values are always parameters — AGENTS.md §8.4)
 # --------------------------------------------------------------------------
 
-_PROMOTION_COLUMNS = (
-    "id, source_version_id, family_key, target_environment, state, requester_id, "
-    "approver_id, reason, rejection_reason, rollback_point_version_id, "
-    "applied_version_id, row_version, created_at, updated_at, decided_at, "
-    "rolled_back_at"
+_PROMOTION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "source_version_id",
+    "family_key",
+    "target_environment",
+    "state",
+    "requester_id",
+    "approver_id",
+    "reason",
+    "rejection_reason",
+    "rollback_point_version_id",
+    "applied_version_id",
+    "row_version",
+    "created_at",
+    "updated_at",
+    "decided_at",
+    "rolled_back_at",
 )
 
-_SELECT_PROMOTION_BY_ID = (
-    "SELECT " + _PROMOTION_COLUMNS + " FROM product_promotion_request WHERE id = %s"
+_SELECT_PROMOTION_BY_ID = select_from(
+    _PROMOTION_COLUMNS, "product_promotion_request", where=("id = %s",)
 )
 
 _SELECT_PENDING_FOR_FAMILY = (
@@ -158,18 +170,16 @@ _UPDATE_ROLLED_BACK = (
     "updated_at = now() WHERE id = %s AND state = 'promoted'"
 )
 
-#: Collection filters (fixed condition literals joined with AND; values are
-#: parameters). ``fields=`` is a post-query projection, never in the SQL text.
+#: Collection filters (fixed condition literals joined with AND by the
+#: composers; values are parameters). ``fields=`` is a post-query projection,
+#: never in the SQL text.
 _LIST_CONDITIONS: dict[str, str] = {
     "state": "state = %s",
     "targetEnvironment": "target_environment = %s",
     "familyKey": "family_key = %s",
 }
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("state", "targetEnvironment", "familyKey")
-_COUNT_BASE = "SELECT COUNT(*) FROM product_promotion_request"
-_SELECT_BASE = f"SELECT {_PROMOTION_COLUMNS} FROM product_promotion_request"
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+_SELECT_BASE = select_from(_PROMOTION_COLUMNS, "product_promotion_request")
 
 
 def _rowcount(result: Any) -> int:
@@ -376,19 +386,29 @@ def list_promotion_requests(
         values["targetEnvironment"] = target_environment
     if family_key:
         values["familyKey"] = family_key
-    conditions = [
+    fragments: tuple[str, ...] = tuple(
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
-    ]
+    )
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(
+            count_from("product_promotion_request", where=fragments),
+            params,
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _PROMOTION_COLUMNS,
+                "product_promotion_request",
+                where=fragments,
+                order_by=("created_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )

@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
+import pytest
 from galaxy_common.testing import make_api_event
+from product_catalog_fakedb import FakeDSQL
 from product_catalog_principals import ADMIN, CATALOG_MANAGER, PM
 
-from product_catalog import router
+from product_catalog import promotions, router
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 PROMOTIONS = f"{BASE}/promotionRequest"
@@ -817,3 +820,270 @@ def test_rollback_applied_version_not_active_returns_409(
     # The request stays promoted (nothing changed).
     row = next(r for r in _promotion_rows(dsql) if r["id"] == request_id)
     assert row["state"] == "promoted"
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 8.2, design §E.1(a)/(b), §E.3)
+# --------------------------------------------------------------------------
+# Captured before the migration from the pre-migration constants and executed
+# SQL; exact string equality is the byte-identity proof and the regression pin
+# that the helper composition regenerates the same text. Values stay %s-bound.
+
+_PROMO_COLUMNS_SQL = (
+    "id, source_version_id, family_key, target_environment, state, requester_id, "
+    "approver_id, reason, rejection_reason, rollback_point_version_id, "
+    "applied_version_id, row_version, created_at, updated_at, decided_at, "
+    "rolled_back_at"
+)
+_PROMO_SELECT_BASE_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request"
+)
+_PROMO_SELECT_BY_ID_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request "
+    "WHERE id = %s"
+)
+_PROMO_COUNT_NO_FILTER_SQL = "SELECT COUNT(*) FROM product_promotion_request"
+_PROMO_COUNT_STATE_SQL = (
+    "SELECT COUNT(*) FROM product_promotion_request WHERE state = %s"
+)
+_PROMO_COUNT_TARGET_SQL = (
+    "SELECT COUNT(*) FROM product_promotion_request WHERE target_environment = %s"
+)
+_PROMO_COUNT_FAMILY_SQL = (
+    "SELECT COUNT(*) FROM product_promotion_request WHERE family_key = %s"
+)
+_PROMO_COUNT_ALL_SQL = (
+    "SELECT COUNT(*) FROM product_promotion_request "
+    "WHERE state = %s AND target_environment = %s AND family_key = %s"
+)
+_PROMO_LIST_NO_FILTER_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request "
+    "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+_PROMO_LIST_STATE_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request "
+    "WHERE state = %s ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+_PROMO_LIST_TARGET_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request "
+    "WHERE target_environment = %s ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+_PROMO_LIST_FAMILY_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request "
+    "WHERE family_key = %s ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+_PROMO_LIST_ALL_SQL = (
+    "SELECT id, source_version_id, family_key, target_environment, state, "
+    "requester_id, approver_id, reason, rejection_reason, "
+    "rollback_point_version_id, applied_version_id, row_version, created_at, "
+    "updated_at, decided_at, rolled_back_at FROM product_promotion_request "
+    "WHERE state = %s AND target_environment = %s AND family_key = %s "
+    "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+)
+
+
+def test_promotion_columns_and_select_constants_goldens() -> None:
+    assert promotions._PROMOTION_COLUMNS == (
+        "id",
+        "source_version_id",
+        "family_key",
+        "target_environment",
+        "state",
+        "requester_id",
+        "approver_id",
+        "reason",
+        "rejection_reason",
+        "rollback_point_version_id",
+        "applied_version_id",
+        "row_version",
+        "created_at",
+        "updated_at",
+        "decided_at",
+        "rolled_back_at",
+    )
+    assert promotions._PROMOTION_COLUMNS == tuple(_PROMO_COLUMNS_SQL.split(", "))
+    assert promotions._SELECT_BASE == _PROMO_SELECT_BASE_SQL
+    assert promotions._SELECT_PROMOTION_BY_ID == _PROMO_SELECT_BY_ID_SQL
+
+
+def test_list_promotion_requests_paged_sql_goldens() -> None:
+    conn = FakeDSQL()
+    promotions.list_promotion_requests(
+        conn,
+        state=None,
+        target_environment=None,
+        family_key=None,
+        offset=5,
+        limit=20,
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _PROMO_COUNT_NO_FILTER_SQL,
+        _PROMO_LIST_NO_FILTER_SQL,
+    ]
+    assert conn.executed[0][1] == ()
+    assert conn.executed[1][1] == (20, 5)
+
+    conn = FakeDSQL()
+    promotions.list_promotion_requests(
+        conn,
+        state="pendingApproval",
+        target_environment=None,
+        family_key=None,
+        offset=5,
+        limit=20,
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _PROMO_COUNT_STATE_SQL,
+        _PROMO_LIST_STATE_SQL,
+    ]
+    assert conn.executed[0][1] == ("pendingApproval",)
+    assert conn.executed[1][1] == ("pendingApproval", 20, 5)
+
+    conn = FakeDSQL()
+    promotions.list_promotion_requests(
+        conn,
+        state=None,
+        target_environment="test",
+        family_key=None,
+        offset=5,
+        limit=20,
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _PROMO_COUNT_TARGET_SQL,
+        _PROMO_LIST_TARGET_SQL,
+    ]
+    assert conn.executed[0][1] == ("test",)
+    assert conn.executed[1][1] == ("test", 20, 5)
+
+    conn = FakeDSQL()
+    promotions.list_promotion_requests(
+        conn,
+        state=None,
+        target_environment=None,
+        family_key="family-a",
+        offset=5,
+        limit=20,
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _PROMO_COUNT_FAMILY_SQL,
+        _PROMO_LIST_FAMILY_SQL,
+    ]
+    assert conn.executed[0][1] == ("family-a",)
+    assert conn.executed[1][1] == ("family-a", 20, 5)
+
+    conn = FakeDSQL()
+    promotions.list_promotion_requests(
+        conn,
+        state="pendingApproval",
+        target_environment="test",
+        family_key="family-a",
+        offset=5,
+        limit=20,
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _PROMO_COUNT_ALL_SQL,
+        _PROMO_LIST_ALL_SQL,
+    ]
+    assert conn.executed[0][1] == ("pendingApproval", "test", "family-a")
+    assert conn.executed[1][1] == ("pendingApproval", "test", "family-a", 20, 5)
+
+
+def test_promotions_composes_sql_through_validated_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 8.2 (design §E.1(a)/(b) / ADR-0033): the migrated SELECTs and the
+    paged list query are composed by the validated ``galaxy_common.db`` helpers
+    with the fixed ``state``/``targetEnvironment``/``familyKey`` condition
+    fragments, in order — no hand-built f-string/concatenation SQL reaches the
+    executor."""
+    real_select = getattr(promotions, "select_from", None)
+    real_count = getattr(promotions, "count_from", None)
+    assert callable(real_select), "promotions does not compose via select_from"
+    assert callable(real_count), "promotions does not compose via count_from"
+
+    select_calls: list[
+        tuple[
+            tuple[str, ...],
+            str,
+            tuple[str, ...],
+            tuple[str, ...],
+            bool,
+        ]
+    ] = []
+    count_calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def spy_select(
+        columns: Sequence[str],
+        table: str,
+        *,
+        where: Sequence[str] | None = None,
+        order_by: Sequence[str] | None = None,
+        limit_offset: bool = False,
+    ) -> str:
+        select_calls.append(
+            (
+                tuple(columns),
+                table,
+                tuple(where or ()),
+                tuple(order_by or ()),
+                limit_offset,
+            )
+        )
+        return real_select(
+            columns,
+            table,
+            where=where,
+            order_by=order_by,
+            limit_offset=limit_offset,
+        )
+
+    def spy_count(table: str, *, where: Sequence[str] | None = None) -> str:
+        count_calls.append((table, tuple(where or ())))
+        return real_count(table, where=where)
+
+    monkeypatch.setattr(promotions, "select_from", spy_select)
+    monkeypatch.setattr(promotions, "count_from", spy_count)
+
+    conn = FakeDSQL()
+    promotions.list_promotion_requests(
+        conn,
+        state="pendingApproval",
+        target_environment="test",
+        family_key="family-a",
+        offset=0,
+        limit=10,
+    )
+
+    assert count_calls == [
+        (
+            "product_promotion_request",
+            ("state = %s", "target_environment = %s", "family_key = %s"),
+        ),
+    ]
+    assert select_calls == [
+        (
+            tuple(promotions._PROMOTION_COLUMNS),
+            "product_promotion_request",
+            ("state = %s", "target_environment = %s", "family_key = %s"),
+            ("created_at DESC",),
+            True,
+        ),
+    ]

@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-26T22:51:43.552Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.5 inventory-sync shared outbox tail migration",
+  "body": "Task 2.5 complete: inventory-sync migrated onto the shared OutboxBinding publish tail. Changed: services/inventory-sync/src/inventory_sync/events.py (added module-level OUTBOX binding on OUTBOX_TABLE + deps.get_publisher; publish_rows reduced to signature-identical shim delegating OUTBOX.publish(rows, provider=provider); removed now-unused local tail/logging/metrics); services/inventory-sync/src/inventory_sync/repository.py (deleted mark_outbox_published, _MARK_OUTBOX_PUBLISHED constant and __all__ entry); services/inventory-sync/tests/test_repository.py (deleted the relocated conditional-mark test; added pin test test_publish_rows_delegates_to_shared_outbox_binding proving the binding table/factory and that marking routes through galaxy_common.outbox.mark_outbox_published). Domain confirm-by/deadline sweeper untouched. Checks: ruff check + format --check clean on touched files; mypy --strict src clean; uv run pytest services/inventory-sync/tests -q 318 passed; uv run pytest packages/py-common/tests -q 437 passed. Risky spots to verify: publish_rows shim preserves provider kwarg and per-row publisher resolution via deps seam; r error-path behavior now via shared tail (PublishFailures metric/warn logs per §A.2).",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/events.py",
+    "services/inventory-sync/src/inventory_sync/repository.py",
+    "services/inventory-sync/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": "2.5",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3063",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.835Z"
+}

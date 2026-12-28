@@ -7,6 +7,7 @@ the ``TemplateInUse`` deletion guard — against the in-memory DSQL fake.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -431,3 +432,486 @@ def test_acceptance_retrievable_after_closure(conn: FakeDSQL, provider: Any) -> 
     assert acceptances[0]["evidence_reference"] == "ev-1"
     fetched = checklists.get_acceptance(provider, acceptances[0]["id"])
     assert fetched is not None and fetched["accepted_by_user_id"] == "pm-1"
+
+
+# --------------------------------------------------------------------------
+# SQL composition (design §E.0.5 / §F.1; task 8.5)
+# --------------------------------------------------------------------------
+
+
+def _flagged_sql_constructions(source: str) -> list[tuple[int, str]]:
+    """The §F.1 SQL-shape approximation over construction nodes in a source."""
+    import ast
+    import re
+
+    sql_shape = re.compile(
+        r"SELECT\b|INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+\S+\s+SET|ORDER\s+BY|WHERE"
+    )
+    tree = ast.parse(source)
+    consts: dict[str, str] = {}
+    for node in tree.body:
+        val: ast.expr | None = None
+        targets: list[ast.expr] = []
+        if isinstance(node, ast.Assign):
+            val = node.value
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            val = node.value
+            targets = [node.target]
+        if isinstance(val, ast.Constant) and isinstance(val.value, str):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    consts[target.id] = val.value
+
+    def is_static(node: ast.AST) -> bool:
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, str)
+        if isinstance(node, ast.Name):
+            return node.id in consts
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return is_static(node.left) and is_static(node.right)
+        return False
+
+    def text_of(node: ast.AST) -> str:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return consts.get(node.id, "<dyn>")
+        if isinstance(node, ast.JoinedStr):
+            return "".join(
+                v.value
+                if isinstance(v, ast.Constant) and isinstance(v.value, str)
+                else "<dyn>"
+                for v in node.values
+            )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return text_of(node.left) + text_of(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return text_of(node.left) + "<dyn>"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "format":
+                return text_of(node.func.value) + "<dyn>"
+            if node.func.attr == "join":
+                return "<dyn>"
+        return "<dyn>"
+
+    found: list[tuple[int, str]] = []
+
+    def walk(node: ast.AST) -> None:
+        kind: str | None = None
+        if isinstance(node, ast.JoinedStr):
+            kind = "f-string"
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            if is_static(node):
+                return  # statically-constant concatenation stays unflagged (§E.1(f))
+            kind = "concatenation"
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            kind = "percent-format"
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("format", "join")
+        ):
+            kind = f".{node.func.attr}"
+        if kind is not None and sql_shape.search(text_of(node)):
+            found.append((getattr(node, "lineno", 0), kind))
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    walk(tree)
+    return found
+
+
+def test_module_carries_no_flagged_sql_constructions() -> None:
+    """Task 8.5 (design §E.0.5 / §E.1(b), §F.1): the domain module composes
+    every statement through the validated ``galaxy_common.db`` helpers — no
+    f-string or dynamically-concatenated SQL construction remains."""
+    from pathlib import Path
+
+    source = Path(checklists.__file__).read_text()
+    assert _flagged_sql_constructions(source) == []
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (design §E.3; task 8.5)
+# --------------------------------------------------------------------------
+
+#: Pre-migration SQL text captured from the module constants before the
+#: §E.0.5 migration (m-3184): exact equality proves ``select_from``/
+#: ``count_from`` regenerate every statement byte-identically.
+_CHECKLIST_CONSTANT_GOLDENS: dict[str, str] = {
+    "_SELECT_TEMPLATE_BY_ID": (
+        "SELECT id, kind, name, priority, active, created_at, updated_at "
+        "FROM project_checklist_template WHERE id = %s"
+    ),
+    "_SELECT_TEMPLATES_BY_KIND": (
+        "SELECT id, kind, name, priority, active, created_at, updated_at "
+        "FROM project_checklist_template WHERE kind = %s AND active = %s "
+        "ORDER BY priority ASC"
+    ),
+    "_SELECT_TEMPLATE_ITEMS": (
+        "SELECT id, template_id, label, mandatory, item_key, default_owner_user_id, "
+        "document_type_binding, position FROM project_checklist_template_item "
+        "WHERE template_id = %s ORDER BY position ASC"
+    ),
+    "_SELECT_CHECKLIST_BY_ID": (
+        "SELECT id, customer_project_id, kind, template_id, created_at "
+        "FROM project_checklist WHERE id = %s"
+    ),
+    "_SELECT_CHECKLIST_BY_PROJECT_KIND": (
+        "SELECT id, customer_project_id, kind, template_id, created_at "
+        "FROM project_checklist WHERE customer_project_id = %s AND kind = %s"
+    ),
+    "_COUNT_CHECKLISTS_BY_TEMPLATE": (
+        "SELECT COUNT(*) FROM project_checklist WHERE template_id = %s"
+    ),
+    "_SELECT_ITEM_BY_ID": (
+        "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+        "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+        "completed_at, created_at FROM project_checklist_item WHERE id = %s"
+    ),
+    "_SELECT_ITEMS_BY_CHECKLIST": (
+        "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+        "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+        "completed_at, created_at FROM project_checklist_item "
+        "WHERE project_checklist_id = %s"
+    ),
+    "_COUNT_OPEN_MANDATORY": (
+        "SELECT COUNT(*) FROM project_checklist_item WHERE project_checklist_id = %s "
+        "AND mandatory = %s AND state = %s"
+    ),
+    "_LIST_OPEN_MANDATORY": (
+        "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+        "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+        "completed_at, created_at FROM project_checklist_item "
+        "WHERE project_checklist_id = %s AND mandatory = %s AND state = %s "
+        "ORDER BY created_at ASC"
+    ),
+    "_SELECT_ACCEPTANCE_BY_ID": (
+        "SELECT id, customer_project_id, accepted_by_user_id, accepted_at, "
+        "evidence_reference FROM project_customer_acceptance WHERE id = %s"
+    ),
+    "_SELECT_ACCEPTANCE_BY_PROJECT": (
+        "SELECT id, customer_project_id, accepted_by_user_id, accepted_at, "
+        "evidence_reference FROM project_customer_acceptance "
+        "WHERE customer_project_id = %s"
+    ),
+}
+
+#: The captured count + page statements per list helper for zero, one and all
+#: filters (offset 2, limit 5) — parameter order is pinned alongside the text.
+_CHECKLIST_LIST_GOLDENS: tuple[
+    tuple[str, Callable[..., Any], dict[str, Any], list[tuple[str, Any]]], ...
+] = (
+    (
+        "list_templates_zero_filters",
+        checklists.list_templates,
+        {},
+        [
+            ("SELECT COUNT(*) FROM project_checklist_template", ()),
+            (
+                (
+                    "SELECT id, kind, name, priority, active, created_at, updated_at "
+                    "FROM project_checklist_template ORDER BY priority ASC "
+                    "LIMIT %s OFFSET %s"
+                ),
+                (5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_templates_kind",
+        checklists.list_templates,
+        {"kind": "handoff"},
+        [
+            (
+                "SELECT COUNT(*) FROM project_checklist_template WHERE kind = %s",
+                ("handoff",),
+            ),
+            (
+                (
+                    "SELECT id, kind, name, priority, active, created_at, updated_at "
+                    "FROM project_checklist_template WHERE kind = %s "
+                    "ORDER BY priority ASC LIMIT %s OFFSET %s"
+                ),
+                ("handoff", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_templates_active",
+        checklists.list_templates,
+        {"active": True},
+        [
+            (
+                "SELECT COUNT(*) FROM project_checklist_template WHERE active = %s",
+                (True,),
+            ),
+            (
+                (
+                    "SELECT id, kind, name, priority, active, created_at, updated_at "
+                    "FROM project_checklist_template WHERE active = %s "
+                    "ORDER BY priority ASC LIMIT %s OFFSET %s"
+                ),
+                (True, 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_templates_all_filters",
+        checklists.list_templates,
+        {"kind": "handoff", "active": True},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_checklist_template "
+                    "WHERE kind = %s AND active = %s"
+                ),
+                ("handoff", True),
+            ),
+            (
+                (
+                    "SELECT id, kind, name, priority, active, created_at, updated_at "
+                    "FROM project_checklist_template "
+                    "WHERE kind = %s AND active = %s ORDER BY priority ASC "
+                    "LIMIT %s OFFSET %s"
+                ),
+                ("handoff", True, 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklists_zero_filters",
+        checklists.list_checklists,
+        {},
+        [
+            ("SELECT COUNT(*) FROM project_checklist", ()),
+            (
+                (
+                    "SELECT id, customer_project_id, kind, template_id, created_at "
+                    "FROM project_checklist ORDER BY created_at ASC "
+                    "LIMIT %s OFFSET %s"
+                ),
+                (5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklists_project",
+        checklists.list_checklists,
+        {"customer_project_id": "p-1"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_checklist "
+                    "WHERE customer_project_id = %s"
+                ),
+                ("p-1",),
+            ),
+            (
+                (
+                    "SELECT id, customer_project_id, kind, template_id, created_at "
+                    "FROM project_checklist WHERE customer_project_id = %s "
+                    "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                ("p-1", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklists_kind",
+        checklists.list_checklists,
+        {"kind": "handoff"},
+        [
+            (
+                "SELECT COUNT(*) FROM project_checklist WHERE kind = %s",
+                ("handoff",),
+            ),
+            (
+                (
+                    "SELECT id, customer_project_id, kind, template_id, created_at "
+                    "FROM project_checklist WHERE kind = %s "
+                    "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                ("handoff", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklists_all_filters",
+        checklists.list_checklists,
+        {"customer_project_id": "p-1", "kind": "handoff"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_checklist "
+                    "WHERE customer_project_id = %s AND kind = %s"
+                ),
+                ("p-1", "handoff"),
+            ),
+            (
+                (
+                    "SELECT id, customer_project_id, kind, template_id, created_at "
+                    "FROM project_checklist WHERE customer_project_id = %s AND kind = %s "
+                    "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                ("p-1", "handoff", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklist_items_zero_filters",
+        checklists.list_checklist_items,
+        {},
+        [
+            ("SELECT COUNT(*) FROM project_checklist_item", ()),
+            (
+                (
+                    "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+                    "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+                    "completed_at, created_at FROM project_checklist_item "
+                    "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                (5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklist_items_checklist",
+        checklists.list_checklist_items,
+        {"project_checklist_id": "cl-1"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_checklist_item "
+                    "WHERE project_checklist_id = %s"
+                ),
+                ("cl-1",),
+            ),
+            (
+                (
+                    "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+                    "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+                    "completed_at, created_at FROM project_checklist_item "
+                    "WHERE project_checklist_id = %s ORDER BY created_at ASC "
+                    "LIMIT %s OFFSET %s"
+                ),
+                ("cl-1", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklist_items_state",
+        checklists.list_checklist_items,
+        {"state": "open"},
+        [
+            (
+                "SELECT COUNT(*) FROM project_checklist_item WHERE state = %s",
+                ("open",),
+            ),
+            (
+                (
+                    "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+                    "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+                    "completed_at, created_at FROM project_checklist_item "
+                    "WHERE state = %s ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                ("open", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_checklist_items_all_filters",
+        checklists.list_checklist_items,
+        {"project_checklist_id": "cl-1", "state": "open"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_checklist_item "
+                    "WHERE project_checklist_id = %s AND state = %s"
+                ),
+                ("cl-1", "open"),
+            ),
+            (
+                (
+                    "SELECT id, project_checklist_id, template_item_id, item_key, label, "
+                    "mandatory, state, assigned_to_user_id, completed_by_user_id, "
+                    "completed_at, created_at FROM project_checklist_item "
+                    "WHERE project_checklist_id = %s AND state = %s "
+                    "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                ("cl-1", "open", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_acceptances_zero_filters",
+        checklists.list_acceptances,
+        {},
+        [
+            ("SELECT COUNT(*) FROM project_customer_acceptance", ()),
+            (
+                (
+                    "SELECT id, customer_project_id, accepted_by_user_id, accepted_at, "
+                    "evidence_reference FROM project_customer_acceptance "
+                    "ORDER BY accepted_at ASC LIMIT %s OFFSET %s"
+                ),
+                (5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_acceptances_project",
+        checklists.list_acceptances,
+        {"customer_project_id": "p-1"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_customer_acceptance "
+                    "WHERE customer_project_id = %s"
+                ),
+                ("p-1",),
+            ),
+            (
+                (
+                    "SELECT id, customer_project_id, accepted_by_user_id, accepted_at, "
+                    "evidence_reference FROM project_customer_acceptance "
+                    "WHERE customer_project_id = %s ORDER BY accepted_at ASC "
+                    "LIMIT %s OFFSET %s"
+                ),
+                ("p-1", 5, 2),
+            ),
+        ],
+    ),
+)
+
+
+def test_composed_select_constants_match_captured_sql() -> None:
+    """Byte-identity proof (§E.3; task 8.5): every migrated SELECT/COUNT
+    constant equals the text captured before the migration."""
+    for name, expected in _CHECKLIST_CONSTANT_GOLDENS.items():
+        assert getattr(checklists, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("call", "filters", "expected"),
+    [
+        (call, filters, expected)
+        for _name, call, filters, expected in _CHECKLIST_LIST_GOLDENS
+    ],
+    ids=[name for name, *_rest in _CHECKLIST_LIST_GOLDENS],
+)
+def test_list_helpers_compose_captured_sql(
+    call: Callable[..., Any],
+    filters: dict[str, Any],
+    expected: list[tuple[str, Any]],
+) -> None:
+    """Byte-identity proof (§E.3; task 8.5): each list helper composes the
+    captured count + page statements for zero, one and all filters, with every
+    filter value bound in parameter order (limit 5, offset 2 at the tail)."""
+    conn = FakeDSQL()
+    total, rows = call(FakeDSQLProvider(conn), offset=2, limit=5, **filters)
+    assert total == 0
+    assert rows == []
+    assert conn.executed == expected

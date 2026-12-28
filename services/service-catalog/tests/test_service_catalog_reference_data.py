@@ -763,3 +763,139 @@ def test_unmatched_reference_data_subpath_is_404(rd: Any) -> None:
     api.as_caller(ADMIN)
     result = api.call("GET", f"{COLLECTION}/a/b")
     assert result[0] == 404
+
+
+# ==========================================================================
+# Composed-statement goldens (design §E.3; task 8.4)
+# ==========================================================================
+
+_ENTRY_COLUMNS_TEXT = (
+    "id, type, code, name, description, status, attributes, "
+    "created_by, created_at, updated_at"
+)
+
+
+def test_composed_statement_column_constant_is_a_tuple_with_legacy_text() -> None:
+    """Task 8.4 (design §E.1(a) / §E.3): ``_ENTRY_COLUMNS`` is a tuple of
+    column names whose ``", "`` join is byte-identical to the legacy text, and
+    the hand-built list SQL constants are gone."""
+    assert reference_data._ENTRY_COLUMNS == tuple(_ENTRY_COLUMNS_TEXT.split(", "))
+    for deleted in (
+        "_COUNT_BASE",
+        "_SELECT_LIST_BASE",
+        "_LIST_ORDER_BY",
+        "_LIST_LIMIT_OFFSET",
+    ):
+        assert not hasattr(reference_data, deleted)
+
+
+def test_composed_statement_select_constants_are_byte_identical() -> None:
+    """Task 8.4 (design §E.3): the migrated SELECT constants equal the text
+    captured before the migration."""
+    assert reference_data._SELECT_ENTRY_BY_ID == (
+        f"SELECT {_ENTRY_COLUMNS_TEXT} FROM service_catalog_reference_data "
+        "WHERE id = %s"
+    )
+    assert reference_data._SELECT_ENTRY_BY_TYPE_CODE == (
+        f"SELECT {_ENTRY_COLUMNS_TEXT} FROM service_catalog_reference_data "
+        "WHERE type = %s AND code = %s"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        pytest.param(
+            {"type_": None, "status": None, "offset": 5, "limit": 2},
+            [
+                ("SELECT COUNT(*) FROM service_catalog_reference_data", ()),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "ORDER BY created_at LIMIT %s OFFSET %s"
+                    ),
+                    (2, 5),
+                ),
+            ],
+            id="zero-filters",
+        ),
+        pytest.param(
+            {"type_": "jeopardyCode", "status": None, "offset": 0, "limit": 10},
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_reference_data "
+                        "WHERE type = %s"
+                    ),
+                    ("jeopardyCode",),
+                ),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "WHERE type = %s "
+                        "ORDER BY created_at LIMIT %s OFFSET %s"
+                    ),
+                    ("jeopardyCode", 10, 0),
+                ),
+            ],
+            id="type-filter",
+        ),
+        pytest.param(
+            {"type_": None, "status": "retired", "offset": 1, "limit": 5},
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_reference_data "
+                        "WHERE status = %s"
+                    ),
+                    ("retired",),
+                ),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "WHERE status = %s "
+                        "ORDER BY created_at LIMIT %s OFFSET %s"
+                    ),
+                    ("retired", 5, 1),
+                ),
+            ],
+            id="status-filter",
+        ),
+        pytest.param(
+            {"type_": "milestoneCode", "status": "active", "offset": 0, "limit": 50},
+            [
+                (
+                    (
+                        "SELECT COUNT(*) FROM service_catalog_reference_data "
+                        "WHERE type = %s AND status = %s"
+                    ),
+                    ("milestoneCode", "active"),
+                ),
+                (
+                    (
+                        f"SELECT {_ENTRY_COLUMNS_TEXT} "
+                        "FROM service_catalog_reference_data "
+                        "WHERE type = %s AND status = %s "
+                        "ORDER BY created_at LIMIT %s OFFSET %s"
+                    ),
+                    ("milestoneCode", "active", 50, 0),
+                ),
+            ],
+            id="all-filters",
+        ),
+    ],
+)
+def test_composed_statement_list_entries_are_byte_identical(
+    kwargs: dict[str, Any], expected: list[tuple[str, tuple[Any, ...] | None]]
+) -> None:
+    """Task 8.4 (design §E.1(b) / §E.3): the count and page statements composed
+    by ``count_from`` + ``select_from(..., limit_offset=True)`` equal the text
+    captured before the migration, with every filter value bound."""
+    fake = ReferenceDSQL()
+    total, entries = reference_data.list_entries(fake, **kwargs)
+    assert total == 0
+    assert entries == []
+    assert fake.executed == expected

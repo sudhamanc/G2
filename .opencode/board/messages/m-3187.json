@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:47:29.206Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: model-registry SQL migration (task 3.11) ready for review",
+  "body": "Migrated the 10 dynamic SQL sites in services/model-registry/src/model_registry/repository.py onto galaxy_common.db helpers: list_profiles/list_bindings/list_audit filter paging now use count_from + select_from(..., limit_offset=True) with fixed condition dicts (_PROFILE/_BINDING/_AUDIT_LIST_CONDITIONS via _where_and_params, values bound, params now tuples); update_profile uses update_from with the assignments fragments from the fixed _PATCHABLE_PROFILE_COLUMNS dict plus 'updated_at = now()'. Static _SELECT_* + literal fragments stay (\\u00a7E.1(f)). Added composed-statement goldens (captured pre-migration from fakedb executed) and fail-closed hostile identifier/fragment tests in services/model-registry/tests/test_repository.py. Checks: uv run pytest services/model-registry/tests -q (210 passed); ruff check/format and mypy --strict src clean; uv run pytest packages/py-common/tests -q (437 passed). Risky spots: param container list\\u2192tuple on paged reads and update_profile; ORDER BY term text for audit (created_at DESC, id DESC) and profiles/bindings (created_at, id).",
+  "refs": [
+    "services/model-registry/src/model_registry/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3187",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.151Z"
+}

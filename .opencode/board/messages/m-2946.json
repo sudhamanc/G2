@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T21:53:51.609Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2927",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "All three findings fixed in openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md and proposal.md (only files touched). (1) spec-scope-1: renamed requirement to 'Shared-tail publish and marking failures never fail or roll back the state change' and scoped its description to the ten shared-tail emitters by name (product-catalog, service-catalog, product-ordering, service-ordering, orchestration, inventory-sync, party-account, billing-bridge, project-management, model-registry); requirement 'The ten shared-tail emitters use the same publish-tail contract' is scoped to those ten and explicitly states integration-hub's appointment-notification ingress publishes outside the shared tail (retryable 503 on publish failure; acceptance stands; sweep recovers) and is not bound; the 'two components' scenario now names two of the ten and the orchestration scenario pins its metric. Proposal What Changes, Modified Capabilities and Impact now state integration-hub is SQL-composition-only and that its notification ingress keeps its delivered 503 contract. (2) spec-labels-1: every scenario now uses a single id per row (evt-1, evt-2, evt-3, evt-9) for both the outbox record id and the event id; the republish scenario states the envelope and payload both carry event id evt-1, equal to the outbox record id. (3) proposal-preservation-1: proposal What Changes gained a 'Two deliberate additive-observability convergences (design.md section G)' bullet (orchestration emit PublishFailures metric; unified tail warning log wording), the BREAKING line is qualified accordingly, and Modified Capabilities records the same. Check: npx openspec validate refactor-shared-outbox-sweeper --strict -> 'Change refactor-shared-outbox-sweeper is valid' (exit 0). design.md, tasks.md, .openspec.yaml, factory/ and code untouched. specDigest changed, so the director must recompute and dispatch a fresh validator.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2946"
+}

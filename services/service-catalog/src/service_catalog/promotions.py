@@ -61,7 +61,7 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
@@ -119,16 +119,28 @@ def next_environment(environment: str) -> str | None:
 # SQL statement literals (fixed; values are always parameters — AGENTS.md §8.4)
 # --------------------------------------------------------------------------
 
-_PROMOTION_COLUMNS = (
-    "id, source_type, family_key, source_version_id, target_environment, state, "
-    "requester_id, approver_id, reason, rejection_reason, "
-    "rollback_point_version_id, applied_version_id, row_version, created_at, "
-    "updated_at, decided_at, rolled_back_at"
+_PROMOTION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "source_type",
+    "family_key",
+    "source_version_id",
+    "target_environment",
+    "state",
+    "requester_id",
+    "approver_id",
+    "reason",
+    "rejection_reason",
+    "rollback_point_version_id",
+    "applied_version_id",
+    "row_version",
+    "created_at",
+    "updated_at",
+    "decided_at",
+    "rolled_back_at",
 )
 
-_SELECT_PROMOTION_BY_ID = (
-    "SELECT " + _PROMOTION_COLUMNS + " FROM service_catalog_promotion_request "
-    "WHERE id = %s"
+_SELECT_PROMOTION_BY_ID = select_from(
+    _PROMOTION_COLUMNS, "service_catalog_promotion_request", where=("id = %s",)
 )
 
 _SELECT_PENDING_FOR_FAMILY = (
@@ -194,10 +206,6 @@ _LIST_CONDITION_ORDER: tuple[str, ...] = (
     "sourceType",
     "familyKey",
 )
-_COUNT_BASE = "SELECT COUNT(*) FROM service_catalog_promotion_request"
-_SELECT_BASE = f"SELECT {_PROMOTION_COLUMNS} FROM service_catalog_promotion_request"
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 
 def _rowcount(result: Any) -> int:
@@ -411,19 +419,28 @@ def list_promotion_requests(
         values["sourceType"] = source_type
     if family_key:
         values["familyKey"] = family_key
-    conditions = [
+    fragments = [
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
     ]
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(
+            count_from("service_catalog_promotion_request", where=fragments), params
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _PROMOTION_COLUMNS,
+                "service_catalog_promotion_request",
+                where=fragments,
+                order_by=("created_at DESC",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )

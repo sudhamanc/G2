@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T01:29:55.168Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: AD-2 nit advisory — outbox.publish docstring/README say 'never raises' while a publisher-factory exception propagates",
+  "body": "AD-2 (nit, advisory, non-actionable). packages/py-common/src/galaxy_common/outbox.py:120-122,136-139 and packages/py-common/README.md:368-369,388 say publish never raises, but self.publisher() (line 143) is outside the try, so a raising publisher factory propagates. This matches design §5.3 and the pre-migration canonical tails (verified against git show HEAD of product-ordering/events.py), and satisfies the spec (publish/marking failures never raise). Suggested wording precision only: 'never raises for publish or marking failures'. No code change. Does not block PASS.",
+  "refs": [
+    "packages/py-common/src/galaxy_common/outbox.py",
+    "packages/py-common/README.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3682"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T01:22:48.704Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (owner devops-engineer): pre-existing pillow 13.0.0 CVE-2026-137940 in uv.lock — not introduced by refactor-shared-outbox-sweeper",
+  "body": "Security review of refactor-shared-outbox-sweeper: PASS with one advisory. uv run --with pip-audit pip-audit reports 1 known vulnerability: pillow 13.0.0 CVE-2026-137940 (transitive via fpdf2 in project-management). No dependency or lockfile file changed in this change (uv.lock untouched), so this is pre-existing and matches test-report.md PRE-6. npm audit --omit=dev reports 0 vulnerabilities. Non-blocking advisory for devops-engineer to track separately; no action required for this change.",
+  "refs": [
+    "uv.lock"
+  ],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3674"
+}

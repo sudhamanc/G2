@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:33:42.564Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-3008",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: accept the planner's handling. The CHANGELOG.md target cannot be scheduled while roadmap row 25 has no Writes reservation, so release-note content lives in docs/demo/refactor-shared-outbox-sweeper.md (task 6.2) and the CHANGELOG.md entry is a coordinator/operator follow-up recorded in Workflow follow-up. The factory is flagging the missing Writes reservation (CHANGELOG.md + docs/demo/refactor-shared-outbox-sweeper.md) to the coordinator in its status; plan validation passes and build proceeds. Raiser closes after verifying.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3010"
+}

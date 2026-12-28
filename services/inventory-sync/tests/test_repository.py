@@ -537,23 +537,41 @@ def test_fallout_insert_resolve_and_filters(conn: FakeDSQL) -> None:
 
 
 # --------------------------------------------------------------------------
-# outbox marking
+# Shared outbox publish tail (task 2.5, design §D row 4)
 # --------------------------------------------------------------------------
 
 
-def test_mark_outbox_published_is_conditional(conn: FakeDSQL) -> None:
-    conn.seed(
-        "inventory_sync_outbox",
-        [
-            {"id": "row-1", "published_at": None},
-            {"id": "row-2", "published_at": NOW},
-        ],
+def test_publish_rows_delegates_to_shared_outbox_binding(
+    conn: FakeDSQL, provider: FakeDSQLProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``events.publish_rows`` is a shim over the shared ``OutboxBinding``
+    tail: the binding carries the registry table + ``deps`` publisher factory,
+    and marking runs through ``galaxy_common.outbox.mark_outbox_published``
+    instead of a repository copy."""
+    from galaxy_common import outbox
+    from galaxy_common.testing import InMemoryPublisher
+
+    from inventory_sync import deps, events
+
+    assert isinstance(events.OUTBOX, outbox.OutboxBinding)
+    assert events.OUTBOX.table == events.OUTBOX_TABLE
+    assert events.OUTBOX.publisher is deps.get_publisher
+
+    marked: list[tuple[str, str]] = []
+    original = outbox.mark_outbox_published
+
+    def spy(executor: Any, row_id: str, table: str) -> None:
+        marked.append((row_id, table))
+        original(executor, row_id, table)
+
+    monkeypatch.setattr(outbox, "mark_outbox_published", spy)
+    deps.set_publisher(InMemoryPublisher())
+    conn.seed("inventory_sync_outbox", [{"id": "row-1", "published_at": None}])
+    events.publish_rows(
+        [events.OutboxRow(id="row-1", envelope={"id": "row-1"})], provider=provider
     )
-    repo.mark_outbox_published(conn, "row-1")
-    repo.mark_outbox_published(conn, "row-2")  # no-op: already published
-    rows = conn.tables["inventory_sync_outbox"]
-    assert rows[0]["published_at"] is not None
-    assert rows[1]["published_at"] == NOW
+    assert marked == [("row-1", "inventory_sync_outbox")]
+    assert conn.tables["inventory_sync_outbox"][0]["published_at"] is not None
 
 
 # --------------------------------------------------------------------------
@@ -614,6 +632,302 @@ def test_fields_selection_never_reaches_sql(conn: FakeDSQL) -> None:
     )
     for sql, _ in conn.executed:
         assert "fields" not in sql.lower()
+
+
+# --------------------------------------------------------------------------
+# SQL composition through the validated galaxy_common.db helpers (task 3.5)
+# --------------------------------------------------------------------------
+
+
+def test_list_helpers_compose_statements_through_validated_db_helpers(
+    conn: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The five paged list helpers compose their count and page statements
+    through ``galaxy_common.db.count_from`` / ``select_from`` (design §E.1(b),
+    ADR-0033) rather than hand-built SQL text."""
+    calls: list[str] = []
+    real_count = getattr(repo, "count_from", None)
+    real_select = getattr(repo, "select_from", None)
+
+    def spy_count(*args: Any, **kwargs: Any) -> str:
+        calls.append("count_from")
+        assert real_count is not None
+        return str(real_count(*args, **kwargs))
+
+    def spy_select(*args: Any, **kwargs: Any) -> str:
+        calls.append("select_from")
+        assert real_select is not None
+        return str(real_select(*args, **kwargs))
+
+    monkeypatch.setattr(repo, "count_from", spy_count, raising=False)
+    monkeypatch.setattr(repo, "select_from", spy_select, raising=False)
+
+    repo.list_updates(
+        conn,
+        state=None,
+        order_id=None,
+        order_item_id=None,
+        inventory_type=None,
+        offset=0,
+        limit=10,
+    )
+    repo.list_projections(
+        conn,
+        order_id=None,
+        order_item_id=None,
+        site_id=None,
+        inventory_type=None,
+        offset=0,
+        limit=10,
+    )
+    repo.list_fallout(
+        conn,
+        state=None,
+        order_id=None,
+        order_item_id=None,
+        system_id=None,
+        offset=0,
+        limit=10,
+    )
+    repo.list_adoption_batches(conn, state=None, offset=0, limit=10)
+    repo.list_adoption_entries(
+        conn,
+        batch_id=None,
+        result=None,
+        inventory_type=None,
+        offset=0,
+        limit=10,
+    )
+    assert calls == ["count_from", "select_from"] * 5
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (task 3.5, design §E.3) — byte-identity proof
+# --------------------------------------------------------------------------
+
+# Captured from the pre-migration constants (exact SQL text, 2026-12-26).
+_CAP_UPDATE_COLS = (
+    "id, idempotency_key, inventory_type, action, order_id, order_item_id, "
+    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
+    "external_ref, last_error, confirmation_id, created_at, updated_at, "
+    "sent_at, confirmed_at, cancelled_at, confirm_by"
+)
+_CAP_PROJECTION_COLS = (
+    "id, order_id, order_item_id, site_id, inventory_type, state, "
+    "last_confirmed_at, in_flight_update_id, created_at, updated_at"
+)
+_CAP_ASSIGNMENT_COLS = "inventory_type, system_id, updated_at, updated_by"
+_CAP_FALLOUT_COLS = (
+    "id, update_id, order_id, order_item_id, system_id, reason, state, "
+    "created_at, resolved_at, adoption_entry_id, batch_id"
+)
+_CAP_BATCH_COLS = (
+    "id, idempotency_key, state, entry_count, adopted_count, rejected_count, "
+    "failed_count, dispatched_at, cancelled_at, created_at, updated_at"
+)
+_CAP_ENTRY_COLS = (
+    "id, batch_id, entry_index, idempotency_key, inventory_type, customer_id, "
+    "site_id, inventory_item_id, payload, state, attempts, assigned_system_id, "
+    "external_ref, last_error, confirmation_id, created_at, updated_at, "
+    "dispatched_at, confirmed_at, confirm_by"
+)
+_CAP_LIST_TAIL = " ORDER BY created_at DESC LIMIT %s OFFSET %s"
+
+
+def test_golden_column_constants_render_captured_text() -> None:
+    """The converted tuple column constants render the exact pre-migration
+    ``_X_COLUMNS`` strings through ``galaxy_common.db.column_list``."""
+    assert db.column_list(*repo._UPDATE_COLUMNS) == _CAP_UPDATE_COLS
+    assert db.column_list(*repo._PROJECTION_COLUMNS) == _CAP_PROJECTION_COLS
+    assert db.column_list(*repo._ASSIGNMENT_COLUMNS) == _CAP_ASSIGNMENT_COLS
+    assert db.column_list(*repo._FALLOUT_COLUMNS) == _CAP_FALLOUT_COLS
+    assert db.column_list(*repo._BATCH_COLUMNS) == _CAP_BATCH_COLS
+    assert db.column_list(*repo._ENTRY_COLUMNS) == _CAP_ENTRY_COLS
+
+
+def test_golden_select_constants_match_captured_text() -> None:
+    """Every migrated SELECT constant equals the SQL text captured before the
+    migration (design §E.3 byte-identity proof + regression pin)."""
+    assert repo._SELECT_UPDATE_BY_ID == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update WHERE id = %s"
+    )
+    assert repo._SELECT_UPDATE_BY_KEY == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update WHERE idempotency_key = %s"
+    )
+    assert repo._SELECT_UPDATE_BY_EXTERNAL_REF == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update WHERE external_ref = %s"
+    )
+    assert repo._SELECT_DUE == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update "
+        "WHERE state = ANY(%s) AND confirm_by < %s ORDER BY confirm_by LIMIT %s"
+    )
+    assert repo._SELECT_PROJECTION_BY_ID == (
+        f"SELECT {_CAP_PROJECTION_COLS} FROM inventory_projection WHERE id = %s"
+    )
+    assert repo._SELECT_PROJECTION_BY_GRAIN == (
+        f"SELECT {_CAP_PROJECTION_COLS} FROM inventory_projection "
+        "WHERE order_id = %s AND order_item_id = %s AND site_id = %s "
+        "AND inventory_type = %s"
+    )
+    assert repo._SELECT_ASSIGNMENT == (
+        f"SELECT {_CAP_ASSIGNMENT_COLS} FROM inventory_assignment "
+        "WHERE inventory_type = %s"
+    )
+    assert repo._SELECT_ALL_ASSIGNMENTS == (
+        f"SELECT {_CAP_ASSIGNMENT_COLS} FROM inventory_assignment"
+    )
+    assert repo._SELECT_FALLOUT_BY_ID == (
+        f"SELECT {_CAP_FALLOUT_COLS} FROM inventory_fallout WHERE id = %s"
+    )
+    assert repo._SELECT_BATCH_BY_ID == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch WHERE id = %s"
+    )
+    assert repo._SELECT_BATCH_BY_KEY == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch WHERE idempotency_key = %s"
+    )
+    assert repo._SELECT_ENTRY_BY_ID == (
+        f"SELECT {_CAP_ENTRY_COLS} FROM adoption_entry WHERE id = %s"
+    )
+    assert repo._SELECT_ENTRY_BY_KEY == (
+        f"SELECT {_CAP_ENTRY_COLS} FROM adoption_entry WHERE idempotency_key = %s"
+    )
+    assert repo._SELECT_ENTRY_BY_EXTERNAL_REF == (
+        f"SELECT {_CAP_ENTRY_COLS} FROM adoption_entry "
+        "WHERE external_ref = %s AND state = 'dispatched'"
+    )
+    assert repo._SELECT_IN_PROGRESS_BATCHES == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch "
+        "WHERE state = 'inProgress' ORDER BY created_at LIMIT %s"
+    )
+    assert repo._SELECT_ACCEPTED_BATCHES == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch "
+        "WHERE state = 'accepted' ORDER BY created_at LIMIT %s"
+    )
+
+
+def test_golden_list_helpers_execute_captured_sql(conn: FakeDSQL) -> None:
+    """The five paged list helpers emit the exact pre-migration count and page
+    SQL for the unfiltered collection."""
+    repo.list_updates(
+        conn,
+        state=None,
+        order_id=None,
+        order_item_id=None,
+        inventory_type=None,
+        offset=0,
+        limit=10,
+    )
+    assert conn.executed[-2][0] == "SELECT COUNT(*) FROM inventory_update"
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update{_CAP_LIST_TAIL}"
+    )
+    assert conn.executed[-1][1] == (10, 0)
+
+    repo.list_projections(
+        conn,
+        order_id=None,
+        order_item_id=None,
+        site_id=None,
+        inventory_type=None,
+        offset=0,
+        limit=10,
+    )
+    assert conn.executed[-2][0] == "SELECT COUNT(*) FROM inventory_projection"
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_PROJECTION_COLS} FROM inventory_projection{_CAP_LIST_TAIL}"
+    )
+
+    repo.list_fallout(
+        conn,
+        state=None,
+        order_id=None,
+        order_item_id=None,
+        system_id=None,
+        offset=0,
+        limit=10,
+    )
+    assert conn.executed[-2][0] == "SELECT COUNT(*) FROM inventory_fallout"
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_FALLOUT_COLS} FROM inventory_fallout{_CAP_LIST_TAIL}"
+    )
+
+    repo.list_adoption_batches(conn, state=None, offset=0, limit=10)
+    assert conn.executed[-2][0] == "SELECT COUNT(*) FROM adoption_batch"
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch{_CAP_LIST_TAIL}"
+    )
+
+    repo.list_adoption_entries(
+        conn,
+        batch_id=None,
+        result=None,
+        inventory_type=None,
+        offset=0,
+        limit=10,
+    )
+    assert conn.executed[-2][0] == "SELECT COUNT(*) FROM adoption_entry"
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_ENTRY_COLS} FROM adoption_entry{_CAP_LIST_TAIL}"
+    )
+
+
+def test_golden_filtered_list_sql_matches_captured_shape(conn: FakeDSQL) -> None:
+    """The AND-joined filter fragments keep the exact fixed order and text."""
+    repo.list_updates(
+        conn,
+        state="sent",
+        order_id="order-1",
+        order_item_id="oi-1",
+        inventory_type="product",
+        offset=5,
+        limit=10,
+    )
+    assert conn.executed[0][0] == (
+        "SELECT COUNT(*) FROM inventory_update WHERE state = %s AND "
+        "order_id = %s AND order_item_id = %s AND inventory_type = %s"
+    )
+    assert conn.executed[1][0] == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update "
+        "WHERE state = %s AND order_id = %s AND order_item_id = %s "
+        f"AND inventory_type = %s{_CAP_LIST_TAIL}"
+    )
+    assert conn.executed[1][1] == ("sent", "order-1", "oi-1", "product", 10, 5)
+
+
+def test_golden_sweeper_and_batch_scans_execute_captured_sql(conn: FakeDSQL) -> None:
+    """The LIMIT-only sweeps and the by-batch/count statements stay byte-identical."""
+    repo.list_due(conn, now=NOW, batch=10)
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_UPDATE_COLS} FROM inventory_update "
+        "WHERE state = ANY(%s) AND confirm_by < %s ORDER BY confirm_by LIMIT %s"
+    )
+    assert conn.executed[-1][1] == (["accepted", "sent"], NOW, 10)
+
+    repo.list_in_progress_adoption_batches(conn, batch=7)
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch "
+        "WHERE state = 'inProgress' ORDER BY created_at LIMIT %s"
+    )
+    assert conn.executed[-1][1] == (7,)
+
+    repo.list_accepted_adoption_batches(conn, batch=7)
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_BATCH_COLS} FROM adoption_batch "
+        "WHERE state = 'accepted' ORDER BY created_at LIMIT %s"
+    )
+    assert conn.executed[-1][1] == (7,)
+
+    repo.list_adoption_entries_for_batch(conn, "batch-1")
+    assert conn.executed[-1][0] == (
+        f"SELECT {_CAP_ENTRY_COLS} FROM adoption_entry WHERE batch_id = %s"
+    )
+    assert conn.executed[-1][1] == ("batch-1",)
+
+    repo.count_adoption_entries(conn, "batch-1", state="pending")
+    assert conn.executed[-1][0] == (
+        "SELECT COUNT(*) FROM adoption_entry WHERE batch_id = %s AND state = %s"
+    )
+    assert conn.executed[-1][1] == ("batch-1", "pending")
 
 
 # --------------------------------------------------------------------------

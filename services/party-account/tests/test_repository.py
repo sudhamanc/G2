@@ -3,8 +3,10 @@
 Driven against the in-memory DSQL fake (``fakedb.FakeDSQL``) for the verify
 criteria: the upsert race handling (``UniqueViolation`` propagates to the
 transaction boundary — test-4; the batch retry is ``test_sync.py``), the
-row-filter narrowing, the ANY-lookups and the conditional publish mark — plus
-the collection paging/filters, the interaction and sync-run work functions.
+row-filter narrowing and the ANY-lookups — plus the collection paging/filters,
+the interaction and sync-run work functions. The conditional outbox publish
+mark is exercised once against the shared implementation in
+``packages/py-common/tests/test_common_outbox.py``.
 """
 
 from __future__ import annotations
@@ -483,39 +485,247 @@ def test_list_sync_runs_paging_is_tie_broken_on_id(db: FakeDSQL) -> None:
 
 
 # --------------------------------------------------------------------------
-# The conditional outbox publish mark
+# composed-statement goldens (task 3.10, design §E.1(b)/(d) / §E.3)
+# --------------------------------------------------------------------------
+# Captured from the pre-migration concatenation (``FakeDSQL.executed``,
+# 2026-12-26). The paged collections (``_paged_query``) and the two filtered
+# resolution reads are now composed through the validated ``galaxy_common.db``
+# composers (``count_from`` / ``select_from``) and render byte-identical SQL
+# text; values stay ``%s``-bound with unchanged parameter order.
+
+_CUSTOMER_COL_LIST = (
+    "id, external_id, system_of_record, name, description, status, last_synced_at"
+)
+_PARTY_ROLE_COL_LIST = (
+    "id, external_id, system_of_record, name, role, customer_external_id, "
+    "attributes, status, last_synced_at"
+)
+_ACCOUNT_COL_LIST = (
+    "id, external_id, system_of_record, name, account_type, state, "
+    "customer_external_id, last_synced_at"
+)
+_INTERACTION_COL_LIST = (
+    "id, party_external_id, order_id, type, timestamp, content, recorded_by, created_at"
+)
+_SYNC_RUN_COL_LIST = (
+    "id, sync_trigger, scope, status, reason, counts, correlation_id, "
+    "started_at, finished_at"
+)
+
+
+def _assert_statement(entry: tuple[str, Any], sql: str, params: Any) -> None:
+    assert entry[0] == sql
+    assert entry[1] == params
+
+
+def test_paged_collection_sql_goldens_unfiltered(db: FakeDSQL) -> None:
+    repository.list_customers(db)
+    _assert_statement(db.executed[0], "SELECT COUNT(*) FROM party_customer", [])
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_CUSTOMER_COL_LIST} FROM party_customer "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        [50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_party_roles(db)
+    _assert_statement(db.executed[0], "SELECT COUNT(*) FROM party_role", [])
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_PARTY_ROLE_COL_LIST} FROM party_role "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        [50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_accounts(db)
+    _assert_statement(db.executed[0], "SELECT COUNT(*) FROM party_account", [])
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_ACCOUNT_COL_LIST} FROM party_account "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        [50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_interactions(db)
+    _assert_statement(db.executed[0], "SELECT COUNT(*) FROM party_interaction", [])
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_INTERACTION_COL_LIST} FROM party_interaction "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        [50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_sync_runs(db)
+    _assert_statement(db.executed[0], "SELECT COUNT(*) FROM party_sync_run", [])
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_SYNC_RUN_COL_LIST} FROM party_sync_run "
+        "ORDER BY started_at DESC, id DESC LIMIT %s OFFSET %s",
+        [50, 0],
+    )
+
+
+def test_paged_collection_sql_goldens_filtered(db: FakeDSQL) -> None:
+    repository.list_customers(
+        db, offset=5, limit=10, external_id="x", name="n", row_filter=["a"]
+    )
+    _assert_statement(
+        db.executed[0],
+        "SELECT COUNT(*) FROM party_customer "
+        "WHERE external_id = %s AND name = %s AND external_id = ANY(%s)",
+        ["x", "n", ["a"]],
+    )
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_CUSTOMER_COL_LIST} FROM party_customer "
+        "WHERE external_id = %s AND name = %s AND external_id = ANY(%s) "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        ["x", "n", ["a"], 10, 5],
+    )
+
+    db.executed.clear()
+    repository.list_party_roles(
+        db,
+        external_id="x",
+        name="n",
+        customer_external_id="c",
+        row_filter=["a"],
+    )
+    _assert_statement(
+        db.executed[0],
+        "SELECT COUNT(*) FROM party_role "
+        "WHERE external_id = %s AND name = %s AND customer_external_id = %s "
+        "AND customer_external_id = ANY(%s)",
+        ["x", "n", "c", ["a"]],
+    )
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_PARTY_ROLE_COL_LIST} FROM party_role "
+        "WHERE external_id = %s AND name = %s AND customer_external_id = %s "
+        "AND customer_external_id = ANY(%s) "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        ["x", "n", "c", ["a"], 50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_accounts(
+        db,
+        external_id="x",
+        name="n",
+        customer_external_id="c",
+        row_filter=["a"],
+    )
+    _assert_statement(
+        db.executed[0],
+        "SELECT COUNT(*) FROM party_account "
+        "WHERE external_id = %s AND name = %s AND customer_external_id = %s "
+        "AND customer_external_id = ANY(%s)",
+        ["x", "n", "c", ["a"]],
+    )
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_ACCOUNT_COL_LIST} FROM party_account "
+        "WHERE external_id = %s AND name = %s AND customer_external_id = %s "
+        "AND customer_external_id = ANY(%s) "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        ["x", "n", "c", ["a"], 50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_interactions(db, party_external_id="p", order_id="o")
+    _assert_statement(
+        db.executed[0],
+        "SELECT COUNT(*) FROM party_interaction "
+        "WHERE party_external_id = %s AND order_id = %s",
+        ["p", "o"],
+    )
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_INTERACTION_COL_LIST} FROM party_interaction "
+        "WHERE party_external_id = %s AND order_id = %s "
+        "ORDER BY created_at LIMIT %s OFFSET %s",
+        ["p", "o", 50, 0],
+    )
+
+    db.executed.clear()
+    repository.list_sync_runs(db, sync_trigger="scheduled", status="completed")
+    _assert_statement(
+        db.executed[0],
+        "SELECT COUNT(*) FROM party_sync_run WHERE sync_trigger = %s AND status = %s",
+        ["scheduled", "completed"],
+    )
+    _assert_statement(
+        db.executed[1],
+        f"SELECT {_SYNC_RUN_COL_LIST} FROM party_sync_run "
+        "WHERE sync_trigger = %s AND status = %s "
+        "ORDER BY started_at DESC, id DESC LIMIT %s OFFSET %s",
+        ["scheduled", "completed", 50, 0],
+    )
+
+
+def test_resolution_read_sql_goldens(db: FakeDSQL) -> None:
+    repository.party_roles_by_external_ids(db, ["r-a"])
+    _assert_statement(
+        db.executed[-1],
+        f"SELECT {_PARTY_ROLE_COL_LIST} FROM party_role "
+        "WHERE external_id = ANY(%s) ORDER BY created_at",
+        [["r-a"]],
+    )
+    repository.party_roles_by_external_ids(db, ["r-a"], row_filter=["c"])
+    _assert_statement(
+        db.executed[-1],
+        f"SELECT {_PARTY_ROLE_COL_LIST} FROM party_role "
+        "WHERE external_id = ANY(%s) AND customer_external_id = ANY(%s) "
+        "ORDER BY created_at",
+        [["r-a"], ["c"]],
+    )
+    repository.accounts_by_external_ids(db, ["ba-a"])
+    _assert_statement(
+        db.executed[-1],
+        f"SELECT {_ACCOUNT_COL_LIST} FROM party_account "
+        "WHERE external_id = ANY(%s) ORDER BY created_at",
+        [["ba-a"]],
+    )
+    repository.accounts_by_external_ids(db, ["ba-a"], row_filter=["c"])
+    _assert_statement(
+        db.executed[-1],
+        f"SELECT {_ACCOUNT_COL_LIST} FROM party_account "
+        "WHERE external_id = ANY(%s) AND customer_external_id = ANY(%s) "
+        "ORDER BY created_at",
+        [["ba-a"], ["c"]],
+    )
+
+
+# --------------------------------------------------------------------------
+# SQL composition is validated fail-closed (design §B semantics 1–3)
 # --------------------------------------------------------------------------
 
 
-def test_mark_outbox_published_is_conditional(db: FakeDSQL) -> None:
-    db.seed(
-        "party_account_outbox",
-        [
-            {
-                "id": "row-1",
-                "aggregate_id": "r-id-ext-party-3",
-                "event_type": "PartyRoleCreateEvent",
-                "payload": {},
-                "created_at": datetime.now(UTC),
-                "published_at": None,
-            },
-            {
-                "id": "row-2",
-                "aggregate_id": "r-id-ext-party-3",
-                "event_type": "PartyRoleCreateEvent",
-                "payload": {},
-                "created_at": datetime.now(UTC),
-                "published_at": datetime.now(UTC),  # already published
-            },
-        ],
-    )
-    repository.mark_outbox_published(db, "row-1")
-    by_id = {row["id"]: row for row in db.tables["party_account_outbox"]}
-    assert by_id["row-1"]["published_at"] is not None
-    # The conditional UPDATE only touches unpublished rows: the statement is
-    # parameterized and carries the published_at IS NULL guard.
-    marks = db.sql_for("UPDATE party_account_outbox")
-    assert marks
-    sql, params = marks[-1]
-    assert "WHERE id = %s AND published_at IS NULL" in sql
-    assert params == ("row-1",)
+def test_hostile_paged_column_is_rejected_at_composition_time(
+    db: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hostile column reaching the paging composer raises ``ValueError``
+    before the page SQL text exists; the message never echoes the rejected
+    value and no statement carries it."""
+    hostile = "id; DROP TABLE party_customer"
+    monkeypatch.setattr(repository, "_CUSTOMER_COLUMNS", ("id", hostile))
+    with pytest.raises(ValueError) as excinfo:
+        repository.list_customers(db)
+    assert hostile not in str(excinfo.value)
+    assert all(hostile not in sql for sql, _ in db.executed)
+
+
+def test_hostile_resolution_column_is_rejected_at_composition_time(
+    db: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filtered resolution read validates its column list fail-closed."""
+    hostile = "id; DROP TABLE party_role"
+    monkeypatch.setattr(repository, "_PARTY_ROLE_COLUMNS", ("id", hostile))
+    with pytest.raises(ValueError) as excinfo:
+        repository.party_roles_by_external_ids(db, ["r-a"])
+    assert hostile not in str(excinfo.value)
+    assert db.executed == []

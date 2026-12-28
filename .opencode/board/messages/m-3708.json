@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:39:29.969Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: docs PASS from tech-writer",
+  "body": "AD-1 fixed in packages/py-common/README.md and docs/demo/refactor-shared-outbox-sweeper.md only: both now describe tests/repo/test_no_fstring_sql.py (test-stage tasks 4.1-4.3; 8 tests) and tests/integration/test_shared_outbox_tail_contract.py (task 5.3; 7 tests) as delivered, with exact run commands and counts, and the 'pending / not yet present / written before the test stage / resolves once task 4.1 lands' wording is removed. Verification: py-common ruff format --check exits 0 (39 files already formatted), ruff check clean, all three README Python blocks and both demo offline Python snippets execute under uv run python, pytest tests/repo -q 8 passed, pytest tests/integration/test_shared_outbox_tail_contract.py -q 7 passed, and path/link check over both docs reports 0 missing. Only the two declared docs files changed; no code/test file touched; nothing committed. Board m-3683 answered in-thread (reply m-3704); the CLI rejected board fix for the message-kind thread so it was resolved via the permissive alias and is closed by tech-writer. Remaining risk: none known; the human-operated dev release/smoke checks (tasks section 7) remain the only unclaimed item.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "6cc9c1d3-8002-43df-98e6-f2d7b1d31d54",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3708"
+}

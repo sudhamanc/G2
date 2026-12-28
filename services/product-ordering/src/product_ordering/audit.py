@@ -184,8 +184,12 @@ def write_reject(
     _writer.write_if_absent(
         conn,
         entry,
+        # Fixed fold subquery (byte-identical to the pre-edit statement:
+        # AUDIT_TABLE == "audit_record"); the literal column ``1`` is not an
+        # identifier, so ``select_from`` cannot express this shape (design
+        # §E.0.5, m-3234).
         fold_sql=(
-            f"SELECT 1 FROM {AUDIT_TABLE} "
+            "SELECT 1 FROM audit_record "
             "WHERE entity_type = %s AND entity_id = %s AND action = %s "
             "AND context->>'reasonCode' = %s"
         ),

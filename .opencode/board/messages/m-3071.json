@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:55:29.867Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 2.9 (product-catalog shared outbox tail)",
+  "body": "Task 2.9 complete: product-catalog now uses the shared OutboxBinding. Files: services/product-catalog/src/product_catalog/events.py (module-level OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher); publish_state_change(row, *, provider) reduced to OUTBOX.publish([row], provider=provider), signature unchanged), services/product-catalog/src/product_catalog/repository.py (deleted mark_outbox_published, _MARK_OUTBOX_PUBLISHED, __all__ entry), services/product-catalog/tests/test_product_catalog_repository.py (deleted relocated conditional-mark test; added test_publish_state_change_uses_the_shared_outbox_binding pinning the binding wiring, deprecation of the repository mark copy, and single-row delegation). Risky spots: conditional mark now runs through galaxy_common.outbox.mark_outbox_published with the same SQL text; publish failure absorption/metric/log semantics now come from the shared tail; the None-publisher skip is the canonical shared behavior. Checks: product-catalog 349 passed; py-common 437 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3071",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.105Z"
+}
