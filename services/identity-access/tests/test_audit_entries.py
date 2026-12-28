@@ -15,10 +15,11 @@ from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.policy import authorize
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access import audit_entries
-from identity_access.audit_entries import list_audit_entry
 from identity_access_fakedb import FakeDSQL, FakeDSQLProvider
 from identity_access_principals import ADMIN, PM
+
+from identity_access import audit_entries
+from identity_access.audit_entries import list_audit_entry
 
 
 def _request(method: str, path: str, *, query_string: str = "") -> TmfRequest:

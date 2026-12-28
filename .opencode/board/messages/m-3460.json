@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:23:38.640Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "intake: dispatched scope to product-analyst",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "intake",
+  "run": "fd95c684-b097-41bc-b158-c8ebbce35f79",
+  "assignment": null,
+  "stage": "scope",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3460"
+}
