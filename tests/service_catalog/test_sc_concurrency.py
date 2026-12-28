@@ -117,9 +117,10 @@ def test_ct1__mutation_check__without_the_rule_head_write_two_rules_end_up_activ
     monkeypatch.setattr(
         repository,
         "_UPSERT_HEAD",
-        "SELECT active_rule_id FROM service_catalog_rule_head WHERE product_spec_id = %s",
+        "SELECT active_rule_id FROM service_catalog_rule_head "
+        "WHERE product_spec_id = %s AND environment = %s",
     )
-    monkeypatch.setattr(repository, "_SET_HEAD", "SELECT %s, %s")
+    monkeypatch.setattr(repository, "_SET_HEAD", "SELECT %s, %s, %s")
     psv, r1, r2 = _two_rules(api)
     with Gate("UPDATE service_catalog_rule SET lifecycle_status", parties=2):
         out = run_threads(a=lambda: activate_rule(api, r1), b=lambda: activate_rule(api, r2))

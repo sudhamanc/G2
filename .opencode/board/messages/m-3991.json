@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:12:03.248Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "intake: scope PASS from product-analyst",
+  "body": "Corrected the Writes column of roadmap rows 20 (add-appointment-flowback) and 22 (add-reference-data-management) in docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md: added packages/py-common to both rows and package-lock.json to row 22, matching the delivered commits and tasks declarations. Dispatch --check returns ok true with zero problems; diff shows only the two Writes cells changed. Remaining risk: archive-stage task scope validation itself was not re-run per assignment instructions.",
+  "refs": [],
+  "to": [],
+  "change": "intake",
+  "run": "fd95c684-b097-41bc-b158-c8ebbce35f79",
+  "assignment": null,
+  "stage": "scope",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3991"
+}

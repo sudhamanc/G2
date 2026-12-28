@@ -15,8 +15,10 @@ It exits non-zero when any package fails and prints a one-line summary per packa
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,17 +32,26 @@ def targets() -> list[Path]:
     return found
 
 
+def _run_one(path: Path, argv: list[str]) -> tuple[Path, int, str]:
+    rel = path.relative_to(ROOT)
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", str(rel), "-q", "-p", "no:cacheprovider", *argv],
+        check=False, cwd=ROOT, capture_output=True, text=True,
+    )  # fmt: skip
+    summary = (proc.stdout.strip().splitlines() or ["(no output)"])[-1]
+    return path, proc.returncode, summary
+
+
 def main(argv: list[str]) -> int:
+    paths = targets()
+    jobs = max(1, min(8, os.cpu_count() or 4))
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(lambda path: _run_one(path, argv), paths))
     failed: list[str] = []
-    for path in targets():
+    for path, returncode, summary in results:
         rel = path.relative_to(ROOT)
-        proc = subprocess.run(
-            [sys.executable, "-m", "pytest", str(rel), "-q", "-p", "no:cacheprovider", *argv],
-            cwd=ROOT, capture_output=True, text=True,
-        )  # fmt: skip
-        summary = (proc.stdout.strip().splitlines() or ["(no output)"])[-1]
-        print(f"{'OK  ' if proc.returncode == 0 else 'FAIL'} {rel}: {summary}")
-        if proc.returncode != 0:
+        print(f"{'OK  ' if returncode == 0 else 'FAIL'} {rel}: {summary}")
+        if returncode != 0:
             failed.append(str(rel))
     print("FAILED: " + ", ".join(failed) if failed else "ALL PACKAGES GREEN")
     return 1 if failed else 0
