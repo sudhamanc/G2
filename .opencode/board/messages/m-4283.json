@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:23:53.638Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: review-security PASS from security-reviewer",
+  "body": "Security re-review receipt for the reconciled tree. The archived PASS report (2026-12-28, digest 55620285, receipt d7e48a6a:1) stands and applies to the current implementation digest 4274b48764ef212a591e30d13094f179dd5ef3ee0e92ede572ca72d83bf4c48b: the digest delta is solely the merged main commit 04985684 (docs/roadmap Writes cells for rows 1/3/6 plus board messages m-4196/m-4197) - git diff 6ae4dba5..a770ced1 shows no code, test or change-doc difference, so the SEC-1 (loopback-only dual-family bind, non-loopback peer refused before the Host check) and SEC-2 (serialized cross-worktree id allocation) fixes and all threat-model controls are byte-identical to the verified tree. tests/board/security-regression.test.mjs re-run on the reconciled head: 3 passed, 0 failed (0.37 s, exit 0), matching the fresh test receipt ce6b39f4-8e2e-4e0d-a590-6dde7901e88e:1 (board suite 16/16). Digest confirmed identical before and after this verification via evidence digest. The archived report remains as archived (openspec/changes/archive/2026-12-28-add-factory-command-center/factory/review-security.md); no files were edited. Advisory notes from the archived report (pre-existing dev-tooling npm advisories, SEC-2 lock-unavailable fallback race, CSP style-src) remain advisory; no blocker or major findings.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "e9d80bba-2e72-4882-a1fa-d640e079518b",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4283"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:23:10.788Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: test PASS from test-engineer",
+  "body": "Re-test on reconciled head a770ced1 (archive 6ae4dba5 + merged main 04985684): PASS, no files edited. Board suite 16/16 pass (24.8 s, exit 0; Chromium app.mjs 1093/1202 nonblank lines, Node lines 93.35% / branches 74.50% / funcs 86.07%); scripts/board/app.test.mjs 4/4 (rows.mjs 100% lines); documented tsc exit 0 (0 errors; rows.mjs and app.test.mjs clean); documented ESLint exit 0; npx openspec validate --specs 24 passed / 0 failed (one pre-existing product-ordering warning); archived-change strict validation SKIP (active change path archived; CLI: Unknown item add-factory-command-center; factory-command-center spec valid under --specs --strict); Redocly valid. Digest delta: old 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c -> new 4274b48764ef212a591e30d13094f179dd5ef3ee0e92ede572ca72d83bf4c48b, caused entirely by merged main 04985684 changing three Writes cells in docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md (rows 1, 3, 6) plus two board messages (m-4196/m-4197, excluded from the digest); no code, tests or change docs changed and all results are unchanged. Evidence digest identical before/after suite and at handoff; validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1 echoed; validation check command denied by generated agent permissions (SKIP). changed is empty. Advisory recon-1: two pre-existing main-spec warnings appear only under --specs --strict (factory-integration placeholder Purpose, product-ordering long requirement), out of scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "ce6b39f4-8e2e-4e0d-a590-6dde7901e88e",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4278"
+}
