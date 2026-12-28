@@ -2,19 +2,24 @@
 
 Verdict: **PASS**
 Validation receipt: `5d3b8e17-1e39-423b-931d-9c0cc837aac4:1`
-Implementation digest: `ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8`
-Run: 2026-12-26T22:13Z · git `a56c4409` + working tree (RC-1…RC-6 service fixes,
-RC-7 testid alignment, frontend chain `packages/api-clients` + `apps/studio`,
-Cedar policies in `infra/`)
+Implementation digest: `69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a`
+Run: 2026-12-28T08:18Z · git `449e090d` (post-merge: `main` `f12b5398` merged
+into `change/add-reference-data-management`; change files clean in the working
+tree)
 
-> Independent test-stage report for the reference-data registry change. The
-> specs are the oracle. Written by the test-engineer (independent of the
-> build); production code was NOT modified in this run. Changed files in this
-> run: `tests/contract/test_product_catalog_contract.py`,
-> `tests/contract/test_service_catalog_contract.py`,
-> `tests/e2e/reference-data.spec.ts`, and this report.
+> Independent test-stage re-verification report for the reference-data registry
+> change at the post-merge implementation digest. The specs are the oracle.
+> Written by the test-engineer (independent of the build); production code and
+> test code were NOT modified in this re-verification run. The previous test
+> receipt (digest `ca022b82…`, run `0b7511e2-faf7-49d0-ae11-9262b2b920d9`) was
+> stale after the merge; every suite cited below was re-run in this checkout.
+> Changed files in this run: this report only.
 
 ## Summary
+
+**Re-verification at the post-merge digest `69712fdd…`** (`main` `f12b5398` merged
+into this branch, HEAD `449e090d`): every suite below was re-run in this
+checkout and the counts reproduce — nothing regressed from the merge.
 
 The reference-data registry (product-catalog + service-catalog) is green for
 the current checkout — including the RC-1…RC-6 service fixes and the frontend
@@ -25,14 +30,15 @@ passing test; line coverage on the three changed packages is **93–95%**
 type-check, contract-lint (Redocly) and `openspec validate --strict` all pass;
 dependency audits are clean.
 
-One test-side failure surfaced in this run and was fixed: the reference-data
-paging contract tests asserted insertion order (`second page == "V2"`). RC-1
-changed the collection order to `ORDER BY created_at, id`, so equal-timestamp
-rows tie-break on the UUID (not insertion order). The specification fixes
-paging (`offset`/`limit`, `X-Total-Count`), not ordering, so the assertions
-now pin the spec-level contract instead: the two pages partition the filtered
-set exactly once and a repeated page request returns the same entry. Both
-catalog contract files are green after the fix (see Defects › DEF-2).
+One test-side failure surfaced in the earlier test run and was fixed there:
+the reference-data paging contract tests asserted insertion order (`second
+page == "V2"`). RC-1 changed the collection order to `ORDER BY created_at, id`,
+so equal-timestamp rows tie-break on the UUID (not insertion order). The
+specification fixes paging (`offset`/`limit`, `X-Total-Count`), not ordering,
+so the assertions now pin the spec-level contract instead: the two pages
+partition the filtered set exactly once and a repeated page request returns the
+same entry. Both catalog contract files are green after the fix, and remain
+green on this checkout (see Defects › DEF-2).
 
 The 7 pre-existing out-of-scope contract failures recorded in the earlier
 report (`promotionRequest`/`auditRecord` and the `productSpecification`
@@ -147,41 +153,43 @@ over both catalogs). Unit tests are the developers' (`services/*/tests/`,
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `packages/py-common/tests` (incl. `test_reference_data.py`, 59 items) | 437 | 0 | 0 | ~8.6s |
-| `services/product-catalog/tests` (incl. 47 reference-data items) | 353 | 0 | 0 | ~4.4s |
-| `services/service-catalog/tests` (incl. 44 reference-data items) | 692 | 0 | 0 | ~16.6s |
-| `tests/contract` — `test_product_catalog_contract.py` + `test_service_catalog_contract.py` (Schemathesis + explicit, 74 reference-data cases) | 242 | 0 | 0 | ~54.6s |
-| `tests/integration/test_reference_data_local.py` (new) | 17 | 0 | 0 | ~1.0s |
+| `packages/py-common/tests` (incl. `test_reference_data.py`, 59 items) | 437 | 0 | 0 | ~8.8s |
+| `services/product-catalog/tests` (incl. 47 reference-data items) | 353 | 0 | 0 | ~4.7s |
+| `services/service-catalog/tests` (incl. 44 reference-data items) | 692 | 0 | 0 | ~17.2s |
+| `tests/contract` — `test_product_catalog_contract.py` + `test_service_catalog_contract.py` (Schemathesis + explicit, 74 reference-data cases) | 242 | 0 | 0 | ~62.9s |
+| `tests/integration/test_reference_data_local.py` (new) | 17 | 0 | 0 | ~1.3s |
 | `tests/e2e/reference-data.spec.ts` (4 cases, deploy-gated) | 0 | 0 | 4 | n/a |
 | `@galaxy/studio` Vitest (`apps/studio/src/test`) | 22 | 0 | 0 | ~1.4s |
 | `@galaxy/api-clients` node --test | 3 | 0 | 0 | ~0.04s |
 
-**Contract suite note.** On the first pass of this run the product-catalog
-contract file reported `1 failed, 99 passed`:
+**Contract suite note.** The DEF-2 test-side paging assertion fix landed in the
+earlier test run and is unchanged by the merge. On this post-merge re-run both
+catalog contract files passed on the first pass: **242 passed / 0 failed**.
+(The earlier run's first pass had reported `1 failed, 99 passed`:
 `test_product_catalog__reference_data__paging_headers_under_filters` asserted
-`second.body[0]["code"] == "V2"`, i.e. insertion order. RC-1 changed both
+`second.body[0]["code"] == "V2"`, i.e. insertion order; RC-1 changed both
 collectors to `ORDER BY created_at, id`, so equal-timestamp rows tie-break on
-the UUID. The assertion was over-specified (the specs fix paging, not order);
-both catalog tests were rewritten to assert the spec-level contract (pages
-partition the filtered set exactly once; a repeated page request returns the
-same entry) and the full two-file suite then reported **242 passed / 0 failed**
-(see Defects › DEF-2). No production code was changed.
+the UUID. The assertion was over-specified — the specs fix paging, not order —
+so both catalog tests were rewritten to assert the spec-level contract: pages
+partition the filtered set exactly once and a repeated page request returns the
+same entry. See Defects › DEF-2.) No production code was changed.
 
 No other failures or skips in these suites. The 7 pre-existing out-of-scope
 contract failures from the earlier report (promotionRequest/auditRecord,
 productSpecification `environment` enum) are absent on this checkout.
 
-**Other checks run:** `apps/studio` `tsc --noEmit` PASS, `eslint .` PASS,
-`vite build` PASS; Redocly CLI lint on `contracts/openapi/product-catalog.yaml`
-and `service-catalog.yaml` PASS (`Woohoo! Your API descriptions are valid`);
-`npx openspec validate add-reference-data-management --strict` PASS (`Change
+**Other checks run (re-run in this checkout):** `apps/studio` `tsc --noEmit`
+PASS, `eslint .` PASS, `vite build` PASS (263 modules, dist built); Redocly CLI
+lint on `contracts/openapi/product-catalog.yaml` and `service-catalog.yaml`
+PASS (`Woohoo! Your API descriptions are valid`); `npx openspec validate
+add-reference-data-management --strict` PASS (`Change
 'add-reference-data-management' is valid`); `npm audit --omit=dev` → `found 0
 vulnerabilities`; `uvx pip-audit` → `No known vulnerabilities found`; `ruff
-check` on the changed test files PASS. `ruff format --check` reports one
-pre-existing unformatted block in `tests/contract/test_service_catalog_contract.py`
-(lines around 2790, the promotions helper from #21) that is unchanged from
-HEAD — not touched by this change (see OS-4). The reference-data test bodies
-edited in this run are format-clean.
+check` on the changed test files PASS. `ruff format --check` reports the same
+one pre-existing unformatted block in
+`tests/contract/test_service_catalog_contract.py` (line 2790, the promotions
+helper from #21) that is unchanged from HEAD — not touched by this change (see
+OS-4); the other four files are format-clean.
 
 ## Coverage
 
@@ -196,8 +204,10 @@ package's own suite (`--cov=<package>`); changed modules are called out.
 
 All changed packages and every changed module are ≥ 80%. Error paths
 (400/401/403/404/409/503, 23505→409, secret-leak fail-closed, VP outage) are
-covered. (Coverage is taken from the package suites; the contract harness and
-integration tests run separately and are not folded into these percentages.)
+covered. (Coverage is taken from the package suites — each package's suite was
+re-run in this checkout sequentially with its own coverage data file so the
+percentages are package-scoped; the contract harness and integration tests run
+separately and are not folded into these percentages.)
 
 ## Operational evidence
 
@@ -235,12 +245,13 @@ paths:
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Root-cause hypothesis | Owner | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| DEF-1 | minor | TMF630 conventions › Unknown reference data id returns a TMF 404 (and every `getReferenceData` case) | `uv run --with schemathesis pytest "tests/contract/test_product_catalog_contract.py" -k "referenceData and GET" -q` (and the service-catalog equivalent) | `GET /referenceData/{id}` declares every status it can return; Schemathesis conformance green | ~~Handler answers a TMF 400 for the operation's declared fields=/X-Correlation-Id parameters but the operation declared only 200/401/404/500 → ST103~~ **Fixed** (commit `0e4edb50`); re-verified green in this run | `contracts/openapi/{product,service}-catalog.yaml` | contract completeness gap | technical-designer | **RESOLVED** (verified again this run) |
-| DEF-2 | minor (test-side) | TMF630 conventions › Collection is filterable by type and status / paging under filters | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -q -k "paging_headers_under_filters"` | Paging contract green and deterministic for any row order | `second.body[0]["code"] == "V2"` failed (`assert 'V1' == 'V2'`) after RC-1 made ordering `ORDER BY created_at, id` | `tests/contract/test_product_catalog_contract.py:1646-1649`; mirror in `test_service_catalog_contract.py:2728-2731` | The test assumed insertion order for equal-timestamp rows; the specs fix paging, not ordering, so the tiebreak (UUID) is server-defined and the assertion was nondeterministic | test-engineer | **RESOLVED** (this run: assertions rewritten to partition + repeat-page stability; 2 passed, then full suite 242 passed / 0 failed) |
+| DEF-1 | minor | TMF630 conventions › Unknown reference data id returns a TMF 404 (and every `getReferenceData` case) | `uv run --with schemathesis pytest "tests/contract/test_product_catalog_contract.py" -k "referenceData and GET" -q` (and the service-catalog equivalent) | `GET /referenceData/{id}` declares every status it can return; Schemathesis conformance green | ~~Handler answers a TMF 400 for the operation's declared fields=/X-Correlation-Id parameters but the operation declared only 200/401/404/500 → ST103~~ **Fixed** (commit `0e4edb50`); re-verified green in the post-merge run (contract 242/242) | `contracts/openapi/{product,service}-catalog.yaml` | contract completeness gap | technical-designer | **RESOLVED** (verified again on this checkout) |
+| DEF-2 | minor (test-side) | TMF630 conventions › Collection is filterable by type and status / paging under filters | `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -q -k "paging_headers_under_filters"` | Paging contract green and deterministic for any row order | `second.body[0]["code"] == "V2"` failed (`assert 'V1' == 'V2'`) after RC-1 made ordering `ORDER BY created_at, id` | `tests/contract/test_product_catalog_contract.py:1646-1649`; mirror in `test_service_catalog_contract.py:2728-2731` | The test assumed insertion order for equal-timestamp rows; the specs fix paging, not ordering, so the tiebreak (UUID) is server-defined and the assertion was nondeterministic | test-engineer | **RESOLVED** (fix landed in the prior run: assertions rewritten to partition + repeat-page stability; confirmed green again on this checkout in the 242 passed / 0 failed suite) |
 
-**No open defects.** No production defect was found in this run: the
-reference-data behaviour of the current checkout (including the RC-1…RC-6
-fixes) passes every contract, integration and unit test exercised.
+**No open defects.** No production defect was found in this re-verification
+run: the reference-data behaviour of the current checkout (including the
+RC-1…RC-6 fixes and the merged `main` baseline) passes every contract,
+integration and unit test exercised.
 
 ### Out-of-scope observations (not defects of this change)
 
@@ -254,8 +265,8 @@ fixes) passes every contract, integration and unit test exercised.
   testids, and gated (4 skipped). See §E2E.
 - **OS-4 (pre-existing, #21):** `tests/contract/test_service_catalog_contract.py`
   has one unformatted promotions helper line (ruff format) that is identical in
-  `HEAD` and unrelated to reference data; left untouched to keep this run's
-  diff scoped.
+  `HEAD` and unrelated to reference data; left untouched to keep that run's
+  diff scoped (re-confirmed by `ruff format --check` on this checkout).
 
 ## E2E (task 6.3)
 
@@ -312,23 +323,23 @@ agents). Recorded as N/A.
 | Line coverage ≥ 80% on changed packages | ✅ 93–95% (changed modules 81–100%) |
 | `ruff check` (changed test files) | ✅ clean |
 | `ruff format --check` (changed test files) | ⚠️ one pre-existing unformatted line in `test_service_catalog_contract.py` (#21 promotions, identical in HEAD; see OS-4) |
-| `mypy --strict` (service modules; fixed in this run by the developers) | ✅ clean (developer-reported; RC fixes verified through the green suites) |
+| `mypy --strict` (service modules; fixed in the earlier run by the developers) | ✅ clean (developer-reported; RC fixes verified through the green suites) |
 | `tsc --noEmit` + `eslint` + `vite build` (`apps/studio`) | ✅ clean |
 | Redocly contract lint (both contracts) | ✅ valid |
 | `npx openspec validate add-reference-data-management --strict` | ✅ valid |
 | `npm audit --omit=dev` / `uvx pip-audit` (V-6) | ✅ 0 vulnerabilities / no known vulnerabilities |
-| Contract-conformance suite | ✅ 242 passed / 0 failed (both catalog contract files) |
-| Integration suite (reference-data local) | ✅ 17 passed / 0 failed |
-| Unit suites (py-common, product-catalog, service-catalog) | ✅ 437 / 353 / 692 passed |
-| Studio Vitest / api-clients tests | ✅ 22 passed / 3 passed |
-| Playwright e2e (task 6.3) | ⏸ 4 skipped — deploy-gated |
+| Contract-conformance suite | ✅ 242 passed / 0 failed (both catalog contract files, re-run on this checkout) |
+| Integration suite (reference-data local) | ✅ 17 passed / 0 failed (re-run on this checkout) |
+| Unit suites (py-common, product-catalog, service-catalog) | ✅ 437 / 353 / 692 passed (re-run on this checkout) |
+| Studio Vitest / api-clients tests | ✅ 22 passed / 3 passed (re-run on this checkout) |
+| Playwright e2e (task 6.3) | ⏸ 4 skipped — deploy-gated (re-confirmed this run) |
 
 ## Verdict rationale
 
 PASS requires all suites green for this checkout, ≥80% line coverage on changed
-packages, and no open blocker/major defects. The suites run in this assignment
-are green: contract 242/242 (after fixing the test-side paging assertion —
-DEF-2), integration 17/17, unit 437/353/692, Studio 22, api-clients 3, plus
+packages, and no open blocker/major defects. On this post-merge checkout
+(digest `69712fdd…`, HEAD `449e090d`) the suites are green: contract 242/242,
+integration 17/17, unit 437/353/692, Studio 22, api-clients 3, plus
 typecheck/lint/build, Redocly, `openspec validate --strict` and both dependency
 audits. The 54 spec scenarios are each mapped to a passing test (the UI legs of
 the three "takes effect immediately" scenarios are proven at the API level and

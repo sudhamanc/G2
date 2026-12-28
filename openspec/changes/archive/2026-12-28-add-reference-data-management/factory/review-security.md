@@ -2,11 +2,17 @@
 
 > **Stage:** review-security (security-reviewer, after test PASS). **Baseline:** AGENTS.md §7/§8.6
 > and `factory/threat-model.md` (verdict PASS; F-1/F-2/F-3 folded into the build).
-> **State reviewed:** implementation digest
-> `ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8` (git `a56c4409` + working
-> tree: RC-1…RC-7 fixes, test-stage paging-assertion rewrite, e2e testid alignment, tasks.md
-> operator gate); assigned `testRun` `0b7511e2-faf7-49d0-ae11-9262b2b920d9:1`
-> (`factory/test-report.md` reports the same implementation digest).
+> **State reviewed (re-verification):** implementation digest
+> `69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a` (git `449e090d` — post-merge:
+> `main` `f12b5398` merged into the branch; the reference-data surface is unchanged from the
+> previously reviewed state `ca022b82…` at `ba5bc244`); assigned `testRun`
+> `19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1` (`factory/test-report.md` reports the same implementation
+> digest and was refreshed at this digest). **Merge-effect check:** `git diff --stat ba5bc244
+> 449e090d -- packages/py-common services/product-catalog services/service-catalog contracts
+> apps/studio infra tests packages/api-clients` is empty (the two merge commits `08cb13a8` and
+> `449e090d` touch only board messages, roadmap docs and factory agent files); `git status --short`
+> over the same paths is clean. The merge therefore introduced no change to the reference-data
+> security surface; this report re-confirms the same posture with fresh checks at the new digest.
 > **Inputs:** `design.md` (HLD › Security + Detailed design), `specs/{product-catalog,service-catalog}/spec.md`,
 > `contracts/{openapi,asyncapi}/{product,service}-catalog.yaml` referenceData blocks,
 > `factory/threat-model.md`, prior `factory/review-security.md` (earlier state, zero findings),
@@ -20,10 +26,13 @@
 **PASS** — zero blocker, major or minor findings. Every threat-model mitigation that can be
 verified in this checkout is verified in the delivered code (table below), including the items
 deferred at the previous review: the additive Cedar policies and the role-name rename (V-5 at
-synth/stack-test level) and the Studio frontend (V-4). Dependency audits re-run in this stage
-are clean. The runtime Cedar smoke and the e2e remain the documented **operator gate** (automatic
-deployment is off, `stages.deploy: false`; no deploy has been run) — see §Residual risks and
-deferred gates. No prior major/blocking finding exists or is open.
+synth/stack-test level) and the Studio frontend (V-4). The merge of `main` into the branch changed
+no reference-data code, contract, test or infrastructure file (§State reviewed), so the posture
+is identical to the prior PASS; all security-relevant checks were re-run at digest `69712fdd…`
+and reproduce. Dependency audits re-run in this stage are clean. The runtime Cedar smoke and the
+e2e remain the documented **operator gate** (automatic deployment is off, `stages.deploy: false`;
+no deploy has been run) — see §Residual risks and deferred gates. No prior major/blocking finding
+exists or is open.
 
 ## Files reviewed
 
@@ -237,16 +246,18 @@ deferred gates. No prior major/blocking finding exists or is open.
 ## Verification evidence (this assignment, current checkout)
 
 - `node …software-factory.mjs evidence digest add-reference-data-management` **before** review →
-  `ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8`; **after** review → same
+  `69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a`; **after** review → same
   (assigned digest match).
-- `uv run --with pytest pytest tests/integration/test_reference_data_local.py packages/py-common/tests/test_reference_data.py -q` → **76 passed**.
-- `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -k "reference_data and (unauthenticated or forbidden or policy or authorized or read)" -q` → **16 passed** (the 401/403/503/201 security rows, both catalogs).
+- `git diff --stat ba5bc244 449e090d -- packages/py-common services/product-catalog services/service-catalog contracts apps/studio infra tests packages/api-clients` → **empty**; `git status --short` over those paths → **clean** (merge introduced no change to the reference-data security surface).
+- `uv run --with pytest pytest tests/integration/test_reference_data_local.py packages/py-common/tests/test_reference_data.py -q` → **76 passed** (17 warnings: Powertools idempotency lambda-context warning only).
+- `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -k "reference_data and (unauthenticated or forbidden or policy or authorized or read)" -q` → **16 passed** (the 401/403/503/201 security rows, both catalogs; 226 deselected).
 - `cd infra && npx jest test/product-catalog-stack.test.ts test/service-catalog-stack.test.ts test/inventory-sync-stack.test.ts test/billing-bridge-stack.test.ts --runInBand` → **4 suites, 133 passed**.
 - `cd apps/studio && npm test` → **22 passed** (referenceData 16, auth/router 6).
-- `npm audit --omit=dev` → **0 vulnerabilities**; `uvx pip-audit` → **No known vulnerabilities found**.
-- `cd infra && npx cdk synth Galaxy-dev-ProductCatalog Galaxy-dev-ServiceCatalog --quiet` → **exit 0**, `AwsSolutionsChecks` active, no findings/new suppressions; Cedar commit adds only the two `AWS::VerifiedPermissions::Policy` resources; role rename diff is string-only.
-- Redacted secret scan over the changed source/contract/test/config files → no secret values; only the documented AWS example key literal and API-shape names. Grep for `eval(`/`exec(`/`pickle`/`yaml.load`/`subprocess` in the new modules → clean. Grep for `localStorage`/`dangerouslySetInnerHTML`/`innerHTML`/`document.cookie` in `apps/studio/src` → only explanatory comments (tokens in memory; no unsafe HTML).
-- `node …software-factory.mjs board threads --open --to security-reviewer --change … --run …` → **(no threads)**.
+- `npm audit --omit=dev` → **found 0 vulnerabilities**; `uvx pip-audit` → **No known vulnerabilities found**.
+- `cd infra && npx cdk synth Galaxy-dev-ProductCatalog Galaxy-dev-ServiceCatalog --quiet` → **exit 0** (successfully synthesized; `AwsSolutionsChecks` active, no findings thrown, no new suppressions).
+- Spot-check of delivered controls at this digest: both catalogs call `_authorize()` before any work on create and patch; no `DELETE`/`DROP`/`TRUNCATE` statement in either reference-data module (only comments referencing the retire-never-delete rule); `ReferenceDataCreate`/`ReferenceDataUpdate` carry `ConfigDict(extra="forbid")` with `max_length`/`pattern` bounds; `OutboxWriter.write` calls `assert_no_secrets` before writing (`events.py:315`); both additive Cedar statements retain `principal is User && (… "admin" || … "orderOperations")` and no hyphenated `roles.contains("order-operations")` remains in any Cedar statement.
+- Redacted secret scan over the reference-data source/contract/Studio files → only API-shape names (`access_token`, `refresh_token`, `decodeJwtPayload(token)`) and auth identifiers, no secret values; the wider `git grep` hits are pre-existing platform files outside this change (`infra/lambda` seed/provisioner tests) that carry fixture identifiers, not values. Grep for `eval(`/`exec(`/`pickle`/`yaml.load`/`subprocess` in the new modules → clean. Grep for `localStorage`/`dangerouslySetInnerHTML`/`innerHTML`/`document.cookie`/`eval(`/`new Function` in `apps/studio/src` → only explanatory comments (tokens in memory; no unsafe HTML).
+- `node …software-factory.mjs board threads --open --to security-reviewer --change add-reference-data-management --run 68735046-2f86-4267-8636-8687228b20c9` → **(no threads)**.
 
 ## Findings
 
@@ -302,7 +313,7 @@ deferred gates. No prior major/blocking finding exists or is open.
 ## Board
 
 - No threads addressed to security-reviewer for this change/run (inbox empty at start and
-  before handoff). `m-2470` (devops review-request, platform-hygiene Cedar rename) and `m-2992`
+  before handoff at run `68735046-2f86-4267-8636-8687228b20c9`). `m-2470` (devops review-request, platform-hygiene Cedar rename) and `m-2992`
   (test-engineer review-request) are addressed to `code-reviewer`, not to security-reviewer;
   their substance was independently covered by this review (rename verified in §1/§7; the
   rewritten paging assertions are spec-level and do not weaken security assertions; e2e testids
@@ -313,13 +324,13 @@ status: PASS
 change: add-reference-data-management
 stage: review-security
 agent: security-reviewer
-summary: Security review of the reference-data implementation PASSes with zero findings for digest ca022b82 (testRun 0b7511e2-faf7-49d0-ae11-9262b2b920d9:1 — digest matched before and after review). Verified in the delivered code: fail-closed Cedar manageReferenceData gating (authorize-before-work, deny→403+audit, VP error→503+audit, User-only ICA-08, FORCE_FAIL pin), the two additive manageReferenceData CfnPolicy resources and the platform-hygiene orderOperations role rename (string-only diff; admin/installed-base untouched; no IAM delta; stack tests + cdk-nag synth clean), the catch-all validator with F-1 NFKC/Cc-Cf/trim/casefold normalization and F-2/F-3 bounds at contract/Pydantic/DDL plus the RC-1..RC-6 fixes, closed extra=forbid models against mass assignment, immutable code/type, parameterized-SQL-only with no DELETE path, DB-arbitrated uniqueness with principal-scoped idempotency, secret-free transactional outbox with assert_no_secrets fail-closed on the full envelope, and the Studio frontend (PKCE tokens in memory only, sessionStorage limited to transient PKCE state, no dangerouslySetInnerHTML/innerHTML/eval, display-only permission gating with server Cedar as enforcement, server TMF 400/403 rendered verbatim, no client-side catch-all). Evidence: 76 Python integration/py-common tests, 16 auth-focused contract tests, 133 infra stack tests, 22 Studio Vitest tests all pass; npm audit (0 vulnerabilities) and pip-audit (no known vulnerabilities) clean; cdk synth catalog stacks exit 0 with AwsSolutionsChecks active and no new suppressions. No blocker/major/minor findings. Remaining gate: automatic deployment is off — the operator-gate dev smoke (live Cedar rows, FORCE_FAIL 503, migrations ledger) and the deploy-gated e2e (task 6.3) are the documented operator steps; residual risk R-3 (future consumers treat registry strings as untrusted) carried in tasks.md.
+summary: Re-verification of the reference-data security review after main was merged into the branch: PASS with zero findings at digest 69712fdd (testRun 19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1 — digest matched before and after review). The merge commits (08cb13a8, 449e090d) touch no reference-data code, contract, test, Studio or infra file (empty diff ba5bc244..449e090d over the change surface; working tree clean), so the security posture is unchanged from the previously reviewed state ca022b82. Verified in the delivered code at this digest: fail-closed Cedar manageReferenceData gating (authorize-before-work on create and patch, deny→403+audit, VP error→503+audit, User-only ICA-08), the two additive manageReferenceData CfnPolicy resources with orderOperations role name (no hyphenated roles.contains("order-operations") remains; no IAM delta; stack tests + cdk-nag synth clean), closed extra=forbid models with bounds and pattern, the F-1 normalized catch-all validator, no DELETE/DROP/TRUNCATE path (retire-never-delete), parameterized-SQL-only, assert_no_secrets fail-closed in OutboxWriter, and the Studio frontend (tokens in memory only, no unsafe HTML/eval). Evidence re-run at this digest: 76 Python integration/py-common tests, 16 auth-focused contract tests, 133 infra stack tests, 22 Studio Vitest tests all pass; npm audit (0 vulnerabilities) and pip-audit (no known vulnerabilities) clean; cdk synth Galaxy-dev-ProductCatalog Galaxy-dev-ServiceCatalog exits 0 with AwsSolutionsChecks active. No blocker/major/minor findings. Remaining gate unchanged: automatic deployment is off — the operator-gate dev smoke (live Cedar rows, FORCE_FAIL 503, migrations ledger) and the deploy-gated e2e (task 6.3) are the documented operator steps; residual risk R-3 (future consumers treat registry strings as untrusted) carried in tasks.md.
 artifacts:
   - openspec/changes/add-reference-data-management/factory/review-security.md
 issues: []
 questions: []
 threads: []
-digest: ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8
-testRun: 0b7511e2-faf7-49d0-ae11-9262b2b920d9:1
+digest: 69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a
+testRun: 19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1
 next: factory
 ```

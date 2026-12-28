@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:19:58.055Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-reference-data-management: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": "68735046-2f86-4267-8636-8687228b20c9",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4000"
+}

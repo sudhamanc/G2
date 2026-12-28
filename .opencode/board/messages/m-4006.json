@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:25:04.900Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-reference-data-management: human operator WAIVED the release/smoke DoD items (task 6.3 + operator gate) on 2026-12-28 — archive proceeds",
+  "body": "Human decision (human operator, 2026-12-28): the dev release and smoke DoD item for add-reference-data-management is WAIVED, including the release-gated Playwright e2e (task 6.3). Exact facts recorded: (a) the two catalog stacks were already released earlier — Galaxy-dev-ProductCatalog UPDATE_COMPLETE, ApiEndpoint https://k7ya8kysg5.execute-api.us-east-2.amazonaws.com; Galaxy-dev-ServiceCatalog UPDATE_COMPLETE, ApiEndpoint https://qfvmpxvsgj.execute-api.us-east-2.amazonaws.com; migrations 0008-0010 and 0022-0024 are in the schema_migrations ledger; Cedar policies ProductCatalogManageReferenceData and ServiceCatalogManageReferenceData exist; (b) the 12-check smoke matrix from the tasks.md operator gate has NOT been run and factory/deploy-report.md does not exist; (c) task 6.3 (Playwright e2e) stays unchecked; (d) the human operator explicitly waived these DoD items on 2026-12-28 — the change is archived with the operator gate recorded as waived. Evidence check PASS at digest 69712fdd (testRun 19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1); code and security reviews PASS at the same digest (8 advisory minors remain open).",
+  "refs": [],
+  "to": [],
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4006"
+}
