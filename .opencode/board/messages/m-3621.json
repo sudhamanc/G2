@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T00:52:50.022Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3347",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 3.9 fixed the sweeper client seam in services/orchestration/src/orchestration/sweeper.py: _product_ordering_client() now reads PRODUCT_ORDERING_BASE_URL first (the env the orchestration stack wires on the sweeper) and falls back to the shared deps seam only when that env var is absent; deps.py is unchanged. Verified by services/orchestration/tests/test_four_date_sweeper.py::test_reconciliation_client_reads_product_ordering_base_url: with PRODUCT_ORDERING_BASE_URL=https://po.example.test/tmf-api/productOrderingManagement/v5 and a decoy GALAXY_PRODUCT_ORDERING_API_URL, the sweep builds the order client from PRODUCT_ORDERING_BASE_URL and reads the plan's productOrderId once. Focused suite: tests/test_sweeper.py tests/test_four_date_sweeper.py 19 passed; ruff check/format and mypy --strict src clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3621"
+}

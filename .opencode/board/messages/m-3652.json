@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T01:07:36.541Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Re-point stale jeopardy audit tests to the three-pass sweeper (ADV-3.9-1)",
+  "body": "Re-pointed test_system_raised_jeopardy_is_auditable and test_jeopardy_clear_is_auditable in services/orchestration/tests/test_audit.py to the task 3.9 three-pass sweeper (no production code changed). Both now freeze sweeper._now, inject scheduling defaults and a matching product-order read, seed the plan snapshot and item four-date columns (sla_basis_date, sla_basis_source, created_at), and call sweeper.handler instead of the removed _raise_jeopardy/_clear_jeopardy. Expects jeopardyRaised reason sweeper-threshold (context riskThreshold + slaBasisDate) and jeopardyCleared reason overdue-basis-arrived; correlation_id asserted against the emitted outbox event correlationid. Risky spots to check: frozen clock vs created_at threshold math (now 2027-01-25, basis 2027-01-29, created 2026-12-11 -> 20% window), reconcile pass no-op via matching order, and lambda_client fake prevention of pass-3 re-invoke. Ran: uv run pytest -q (680 passed), ruff check/format, mypy --strict src all clean.",
+  "refs": [
+    "services/orchestration/tests/test_audit.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3652",
+  "closedTs": "2026-12-28T02:29:27.035Z"
+}

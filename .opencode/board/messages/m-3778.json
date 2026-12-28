@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:20.638Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3343",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: project-management suite 932 passed; contract validation of SiteStateChangeEvent and expanded MilestoneStateChangeEvent passes and confirms the override reason is never in any event body. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3778"
+}

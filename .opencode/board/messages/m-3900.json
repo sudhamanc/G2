@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:17:39.166Z",
+  "author": "factory",
+  "kind": "question",
+  "thread": null,
+  "subject": "add-four-date-model: ready for archive but dev deploy gate is unmet",
+  "body": "All stages PASS and evidence check succeeds on digest 8ef800d3 (testRun 5a144dfe:1). This change is deployable (Galaxy-dev-Identity, Galaxy-dev-ProductOrdering, Galaxy-dev-Orchestration, Galaxy-dev-ProjectManagement stacks, lambdas and bundled migrations). Automatic deployment is off; operator-gated dev deploy in documented order and dev smoke results are required before archive.",
+  "refs": [],
+  "to": [
+    "human"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3900"
+}

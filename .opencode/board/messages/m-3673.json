@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:22:16.140Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: docs PASS from tech-writer",
+  "body": "Updated the four READMEs for the four-date model: product-ordering (expectedCompletionDate, ProductOrderAttributeValueChangeEvent, setProductOrderCommitmentDate, migrations 0026-0027, contracts 1.4.0/1.1.0), orchestration (four dates, SLA basis, derived status, three new events, three-pass sweeper, migrations 0025-0035, contracts 1.2.0/1.1.0), project-management (four dates, derived status, four forecast-override routes, evaluator, component=orchestration registration and consumer branch, SiteStateChangeEvent, migrations 0123-0144, contracts 1.5.0/1.3.0) and py-common (galaxy_common.scheduling, scheduling_config with 14-day/0-day defaults, scheduling_cases loader). All four reference the six changed contracts and ADR-0034..0038. Pre-existing broken links on untouched lines remain. Dev deploy/smoke checks remain pending the operator deploy gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "2efdbdca-d589-4e28-95df-476d85099513",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3673"
+}

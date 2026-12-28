@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T14:05:58.989Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: requirements PASS from product-analyst",
+  "body": "Created change add-four-date-model from roadmap row 3 and the confirmed requirements baseline (OM-PM-60, OM-PM-61, OM-PM-62, OM-PM-65, OM-FAL-03). proposal.md plus ADDED-only spec deltas for orchestration (8 requirements: four dates on plan items, SLA basis with lead-time fallback, dependency-driven forecast/slippage recompute, At-Risk derivation with PlanItemAtRiskRaised/Cleared events, derived Overdue, OM-FAL-03 jeopardy on slippage/hold/fallout, PlanItemDateChangeEvent, plan reads with derived values) and project-management (6 requirements: four dates/SLA basis on site services and milestones, site lead time over reliesOn/dependsOn, derived statuses atRisk/overdue/jeopardyHeld/rejected/onTrack/complete with filter, event-fed forecast recompute, PM forecast override with reason, SiteStateChangeEvent and MilestoneStateChangeEvent). Strict validation passes (14 requirements, 73 scenarios). Remaining risks: (1) lead-time configuration authoring is owned by roadmap #2 add-archetype-milestones-and-lead-times (not yet delivered; this change consumes resolved lead time with a configurable default as assumed); (2) product-ordering contract needs the additive expectedCompletionDate field and patchable allowlist entry for order operations to set the FOC (no product-ordering requirement change, noted under Impact); (3) at-risk window interpretation recorded as an explicit Assumption (front margin, window 0 = strict forecast > committed); (4) forecast override is scoped to the project-management effective forecast, not orchestration's computed item forecast.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "09b0aad2-5315-490c-8b7f-dda2c2d02f44",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2850"
+}

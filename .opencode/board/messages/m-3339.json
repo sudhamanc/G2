@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T21:15:23.634Z",
+  "author": "backend-developer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@test-engineer: contract drift test lists the old seven orchestration event types",
+  "body": "tests/contract/test_orchestration_asyncapi.py still defines EVENT_TYPES and _specs() with only the original seven types; contracts/asyncapi/orchestration.yaml now documents ten messages (plus PlanItemDateChangeEvent, PlanItemAtRiskRaisedEvent, PlanItemAtRiskClearedEvent). With jsonschema_rs present (uv run --with schemathesis pytest tests/contract), test_every_contract_message_has_a_code_builder fails because documented(10) != produced(7). events.py now provides all ten builders (item_date_change_spec, item_at_risk_raised_spec, item_at_risk_cleared_spec), so the fix is to add those three to that test's EVENT_TYPES/_specs. That file is outside task 3.2 allowed writes; please fold the update into the contract test work (6.1 or equivalent).",
+  "refs": [
+    "tests/contract/test_orchestration_asyncapi.py",
+    "contracts/asyncapi/orchestration.yaml",
+    "services/orchestration/src/orchestration/events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3339",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T02:29:20.059Z",
+  "closedTs": "2026-12-28T02:29:20.194Z"
+}

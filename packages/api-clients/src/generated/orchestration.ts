@@ -66,8 +66,10 @@ export interface paths {
          * List the plan items (jobs) of a process flow
          * @description The TMF701 v4 sub-resource pattern (as `taskFlow`): the jobs of one
          *     plan, paginated with TMF630 conventions. Filterable by `state` and
-         *     `siteId`. Reads require the `viewOrchestrationData` Cedar action
-         *     (D14, m-1129).
+         *     `siteId`. Each job exposes the four dates, SLA basis date + source,
+         *     derived date status and `atRisk` / `overdue` (add-four-date-model;
+         *     computed on read from the projection). Reads require the
+         *     `viewOrchestrationData` Cedar action (D14, m-1129).
          */
         get: operations["listProcessFlowJob"];
         put?: never;
@@ -111,7 +113,7 @@ export interface paths {
         };
         /**
          * Retrieve a plan item (job) by id
-         * @description Returns the job with its service-order-item ref, pattern version, attempt, execution refs, external refs, jeopardy flag and last error. Unknown id → TMF-shaped 404. Reads require the `viewOrchestrationData` Cedar action (D14, m-1129).
+         * @description Returns the job with its service-order-item ref, pattern version, attempt, execution refs, external refs, jeopardy flag and last error, plus the four dates (`requestedDate`, `committedDate`, `forecastDate`, `actualDate`), the SLA basis date with its source, the derived date status and the derived `atRisk` / `overdue` flags (add-four-date-model; computed on read from the projection with the shared rules — no execution is queried). Unknown id → TMF-shaped 404. Reads require the `viewOrchestrationData` Cedar action (D14, m-1129).
          */
         get: operations["retrieveJob"];
         put?: never;
@@ -538,6 +540,13 @@ export interface components {
             cancellationRef?: string | null;
             /** @description The last applied revision reference (dedupe guard for revision notifications). */
             lastAppliedRevisionRef?: string | null;
+            /**
+             * Format: date-time
+             * @description The order acceptance date snapshot (the product order's `creationDate`) the plan's lead-time fallback and forecasts are anchored to (add-four-date-model).
+             */
+            acceptanceDate?: string | null;
+            /** @description The resolved lead time (days) snapshotted when the plan was built; a later configuration change never alters an in-flight plan. */
+            leadTimeDays?: number | null;
             /** @description The dependency graph — the plan's items (embedded in the plan view). */
             job?: components["schemas"]["Job"][];
         };
@@ -597,13 +606,56 @@ export interface components {
             externalRefs?: {
                 [key: string]: unknown;
             };
-            /** @description Item-level jeopardy flag. */
+            /** @description The product order item (`productOrderItem[].id`) this plan item fulfills — the join key for product-level dependency and project-management projections (add-four-date-model). */
+            productOrderItemId?: string | null;
+            /** @description Item-level jeopardy flag (the OR of its reason sources). */
             jeopardy?: boolean;
+            /** @description The persisted reason sources currently true on the item: the delivered step timer, forecast slippage, an order/plan hold and fallout. The effective `jeopardy` flag is the OR of this set (ADR-0038). */
+            jeopardySources?: ("stepTimer" | "slippage" | "hold" | "fallout")[];
             /**
              * Format: date-time
-             * @description The item's due date (jeopardy threshold reference).
+             * @description Retained as the requested-completion-date alias for existing readers (equals `requestedDate`); the jeopardy / At-Risk reference is `slaBasisDate`.
              */
             dueDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The requested completion date (the order's `requestedCompletionDate`). Informational — never the SLA basis; refreshed from the order's date-change event.
+             */
+            requestedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The firm order commitment (the order's `expectedCompletionDate`) when order operations sets it; refreshed from the order's date-change event.
+             */
+            committedDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The computed forecast (lead time + product/dependency effective completions); equals `actualDate` once completed. Never settable by a caller.
+             */
+            forecastDate?: string | null;
+            /**
+             * Format: date-time
+             * @description Recorded at completion (never settable by a caller).
+             */
+            actualDate?: string | null;
+            /**
+             * Format: date-time
+             * @description The date the platform measures against (jeopardy, At-Risk, Overdue): the committed date when set, else acceptance + resolved lead time.
+             */
+            slaBasisDate?: string | null;
+            /**
+             * @description Which rule produced `slaBasisDate`.
+             * @enum {string|null}
+             */
+            slaBasisSource?: "committed" | "leadTimeFallback" | null;
+            /**
+             * @description The derived date status (computed on read with the shared rules; persisted for sweeps and transition detection). Precedence: `complete`, `notApplicable` (final non-completed states), `overdue`, `atRisk`, `onTrack`.
+             * @enum {string|null}
+             */
+            derivedStatus?: "onTrack" | "atRisk" | "overdue" | "complete" | "notApplicable" | null;
+            /** @description Derived At-Risk flag (incomplete, not final, not Overdue, forecast past the SLA basis — or within the configured at-risk window). */
+            atRisk?: boolean;
+            /** @description Derived Overdue flag (the SLA basis date has passed and the work is incomplete and not in a final state). Never entered. */
+            overdue?: boolean;
             /** @description The redacted last failure reason. */
             lastError?: string | null;
             /**

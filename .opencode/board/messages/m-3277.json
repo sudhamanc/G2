@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T20:52:43.252Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 5.1: Cedar action setProductOrderCommitmentDate + orderOperations permit",
+  "body": "Implemented task 5.1 in infra/lib/identity-stack.ts and infra/test/identity-stack.test.ts. Schema adds GalaxyIdentity::Action setProductOrderCommitmentDate (appliesTo User/ProductOrder); cedarPolicies adds setProductOrderCommitmentDateAccess = permit(principal, action == GalaxyIdentity::Action::\"setProductOrderCommitmentDate\", resource) when { principal is User && principal.roles.contains(\"orderOperations\") }; deployed as a CfnPolicy (name/ prefix) like the other role-keyed permits. No existing permit changed; admins covered by the delivered adminFullAccess blanket. Tests: npm test --workspace infra -- identity-stack (43 passed), npm run typecheck --workspace infra, npm run lint --workspace infra clean; offline IdentityStack synth with cdk-nag AwsSolutionsChecks passes. Risky spots: updated delivered count assertions in the existing 'the eleven Cedar policies are created' test (10->11 policies, 8->9 role-keyed, 8->9 action== statements) and the principal-type guard (no Client, no other role).",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/test/identity-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3277"
+}

@@ -6,15 +6,22 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Self
 
 import pytest
+import yaml
 from galaxy_common import db
-from galaxy_common.events import HubPublishError
+from galaxy_common.events import HubPublishError, build_envelope
 from galaxy_common.observability import use_correlation
 
 from project_management import deps, events, repository
 from project_management.config import BASE_PATH
+
+ROOT = Path(__file__).resolve().parents[3]
+ASYNCAPI_DIR = ROOT / "contracts" / "asyncapi"
+PROJECT_MANAGEMENT_ASYNCAPI = ASYNCAPI_DIR / "project-management.yaml"
 
 
 def _project_row(**overrides: Any) -> dict[str, Any]:
@@ -442,3 +449,406 @@ def test_appointment_events_never_log_a_secret_or_url(
     assert sentinel not in log_text
     assert presigned not in log_text
     assert "X-Amz-Signature" not in log_text
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model (task 4.2): the SiteStateChangeEvent outbox writer and
+# the expanded MilestoneStateChangeEvent body — four dates, SLA basis and
+# source, derived status and forecastOverridden; never the override reason.
+# Every envelope validates against contracts/asyncapi/project-management.yaml.
+# --------------------------------------------------------------------------
+
+SITE_ID = "c2d3e4f5-0000-4000-8000-000000000001"
+ORDER_ID = "a1b2c3d4-0000-4000-8000-000000000001"
+MILESTONE_ID = "d3e4f5a6-0000-4000-8000-000000000001"
+CORR = "corr-slip-001"
+OVERRIDE_REASON = "SENTINEL-OVERRIDE-REASON-vendor-confirmed"
+
+
+def _site_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": SITE_ID,
+        "customer_project_id": str(uuid.uuid4()),
+        "site_code": "site-a",
+        "site_name": "Site A",
+        "place_ref": {"code": "site-a"},
+        "rolled_up_status": "inProgress",
+        "requested_date": datetime(2027, 3, 31, tzinfo=UTC),
+        "committed_date": datetime(2027, 2, 20, tzinfo=UTC),
+        "computed_forecast_date": datetime(2027, 3, 6, tzinfo=UTC),
+        "actual_date": None,
+        "sla_basis_date": datetime(2027, 2, 20, tzinfo=UTC),
+        "sla_basis_source": "committed",
+        "site_lead_time_days": 14,
+        "derived_status": "atRisk",
+        "created_at": None,
+        "updated_at": None,
+    }
+    row.update(overrides)
+    return row
+
+
+def _milestone_four_date_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": MILESTONE_ID,
+        "customer_project_id": str(uuid.uuid4()),
+        "order_project_id": str(uuid.uuid4()),
+        "name": "Order completion",
+        "due_date": datetime(2027, 3, 31, tzinfo=UTC),
+        "state": "pending",
+        "jeopardy": False,
+        "jeopardy_reason": None,
+        "achieved_at": None,
+        "requested_date": datetime(2027, 3, 31, tzinfo=UTC),
+        "committed_date": datetime(2027, 2, 20, tzinfo=UTC),
+        "computed_forecast_date": datetime(2027, 2, 25, tzinfo=UTC),
+        "actual_date": None,
+        "sla_basis_date": datetime(2027, 2, 20, tzinfo=UTC),
+        "sla_basis_source": "committed",
+        "derived_status": "atRisk",
+        "forecast_override_date": None,
+        "forecast_override_reason": None,
+        "forecast_override_actor": None,
+        "forecast_override_at": None,
+        "created_at": None,
+        "updated_at": None,
+    }
+    row.update(overrides)
+    return row
+
+
+# --------------------------------------------------------------------------
+# A focused Draft 2020-12 subset validator for the two message payload schemas
+# (the service suite carries no jsonschema dependency). It resolves the
+# contract's $refs against project-management.yaml + event-hub.yaml and checks
+# the keywords those payloads use: type/const/enum/required/properties/allOf/
+# items/minLength/maxLength/minimum/maximum/format.
+# --------------------------------------------------------------------------
+
+
+def _load_asyncapi_docs() -> dict[str, dict[str, Any]]:
+    return {
+        "project-management.yaml": yaml.safe_load(
+            PROJECT_MANAGEMENT_ASYNCAPI.read_text()
+        ),
+        "event-hub.yaml": yaml.safe_load((ASYNCAPI_DIR / "event-hub.yaml").read_text()),
+    }
+
+
+def _lookup(doc: dict[str, Any], pointer: str) -> Any:
+    current: Any = doc
+    assert pointer, "empty JSON pointer"
+    for part in pointer.split("/"):
+        current = current[part.replace("~1", "/").replace("~0", "~")]
+    return current
+
+
+def _resolve_refs(
+    node: Any,
+    docs: dict[str, dict[str, Any]],
+    current: str = "project-management.yaml",
+) -> Any:
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            file_name, _, fragment = ref.partition("#/")
+            target_doc_name = file_name.removeprefix("./") or current
+            target = _lookup(docs[target_doc_name], fragment)
+            resolved = _resolve_refs(target, docs, target_doc_name)
+            siblings = {
+                key: _resolve_refs(value, docs, current)
+                for key, value in node.items()
+                if key != "$ref"
+            }
+            if isinstance(resolved, dict) and siblings:
+                return {**resolved, **siblings}
+            return resolved
+        return {key: _resolve_refs(value, docs, current) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_resolve_refs(item, docs, current) for item in node]
+    return node
+
+
+def _message_payload_schema(message_name: str) -> dict[str, Any]:
+    docs = _load_asyncapi_docs()
+    message = docs["project-management.yaml"]["components"]["messages"][message_name]
+    resolved = _resolve_refs(message["payload"], docs)
+    assert isinstance(resolved, dict)
+    return resolved
+
+
+def _matches_type(value: Any, type_name: str) -> bool:
+    if type_name == "null":
+        return value is None
+    if type_name == "object":
+        return isinstance(value, dict)
+    if type_name == "array":
+        return isinstance(value, list)
+    if type_name == "string":
+        return isinstance(value, str)
+    if type_name == "boolean":
+        return isinstance(value, bool)
+    if type_name == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if type_name == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    raise AssertionError(f"unsupported JSON Schema type: {type_name!r}")
+
+
+def _validate_schema(
+    instance: Any, schema: dict[str, Any], path: str = "$"
+) -> list[str]:
+    errors: list[str] = []
+    for part in schema.get("allOf", []):
+        errors.extend(_validate_schema(instance, part, path))
+    declared_type = schema.get("type")
+    if declared_type is not None:
+        allowed = declared_type if isinstance(declared_type, list) else [declared_type]
+        if not any(_matches_type(instance, name) for name in allowed):
+            errors.append(f"{path}: expected {allowed}, got {instance!r}")
+            return errors
+    if "const" in schema and instance != schema["const"]:
+        errors.append(f"{path}: expected const {schema['const']!r}, got {instance!r}")
+    if "enum" in schema and instance not in schema["enum"]:
+        errors.append(f"{path}: {instance!r} not in enum {schema['enum']!r}")
+    if isinstance(instance, str):
+        if len(instance) < schema.get("minLength", 0):
+            errors.append(f"{path}: shorter than minLength {schema['minLength']}")
+        if "maxLength" in schema and len(instance) > schema["maxLength"]:
+            errors.append(f"{path}: longer than maxLength {schema['maxLength']}")
+        fmt = schema.get("format")
+        if fmt == "uuid":
+            try:
+                uuid.UUID(instance)
+            except ValueError:
+                errors.append(f"{path}: not a uuid: {instance!r}")
+        elif fmt == "date-time":
+            try:
+                parsed = datetime.fromisoformat(instance)
+            except ValueError:
+                errors.append(f"{path}: not a date-time: {instance!r}")
+            else:
+                if parsed.tzinfo is None:
+                    errors.append(f"{path}: date-time without an offset: {instance!r}")
+    elif isinstance(instance, int) and not isinstance(instance, bool):
+        if "minimum" in schema and instance < schema["minimum"]:
+            errors.append(f"{path}: below minimum {schema['minimum']}")
+        if "maximum" in schema and instance > schema["maximum"]:
+            errors.append(f"{path}: above maximum {schema['maximum']}")
+    if isinstance(instance, dict):
+        for key in schema.get("required", []):
+            if key not in instance:
+                errors.append(f"{path}: missing required {key!r}")
+        for key, sub_schema in (schema.get("properties") or {}).items():
+            if key in instance:
+                errors.extend(
+                    _validate_schema(instance[key], sub_schema, f"{path}.{key}")
+                )
+    if isinstance(instance, list) and "items" in schema:
+        for index, item in enumerate(instance):
+            errors.extend(_validate_schema(item, schema["items"], f"{path}[{index}]"))
+    return errors
+
+
+def _assert_envelope_matches_contract(
+    envelope: dict[str, Any], message_name: str
+) -> None:
+    schema = _message_payload_schema(message_name)
+    errors = _validate_schema(envelope, schema)
+    assert errors == [], "\n".join(errors)
+
+
+# --------------------------------------------------------------------------
+# SiteStateChangeEvent — the outbox writer (task 4.2)
+# --------------------------------------------------------------------------
+
+
+def test_site_state_change_envelope() -> None:
+    """``type`` = SiteStateChangeEvent, ``subject`` the site id, populated
+    ``correlationid`` and ``orderid`` (order-tied), the body carrying the four
+    dates, SLA basis and source, site lead time, derived status and roll-up."""
+    row = _site_row()
+    spec = events.site_state_change_spec(row=row, order_id=ORDER_ID)
+    envelope = build_envelope(spec, correlation_id=CORR)
+    assert envelope["type"] == "galaxy.project-management.SiteStateChangeEvent"
+    assert envelope["source"] == "urn:galaxy:project-management"
+    assert envelope["subject"] == SITE_ID
+    assert envelope["correlationid"] == CORR
+    assert envelope["orderid"] == ORDER_ID
+    assert envelope["id"] == envelope["data"]["eventId"]
+    assert envelope["data"]["eventType"] == "SiteStateChangeEvent"
+    site = envelope["data"]["event"]["site"]
+    assert site["id"] == SITE_ID
+    assert site["customerProjectId"] == row["customer_project_id"]
+    assert site["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert site["committedDate"] == "2027-02-20T00:00:00+00:00"
+    assert site["forecastDate"] == "2027-03-06T00:00:00+00:00"
+    assert site["actualDate"] is None
+    assert site["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+    assert site["slaBasisSource"] == "committed"
+    assert site["siteLeadTimeDays"] == 14
+    assert site["derivedStatus"] == "atRisk"
+    assert site["rolledUpStatus"] == "inProgress"
+    assert "reason" not in site
+    _assert_envelope_matches_contract(envelope, "SiteStateChangeEvent")
+
+
+def test_site_state_change_envelope_without_order_tie() -> None:
+    """``orderid`` is carried only where an order tie exists."""
+    row = _site_row()
+    envelope = build_envelope(
+        events.site_state_change_spec(row=row, order_id=None), correlation_id=CORR
+    )
+    assert envelope["subject"] == SITE_ID
+    assert "orderid" not in envelope
+    _assert_envelope_matches_contract(envelope, "SiteStateChangeEvent")
+
+
+def test_site_state_change_event_is_written_in_callers_transaction(
+    dsql: Any,
+) -> None:
+    """The event row commits atomically with the change (and rolls back with
+    it); the writer populates correlationid and the order tie."""
+    row = _site_row()
+    with use_correlation(CORR):
+        outbox = events.write_site_state_change_event(dsql, row=row, order_id=ORDER_ID)
+    assert len(dsql.tables["project_outbox"]) == 1
+    stored = dsql.tables["project_outbox"][0]
+    assert stored["event_type"] == "SiteStateChangeEvent"
+    assert stored["aggregate_id"] == SITE_ID
+    assert stored.get("published_at") is None
+    assert outbox.envelope["correlationid"] == CORR
+    assert outbox.envelope["orderid"] == ORDER_ID
+    assert outbox.envelope["subject"] == SITE_ID
+    assert outbox.envelope["data"]["event"]["site"]["id"] == SITE_ID
+    _assert_envelope_matches_contract(outbox.envelope, "SiteStateChangeEvent")
+
+    # An aborted transaction leaves no outbox row (a rejected change publishes
+    # nothing — the row rolls back with the change).
+    def failing_work(conn: Any) -> None:
+        events.write_site_state_change_event(conn, row=row, order_id=ORDER_ID)
+        raise RuntimeError("abort")
+
+    with use_correlation("corr-abort"), pytest.raises(RuntimeError):
+        db.transaction(failing_work, provider=deps.get_provider())
+    assert len(dsql.tables["project_outbox"]) == 1  # unchanged
+
+
+def test_site_state_change_event_rejects_a_secret_payload(dsql: Any) -> None:
+    """``assert_no_secrets`` runs on the full envelope BEFORE the row write —
+    a secret-shaped value is refused fail-closed and no row is written."""
+    from galaxy_common.secrets import SecretLeakError
+
+    row = _site_row(rolled_up_status="password=SENTINEL-SITE-SECRET-1")
+    with use_correlation(CORR), pytest.raises(SecretLeakError):
+        events.write_site_state_change_event(dsql, row=row, order_id=ORDER_ID)
+    assert dsql.tables.get("project_outbox", []) == []
+
+
+# --------------------------------------------------------------------------
+# MilestoneStateChangeEvent — the expanded four-date body (task 4.2)
+# --------------------------------------------------------------------------
+
+
+def test_milestone_state_change_envelope_carries_four_dates_basis_and_derived_status() -> (
+    None
+):
+    """The expanded body carries the four dates, SLA basis and source, derived
+    status and ``forecastOverridden`` only — never the override reason. An
+    active override drives ``forecastDate`` (the effective forecast)."""
+    row = _milestone_four_date_row(
+        forecast_override_date=datetime(2027, 2, 5, tzinfo=UTC),
+        forecast_override_reason=OVERRIDE_REASON,
+        forecast_override_actor="pm-1",
+        forecast_override_at=datetime(2027, 2, 1, tzinfo=UTC),
+        derived_status="onTrack",
+    )
+    envelope = build_envelope(
+        events.milestone_state_change_spec(row=row, order_id=ORDER_ID),
+        correlation_id=CORR,
+    )
+    assert envelope["subject"] == MILESTONE_ID
+    assert envelope["correlationid"] == CORR
+    assert envelope["orderid"] == ORDER_ID
+    body = envelope["data"]["event"]["milestone"]
+    assert body["id"] == MILESTONE_ID
+    assert body["state"] == "pending"
+    assert body["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert body["committedDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["forecastDate"] == "2027-02-05T00:00:00+00:00"  # the override wins
+    assert body["actualDate"] is None
+    assert body["slaBasisDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["slaBasisSource"] == "committed"
+    assert body["derivedStatus"] == "onTrack"
+    assert body["forecastOverridden"] is True
+    # The override reason (untrusted free text) never rides the event.
+    assert OVERRIDE_REASON not in json.dumps(envelope)
+    assert "reason" not in body
+    assert "forecastOverrideReason" not in body
+    _assert_envelope_matches_contract(envelope, "MilestoneStateChangeEvent")
+
+
+def test_milestone_state_change_uses_computed_forecast_when_not_overridden() -> None:
+    """With no active override, ``forecastDate`` is the computed forecast and
+    ``forecastOverridden`` is false."""
+    row = _milestone_four_date_row()
+    envelope = build_envelope(
+        events.milestone_state_change_spec(row=row, order_id=ORDER_ID),
+        correlation_id=CORR,
+    )
+    body = envelope["data"]["event"]["milestone"]
+    assert body["forecastDate"] == "2027-02-25T00:00:00+00:00"
+    assert body["forecastOverridden"] is False
+    _assert_envelope_matches_contract(envelope, "MilestoneStateChangeEvent")
+
+
+def test_milestone_state_change_requested_and_actual_fall_back_to_retained_columns() -> (
+    None
+):
+    """Legacy/lazy rows carry the retained ``due_date`` (requested) and
+    ``achieved_at`` (actual) columns when the new columns are still NULL."""
+    row = _milestone_four_date_row(
+        state="achieved",
+        requested_date=None,
+        actual_date=None,
+        achieved_at=datetime(2027, 2, 10, tzinfo=UTC),
+        derived_status="complete",
+    )
+    envelope = build_envelope(
+        events.milestone_state_change_spec(row=row, order_id=ORDER_ID),
+        correlation_id=CORR,
+    )
+    body = envelope["data"]["event"]["milestone"]
+    assert body["requestedDate"] == "2027-03-31T00:00:00+00:00"
+    assert body["actualDate"] == "2027-02-10T00:00:00+00:00"
+    _assert_envelope_matches_contract(envelope, "MilestoneStateChangeEvent")
+
+
+def test_milestone_state_change_event_writer_populates_correlation_and_order(
+    dsql: Any,
+) -> None:
+    """The milestone writer runs ``assert_no_secrets`` and carries the active
+    correlation id and the milestone's order id."""
+    row = _milestone_four_date_row()
+    with use_correlation(CORR):
+        outbox = events.write_milestone_state_change_event(
+            dsql, row=row, order_id=ORDER_ID
+        )
+    stored = dsql.tables["project_outbox"][0]
+    assert stored["event_type"] == "MilestoneStateChangeEvent"
+    assert stored["aggregate_id"] == MILESTONE_ID
+    assert outbox.envelope["correlationid"] == CORR
+    assert outbox.envelope["orderid"] == ORDER_ID
+    _assert_envelope_matches_contract(outbox.envelope, "MilestoneStateChangeEvent")
+
+
+def test_milestone_state_change_event_rejects_a_secret_payload(dsql: Any) -> None:
+    """``assert_no_secrets`` guards the expanded milestone envelope too."""
+    from galaxy_common.secrets import SecretLeakError
+
+    row = _milestone_four_date_row(
+        jeopardy_reason="password=SENTINEL-MILESTONE-SECRET-1"
+    )
+    with use_correlation(CORR), pytest.raises(SecretLeakError):
+        events.write_milestone_state_change_event(dsql, row=row, order_id=ORDER_ID)
+    assert dsql.tables.get("project_outbox", []) == []

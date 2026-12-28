@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:17:04.347Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: review-security PASS from security-reviewer",
+  "body": "Re-review after the CR-1/CR-2/CR-3 fix round passed: whole change re-checked against the threat model. The fix round adds no new entry point, secret, IAM wildcard, dependency or outbound host: CR-1 wires the router with the fixed product-ordering base URL and an exact-ARN read-only parameter grant (seed role remains the only PutParameter holder); CR-2 seeds revision-added items from one product-order read with a stored-date fallback and identifier-only warning log; CR-3 emits one guarded PlanItemAtRiskRaisedEvent per build-time At-Risk item in the plan-build transaction. Threat-model C-1..C-14 remain verified. Checks: security suite and secret-scan gate 55 passed (32 security tests, no weakened assertions), synth clean under cdk-nag with template inspection, npm audit 0 vulns, pip-audit unchanged single moderate pre-existing pillow CVE, no secrets in changed files, CR-2 and CR-3 integration regressions present, digest matches assignment before and after. Three minor advisories re-confirmed unchanged.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "adafbdd8-1212-43c4-8a15-876250d088c0",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3898"
+}

@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T23:33:55.480Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 4.4 four-date projection ready for review",
+  "body": "Implemented task 4.4 in services/project-management/src/project_management/projection.py with tests in tests/test_four_date_projection.py and updated tests/test_projection.py. Risky spots: (1) site service SLA fallback uses the snapshotted order lead time (14) while site/milestone fallback use the longest-path site lead time; (2) site aggregates span all orders covering a site while the current order's items use freshly computed values; (3) cancellation announces once per affected site/milestone via diff-only recompute; site creation is suppressed as a transition; (4) refresh_order_dates updates snapshot from the current order read but preserves an already-snapshotted lead_time_days. Verify: uv run --directory services/project-management pytest tests/test_projection.py tests/test_four_date_projection.py -q (31 passed); full package 824 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/project-management/src/project_management/projection.py",
+    "services/project-management/tests/test_projection.py",
+    "services/project-management/tests/test_four_date_projection.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3475",
+  "closedTs": "2026-12-28T02:29:23.317Z"
+}

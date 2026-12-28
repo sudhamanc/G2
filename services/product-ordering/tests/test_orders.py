@@ -43,6 +43,7 @@ def _seed_order(
         "priority": payload.get("priority"),
         "requested_start_date": payload.get("requested_start_date"),
         "requested_completion_date": payload.get("requested_completion_date"),
+        "expected_completion_date": payload.get("expected_completion_date"),
         "order_payload": payload.get("order_payload", {"@type": "ProductOrder"}),
         "created_at": created_at,
         "updated_at": created_at,
@@ -168,6 +169,59 @@ def test_malformed_id_is_404(as_caller: Any, dsql: Any) -> None:
 
 
 # ==========================================================================
+# expectedCompletionDate read model (add-four-date-model task 2.4)
+# ==========================================================================
+
+
+def test_expected_completion_date_is_exposed_on_read_and_collection(
+    as_caller: Any, dsql: Any
+) -> None:
+    as_caller(PM)
+    order_id = _seed_order(
+        dsql,
+        state="inProgress",
+        expected_completion_date="2027-02-20T00:00:00+00:00",
+        requested_completion_date="2027-03-31T00:00:00+00:00",
+    )
+    read = _get(order_id)
+    assert read["statusCode"] == 200
+    body = _body(read)
+    assert body["expectedCompletionDate"] == "2027-02-20T00:00:00+00:00"
+    assert body["requestedCompletionDate"] == "2027-03-31T00:00:00+00:00"
+    # Absent until set: an order with no committed date omits the attribute.
+    other = _seed_order(dsql, state="acknowledged")
+    assert "expectedCompletionDate" not in _body(_get(other))
+    collection = router.handler(make_api_event(method="GET", path=COLLECTION), None)
+    assert collection["statusCode"] == 200
+    items = {item["id"]: item for item in _body(collection)}
+    assert items[order_id]["expectedCompletionDate"] == "2027-02-20T00:00:00+00:00"
+
+
+def test_fields_selection_accepts_expected_completion_date(
+    as_caller: Any, dsql: Any
+) -> None:
+    as_caller(PM)
+    order_id = _seed_order(
+        dsql,
+        state="inProgress",
+        expected_completion_date="2027-02-20T00:00:00+00:00",
+        category="enterprise",
+    )
+    result = router.handler(
+        make_api_event(
+            method="GET",
+            path=f"{COLLECTION}/{order_id}",
+            query_string="fields=expectedCompletionDate",
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["expectedCompletionDate"] == "2027-02-20T00:00:00+00:00"
+    assert "category" not in body
+
+
+# ==========================================================================
 # Merge-patch (T-5)
 # ==========================================================================
 
@@ -185,7 +239,7 @@ def _patch(order_id: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_merge_patch_updates_a_patchable_field(
-    as_caller: Any, dsql: Any, vp: Any
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
 ) -> None:
     as_caller(ORDER_OPERATIONS)
     order_id = _seed_order(
@@ -200,6 +254,18 @@ def test_merge_patch_updates_a_patchable_field(
     assert body["requestedCompletionDate"].startswith("2027-02-01")
     # Every other field is unchanged.
     assert body["category"] == "enterprise"
+    assert body["state"] == "inProgress"
+
+
+def test_merge_patch_sets_expected_completion_date(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    as_caller(ORDER_OPERATIONS)
+    order_id = _seed_order(dsql, state="inProgress")
+    result = _patch(order_id, {"expectedCompletionDate": "2027-02-20T00:00:00+00:00"})
+    assert result["statusCode"] == 200
+    body = _body(result)
+    assert body["expectedCompletionDate"] == "2027-02-20T00:00:00+00:00"
     assert body["state"] == "inProgress"
 
 

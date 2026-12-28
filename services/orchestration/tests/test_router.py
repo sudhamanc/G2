@@ -43,6 +43,17 @@ def _body(result: dict[str, Any]) -> Any:
     return json.loads(result["body"]) if result["body"] else None
 
 
+def _product_order() -> dict[str, Any]:
+    """A product-order read shape for plan building (task 3.4 reads the order
+    once for the acceptance anchor, requested date and dependency edges)."""
+    return {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": "2027-01-15T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "productOrderItem": [{"id": "1"}],
+    }
+
+
 # ==========================================================================
 # Dispatch of every route
 # ==========================================================================
@@ -140,12 +151,14 @@ def test_router_reaches_the_command_handler(
     dsql: Any,
     upstream: Any,
     catalog: Any,
+    product_ordering: Any,
     publisher: Any,
     moto_table: Any,
 ) -> None:
     as_caller(ORDER_OPERATIONS)
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[service_order_item(spec_id=SPEC_ID)]
     )

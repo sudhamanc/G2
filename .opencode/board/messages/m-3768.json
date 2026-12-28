@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:17.415Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3245",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: services/project-management suite 932 passed (47 migration tests, EXPECTED_ASYNC_INDEXES 46) with 89% package coverage; the 0123-0144 migrations (nullable columns, NOT VALID CHECKs + ALTER TABLE ASYNC VALIDATE, four CREATE INDEX ASYNC) are covered by the traceability matrix. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3768"
+}

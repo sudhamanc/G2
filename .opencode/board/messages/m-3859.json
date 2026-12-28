@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:04:28.659Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: docs PASS from tech-writer",
+  "body": "Updated docs/runbooks/scheduling-defaults.md for CR-1: the Read by bullet, flowchart node and Who can read paragraph now list the orchestration API/router Lambda alongside the coordinator, sweeper and the project-management readers, as holders of exact-ARN ssm:GetParameter. The put-parameter command remains byte-identical to design.md Configuration and the rest of the runbook is unchanged. Verified router wiring in infra/lib/orchestration-stack.ts and its stack test. design.md line 778 remains a CR-9 advisory for technical-designer.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "da8b40ec-703d-4655-a610-6893a5930fd6",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3859"
+}

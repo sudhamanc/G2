@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:49:28.293Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-3277",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Reviewed task 5.1 in factory/review-code.md: schema action setProductOrderCommitmentDate (appliesTo User/ProductOrder) and cedarPolicies.setProductOrderCommitmentDateAccess (principal is User && roles.contains('orderOperations'); admins ride adminFullAccess) match ADR-0036/design Security; no other permit changed; identity-stack tests updated 10->11 policies / 8->9 role-keyed and assert the principal-type guard; jest 3 suites 148 tests green. No finding. Note: the orchestration router Lambda's SSM grant gap is a separate blocker (CR-1) owned by devops.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3844"
+}

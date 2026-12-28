@@ -13,8 +13,8 @@ completion date; order state changes move the per-site roll-up and the
 milestone; the PM raises risks and tasks against a project or a site, books
 site-visit appointments and generates exportable status reports; every read
 and write is scoped to the caller's assigned customers through the platform
-policy service. The eleven `galaxy.project-management.*` events are the
-live-update feed the Project Portal (roadmap #20–23) builds on.
+policy service. The `galaxy.project-management.*` events are the live-update
+feed the Project Portal (roadmap #20–23) builds on.
 
 `add-appointment-flowback` adds the **flowback leg** (ADR-0031): appointments
 scheduled in an **external fulfillment tool** flow back as hub events into the
@@ -29,23 +29,34 @@ upload), the **required-document** configuration + computed checklist status,
 and the generic **note** resource (see
 [Documents, notes and required documents](#documents-notes-and-required-documents-add-project-documents-and-notes)).
 
-This component is **four plain event-driven Lambdas** (an API router, an SQS
-event-source consumer for the order-feed projection, an SQS command consumer
-for the async command entry, and — `add-appointment-flowback` — an SQS
-flowback consumer for the hub-sourced appointment events) plus the shared
-event-hub outbox sweeper — no durable executions, no callbacks, no scheduled
-sweep of its own (design D11; #7 design D9). It **references but does not
-own** customer data (party-account), order data (product-ordering) and the
-PM-to-customer assignments (identity-access).
+`add-four-date-model` adds the **four-date model** to site services and
+milestones — `requestedDate`, `committedDate`, `forecastDate` and `actualDate`,
+the SLA basis with its source, the derived status with its milestone filter,
+the PM forecast-override commands, a scheduled evaluator Lambda, a second
+`component=orchestration` hub registration and `SiteStateChangeEvent` — see
+[The four-date model, SLA basis and derived status](#the-four-date-model-sla-basis-and-derived-status-add-four-date-model).
+
+This component is **five plain event-driven Lambdas** — an API router, an SQS
+event-source consumer for the order-feed + orchestration projections (two
+queues on one function), an SQS command consumer for the async command entry,
+an SQS flowback consumer for the hub-sourced appointment events
+(`add-appointment-flowback`), and a scheduled derived-date evaluator
+(`add-four-date-model`, EventBridge Scheduler rate 5 min) — plus the shared
+event-hub outbox sweeper; no durable executions, no callbacks. It **references
+but does not own** customer data (party-account), order data
+(product-ordering) and the PM-to-customer assignments (identity-access).
 
 Contracts: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
-(the API) and [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-(the seven events + the consumed channels). Spec deltas:
+1.5.0 (the API) and [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
+1.3.0 (the fifteen event types + the consumed channels). Spec deltas:
 [`openspec/changes/add-project-management-core/specs/project-management/spec.md`](../../openspec/changes/add-project-management-core/specs/project-management/spec.md)
 and
-[`openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md).
+[`openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md`](../../openspec/changes/add-project-reporting-and-appointments/specs/project-management/spec.md)
+and
+[`openspec/changes/add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md).
 Designs: [`openspec/changes/add-project-management-core/design.md`](../../openspec/changes/add-project-management-core/design.md)
-and [`openspec/changes/add-project-reporting-and-appointments/design.md`](../../openspec/changes/add-project-reporting-and-appointments/design.md).
+and [`openspec/changes/add-project-reporting-and-appointments/design.md`](../../openspec/changes/add-project-reporting-and-appointments/design.md)
+and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
 
 ## Resources — the 43-operation API surface
 
@@ -68,7 +79,7 @@ Galaxy-custom resources.
 | `patchCustomerProject` | `PATCH /customerProject/{id}` (merge-patch; patchable `name`/`description`/`state`) | **required** | `manageProjectData` |
 | `listProjectSite` | `GET /projectSite` (filter `customerProjectId`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getProjectSite` | `GET /projectSite/{id}` | n/a (read) | `readProjectData` per item |
-| `listMilestone` | `GET /milestone` (filters `customerProjectId`/`state`/`jeopardy`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
+| `listMilestone` | `GET /milestone` (filters `customerProjectId`/`state`/`jeopardy`/`derivedStatus`; `derivedStatus` is a closed enum) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getMilestone` | `GET /milestone/{id}` | n/a (read) | `readProjectData` per item |
 | `listRaItem` | `GET /raItem` (filters `customerProjectId`/`raType`/`status`/`siteId`) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getRaItem` | `GET /raItem/{id}` | n/a (read) | `readProjectData` per item |
@@ -120,6 +131,17 @@ The seventeen operations added by `add-project-documents-and-notes`:
 | `listNote` | `GET /note` (filters `customerProjectId`/`siteId`/`orderId`; newest first) | n/a (read) | `readProjectData` (collection) + PM row-filter |
 | `getNote` | `GET /note/{id}` | n/a (read) | `readProjectData` per item |
 | `deleteNote` | `DELETE /note/{id}` (keyless — a repeated delete of a gone note is an honest 404) | n/a | `manageProjectData` per item, **then** the in-domain author-or-admin check |
+
+The four operations added by `add-four-date-model` (contract 1.5.0 — Galaxy
+extension commands on a site service or milestone; see
+[The four-date model](#the-four-date-model-sla-basis-and-derived-status-add-four-date-model)):
+
+| Operation | Method + path | Idempotency-Key | AuthZ |
+|---|---|---|---|
+| `setMilestoneForecastOverride` | `PUT /milestone/{id}/forecastOverride` (closed `ForecastOverrideSet` `{forecastDate, reason}`; 200 → the updated milestone) | **required** | `manageProjectData` per item (assigned-customer context) |
+| `clearMilestoneForecastOverride` | `DELETE /milestone/{id}/forecastOverride` (200 → the updated milestone, computed forecast restored) | **required** | `manageProjectData` per item |
+| `setSiteServiceForecastOverride` | `PUT /siteService/{id}/forecastOverride` (200 → the updated site service) | **required** | `manageProjectData` per item |
+| `clearSiteServiceForecastOverride` | `DELETE /siteService/{id}/forecastOverride` (200 → the updated site service) | **required** | `manageProjectData` per item |
 
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
@@ -539,6 +561,197 @@ the message names the offending **field only**, never the value),
 beyond the caller's own uploadId context, presigned URLs, Cedar internals or
 stack traces; the correlation id is always in the response header.
 
+## The four-date model, SLA basis and derived status (add-four-date-model)
+
+Every project site, its site services and its milestones now expose the **four
+dates** — `requestedDate`, `committedDate` (the order's `expectedCompletionDate`,
+the FOC), `forecastDate` (computed, or a PM override) and `actualDate` — the
+**effective SLA basis date** `slaBasisDate` with its source `slaBasisSource`
+(`committed` or `leadTimeFallback`), and a **derived status**
+`derivedStatus`. Reads recompute the effective forecast and derived status
+exactly at request time from the stored facts, the clock and the live at-risk
+window with the shared pure module `galaxy_common.scheduling` (ADR-0035),
+writing nothing; the persisted columns back the milestone `derivedStatus`
+filter and transition detection (they trail a time boundary by at most one
+5-minute evaluation). Design: `openspec/changes/add-four-date-model/design.md`;
+ADRs 0034–0038.
+
+- **Lead time (snapshotted) and at-risk window (live)** — the platform default
+  lead time comes from the shared SSM parameter
+  `/galaxy/<env>/platform/scheduling-defaults` (`galaxy_common.scheduling_config`,
+  ADR-0034): shipped at **14 days** (bounds 1..365), snapshotted per order on
+  `project_order.lead_time_days` at project ensure and lazy backfill, so a
+  configuration change never alters an in-flight order. `atRiskWindowDays`
+  ships at **0 (disabled)** (bounds 0..365) and is read live at every read and
+  evaluation (≤ 30 s cache; invalid/missing → last-known-good or shipped
+  defaults (14, 0) with the `SchedulingConfigFallbacks` metric).
+- **SLA basis** — the committed date when set (source `committed`), otherwise
+  the order acceptance date (`project_order.acceptance_date` — the UTC calendar
+  date of the order's `creationDate` at `00:00:00Z`) plus the resolved lead
+  time (`leadTimeFallback`). The requested date is **not** the SLA basis.
+- **Site lead time** — the longest-path sum of product lead times over the
+  order's `reliesOn`/`dependsOn` item relationships, exposed as
+  `siteLeadTimeDays`: independent products give 14 days (acceptance 2027-01-15 →
+  fallback basis 2027-01-29), a `reliesOn` chain gives 28 days (basis
+  2027-02-12).
+- **Derived status precedence** — `complete`, `cancelled` (order cancelled),
+  `rejected` (order `rejected`/`failed`), `jeopardyHeld` (order `held`),
+  `overdue` (SLA basis date passed and incomplete — derived, never entered,
+  never `atRisk`), `atRisk` (effective forecast later than the basis, or within
+  the configured window), else `onTrack`. A cancelled order's items derive
+  `cancelled`, stop contributing to the active roll-up and never derive
+  `overdue` or `atRisk`. A site's status aggregates its services in the same
+  precedence.
+- **Forecast recomputation** — a service's effective forecast is its product's
+  forecast: max(acceptance date, prerequisite services' effective completion)
+  plus the resolved lead time; a site's or milestone's forecast is the latest
+  effective completion of its services (override when set, else computed; actual
+  date when complete). A late completion recomputes downstream forecasts (A
+  completes 2027-02-20 → B forecasts 2027-03-06, independent C stays
+  2027-01-29); an early completion recomputes them earlier (B → 2027-02-03);
+  unchanged inputs write nothing. The read models expose:
+  `ProjectSite` (four dates, `slaBasisDate`/`slaBasisSource`,
+  `siteLeadTimeDays`, `derivedStatus`), `SiteService` (`id`, `href`, `siteId`,
+  four dates, `computedForecastDate`, basis/source, `derivedStatus`,
+  `forecastOverridden`, `forecastOverride`) and `Milestone` (the same set, with
+  `dueDate` = requested and `achievedDate` = actual retained as aliases).
+  Direct entry of requested, committed, forecast or actual dates is refused —
+  none is a patchable field.
+
+### PM forecast override commands
+
+An assigned project manager may override the effective forecast of a milestone
+or site service — `PUT`/`DELETE /milestone/{id}/forecastOverride` and
+`/siteService/{id}/forecastOverride` (Galaxy extension routes, contract 1.5.0;
+`FORECAST` schema `ForecastOverrideSet` `{forecastDate, reason}`):
+
+1. Authenticate (`401`) → load the target (unknown id → `404`) → resolve its
+   project's customer → `manageProjectData` with the `assignedCustomers`
+   context (deny `403` with no item data, policy service unavailable `503`,
+   fail closed) → validate the closed payload: `forecastDate` a tz-aware
+   `date-time` (a bare date → `400`; an offset timestamp is normalised to
+   UTC), `reason` required, stripped non-empty, ≤ 500 characters, control
+   characters rejected, unknown keys named → `400 InvalidInput`.
+2. One DSQL transaction: set (or NULL on clear) `forecast_override_date`,
+   `forecast_override_reason`, `forecast_override_actor` (the verified caller,
+   never the payload) and `forecast_override_at`; write the audit entry
+   (`projectSite` / `update`, `context {targetType, targetId, field:
+   "forecastDate", oldValue, newValue, reason, overrideAction: "set"|"clear"}`);
+   recompute the effective forecast, derived status and site/milestone roll-up
+   with the shared module; diff; persist changed rows; write **one**
+   `MilestoneStateChangeEvent` / `SiteStateChangeEvent` when the effective
+   forecast or derived status changed.
+3. Publish post-commit; the response is the updated resource (`200`). The
+   stored `computed_forecast_date` is never overwritten, the override takes
+   precedence over later recomputation from events, and a clear restores the
+   computed forecast and is audited. A clear with no active override returns
+   `200` unchanged and publishes nothing; a duplicate submission under the same
+   `Idempotency-Key` returns the original result with one override and one
+   event; a rejected command stores nothing, audits nothing as a change and
+   publishes nothing. The override `reason` is never logged and never appears
+   in any event body. (Accepted residual A-1: the target load precedes the
+   per-item decision, so an unknown id returns `404` before a `403` to an
+   unassigned caller — no item data is disclosed.)
+
+### Event-fed recomputation and the orchestration consumer
+
+- **Existing `component=product-ordering` queue** — adds the
+  `ProductOrderAttributeValueChangeEvent` branch: `projection.refresh_order_dates(orderid)`
+  re-reads the current order over M2M (the event is a trigger, not a data
+  source, ADR-0015), refreshes the snapshot (`acceptance_date`,
+  `lead_time_days`, `expected_completion_date`, `product_dependencies`) and the
+  requested/committed dates, recomputes and announces transitions only. The
+  existing product-ordering state-change branches are unchanged.
+- **New `component=orchestration` registration** — a third deploy-time hub
+  registration custom resource (`callback: sqs:project-management-orch`,
+  `query: component=orchestration`) delivers orchestration events to a new
+  queue, `galaxy-eventhub-project-management-orch` + DLQ (`maxReceiveCount` 5),
+  consumed by a **second ESM** on the same consumer Lambda (`batch 10`,
+  `ReportBatchItemFailures`). The branch is chosen by the consuming queue's
+  component and validated: `detail.source == "urn:galaxy:orchestration"` and a
+  known type set (the eight `galaxy.orchestration.*` plan-item/plan events);
+  a malformed envelope or unknown type is a permanent ack — no write, no
+  event. Events map to the order's items by the `(orderid, productOrderItemId)`
+  pair only: an order not linked yet is a transient batch-item failure
+  (redelivered, no partial write); an unknown item is a permanent ack.
+  - `PlanItemDateChangeEvent` — records `actual_date = max(existing,
+    payload.actualDate)` when present and recomputes.
+  - `PlanItemStateChangeEvent` (`completed`/`cancelled`/`skipped`/
+    `compensated`) and `PlanItemFalloutEvent` — recompute from committed state.
+  - `PlanItemAtRiskRaised/ClearedEvent`, `PlanJeopardyRaised/ClearedEvent`,
+    `PlanItemFalloutEvent` — set or clear the item's jeopardy, normalise
+    `jeopardyReason` (≤ 500 chars, control characters stripped, never stored
+    verbatim) and recompute the milestone roll-up.
+  - `OrchestrationPlanStateChangeEvent(cancelled)` — calls
+    `refresh_rollup(orderid)` (items cancelled; exactly one cancellation
+    announcement per affected site/milestone, then never again — SV-ADV-2).
+  The legacy non-prefixed jeopardy-signal branch is retained as the fallback
+  `else`; dedupe claims on `project-management#<eventId>` after commit.
+
+### Scheduled evaluator
+
+`project_management.evaluator.handler` — the **fifth Lambda**, an EventBridge
+Scheduler target (`rate(5 min)`, timeout 60 s, memory 512 MB, minimal role:
+DSQL connect, publisher M2M secret read, exact-ARN `ssm:GetParameter`, hub
+publish over HTTPS; no Verified Permissions, SQS or idempotency table). It
+ignores its event, reads the scheduling defaults through the cached reader,
+iterates `project_order` rows whose `order_state` is not
+`completed`/`failed`/`partial`/`cancelled`/`rejected` with keyset pagination
+(page 100, 60 s / 512 MB budget), lazy-backfills a NULL snapshot
+(`acceptance_date = created_at` UTC date, `lead_time_days` = current default,
+`product_dependencies = []`), and per order in one order-scoped transaction
+computes service forecasts, derived statuses, site roll-up and milestone,
+diffs against the persisted columns, updates only changed rows and writes one
+`SiteStateChangeEvent` / `MilestoneStateChangeEvent` per transition (published
+post-commit). A per-order failure is absorbed; the pure diff converges on the
+next pass. Metrics: `ProjectEvaluatorOrders`, `ProjectDerivedStatusTransitions`,
+`ProjectEvaluatorTransitions`, `SchedulingConfigFallbacks`.
+
+### Events and migrations
+
+- **`galaxy.project-management.SiteStateChangeEvent`** (new) — one per site
+  date or derived-status transition; subject the site id; body carries the
+  site's four dates, SLA basis date/source, `siteLeadTimeDays`, derived status
+  and rolled-up status. **`MilestoneStateChangeEvent`** (existing type) gains
+  the four dates, SLA basis date/source, derived status and `forecastOverridden`
+  — never the override reason. Both carry a populated `correlationid` (and
+  `orderid` where the resource is order-tied), are written in the same
+  transaction as the change and are emitted only on transitions: unchanged
+  recomputation, a redelivered event and a rejected command publish nothing.
+- **Data and migrations** — twenty-two additive migrations `0123`–`0144` — the
+  migration range **0123–0144** inside the allocated **0123–0152** range (next
+  free `0153`) — one DDL statement per file, all columns nullable with no
+  `DEFAULT`: `project_order`
+  (`acceptance_date`, `lead_time_days`, `expected_completion_date`,
+  `product_dependencies` jsonb); `project_order_item` and `project_milestone`
+  (`requested_date`, `committed_date`, `computed_forecast_date`, `actual_date`,
+  `sla_basis_date`, `sla_basis_source`, `derived_status`; the override columns
+  `forecast_override_date/reason/actor/at` on both); `project_site`
+  (`requested_date`, `committed_date`, `computed_forecast_date`, `actual_date`,
+  `sla_basis_date`, `sla_basis_source`, `site_lead_time_days`,
+  `derived_status`). Seven-value `derived_status` CHECK
+  (`complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`, `atRisk`,
+  `onTrack`) and two-value `sla_basis_source` CHECK
+  (`committed`, `leadTimeFallback`) added `NOT VALID` then validated
+  asynchronously; four `CREATE INDEX ASYNC` indexes
+  (`project_milestone.derived_status`, `project_order_item.derived_status`,
+  `project_site.derived_status`, `project_order.expected_completion_date`).
+  Legacy rows backfill lazily (evaluator / consumer) — no data migration. No
+  new secret, no agent/UI/simulator change; `packages/api-clients` is
+  regenerated from contract 1.5.0.
+
+```mermaid
+flowchart LR
+    PO["product-ordering: ProductOrderAttributeValueChangeEvent"] --> CNS["consumer (component=product-ordering queue)"]
+    ORC["orchestration: PlanItemDateChange / State / AtRisk / Jeopardy events"] --> CNX["consumer (component=orchestration queue)"]
+    EVAL["5-minute evaluator Lambda"] --> DB[("project_order, project_order_item, project_site, project_milestone")]
+    CNS --> DB
+    CNX --> DB
+    DB --> R["reads recompute effective forecast + derivedStatus (writes nothing)"]
+    DB --> EV["SiteStateChangeEvent / MilestoneStateChangeEvent (transitions only)"]
+    PM["PM: PUT/DELETE forecastOverride"] --> DB
+```
+
 ## Async command entry (change #7, design D6)
 
 Every inbound command of this change (appointment create/patch, report
@@ -609,10 +822,15 @@ actions: `readProjectData` and `manageProjectData`.
 ## Event-fed projection (design › §3)
 
 The consumer (`project_management.consumer.handler`) is an SQS event-source
-entry (batch 10, `ReportBatchItemFailures`) over the hub-registered delivery
-queue (listener query `component=product-ordering`). It is **plain
-event-driven** — idempotency comes from event deduplication plus the
-find-or-create / re-derive logic, not an idempotency gateway.
+entry (batch 10, `ReportBatchItemFailures`) with **two** hub-registered
+delivery queues: the delivered `component=product-ordering` queue and — since
+`add-four-date-model` — the `component=orchestration` queue
+(`galaxy-eventhub-project-management-orch` + DLQ; see
+[Event-fed recomputation and the orchestration consumer](#event-fed-recomputation-and-the-orchestration-consumer)).
+It is **plain event-driven** — idempotency comes from event deduplication plus
+the find-or-create / re-derive logic, not an idempotency gateway. The
+`ProductOrderAttributeValueChangeEvent` branch (`refresh_order_dates`) and the
+`galaxy.orchestration.*` plan-item branch are described in that section.
 
 - **Events are triggers, not data sources** (ADR-0015 pattern). For every
   trigger the consumer reads the **current** order from product-ordering
@@ -654,17 +872,19 @@ find-or-create / re-derive logic, not an idempotency gateway.
 
 ## Events (design › §1; `contracts/asyncapi/project-management.yaml`)
 
-Eleven event types, written through the transactional outbox (`project_outbox`,
-the row committed in the **same DSQL transaction** as the change) and published
-post-commit through the hub boundary with the component's dedicated M2M client
-bound to `sourceComponent == "project-management"` (named-Client publish
-binding — it can never forge another component's events):
+Fifteen event types (contract 1.3.0), written through the transactional outbox
+(`project_outbox`, the row committed in the **same DSQL transaction** as the
+change) and published post-commit through the hub boundary with the
+component's dedicated M2M client bound to `sourceComponent ==
+"project-management"` (named-Client publish binding — it can never forge
+another component's events):
 
 | Event | Emitted by | When |
 |---|---|---|
 | `galaxy.project-management.CustomerProjectCreateEvent` | consumer | a new project is created (event-fed or manual) |
 | `galaxy.project-management.CustomerProjectStateChangeEvent` | write handlers | a project patch changes `state` |
-| `galaxy.project-management.MilestoneStateChangeEvent` | consumer | a milestone's state or jeopardy changed (raise / clear / achieved) |
+| `galaxy.project-management.MilestoneStateChangeEvent` | consumer, evaluator, forecast-override commands (`add-four-date-model`) | a milestone state, jeopardy, date or derived-status transition — the expanded payload carries the four dates, SLA basis date/source, derived status and `forecastOverridden` (never the override reason) |
+| `galaxy.project-management.SiteStateChangeEvent` | consumer, evaluator, forecast-override commands (`add-four-date-model`) | a project site's date or derived-status transition — the payload carries the site's four dates, SLA basis date/source, `siteLeadTimeDays`, derived and rolled-up status |
 | `galaxy.project-management.RaItemStateChangeEvent` | write handlers | a RAID item status transition |
 | `galaxy.project-management.ProjectTaskStateChangeEvent` | write handlers | a task status transition |
 | `galaxy.project-management.AppointmentCreateEvent` | write handlers + command consumer (change #7) + **flowback consumer** (`add-appointment-flowback`) | an appointment is booked — carries the **full created `Appointment` resource** (referenced from the OpenAPI schema — one definition, no drift). On the flowback path: the **first successful ingestion** of an external appointment, exactly once, with the inbound event's `correlationid` carried |
@@ -693,7 +913,11 @@ written only inside the successful transaction); a **reschedule** (no state
 change) and every read emit nothing. `assert_no_secrets` runs on every outbox
 envelope before the row write (participant names are display strings, never
 secrets; no presigned URL or credential rides any payload). Publish failure is
-absorbed post-commit (recovered by the sweeper — not an API error).
+absorbed post-commit (recovered by the sweeper — not an API error). The
+`SiteStateChangeEvent` and expanded `MilestoneStateChangeEvent` of
+`add-four-date-model` are emitted **only on transitions** — one per transition,
+none on unchanged recomputation, redelivered events, rejected commands or
+idempotency replays — and never carry the forecast override `reason`.
 
 ## Entity audit trail (add-entity-audit-trail)
 
@@ -828,6 +1052,21 @@ indexes. **`project_document_version`** — immutable rows,
 composite index + site/order indexes. No backfill (the required-type
 configuration starts empty).
 
+`add-four-date-model` adds additive columns and indexes (migrations
+`0123`–`0144` — the migration range **0123–0144** inside the allocated
+0123–0152 range, next free `0153`; details
+in [The four-date model](#the-four-date-model-sla-basis-and-derived-status-add-four-date-model)):
+`project_order` gains the order snapshot (`acceptance_date`, `lead_time_days`,
+`expected_completion_date`, `product_dependencies` jsonb);
+`project_order_item` and `project_milestone` gain the four dates
+(`requested_date`, `committed_date`, `computed_forecast_date`, `actual_date`),
+`sla_basis_date`/`sla_basis_source`, `derived_status` and the four
+`forecast_override_*` columns; `project_site` gains its four dates,
+basis/source, `site_lead_time_days` and `derived_status`; seven-value
+derived-status and two-value source CHECKs plus four async indexes back the
+filter and the evaluator. All columns nullable with no `DEFAULT`; no backfill
+(the evaluator / consumer lazy backfill legacy rows).
+
 ## Configuration (design › §8)
 
 | Variable | Set by | Purpose |
@@ -836,8 +1075,8 @@ configuration starts empty).
 | `GALAXY_VP_POLICY_STORE_ID` | Identity output | Cedar policy store (**API + command consumer**) |
 | `GALAXY_AUTH_ISSUER` / `GALAXY_AUTH_JWKS_URL` / `GALAXY_AUTH_AUDIENCE` | Identity outputs | JWT verification; audience = PKCE web client + the M2M client (**API function only**) |
 | `IDEMPOTENCY_TABLE_NAME` | Foundation output | shared idempotency table (**API + command consumer**) |
-| `EVENT_DEDUPE_TABLE_NAME` | EventHub output | consumer event-dedupe table (**both consumer functions** — the order-feed projection consumer and the flowback consumer, `add-appointment-flowback`) |
-| `GALAXY_HUB_PUBLISH_URL` | EventHub output | hub-boundary publish endpoint (API + consumer) |
+| `EVENT_DEDUPE_TABLE_NAME` | EventHub output | the event-dedupe table (**consumer, on both its queues, and the flowback consumer**, `add-appointment-flowback`) |
+| `GALAXY_HUB_PUBLISH_URL` | EventHub output | hub-boundary publish endpoint (API + consumer + evaluator) |
 | `PRODUCT_ORDERING_BASE_URL` | ProductOrdering output | the order-context read base URL (fixed — no SSRF; API + consumer) |
 | `PARTY_ACCOUNT_BASE_URL` | PartyAccount `ApiEndpoint` output | the customer-reference resolution base URL for `resolveReferenceByExternalId` (fixed — no SSRF; **consumer only**) |
 | `GALAXY_M2M_CLIENT_ID` | ComponentIdentities output | the dedicated publisher client (consumed, not provisioned; ADR-0004) |
@@ -845,6 +1084,8 @@ configuration starts empty).
 | `COMMAND_QUEUE_URL` | this stack (change #7) | the command consumer's ESM source (**command consumer function only**) |
 | `DOCUMENTS_BUCKET_NAME` | this stack (documents bucket output, change #7) | report PDF storage + presign (**API function only**) |
 | `REPORT_DOWNLOAD_TTL_SECONDS` | this stack, default `900` (change #7) | the presigned URL TTL (**API function only**) |
+| `SCHEDULING_DEFAULTS_PARAMETER` | Orchestration stack (shared parameter) | the platform scheduling-defaults SSM parameter name (default `/galaxy/dev/platform/scheduling-defaults`; **API function + consumer + evaluator**, read-only exact-ARN `ssm:GetParameter`) |
+| `SCHEDULING_DEFAULTS_TTL_SECONDS` | this stack, default `30` (`add-four-date-model`) | the scheduling-defaults in-memory cache TTL, capped at 30 s (**API function + consumer + evaluator**) |
 | `GALAXY_POLICY_FORCE_FAIL` | **never** (test-only) | fail-closed toggle for unit tests |
 
 The event consumer's env drops **only** the JWT/Cedar/idempotency vars
@@ -863,7 +1104,14 @@ order/party base URLs (ingestion resolves `projectRef` against
 keeps the DSQL connection vars, `EVENT_DEDUPE_TABLE_NAME` (fail-fast at
 module load) and the publisher identity vars (`GALAXY_HUB_PUBLISH_URL`,
 `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT`,
-`GALAXY_M2M_SECRET_NAME`). Secrets:
+`GALAXY_M2M_SECRET_NAME`). The **evaluator** (`add-four-date-model`,
+`project_management.evaluator.handler`) keeps the DSQL connection vars, the
+publisher identity vars and the two `SCHEDULING_DEFAULTS_*` vars; it drops the
+JWT/Cedar/idempotency vars and `EVENT_DEDUPE_TABLE_NAME` (the schedule path has
+no JWT, Cedar, idempotency or dedupe step — its role holds no Verified
+Permissions, SQS or idempotency-table grant). The event **consumer** also
+retains `SCHEDULING_DEFAULTS_PARAMETER` / `SCHEDULING_DEFAULTS_TTL_SECONDS`
+for the live at-risk window on recomputation. Secrets:
 `galaxy/dev/project-management/m2m-client-secret` (Secrets Manager only — read
 at run time by `m2m.py` from **all four** functions with `GetSecretValue`
 scoped to the secret path; no secret values in config, logs, responses or step
@@ -881,6 +1129,12 @@ stack — the default matches the seeded name exactly). The router role gains a
 read-only `ssm:GetParameter` grant scoped to that exact ARN and the
 documents-bucket grants extend to `project-documents/*` and
 `project-documents-staging/*` (the `project-reports/*` grant is untouched).
+`add-four-date-model` adds the two scheduling-defaults env vars
+(`SCHEDULING_DEFAULTS_PARAMETER`, `SCHEDULING_DEFAULTS_TTL_SECONDS`) to the
+API function, consumer and evaluator; the shared SSM parameter
+`/galaxy/<env>/platform/scheduling-defaults` is seeded create-once by the
+`Galaxy-dev-Orchestration` stack, and this stack's roles get read-only
+`ssm:GetParameter` on its exact ARN. No new secret.
 Feature flags: none.
 
 ## Run and test locally
@@ -898,6 +1152,11 @@ uv run pytest -q                          # unit tests (no AWS: fakes + moto) �
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
+
+The `add-four-date-model` suites are `tests/test_evaluator.py`,
+`tests/test_overrides.py`, `tests/test_four_date_consumer.py`,
+`tests/test_four_date_projection.py`, `tests/test_migrations.py` and
+`tests/test_reads.py`.
 
 From the repo root: `npm run test` (runs this workspace's pytest among all
 workspaces). The contract suite (Schemathesis against
@@ -933,9 +1192,17 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 - Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/add-entity-audit-trail/specs/project-management/spec.md)
 - Spec delta (flowback): [`specs/project-management`](../../openspec/changes/add-appointment-flowback/specs/project-management/spec.md)
 - Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/add-project-documents-and-notes/specs/project-portal/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/add-project-documents-and-notes/design.md)
-- API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml)
-- Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml)
-- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md)
+- Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/add-four-date-model/design.md)
+- API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml) (1.5.0 — four dates, SLA basis, derived status, `derivedStatus` filter, forecast-override operations)
+- Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml) (1.3.0 — includes `SiteStateChangeEvent` and the expanded `MilestoneStateChangeEvent`)
+- Contracts touched by `add-four-date-model`:
+  `contracts/openapi/product-ordering.yaml` (1.4.0),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0),
+  `contracts/openapi/orchestration.yaml` (1.2.0),
+  `contracts/asyncapi/orchestration.yaml` (1.1.0),
+  `contracts/openapi/project-management.yaml` (1.5.0),
+  `contracts/asyncapi/project-management.yaml` (1.3.0)
+- ADR: [`0031 — external appointments are external-system-authoritative`](../../docs/adr/0031-external-appointments-external-system-authoritative.md) · [`0023 — document content via presigned S3 upload`](../../docs/adr/0023-document-content-presigned-s3-upload.md) · [`0034 — shared scheduling defaults`](../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md) · [`0035 — shared four-date derivation rules`](../../docs/adr/0035-shared-four-date-derivation-rules.md) · [`0036 — dedicated Cedar action for the committed date`](../../docs/adr/0036-dedicated-cedar-action-for-committed-date.md) · [`0037 — per-component scheduled derived-date evaluation`](../../docs/adr/0037-per-component-scheduled-derived-date-evaluation.md) · [`0038 — jeopardy as OR of reason sources`](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md) (§3o — deploy + the document upload-policy edit procedure; §5 — rollback/teardown) · flowback operations: [`docs/runbooks/appointment-flowback.md`](../../docs/runbooks/appointment-flowback.md)
 - Demo: [`docs/demo/add-project-management-core.md`](../../docs/demo/add-project-management-core.md) · [`docs/demo/add-project-reporting-and-appointments.md`](../../docs/demo/add-project-reporting-and-appointments.md) · [`docs/demo/add-appointment-flowback.md`](../../docs/demo/add-appointment-flowback.md) · [`docs/demo/add-project-documents-and-notes.md`](../../docs/demo/add-project-documents-and-notes.md)

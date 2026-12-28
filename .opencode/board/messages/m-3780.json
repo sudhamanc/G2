@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:21.252Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3368",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: orchestration suite 680 passed; repository four-date columns round-trip/legacy-NULLs/bound-parameter SQL tests pass; contract and integration confirm due_date alias and new fields. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3780"
+}

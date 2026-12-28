@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:35:16.153Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: A-3 override reason untrusted text — portal and future agent constraints (advisory, minor)",
+  "body": "Threat model add-four-date-model §9 A-3: the override reason is untrusted free text (may contain PII), bounded to 500 with control characters rejected, stored on the row and in audit context, and verified excluded from MilestoneStateChangeEventBody and SiteStateChangeEventBody (contracts/asyncapi/project-management.yaml:2137-2215, 2509-2567). The portal that renders it and future agent tools that may read it are outside this change. No design change required. Expected action: record the cross-change constraint on the portal change (render escaped) and on the future agent-tool change (treat override reason and jeopardy reason as untrusted content, AGENTS.md §2.5).",
+  "refs": [
+    "openspec/changes/add-four-date-model/factory/threat-model.md",
+    "contracts/asyncapi/project-management.yaml"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3146"
+}

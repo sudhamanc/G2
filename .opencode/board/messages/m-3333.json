@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:12:19.276Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 4.3 done: extended repository row mappers/SELECTs for all new typed columns on project_order, project_order_item, project_milestone and project_site, added parameterized diff-friendly update helpers (milestone due_date=requested and achieved_at=actual kept in sync), and a closed-enum parameterized derived_status filter on list_milestones. Focused repository tests (34), touched-file ruff/format and mypy --strict src pass; full-package ruff/format/pytest rerun failed only in sibling tests/test_events.py, reported SKIP (sibling task 4.2 in flight).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "9a996d75-5579-4376-9300-6e3dda01db63",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3333"
+}

@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-28T02:49:05.790Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@devops-engineer: CR-1 blocker — orchestration router Lambda lacks product-ordering URL and SSM scheduling-defaults grant/env",
+  "body": "The shared plan builder (plan_builder.py:339) now reads the product order via deps.get_product_ordering_client(), which builds ProductOrderingClient(base_url=os.environ.get('GALAXY_PRODUCT_ORDERING_API_URL','')) and raises ValueError in _BaseUpstreamClient.__init__ on an empty URL. The router/API Lambda (infra/lib/orchestration-stack.ts:366-456) runs POST /planBuildingTrigger -> commands.trigger_plan_building -> plan_builder and also serves reads (reads.job_to_resource/plan_to_resource call get_scheduling_defaults) and hold/unhold/fallout/cancellation commands (commands._evaluate_plan_items/_plan_context call get_scheduling_defaults). Its env has neither GALAXY_PRODUCT_ORDERING_API_URL nor SCHEDULING_DEFAULTS_* and its role has no ssm:GetParameter on the parameter ARN (only coordinator/sweeper/seed do; stack test pins ssmDocs length 3). Result in a deployed stack: sync POST /planBuildingTrigger is a 500 and every read/command silently uses shipped defaults (14/0) instead of the configured lead time/at-risk window, incrementing SchedulingConfigFallbacks. Fix: add the env vars + exact-ARN ssm:GetParameter to RouterFunction, update infra/test/orchestration-stack.test.ts (router env/role + ssmDocs 3->4), add a sync-trigger wiring assertion, and update design.md:778. Full detail in factory/review-code.md CR-1.",
+  "refs": [
+    "infra/lib/orchestration-stack.ts",
+    "services/orchestration/src/orchestration/deps.py",
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/router.py",
+    "services/orchestration/src/orchestration/reads.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-3836",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-28T02:54:43.197Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T03:15:54.590Z",
+  "closedTs": "2026-12-28T03:15:54.745Z"
+}

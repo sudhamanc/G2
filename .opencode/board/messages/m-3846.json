@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:50:16.710Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: review-security PASS from security-reviewer",
+  "body": "Security review passed: threat-model C-1..C-14 verified against the implementation (PATCH field-scoped Cedar authz before load; attribute-change event only on date change; coordinator date-refresh from current order; PM orchestration consumer + registration selected by queue component with source/type checks and (orderid, productOrderItemId) mapping; normalized jeopardy reason; override routes with Idempotency-Key, load-then-manageProjectData fail-closed authz, closed payload, verified-caller actor, one transaction; closed derivedStatus filter and parameterized SQL; scheduling-defaults reader bounds/TTL/fallback; reads write nothing; minimal exact-ARN IAM; logs/events carry no override reason or secrets). Checks: security suite 42 passed, secret-scan gate 13 passed, cdk synth clean under cdk-nag AwsSolutionsChecks with template inspection, npm audit 0 vulns, pip-audit one moderate pre-existing pillow CVE (advisory), digest matches assignment before and after. Three minor advisories.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "7be39567-484e-4bd2-85a5-311bcd92d501",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3846"
+}

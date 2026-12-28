@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:17:11.482Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: review-code PASS from code-reviewer",
+  "body": "Re-review after fix round PASS. CR-1 (blocker, devops) fixed and verified: RouterFunction carries the product-ordering URL and scheduling-defaults env and exact-ARN read-only SSM grant; stack tests pin env, role, route and source wiring (149 passed). CR-2 (major, backend) fixed and verified: amendment reads the product order once and seeds revision-added items with the order four dates, SLA basis and derived status, publishes one At-Risk raise for at-risk added items, fallback logged if the read fails; command and integration regressions pass. CR-3 (major, backend) fixed and verified: plan build emits one PlanItemAtRiskRaisedEvent per initially At-Risk item in-transaction, no duplicate on first advance or sweep; plan-builder and integration regressions pass. CR-6 confirmed addressed in test-report.md. Threads m-3834/m-3835/m-3836 verified and closed. Fresh checks: orchestration 686 passed; four-date contract, integration and security 93 passed; infra stacks 149 passed. Remaining CR-4, CR-5, CR-7, CR-8 (backend) and CR-9 (technical-designer) are non-blocking owner follow-ups. Digest unchanged since test receipt.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "44122b10-f82d-4970-842f-ccf697f15f6b",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3899"
+}

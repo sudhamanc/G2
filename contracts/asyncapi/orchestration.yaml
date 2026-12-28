@@ -1,10 +1,11 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Orchestration — plan, plan-item, fallout, jeopardy and milestone events
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    The `orchestration` component's event contract. It emits exactly seven
-    event types (board decision m-1100 / design › D12):
+    The `orchestration` component's event contract. It emits exactly ten
+    event types (board decision m-1100 / design › D12, extended by
+    add-four-date-model):
 
     - `OrchestrationPlanCreateEvent` — exactly one per created orchestration
       plan (subject the plan id);
@@ -16,18 +17,30 @@ info:
     - `PlanItemFalloutEvent` — exactly one per item that exhausted its step
       retries (subject the item id);
     - `PlanJeopardyRaisedEvent` / `PlanJeopardyClearedEvent` — one per
-      jeopardy raise/clear (subject the item id);
+      jeopardy raise/clear transition (subject the item id; add-four-date-model
+      adds the `forecast-slippage`, `order-held`, `fallout`, `recovered`,
+      `overdue-basis-arrived` and `hold-released` raise/clear conditions);
     - `PlanMilestoneReachedEvent` — exactly one per completed **named**
       (milestone) step (D13/m-1104: a step carrying a non-empty `name` is the
-      milestone declaration).
+      milestone declaration);
+    - `PlanItemDateChangeEvent` (new) — exactly one per plan item whose
+      requested, committed, forecast or actual date changed (subject the item
+      id, the changed dates in the payload); unchanged recomputations and
+      rejected commands publish nothing;
+    - `PlanItemAtRiskRaisedEvent` / `PlanItemAtRiskClearedEvent` (new) —
+      exactly one per At-Risk transition (subject the item id); consumed by
+      the notification service's enabled at-risk rule and project-management.
 
     It also **consumes** (its own hub-registered delivery channels):
     `ServiceOrderCreateEvent` and `CancelServiceOrderCreateEvent`
     (service-ordering — plan building, cancellation), the
     `ProductOrderCreateEvent` revision branch (product-ordering — amendment
-    diffing) and its own `PlanItemStateChangeEvent` / `PlanItemFalloutEvent`
-    (the coordinator's plan-advance trigger). Every consumer deduplicates on
-    `data.eventId` before any side effect.
+    diffing), `ProductOrderAttributeValueChangeEvent` (product-ordering — the
+    committed/requested date refresh trigger on the existing `orchestration-po`
+    queue; `KNOWN_EVENT_SOURCES` extended), and its own
+    `PlanItemStateChangeEvent` / `PlanItemFalloutEvent` (the coordinator's
+    plan-advance trigger). Every consumer deduplicates on `data.eventId`
+    before any side effect.
 
     The envelope is the **platform event contract** defined in
     `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
@@ -154,6 +167,41 @@ channels:
     messages:
       PlanMilestoneReachedEvent:
         $ref: "#/components/messages/PlanMilestoneReachedEvent"
+  planItemDateChange:
+    address: galaxy-events
+    title: Plan-item date change
+    description: |
+      One message per plan item whose requested, committed, forecast or actual
+      date changed (add-four-date-model; subject the item id). Emitted in the
+      same transaction as the date change; unchanged recomputations, redelivered
+      events and rejected commands publish nothing. Consumers deduplicate on
+      `detail.data.eventId`.
+    messages:
+      PlanItemDateChangeEvent:
+        $ref: "#/components/messages/PlanItemDateChangeEvent"
+  planItemAtRiskRaised:
+    address: galaxy-events
+    title: At-Risk raised
+    description: |
+      One message per At-Risk transition (subject the item id;
+      add-four-date-model): the item's forecast is later than its SLA basis
+      date (or within the configured at-risk window) while incomplete and not
+      Overdue. Consumed by the notification service's enabled at-risk rule and
+      by project-management. Consumers deduplicate on `detail.data.eventId`.
+    messages:
+      PlanItemAtRiskRaisedEvent:
+        $ref: "#/components/messages/PlanItemAtRiskRaisedEvent"
+  planItemAtRiskCleared:
+    address: galaxy-events
+    title: At-Risk cleared
+    description: |
+      One message per At-Risk clear (subject the item id;
+      add-four-date-model): the committed date extended, the item became
+      Overdue, or the item completed or left a final state. Consumers
+      deduplicate on `detail.data.eventId`.
+    messages:
+      PlanItemAtRiskClearedEvent:
+        $ref: "#/components/messages/PlanItemAtRiskClearedEvent"
   serviceOrderCreate:
     address: galaxy-events
     title: Service order creation (consumed)
@@ -200,6 +248,24 @@ channels:
     messages:
       ProductOrderCreateEvent:
         $ref: "./product-ordering.yaml#/components/messages/ProductOrderCreateEvent"
+  productOrderAttributeValueChange:
+    address: galaxy-events
+    title: Product-order date attribute change (consumed)
+    description: |
+      **Consumed by orchestration — the committed/requested date refresh
+      trigger** (add-four-date-model). The delivery channel (query
+      `component=product-ordering`, the existing `orchestration-po` queue)
+      delivers the product-ordering events; the consumer branches on
+      `detail.type`. `ProductOrderAttributeValueChangeEvent` refreshes the
+      committed and requested dates on every plan item of the order without a
+      rebuild; the event is a trigger and the coordinator reads the current
+      order (ADR-0015). `KNOWN_EVENT_SOURCES` gains the type mapped to source
+      `urn:galaxy:product-ordering`; a redelivered event is deduplicated on
+      `detail.data.eventId`. The message contract is the product-ordering
+      contract's (referenced, not redefined).
+    messages:
+      ProductOrderAttributeValueChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderAttributeValueChangeEvent"
 operations:
   publishOrchestrationPlanCreate:
     action: send
@@ -305,6 +371,49 @@ operations:
       - $ref: "#/channels/planMilestoneReached/messages/PlanMilestoneReachedEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanItemDateChange:
+    action: send
+    channel:
+      $ref: "#/channels/planItemDateChange"
+    title: Publish a plan-item date-change event
+    summary: orchestration publishes one envelope per item whose dates changed
+    description: |
+      Called in the same transaction as the date change (item completion,
+      coordinator slippage recomputation, committed/requested refresh, sweep).
+      Exactly one event per item whose requested, committed, forecast or
+      actual date changed; an unchanged recomputation or a rejected command
+      publishes nothing.
+    messages:
+      - $ref: "#/channels/planItemDateChange/messages/PlanItemDateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanItemAtRiskRaised:
+    action: send
+    channel:
+      $ref: "#/channels/planItemAtRiskRaised"
+    title: Publish an At-Risk raised event
+    summary: orchestration publishes one envelope per At-Risk transition (raised)
+    description: |
+      Called in the same transaction as the transition to At-Risk (coordinator
+      recomputation, committed/requested refresh, sweeper). Exactly one event
+      per transition; repeated evaluation publishes nothing.
+    messages:
+      - $ref: "#/channels/planItemAtRiskRaised/messages/PlanItemAtRiskRaisedEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishPlanItemAtRiskCleared:
+    action: send
+    channel:
+      $ref: "#/channels/planItemAtRiskCleared"
+    title: Publish an At-Risk cleared event
+    summary: orchestration publishes one envelope per At-Risk transition (cleared)
+    description: |
+      Called in the same transaction as the transition out of At-Risk (extended
+      committed date, basis arrived → Overdue, completion).
+    messages:
+      - $ref: "#/channels/planItemAtRiskCleared/messages/PlanItemAtRiskClearedEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
   consumeServiceOrderCreate:
     action: receive
     channel:
@@ -361,6 +470,26 @@ operations:
       unchanged, no event).
     messages:
       - $ref: "#/channels/productOrderCreate/messages/ProductOrderCreateEvent"
+  consumeProductOrderAttributeValueChange:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderAttributeValueChange"
+    title: Consume the product-order date attribute-change event
+    summary: orchestration refreshes committed/requested dates on every plan item of the order
+    description: |
+      Delivered on the existing `orchestration-po` queue (query
+      `component=product-ordering`). The coordinator validates the envelope
+      `source` (`urn:galaxy:product-ordering`) and `type` against
+      `KNOWN_EVENT_SOURCES` (extended with this type), deduplicates on
+      `detail.data.eventId`, reads the current product order (the event is a
+      trigger — ADR-0015), and in one plan-scoped transaction updates
+      `committed_date`/`requested_date` on every item of the order, recomputes
+      basis and derived values (forecasts unchanged by a date change), diffs
+      and writes the transition events. No second plan is built. Because the
+      event name contains `Order`, `orderid` is required and the event is
+      order-scoped.
+    messages:
+      - $ref: "#/channels/productOrderAttributeValueChange/messages/ProductOrderAttributeValueChangeEvent"
   consumePlanItemStateChange:
     action: receive
     channel:
@@ -970,6 +1099,251 @@ components:
                   milestone:
                     name: "Service live"
                     stepId: "activate-security"
+    PlanItemDateChangeEvent:
+      name: PlanItemDateChangeEvent
+      title: Plan-item date change (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One plan item whose requested, committed, forecast or actual date
+        changed (add-four-date-model). `data.event` carries the item id, the
+        plan id, the product order item id and the item's dates (the four
+        dates, the SLA basis date and source). Subject the item id;
+        `orderid` required (every orchestration event is order-scoped).
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanItemDateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanItemDateChangeEventBody"
+        examples:
+          - name: forecastSlipped
+            summary: The forecast of a dependent item recomputed after a late completion
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-000000000009"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanItemDateChangeEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000b"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-000000000009"
+                eventTime: "2027-02-20T00:05:00Z"
+                eventType: "PlanItemDateChangeEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000b"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    productOrderItemId: "1"
+                    requestedDate: "2027-03-31T00:00:00Z"
+                    committedDate: "2027-02-20T00:00:00Z"
+                    forecastDate: "2027-02-20T00:00:00Z"
+                    actualDate: null
+                    slaBasisDate: "2027-02-20T00:00:00Z"
+                    slaBasisSource: "committed"
+                    derivedStatus: "onTrack"
+    PlanItemAtRiskRaisedEvent:
+      name: PlanItemAtRiskRaisedEvent
+      title: At-Risk raised (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One At-Risk raise (add-four-date-model; subject the item id). The
+        item's forecast is later than its SLA basis date (or within the
+        configured at-risk window) while incomplete and not Overdue.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanItemAtRiskRaisedEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanItemAtRiskEventBody"
+        examples:
+          - name: raised
+            summary: The forecast slips past the committed date
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-00000000000a"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanItemAtRiskRaisedEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000a"
+              datacontenttype: "application/json"
+              correlationid: "corr-abc-123"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-00000000000a"
+                eventTime: "2027-02-05T12:00:00Z"
+                eventType: "PlanItemAtRiskRaisedEvent"
+                correlationId: "corr-abc-123"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000a"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    productOrderItemId: "1"
+                    atRisk: true
+                    forecastDate: "2027-02-25T00:00:00Z"
+                    slaBasisDate: "2027-02-20T00:00:00Z"
+                    reason: "forecast-past-basis"
+    PlanItemAtRiskClearedEvent:
+      name: PlanItemAtRiskClearedEvent
+      title: At-Risk cleared (CloudEvents 1.0)
+      contentType: application/json
+      description: >
+        One At-Risk clear (add-four-date-model; subject the item id). The
+        committed date was extended, the SLA basis date arrived (now Overdue)
+        or the item completed.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - orderid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+          source:
+            type: string
+            const: urn:galaxy:orchestration
+          type:
+            type: string
+            const: galaxy.orchestration.PlanItemAtRiskClearedEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The plan item (job) id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+          orderid:
+            type: string
+            minLength: 1
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/PlanItemAtRiskEventBody"
+        examples:
+          - name: committedDateExtended
+            summary: The committed date is extended past the forecast
+            payload:
+              specversion: "1.0"
+              id: "d4e5f6a7-0000-4000-8000-00000000000b"
+              source: "urn:galaxy:orchestration"
+              type: "galaxy.orchestration.PlanItemAtRiskClearedEvent"
+              subject: "9a8b7c6d-0000-4000-8000-00000000000a"
+              datacontenttype: "application/json"
+              correlationid: "corr-foc-002"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "d4e5f6a7-0000-4000-8000-00000000000b"
+                eventTime: "2027-02-10T09:00:00Z"
+                eventType: "PlanItemAtRiskClearedEvent"
+                correlationId: "corr-foc-002"
+                event:
+                  planItem:
+                    id: "9a8b7c6d-0000-4000-8000-00000000000a"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    productOrderItemId: "1"
+                    atRisk: false
+                    forecastDate: "2027-02-25T00:00:00Z"
+                    slaBasisDate: "2027-03-10T00:00:00Z"
+                    reason: "committed-date-extended"
   schemas:
     OrchestrationPlanCreateEventBody:
       type: object
@@ -1059,6 +1433,11 @@ components:
               minimum: 1
             stepId:
               type: string
+            productOrderItemId:
+              type: ["string", "null"]
+              description: >
+                The product order item (`productOrderItem[].id`) this item
+                fulfills — the project-management projection join key.
             siteId:
               type: ["string", "null"]
             pastPONR:
@@ -1086,6 +1465,11 @@ components:
             planId:
               type: string
               format: uuid
+            productOrderItemId:
+              type: ["string", "null"]
+              description: >
+                The product order item (`productOrderItem[].id`) this item
+                fulfills (add-four-date-model — project-management join key).
             state:
               type: string
               const: fallout
@@ -1124,17 +1508,33 @@ components:
             planId:
               type: string
               format: uuid
+            productOrderItemId:
+              type: ["string", "null"]
+              description: >
+                The product order item (`productOrderItem[].id`) this item
+                fulfills (add-four-date-model — project-management join key).
             jeopardy:
               type: boolean
             dueDate:
               type: ["string", "null"]
               format: date-time
+              description: >
+                Retained as the requested-date alias; the jeopardy reference is
+                `slaBasisDate`.
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: >
+                The SLA basis date the jeopardy condition was evaluated
+                against (add-four-date-model).
             reason:
               type: ["string", "null"]
               description: >
-                The raise/clear reason (e.g. `wait-timeout`,
-                `sweeper-threshold`, `completed-within-due-date`,
-                `due-date-arrived`).
+                The raise/clear reason naming the source that caused the
+                effective-flag flip: `wait-timeout`, `sweeper-threshold`,
+                `forecast-slippage`, `order-held`, `fallout`, `hold-released`,
+                `recovered`, `overdue-basis-arrived`, `completed-within-due-date`,
+                `due-date-arrived`.
     PlanMilestoneReachedEventBody:
       type: object
       required:
@@ -1164,3 +1564,113 @@ components:
               description: The milestone name — the step's `name` (D13/m-1104).
             stepId:
               type: string
+    PlanItemDateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `PlanItemDateChangeEvent`: identifies the plan
+        item and carries its four dates plus the SLA basis date and source
+        (add-four-date-model; a subset of the `Job` schema in
+        `contracts/openapi/orchestration.yaml`). The payload carries post-change
+        values; null means the date is unset.
+      required:
+        - planItem
+      properties:
+        planItem:
+          type: object
+          required:
+            - id
+            - planId
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The plan item (job) id (also the envelope `subject`).
+            planId:
+              type: string
+              format: uuid
+            productOrderItemId:
+              type: ["string", "null"]
+              description: The product order item (`productOrderItem[].id`) this item fulfills.
+            siteId:
+              type: ["string", "null"]
+              description: The site for per-site fan-out items.
+            requestedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The requested completion date (the order's `requestedCompletionDate`).
+            committedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The committed (FOC) completion date (the order's `expectedCompletionDate`).
+            forecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The computed forecast (equals `actualDate` once completed).
+            actualDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The date the item completed (null while incomplete).
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The SLA basis date (committed when set, else acceptance + lead time).
+            slaBasisSource:
+              type: ["string", "null"]
+              enum: [committed, leadTimeFallback, null]
+              description: Which rule produced `slaBasisDate`.
+            derivedStatus:
+              type: ["string", "null"]
+              enum: [onTrack, atRisk, overdue, complete, notApplicable, null]
+              description: The derived date status after the date change.
+    PlanItemAtRiskEventBody:
+      type: object
+      description: >
+        The `event` body of `PlanItemAtRiskRaisedEvent` and
+        `PlanItemAtRiskClearedEvent` (add-four-date-model): identifies the plan
+        item, its At-Risk flag, the forecast and SLA basis evaluated, and the
+        transition reason. One event per transition only.
+      required:
+        - planItem
+      properties:
+        planItem:
+          type: object
+          required:
+            - id
+            - planId
+            - atRisk
+          properties:
+            id:
+              type: string
+              format: uuid
+              description: The plan item (job) id (also the envelope `subject`).
+            planId:
+              type: string
+              format: uuid
+            productOrderItemId:
+              type: ["string", "null"]
+              description: The product order item (`productOrderItem[].id`) this item fulfills.
+            siteId:
+              type: ["string", "null"]
+              description: The site for per-site fan-out items.
+            atRisk:
+              type: boolean
+              description: The derived At-Risk flag after the transition.
+            forecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The forecast date evaluated against the basis.
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The SLA basis date evaluated against.
+            derivedStatus:
+              type: ["string", "null"]
+              enum: [onTrack, atRisk, overdue, complete, notApplicable, null]
+              description: The derived date status after the transition.
+            reason:
+              type: ["string", "null"]
+              description: >
+                The transition reason: `forecast-past-basis`,
+                `forecast-within-window`, `committed-date-extended`,
+                `basis-arrived-overdue`, `window-reconfigured`,
+                `completed`, `not-applicable`.

@@ -360,6 +360,21 @@ export class IdentityStack extends cdk.Stack {
         'permit(principal, action == GalaxyIdentity::Action::"viewProductOrderData", resource) ' +
         'when { principal is User && (principal.roles.contains("orderOperations") ' +
         '|| principal.roles.contains("integrationEngineer")) };',
+      // add-four-date-model (task 5.1; ADR-0036, design › Detailed design —
+      // Cedar setProductOrderCommitmentDate): the dedicated least-privilege
+      // action for setting a ProductOrder's `expectedCompletionDate` (the firm
+      // order commitment). orderOperations holds it; admins ride the delivered
+      // adminFullAccess blanket: `principal is User && principal.roles.contains
+      // ("admin")`. No other role and no Client principal is granted it
+      // (implicit deny → 403, fail closed). The PATCH handler decides this
+      // action when `expectedCompletionDate` is present and ALSO
+      // manageProductOrder when any other patchable field (or a non-object
+      // body) is present — a mixed patch needs both; `requestedCompletionDate`
+      // stays under manageProductOrder. Same ICA-08 principal-type guard as
+      // the other role-keyed policies.
+      setProductOrderCommitmentDateAccess:
+        'permit(principal, action == GalaxyIdentity::Action::"setProductOrderCommitmentDate", resource) ' +
+        'when { principal is User && principal.roles.contains("orderOperations") };',
     };
     for (const [name, statement] of Object.entries(cedarPolicies)) {
       new verifiedpermissions.CfnPolicy(this, name, {
@@ -1002,6 +1017,19 @@ function buildCedarSchema(): Record<string, unknown> {
         // authorize() call (orders.py `_AUDIT_VIEW_RESOURCE`).
         viewProductOrderData: {
           appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProductOrderAudit'] },
+        },
+        // add-four-date-model (task 5.1; ADR-0036, design › Detailed design —
+        // Cedar setProductOrderCommitmentDate): the dedicated committed-date
+        // action on resource `ProductOrder` (the delivered `resource=
+        // "ProductOrder"` authorize() string used by product-ordering). User
+        // principals only — the permit below grants it to orderOperations and
+        // admins traverse the delivered adminFullAccess blanket; no Client
+        // principal (including the CPQ intake client) is granted it. The
+        // schema registers it as a reference-only action (validation is OFF),
+        // like the other platform actions. Resource type `ProductOrder` is
+        // already declared under entityTypes.
+        setProductOrderCommitmentDate: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ProductOrder'] },
         },
         // add-installed-base-read-and-adopt (task 7.1; design › Security and
         // IAM): the four installed-base / adoption actions. `readInstalledBase`

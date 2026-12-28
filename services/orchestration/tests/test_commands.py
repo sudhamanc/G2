@@ -15,14 +15,19 @@ post-PONR-reported) and the auth gates.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from galaxy_common import db
+from galaxy_common import db, scheduling_config
+from galaxy_common.scheduling_config import (
+    SchedulingDefaults,
+    parse_scheduling_defaults,
+)
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from orchestration import commands, deps, domain, repository
+from orchestration import commands, coordinator, deps, domain, repository
 
 from .conftest import (
     ITEM_ID,
@@ -49,9 +54,116 @@ def _body(result: dict[str, Any]) -> Any:
     return json.loads(result["body"]) if result["body"] else None
 
 
+class _FixedSchedulingDefaults:
+    """A scheduling-defaults provider with a fixed live at-risk window."""
+
+    def __init__(self, *, at_risk_window_days: int = 0) -> None:
+        self._defaults = parse_scheduling_defaults(
+            json.dumps(
+                {
+                    "defaultLeadTimeDays": 14,
+                    "atRiskWindowDays": at_risk_window_days,
+                }
+            )
+        )
+
+    def get(self) -> SchedulingDefaults:
+        return self._defaults
+
+
+@pytest.fixture(autouse=True)
+def _scheduling_defaults() -> Any:
+    """Inject a deterministic scheduling-defaults reader (window 0, the
+    shipped default) so command transactions never reach SSM."""
+    reader = _FixedSchedulingDefaults()
+    scheduling_config.set_scheduling_defaults_reader(reader)
+    yield reader
+    scheduling_config.reset_scheduling_defaults_reader()
+
+
 @pytest.fixture(autouse=True)
 def _authorized(as_caller: Any, vp: Any) -> None:
     as_caller(ORDER_OPERATIONS)
+
+
+def _date(offset_days: int) -> str:
+    """An ISO UTC instant relative to the real clock (deterministic because
+    the scenarios only compare against day-separated offsets)."""
+    return (datetime.now(UTC) + timedelta(days=offset_days)).isoformat()
+
+
+def _seed_plan_snapshot(
+    dsql: Any,
+    *,
+    plan_id: str = PLAN_ID,
+    state: str = "active",
+    acceptance_date: str | None = "2027-01-15T00:00:00+00:00",
+    lead_time_days: int | None = 14,
+) -> None:
+    seed_plan(dsql, plan_id=plan_id, state=state)
+    row = next(
+        entry for entry in dsql.tables["orchestration_plan"] if entry["id"] == plan_id
+    )
+    row["acceptance_date"] = acceptance_date
+    row["lead_time_days"] = lead_time_days
+
+
+def _set_item_fields(dsql: Any, item_id: str = ITEM_ID, **fields: Any) -> None:
+    row = next(
+        entry
+        for entry in dsql.tables["orchestration_plan_item"]
+        if entry["id"] == item_id
+    )
+    row.update(fields)
+
+
+def _item_row(dsql: Any, item_id: str = ITEM_ID) -> dict[str, Any]:
+    item = db.transaction(
+        lambda conn: repository.load_item(conn, item_id),
+        provider=deps.get_provider(),
+    )
+    assert item is not None
+    return item
+
+
+def _outbox_envelopes(dsql: Any, event_type: str | None = None) -> list[dict[str, Any]]:
+    envelopes = [row["payload"] for row in dsql.tables.get("orchestration_outbox", [])]
+    if event_type is None:
+        return envelopes
+    suffix = f".{event_type}"
+    return [env for env in envelopes if str(env["type"]).endswith(suffix)]
+
+
+def _audit_entries(dsql: Any, action: str) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in dsql.tables.get("orchestration_audit_record", [])
+        if row.get("action") == action
+    ]
+
+
+def _product_order(
+    *,
+    requested_completion_date: str | None = "2027-03-31T00:00:00+00:00",
+    expected_completion_date: str | None = None,
+    creation_date: str = "2027-01-15T00:00:00+00:00",
+    product_order_item_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """A product-order read shape for plan building and amendment seeding
+    (the order read supplies the acceptance anchor, requested/committed dates
+    and dependency edges)."""
+    order: dict[str, Any] = {
+        "id": PRODUCT_ORDER_ID,
+        "creationDate": creation_date,
+        "productOrderItem": [
+            {"id": item_id} for item_id in (product_order_item_ids or ["1"])
+        ],
+    }
+    if requested_completion_date is not None:
+        order["requestedCompletionDate"] = requested_completion_date
+    if expected_completion_date is not None:
+        order["expectedCompletionDate"] = expected_completion_date
+    return order
 
 
 @pytest.fixture
@@ -488,13 +600,23 @@ def test_a_hold_freezes_progress(dsql: Any, moto_table: Any) -> None:
     # Frozen: no item is ready while the plan is held.
     assert domain.compute_ready_items(plan_state="hold", items=views) == []
 
-    # Exactly one OrchestrationPlanStateChangeEvent(active → hold).
-    outbox_rows = dsql.tables.get("orchestration_outbox", [])
-    assert len(outbox_rows) == 1
-    envelope = outbox_rows[0]["payload"]
-    assert envelope["type"] == "galaxy.orchestration.OrchestrationPlanStateChangeEvent"
+    # Exactly one OrchestrationPlanStateChangeEvent(active → hold) plus the
+    # hold-jeopardy raise for each non-final item (reason ``order-held``).
+    plan_events = [
+        row["payload"]
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"]
+        == "galaxy.orchestration.OrchestrationPlanStateChangeEvent"
+    ]
+    assert len(plan_events) == 1
+    envelope = plan_events[0]
     assert envelope["data"]["event"]["orchestrationPlan"]["state"] == "hold"
     assert envelope["data"]["event"]["orchestrationPlan"]["previousState"] == "active"
+    raised = _outbox_envelopes(dsql, "PlanJeopardyRaisedEvent")
+    assert len(raised) == 2
+    assert all(
+        env["data"]["event"]["planItem"]["reason"] == "order-held" for env in raised
+    )
 
     unheld = commands.unhold_process_flow_handler(
         make_api_event(
@@ -507,6 +629,11 @@ def test_a_hold_freezes_progress(dsql: Any, moto_table: Any) -> None:
     assert unheld["statusCode"] == 200
     assert _body(unheld)["state"] == "active"
     assert domain.compute_ready_items(plan_state="active", items=views) == [ITEM_ID]
+    cleared = _outbox_envelopes(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 2
+    assert all(
+        env["data"]["event"]["planItem"]["reason"] == "hold-released" for env in cleared
+    )
 
 
 def test_hold_state_guards(dsql: Any, moto_table: Any) -> None:
@@ -535,15 +662,563 @@ def test_hold_state_guards(dsql: Any, moto_table: Any) -> None:
 
 
 # ==========================================================================
+# add-four-date-model (task 3.7): jeopardy sources and derived status on
+# hold/unhold, fallout actions and cancellation (ADR-0038)
+# ==========================================================================
+
+
+def _seed_running_item_with_dates(
+    dsql: Any, item_id: str, *, basis: str, forecast: str
+) -> None:
+    seed_item(dsql, item_id=item_id, state="running", step_id="design-connectivity")
+    _set_item_fields(
+        dsql,
+        item_id,
+        committed_date=basis,
+        forecast_date=forecast,
+        sla_basis_date=basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy_reason=None,
+    )
+
+
+def test_held_order_raises_jeopardy_once_per_running_item_and_release_clears_it_once(
+    dsql: Any, moto_table: Any, publisher: Any
+) -> None:
+    """Spec scenarios "A held order puts its items in jeopardy" and "Releasing
+    the hold clears jeopardy": a hold raises exactly one
+    ``PlanJeopardyRaisedEvent`` per non-final item (reason ``order-held``) and
+    a release clears it exactly once (reason ``hold-released``), each flip
+    audited. Forecasts are on or before the SLA basis, so the hold is the only
+    source."""
+    _seed_plan_snapshot(dsql)
+    second_item = "9a8b7c6d-0000-4000-8000-00000000000b"
+    basis = _date(30)
+    forecast = _date(10)
+    _seed_running_item_with_dates(dsql, ITEM_ID, basis=basis, forecast=forecast)
+    _seed_running_item_with_dates(dsql, second_item, basis=basis, forecast=forecast)
+
+    held = commands.hold_process_flow_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/hold",
+            headers={"Idempotency-Key": "hold-1"},
+        ),
+        None,
+    )
+    assert held["statusCode"] == 200
+    assert _body(held)["state"] == "hold"
+
+    raised = _outbox_envelopes(dsql, "PlanJeopardyRaisedEvent")
+    assert len(raised) == 2
+    assert {env["subject"] for env in raised} == {ITEM_ID, second_item}
+    for env in raised:
+        body = env["data"]["event"]["planItem"]
+        assert body["jeopardy"] is True
+        assert body["reason"] == "order-held"
+        assert env["orderid"] == PRODUCT_ORDER_ID
+        assert env["correlationid"]
+    for item_id in (ITEM_ID, second_item):
+        item = _item_row(dsql, item_id)
+        assert item["jeopardy"] is True
+        assert item["hold_jeopardy"] is True
+        assert item["slippage_jeopardy"] is False
+        assert item["fallout_jeopardy"] is False
+        assert item["jeopardy_reason"] == "order-held"
+        assert item["jeopardy_raised_at"] is not None
+    raised_audits = _audit_entries(dsql, "jeopardyRaised")
+    assert len(raised_audits) == 2
+    assert all(entry["context"]["reason"] == "order-held" for entry in raised_audits)
+    assert all(entry["actor_id"] == "ops-sub" for entry in raised_audits)
+
+    unheld = commands.unhold_process_flow_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/unhold",
+            headers={"Idempotency-Key": "unhold-1"},
+        ),
+        None,
+    )
+    assert unheld["statusCode"] == 200
+    assert _body(unheld)["state"] == "active"
+
+    cleared = _outbox_envelopes(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 2
+    assert {env["subject"] for env in cleared} == {ITEM_ID, second_item}
+    for env in cleared:
+        body = env["data"]["event"]["planItem"]
+        assert body["jeopardy"] is False
+        assert body["reason"] == "hold-released"
+        assert env["orderid"] == PRODUCT_ORDER_ID
+        assert env["correlationid"]
+    for item_id in (ITEM_ID, second_item):
+        item = _item_row(dsql, item_id)
+        assert item["jeopardy"] is False
+        assert item["hold_jeopardy"] is False
+        assert item["jeopardy_reason"] is None
+        assert item["jeopardy_raised_at"] is None
+    cleared_audits = _audit_entries(dsql, "jeopardyCleared")
+    assert len(cleared_audits) == 2
+    assert all(
+        entry["context"]["reason"] == "hold-released" for entry in cleared_audits
+    )
+    assert all(entry["actor_id"] == "ops-sub" for entry in cleared_audits)
+
+
+def test_hold_release_does_not_clear_jeopardy_while_another_source_remains(
+    dsql: Any, moto_table: Any, publisher: Any
+) -> None:
+    """The effective flag is the OR of the sources: a timer-raised item gets
+    no second raise on hold and no clear on release while its step timer
+    still holds the item in jeopardy (reason stays the original one)."""
+    _seed_plan_snapshot(dsql)
+    basis = _date(30)
+    forecast = _date(10)
+    seed_item(dsql, state="running", step_id="design-connectivity")
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        committed_date=basis,
+        forecast_date=forecast,
+        sla_basis_date=basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+        step_timer_jeopardy=True,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy=True,
+        jeopardy_reason="sweeper-threshold",
+    )
+
+    held = commands.hold_process_flow_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/hold",
+            headers={"Idempotency-Key": "hold-1"},
+        ),
+        None,
+    )
+    assert held["statusCode"] == 200
+    item = _item_row(dsql)
+    assert item["hold_jeopardy"] is True
+    assert item["step_timer_jeopardy"] is True
+    assert item["jeopardy"] is True
+    assert item["jeopardy_reason"] == "sweeper-threshold"
+    assert _outbox_envelopes(dsql, "PlanJeopardyRaisedEvent") == []
+
+    unheld = commands.unhold_process_flow_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/unhold",
+            headers={"Idempotency-Key": "unhold-1"},
+        ),
+        None,
+    )
+    assert unheld["statusCode"] == 200
+    item = _item_row(dsql)
+    assert item["hold_jeopardy"] is False
+    assert item["step_timer_jeopardy"] is True
+    assert item["jeopardy"] is True
+    assert item["jeopardy_reason"] == "sweeper-threshold"
+    assert _outbox_envelopes(dsql, "PlanJeopardyClearedEvent") == []
+
+
+def test_fallout_item_in_a_saga_action_raises_jeopardy_once(
+    dsql: Any, moto_table: Any, lambda_client: Any, publisher: Any
+) -> None:
+    """While the item is in ``fallout`` the ``fallout`` source holds
+    (ADR-0038): a saga action that leaves the item in fallout evaluates the
+    sources and raises jeopardy once with reason ``fallout`` when the
+    effective flag was not yet set."""
+    _seed_plan_snapshot(dsql)
+    basis = _date(30)
+    forecast = _date(10)
+    seed_item(dsql, state="fallout", callback_id="cb-1", ponr=False)
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        committed_date=basis,
+        forecast_date=forecast,
+        sla_basis_date=basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy=False,
+        jeopardy_reason=None,
+    )
+    seed_fallout_task(dsql)
+
+    result = commands.act_on_fallout_task_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/falloutTask/{TASK_ID}/actions",
+            headers={"Idempotency-Key": "key-1"},
+            body={"action": "compensate"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    item = _item_row(dsql)
+    assert item["state"] == "fallout"
+    assert item["fallout_jeopardy"] is True
+    assert item["jeopardy"] is True
+    assert item["jeopardy_reason"] == "fallout"
+    raised = _outbox_envelopes(dsql, "PlanJeopardyRaisedEvent")
+    assert len(raised) == 1
+    assert raised[0]["subject"] == ITEM_ID
+    assert raised[0]["data"]["event"]["planItem"]["reason"] == "fallout"
+    audits = _audit_entries(dsql, "jeopardyRaised")
+    assert len(audits) == 1
+    assert audits[0]["context"]["reason"] == "fallout"
+
+
+def test_fallout_recovery_clears_jeopardy_once(
+    dsql: Any, moto_table: Any, lambda_client: Any, publisher: Any
+) -> None:
+    """Spec scenario "Recovering a fallout item clears jeopardy": the retry
+    moves the item out of fallout, the effective flag flips once and exactly
+    one ``PlanJeopardyClearedEvent`` (reason ``recovered``) is published."""
+    _seed_plan_snapshot(dsql)
+    basis = _date(30)
+    forecast = _date(10)
+    seed_item(dsql, state="fallout", callback_id="cb-1", ponr=False)
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        committed_date=basis,
+        forecast_date=forecast,
+        sla_basis_date=basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=True,
+        jeopardy=True,
+        jeopardy_reason="fallout",
+        jeopardy_raised_at=_date(-1),
+    )
+    seed_fallout_task(dsql)
+
+    result = commands.act_on_fallout_task_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/falloutTask/{TASK_ID}/actions",
+            headers={"Idempotency-Key": "key-1"},
+            body={"action": "retry"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    item = _item_row(dsql)
+    assert item["state"] == "running"
+    assert item["jeopardy"] is False
+    assert item["fallout_jeopardy"] is False
+    assert item["jeopardy_reason"] is None
+    assert item["jeopardy_raised_at"] is None
+    cleared = _outbox_envelopes(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 1
+    assert cleared[0]["subject"] == ITEM_ID
+    assert cleared[0]["data"]["event"]["planItem"]["reason"] == "recovered"
+    assert cleared[0]["orderid"] == PRODUCT_ORDER_ID
+    assert cleared[0]["correlationid"]
+    audits = _audit_entries(dsql, "jeopardyCleared")
+    assert len(audits) == 1
+    assert audits[0]["context"]["reason"] == "recovered"
+    assert audits[0]["old_values"] == {"jeopardy": True}
+    assert audits[0]["new_values"] == {"jeopardy": False}
+
+
+def test_fallout_skip_clears_jeopardy_once(
+    dsql: Any, moto_table: Any, publisher: Any
+) -> None:
+    """The operator's skip moves the item to a final state (``skipped``): the
+    final-state exclusion clears the ``fallout`` source and the effective flag
+    flips once (``PlanJeopardyClearedEvent`` reason ``recovered``)."""
+    _seed_plan_snapshot(dsql)
+    basis = _date(30)
+    forecast = _date(10)
+    seed_item(dsql, state="fallout", callback_id=None, ponr=False)
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        committed_date=basis,
+        forecast_date=forecast,
+        sla_basis_date=basis,
+        sla_basis_source="committed",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=True,
+        jeopardy=True,
+        jeopardy_reason="fallout",
+        jeopardy_raised_at=_date(-1),
+    )
+    seed_fallout_task(dsql)
+
+    result = commands.act_on_fallout_task_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/falloutTask/{TASK_ID}/actions",
+            headers={"Idempotency-Key": "key-1"},
+            body={"action": "skip"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    item = _item_row(dsql)
+    assert item["state"] == "skipped"
+    assert item["jeopardy"] is False
+    assert item["fallout_jeopardy"] is False
+    assert item["jeopardy_reason"] is None
+    cleared = _outbox_envelopes(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 1
+    assert cleared[0]["subject"] == ITEM_ID
+    assert cleared[0]["data"]["event"]["planItem"]["reason"] == "recovered"
+    audits = _audit_entries(dsql, "jeopardyCleared")
+    assert len(audits) == 1
+    assert audits[0]["context"]["reason"] == "recovered"
+
+
+def test_fallout_recovery_clears_time_sources_when_the_basis_date_arrives(
+    dsql: Any, moto_table: Any, lambda_client: Any, publisher: Any
+) -> None:
+    """The time-derived sources clear when the SLA basis date arrives (the
+    item is Overdue): the retry evaluates both time sources false alongside
+    the exhausted fallout source and clears jeopardy once."""
+    _seed_plan_snapshot(dsql)
+    past_basis = _date(-10)
+    forecast = _date(-5)
+    seed_item(dsql, state="fallout", callback_id="cb-1", ponr=False)
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        committed_date=past_basis,
+        forecast_date=forecast,
+        sla_basis_date=past_basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=True,
+        derived_status="overdue",
+        step_timer_jeopardy=True,
+        slippage_jeopardy=True,
+        hold_jeopardy=False,
+        fallout_jeopardy=True,
+        jeopardy=True,
+        jeopardy_reason="forecast-slippage",
+        jeopardy_raised_at=_date(-1),
+    )
+    seed_fallout_task(dsql)
+
+    result = commands.act_on_fallout_task_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/falloutTask/{TASK_ID}/actions",
+            headers={"Idempotency-Key": "key-1"},
+            body={"action": "retry"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    item = _item_row(dsql)
+    assert item["state"] == "running"
+    assert item["step_timer_jeopardy"] is False
+    assert item["slippage_jeopardy"] is False
+    assert item["hold_jeopardy"] is False
+    assert item["fallout_jeopardy"] is False
+    assert item["jeopardy"] is False
+    assert item["jeopardy_reason"] is None
+    cleared = _outbox_envelopes(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 1
+    assert cleared[0]["data"]["event"]["planItem"]["reason"] == "recovered"
+
+
+def test_cancellation_marks_cancelled_items_not_applicable_and_clears_at_risk(
+    dsql: Any, moto_table: Any, publisher: Any, lambda_client: Any
+) -> None:
+    """Cancellation sets the cancelled items' derived status to
+    ``notApplicable`` and clears At-Risk, Overdue and the time sources: an
+    At-Risk item flips once (``PlanItemAtRiskClearedEvent`` reason
+    ``not-applicable``) and an item with slippage jeopardy clears it once."""
+    _seed_plan_snapshot(dsql)
+    at_risk_basis = _date(10)
+    at_risk_forecast = _date(20)
+    overdue_basis = _date(-10)
+    overdue_forecast = _date(-5)
+    at_risk_item = "11111111-0000-4000-8000-000000000001"
+    overdue_item = "22222222-0000-4000-8000-000000000002"
+    seed_item(dsql, item_id=at_risk_item, state="pending")
+    _set_item_fields(
+        dsql,
+        at_risk_item,
+        committed_date=at_risk_basis,
+        forecast_date=at_risk_forecast,
+        sla_basis_date=at_risk_basis,
+        sla_basis_source="committed",
+        at_risk=True,
+        overdue=False,
+        derived_status="atRisk",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=True,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy=True,
+        jeopardy_reason="forecast-slippage",
+        jeopardy_raised_at=_date(-1),
+    )
+    seed_item(dsql, item_id=overdue_item, state="pending")
+    _set_item_fields(
+        dsql,
+        overdue_item,
+        committed_date=overdue_basis,
+        forecast_date=overdue_forecast,
+        sla_basis_date=overdue_basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=True,
+        derived_status="overdue",
+        step_timer_jeopardy=True,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy=False,
+        jeopardy_reason=None,
+    )
+
+    result = commands.submit_cancellation_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/cancellation",
+            headers={"Idempotency-Key": "cancel-1"},
+            body={"cancellationRef": "cancel-req-1"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["state"] == "cancelled"
+
+    at_risk_row = _item_row(dsql, at_risk_item)
+    assert at_risk_row["state"] == "cancelled"
+    assert at_risk_row["at_risk"] is False
+    assert at_risk_row["overdue"] is False
+    assert at_risk_row["derived_status"] == "notApplicable"
+    assert at_risk_row["jeopardy"] is False
+    assert at_risk_row["slippage_jeopardy"] is False
+    assert at_risk_row["jeopardy_reason"] is None
+
+    overdue_row = _item_row(dsql, overdue_item)
+    assert overdue_row["state"] == "cancelled"
+    assert overdue_row["overdue"] is False
+    assert overdue_row["at_risk"] is False
+    assert overdue_row["derived_status"] == "notApplicable"
+    assert overdue_row["step_timer_jeopardy"] is False
+
+    at_risk_cleared = _outbox_envelopes(dsql, "PlanItemAtRiskClearedEvent")
+    assert len(at_risk_cleared) == 1
+    assert at_risk_cleared[0]["subject"] == at_risk_item
+    body = at_risk_cleared[0]["data"]["event"]["planItem"]
+    assert body["atRisk"] is False
+    assert body["reason"] == "not-applicable"
+    assert body["derivedStatus"] == "notApplicable"
+    assert at_risk_cleared[0]["orderid"] == PRODUCT_ORDER_ID
+    assert at_risk_cleared[0]["correlationid"]
+
+    jeopardy_cleared = _outbox_envelopes(dsql, "PlanJeopardyClearedEvent")
+    assert len(jeopardy_cleared) == 1
+    assert jeopardy_cleared[0]["subject"] == at_risk_item
+    assert jeopardy_cleared[0]["data"]["event"]["planItem"]["reason"] == "recovered"
+    assert _outbox_envelopes(dsql, "PlanJeopardyRaisedEvent") == []
+    state_changes = _outbox_envelopes(dsql, "PlanItemStateChangeEvent")
+    assert len(state_changes) == 2
+    assert all(
+        env["data"]["event"]["planItem"]["state"] == "cancelled"
+        for env in state_changes
+    )
+
+
+def test_cancelled_item_past_its_basis_is_not_overdue_and_not_applicable(
+    dsql: Any, moto_table: Any, publisher: Any, lambda_client: Any
+) -> None:
+    """Spec scenario "Cancelled and skipped items are never Overdue": an item
+    cancelled after its SLA basis date has passed reads overdue false and
+    derived status ``notApplicable``."""
+    _seed_plan_snapshot(dsql)
+    past_basis = _date(-10)
+    forecast = _date(-5)
+    seed_item(dsql, state="pending")
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        committed_date=past_basis,
+        forecast_date=forecast,
+        sla_basis_date=past_basis,
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=True,
+        derived_status="overdue",
+        step_timer_jeopardy=False,
+        slippage_jeopardy=False,
+        hold_jeopardy=False,
+        fallout_jeopardy=False,
+        jeopardy=False,
+        jeopardy_reason=None,
+    )
+
+    result = commands.submit_cancellation_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/cancellation",
+            headers={"Idempotency-Key": "cancel-1"},
+            body={"cancellationRef": "cancel-req-1"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    item = _item_row(dsql)
+    assert item["state"] == "cancelled"
+    assert item["overdue"] is False
+    assert item["at_risk"] is False
+    assert item["derived_status"] == "notApplicable"
+    # No At-Risk flip: the item was not At-Risk before the cancellation.
+    assert _outbox_envelopes(dsql, "PlanItemAtRiskClearedEvent") == []
+    assert _outbox_envelopes(dsql, "PlanJeopardyClearedEvent") == []
+
+
+# ==========================================================================
 # Amendment — shared handler legs
 # ==========================================================================
 
 
 @pytest.fixture
-def amendment_setup(dsql: Any, upstream: Any, catalog: Any) -> None:
+def amendment_setup(
+    dsql: Any, upstream: Any, catalog: Any, product_ordering: Any
+) -> None:
     """A running plan with one item built from soi-1 (fingerprint F1) and a
-    post-revision service order that adds soi-2."""
-    seed_plan(dsql)
+    post-revision service order that adds soi-2, plus the order's snapshot
+    and the product-order read the amendment seeds the added items from."""
+    _seed_plan_snapshot(dsql)
     seed_item(
         dsql,
         state="waiting",
@@ -552,6 +1227,7 @@ def amendment_setup(dsql: Any, upstream: Any, catalog: Any) -> None:
     )
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[
             service_order_item(spec_id=SPEC_ID),
@@ -736,6 +1412,299 @@ def test_amendment_on_a_cancelled_plan_is_409(
         None,
     )
     assert result["statusCode"] == 409
+
+
+def test_revision_added_items_are_seeded_with_the_order_four_dates(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """CR-2 regression: a revision-added plan item is seeded at insertion
+    with the order's requested/committed dates, the committed SLA basis, its
+    computed forecast and derived status — not left null for the sweeper —
+    and the amendment publishes no date-change or At-Risk event."""
+    _seed_plan_snapshot(dsql)
+    soi_1 = service_order_item(spec_id=SPEC_ID)
+    soi_2 = service_order_item(item_id="soi-2", spec_id=SPEC_ID)
+    soi_2["productOrderItemId"] = "2"
+    seed_item(
+        dsql,
+        state="waiting",
+        step_id="design-connectivity",
+        input_fingerprint=plan_fingerprint(soi_1),
+    )
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        requested_date="2027-03-31T00:00:00+00:00",
+        committed_date="2027-02-20T00:00:00+00:00",
+        forecast_date="2027-01-29T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+    )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-02-20T00:00:00+00:00",
+        product_order_item_ids=["1", "2"],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi_1, soi_2])
+
+    result = commands.submit_amendment_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/amendment",
+            headers={"Idempotency-Key": "amend-1"},
+            body={"revisionRef": "rev-2"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["generation"] == 2
+
+    items = db.transaction(
+        lambda conn: repository.load_items_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    new_items = [item for item in items if item["service_order_item_id"] == "soi-2"]
+    assert len(new_items) == 3
+    for item in new_items:
+        assert item["requested_date"] == "2027-03-31T00:00:00+00:00"
+        assert item["due_date"] == "2027-03-31T00:00:00+00:00"
+        assert item["committed_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["sla_basis_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["sla_basis_source"] == "committed"
+        assert item["at_risk"] is False
+        assert item["overdue"] is False
+        assert item["derived_status"] == "onTrack"
+        assert item["product_order_item_id"] == "2"
+
+    assert _outbox_envelopes(dsql, "PlanItemDateChangeEvent") == []
+    assert _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent") == []
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 1
+
+
+def test_advance_after_amendment_emits_no_misleading_date_or_at_risk_events(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    lambda_client: Any,
+    moto_table: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR-2: the coordinator's advance evaluation after an amendment finds the
+    added items already carrying the order's dates, the committed basis and
+    the derived status — no ``PlanItemDateChangeEvent`` (with null requested
+    or committed dates) and no At-Risk transition event is published."""
+    fixed_now = datetime(2027, 2, 10, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr(commands, "_now", lambda: fixed_now)
+    monkeypatch.setattr(coordinator, "_now", lambda: fixed_now)
+    _seed_plan_snapshot(dsql)
+    soi_1 = service_order_item(spec_id=SPEC_ID)
+    soi_2 = service_order_item(item_id="soi-2", spec_id=SPEC_ID)
+    soi_2["productOrderItemId"] = "2"
+    seed_item(
+        dsql,
+        state="waiting",
+        step_id="design-connectivity",
+        input_fingerprint=plan_fingerprint(soi_1),
+    )
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        requested_date="2027-03-31T00:00:00+00:00",
+        committed_date="2027-02-20T00:00:00+00:00",
+        forecast_date="2027-01-29T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+    )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-02-20T00:00:00+00:00",
+        product_order_item_ids=["1", "2"],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi_1, soi_2])
+
+    result = commands.submit_amendment_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/amendment",
+            headers={"Idempotency-Key": "amend-1"},
+            body={"revisionRef": "rev-2"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    coordinator._advance_plan(PLAN_ID, correlation_id="corr-advance")
+
+    assert _outbox_envelopes(dsql, "PlanItemDateChangeEvent") == []
+    assert _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent") == []
+    assert _outbox_envelopes(dsql, "PlanItemAtRiskClearedEvent") == []
+    # The advance started the ready added item (pending → running).
+    state_changes = _outbox_envelopes(dsql, "PlanItemStateChangeEvent")
+    assert len(state_changes) == 1
+    assert state_changes[0]["data"]["event"]["planItem"]["state"] == "running"
+    assert state_changes[0]["data"]["event"]["planItem"]["previousState"] == "pending"
+
+    items = db.transaction(
+        lambda conn: repository.load_items_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    for item in items:
+        if item["service_order_item_id"] != "soi-2":
+            continue
+        assert item["requested_date"] == "2027-03-31T00:00:00+00:00"
+        assert item["committed_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["sla_basis_source"] == "committed"
+        assert item["derived_status"] == "onTrack"
+
+
+def test_revision_added_items_at_risk_at_insertion_raise_at_risk_once(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """CR-2/CR-3: an added item whose forecast is past the committed SLA basis
+    is seeded At-Risk with the committed basis and publishes its one
+    ``PlanItemAtRiskRaisedEvent`` in the amendment transaction (mirroring the
+    plan builder), with no date-change event."""
+    _seed_plan_snapshot(dsql)
+    soi_1 = service_order_item(spec_id=SPEC_ID)
+    soi_2 = service_order_item(item_id="soi-2", spec_id=SPEC_ID)
+    soi_2["productOrderItemId"] = "2"
+    seed_item(
+        dsql,
+        state="waiting",
+        step_id="design-connectivity",
+        input_fingerprint=plan_fingerprint(soi_1),
+    )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order(
+        expected_completion_date="2027-01-20T00:00:00+00:00",
+        product_order_item_ids=["1", "2"],
+    )
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi_1, soi_2])
+
+    result = commands.submit_amendment_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/amendment",
+            headers={"Idempotency-Key": "amend-1"},
+            body={"revisionRef": "rev-2"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    items = db.transaction(
+        lambda conn: repository.load_items_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    new_items = [item for item in items if item["service_order_item_id"] == "soi-2"]
+    assert len(new_items) == 3
+    for item in new_items:
+        assert item["committed_date"] == "2027-01-20T00:00:00+00:00"
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["sla_basis_date"] == "2027-01-20T00:00:00+00:00"
+        assert item["sla_basis_source"] == "committed"
+        assert item["at_risk"] is True
+        assert item["overdue"] is False
+        assert item["derived_status"] == "atRisk"
+
+    raised = _outbox_envelopes(dsql, "PlanItemAtRiskRaisedEvent")
+    assert len(raised) == 3
+    assert {env["subject"] for env in raised} == {item["id"] for item in new_items}
+    for env in raised:
+        body = env["data"]["event"]["planItem"]
+        assert body["atRisk"] is True
+        assert body["reason"] == "forecast-past-basis"
+        assert body["derivedStatus"] == "atRisk"
+        assert env["orderid"] == PRODUCT_ORDER_ID
+        assert env["correlationid"]
+    assert _outbox_envelopes(dsql, "PlanItemDateChangeEvent") == []
+    assert len(dsql.tables.get("orchestration_outbox", [])) == 4
+
+
+def test_revision_added_items_use_the_plan_dates_when_the_order_read_is_unavailable(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    publisher: Any,
+    moto_table: Any,
+) -> None:
+    """Resilience: when the product-order read fails the amendment still
+    seeds the added items from the plan's stored order dates (the order's
+    last known requested/committed values); the sweeper reconciles any
+    drift."""
+    _seed_plan_snapshot(dsql)
+    soi_1 = service_order_item(spec_id=SPEC_ID)
+    soi_2 = service_order_item(item_id="soi-2", spec_id=SPEC_ID)
+    seed_item(
+        dsql,
+        state="waiting",
+        step_id="design-connectivity",
+        input_fingerprint=plan_fingerprint(soi_1),
+    )
+    _set_item_fields(
+        dsql,
+        ITEM_ID,
+        requested_date="2027-03-31T00:00:00+00:00",
+        committed_date="2027-02-20T00:00:00+00:00",
+        forecast_date="2027-01-29T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        at_risk=False,
+        overdue=False,
+        derived_status="onTrack",
+    )
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    # No product_ordering fixture: the product-order read is unavailable.
+    upstream.orders[SERVICE_ORDER_ID] = service_order(items=[soi_1, soi_2])
+
+    result = commands.submit_amendment_handler(
+        make_api_event(
+            method="POST",
+            path=f"{BASE}/processFlow/{PLAN_ID}/amendment",
+            headers={"Idempotency-Key": "amend-1"},
+            body={"revisionRef": "rev-2"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+
+    items = db.transaction(
+        lambda conn: repository.load_items_for_plan(conn, PLAN_ID),
+        provider=deps.get_provider(),
+    )
+    new_items = [item for item in items if item["service_order_item_id"] == "soi-2"]
+    assert len(new_items) == 3
+    for item in new_items:
+        assert item["requested_date"] == "2027-03-31T00:00:00+00:00"
+        assert item["due_date"] == "2027-03-31T00:00:00+00:00"
+        assert item["committed_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["forecast_date"] == "2027-01-29T00:00:00+00:00"
+        assert item["sla_basis_date"] == "2027-02-20T00:00:00+00:00"
+        assert item["sla_basis_source"] == "committed"
+        assert item["derived_status"] == "onTrack"
+    assert _outbox_envelopes(dsql, "PlanItemDateChangeEvent") == []
 
 
 # ==========================================================================
@@ -957,10 +1926,16 @@ def test_pre_send_check_is_not_the_guarantee(dsql: Any) -> None:
 
 
 def test_plan_building_trigger_builds_the_plan(
-    dsql: Any, upstream: Any, catalog: Any, publisher: Any, moto_table: Any
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    moto_table: Any,
 ) -> None:
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[service_order_item(spec_id=SPEC_ID)]
     )
@@ -983,13 +1958,19 @@ def test_plan_building_trigger_builds_the_plan(
 
 
 def test_plan_building_trigger_duplicate_returns_the_original(
-    dsql: Any, upstream: Any, catalog: Any, publisher: Any, moto_table: Any
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    moto_table: Any,
 ) -> None:
     """Spec scenario "Synchronous trigger returns the original result": the
     second trigger (different Idempotency-Key — the gateway does not replay)
     returns the original plan; no second plan, no second event."""
     catalog.spec_refs[SPEC_ID] = PATTERN_ID
     catalog.patterns[PATTERN_ID] = resolved_pattern(version=1, steps=default_steps())
+    product_ordering.orders[PRODUCT_ORDER_ID] = _product_order()
     upstream.orders[SERVICE_ORDER_ID] = service_order(
         items=[service_order_item(spec_id=SPEC_ID)]
     )

@@ -38,6 +38,13 @@ from galaxy_common.audit import (
     ORCHESTRATION_ENTITY_TYPES,
 )
 from galaxy_common.policy import authorize
+from galaxy_common.scheduling import (
+    CLASSIFIED_FINAL_PLAN_ITEM_STATES,
+    PlanItemDerived,
+    PlanItemFacts,
+    derive_plan_item,
+)
+from galaxy_common.scheduling_config import get_scheduling_defaults
 from orchestration import config, deps, domain, repository
 
 __all__ = [
@@ -107,6 +114,8 @@ _PLAN_FIELDS = frozenset(
         "jeopardy",
         "cancellationRef",
         "lastAppliedRevisionRef",
+        "acceptanceDate",
+        "leadTimeDays",
         "job",
     }
 )
@@ -132,8 +141,19 @@ _JOB_FIELDS = frozenset(
         "executionGeneration",
         "executionName",
         "externalRefs",
+        "productOrderItemId",
         "jeopardy",
+        "jeopardySources",
         "dueDate",
+        "requestedDate",
+        "committedDate",
+        "forecastDate",
+        "actualDate",
+        "slaBasisDate",
+        "slaBasisSource",
+        "derivedStatus",
+        "atRisk",
+        "overdue",
         "lastError",
         "completionMethod",
         "startedAt",
@@ -397,14 +417,128 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
+def _now() -> datetime:
+    """The read-time clock seam (tests freeze it; production uses UTC now)."""
+    return datetime.now(UTC)
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    """Parse a stored ISO instant (or pass through a datetime) as tz-aware UTC."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _jeopardy_sources(
+    item: dict[str, Any],
+    *,
+    derived: PlanItemDerived,
+    plan_state: str | None,
+) -> list[str]:
+    """The reason sources currently true on the item (ADR-0038, task 3.5).
+
+    The time-derived sources (``stepTimer`` and ``slippage``) clear at read
+    time when the SLA basis date has arrived (Overdue) or the item is in a
+    final state; ``hold`` reflects the plan's state (not a completed item) and
+    ``fallout`` the item's state, so a single-resource read is exact at
+    request time (D7). The order is the contract enum order: stepTimer,
+    slippage, hold, fallout.
+    """
+    state = item.get("state")
+    final = state in CLASSIFIED_FINAL_PLAN_ITEM_STATES
+    # A pre-four-date (legacy) row carries only the effective ``jeopardy``
+    # flag: the delivered flag was raised by the step timer / sweeper
+    # threshold, so it maps to the ``stepTimer`` source until the sweeper
+    # backfills the source columns.
+    legacy_jeopardy = (
+        bool(item.get("jeopardy"))
+        and not item.get("step_timer_jeopardy")
+        and not item.get("slippage_jeopardy")
+        and not item.get("hold_jeopardy")
+        and not item.get("fallout_jeopardy")
+    )
+    step_timer = bool(item.get("step_timer_jeopardy")) or legacy_jeopardy
+    sources: list[str] = []
+    if not final and not derived.overdue and step_timer:
+        sources.append("stepTimer")
+    if (
+        not final
+        and not derived.overdue
+        and derived.sla_basis_date is not None
+        and derived.effective_forecast_date is not None
+        and derived.effective_forecast_date > derived.sla_basis_date
+    ):
+        sources.append("slippage")
+    if not final and plan_state == "hold":
+        sources.append("hold")
+    if state == "fallout":
+        sources.append("fallout")
+    return sources
+
+
 # --------------------------------------------------------------------------
 # Resource mapping (the plan tables ARE the projections — D10)
 # --------------------------------------------------------------------------
 
 
-def job_to_resource(item: dict[str, Any]) -> dict[str, Any]:
+def job_to_resource(
+    item: dict[str, Any],
+    *,
+    plan: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     """Map an item row to the contract's ``Job`` shape (Galaxy-extension
-    resource under the TMF701 base path — D11)."""
+    resource under the TMF701 base path — D11).
+
+    The derived values (SLA basis + source, effective forecast, At-Risk,
+    Overdue, derived status) are recomputed at read time from the stored facts
+    with ``galaxy_common.scheduling`` and the live at-risk window from the
+    scheduling-defaults reader; the read writes nothing (task 3.5 / D7).
+    """
+    clock = _now() if now is None else now
+    defaults = get_scheduling_defaults()
+    plan_row = plan or {}
+    acceptance_date = _parse_datetime(plan_row.get("acceptance_date"))
+    snapshot_lead_time = plan_row.get("lead_time_days")
+    lead_time_days = (
+        int(snapshot_lead_time)
+        if isinstance(snapshot_lead_time, int)
+        else defaults.default_lead_time_days
+    )
+    committed_date = _parse_datetime(item.get("committed_date"))
+    forecast_date = _parse_datetime(item.get("forecast_date"))
+    actual_date = _parse_datetime(item.get("actual_date"))
+    derived = derive_plan_item(
+        facts=PlanItemFacts(
+            state=item.get("state"),
+            acceptance_date=acceptance_date,
+            lead_time_days=lead_time_days,
+            committed_date=committed_date,
+            forecast_date=forecast_date,
+            actual_date=actual_date,
+        ),
+        now=clock,
+        at_risk_window_days=defaults.at_risk_window_days,
+    )
+    requested_date = _parse_datetime(item.get("requested_date"))
+    if requested_date is None:
+        requested_date = _parse_datetime(item.get("due_date"))
+    sources = _jeopardy_sources(item, derived=derived, plan_state=plan_row.get("state"))
+    derived_status = (
+        derived.derived_status.value if derived.derived_status is not None else None
+    )
+    basis_source = (
+        derived.sla_basis_source.value if derived.sla_basis_source is not None else None
+    )
     body: dict[str, Any] = {
         "id": item["id"],
         "href": f"{config.API_BASE_PATH}/job/{item['id']}",
@@ -420,8 +554,20 @@ def job_to_resource(item: dict[str, Any]) -> dict[str, Any]:
         "pastPONR": bool(item["past_ponr"]),
         "attempt": item["attempt"],
         "executionGeneration": item["execution_generation"],
-        "jeopardy": bool(item["jeopardy"]),
+        "jeopardy": bool(sources),
+        "jeopardySources": sources,
+        "requestedDate": _iso(requested_date),
+        "committedDate": _iso(committed_date),
+        "forecastDate": _iso(derived.effective_forecast_date),
+        "actualDate": _iso(actual_date),
+        "slaBasisDate": _iso(derived.sla_basis_date),
+        "slaBasisSource": basis_source,
+        "derivedStatus": derived_status,
+        "atRisk": derived.at_risk,
+        "overdue": derived.overdue,
     }
+    if item.get("product_order_item_id") is not None:
+        body["productOrderItemId"] = item["product_order_item_id"]
     if item.get("step_name") is not None:
         body["stepName"] = item["step_name"]
     if item.get("site_id") is not None:
@@ -431,9 +577,10 @@ def job_to_resource(item: dict[str, Any]) -> dict[str, Any]:
     external_refs = item.get("external_refs") or {}
     if external_refs:
         body["externalRefs"] = external_refs
-    due_date = _iso(item.get("due_date"))
-    if due_date is not None:
-        body["dueDate"] = due_date
+    # dueDate is retained as the requested-date alias for existing readers.
+    requested_iso = _iso(requested_date)
+    if requested_iso is not None:
+        body["dueDate"] = requested_iso
     if item.get("last_error") is not None:
         body["lastError"] = item["last_error"]
     state_changed_at = _iso(item.get("state_changed_at"))
@@ -443,11 +590,16 @@ def job_to_resource(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def plan_to_resource(
-    plan: dict[str, Any], *, jobs: list[dict[str, Any]] | None = None
+    plan: dict[str, Any],
+    *,
+    jobs: list[dict[str, Any]] | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Map a plan row to the contract's ``ProcessFlow`` shape (TMF701 v4 +
     Galaxy extensions — D11). ``jobs`` embeds the dependency graph (the
-    retrieve view — spec scenario "Read plan by id returns the graph")."""
+    retrieve view — spec scenario "Read plan by id returns the graph"); each
+    embedded job recomputes its derived values at read time from the plan's
+    snapshot."""
     plan_id = plan["id"]
     body: dict[str, Any] = {
         "id": plan_id,
@@ -466,8 +618,18 @@ def plan_to_resource(
         body["cancellationRef"] = plan["cancellation_ref"]
     if plan.get("last_applied_revision_ref") is not None:
         body["lastAppliedRevisionRef"] = plan["last_applied_revision_ref"]
+    acceptance_date = _iso(plan.get("acceptance_date"))
+    if acceptance_date is not None:
+        body["acceptanceDate"] = acceptance_date
+    lead_time_days = plan.get("lead_time_days")
+    if lead_time_days is not None:
+        body["leadTimeDays"] = lead_time_days
     if jobs is not None:
-        body["job"] = [job_to_resource(job) for job in jobs]
+        if jobs:
+            clock = _now() if now is None else now
+            body["job"] = [job_to_resource(job, plan=plan, now=clock) for job in jobs]
+        else:
+            body["job"] = []
     return body
 
 
@@ -605,7 +767,7 @@ def retrieve_process_flow(request: TmfRequest) -> TmfResponse:
         return plan, items
 
     plan, items = db.transaction(work, provider=deps.get_provider())
-    body = plan_to_resource(plan, jobs=items)
+    body = plan_to_resource(plan, jobs=items, now=_now())
     return TmfResponse(200, apply_fields_one(body, fields, _PLAN_IDENTITY_FIELDS))
 
 
@@ -619,14 +781,16 @@ def list_process_flow_jobs(request: TmfRequest) -> TmfResponse:
     site_id = _text_filter(request, "siteId")
     fields = parse_fields(request, _JOB_FIELDS)
 
-    def work(conn: Any) -> tuple[int, list[dict[str, Any]]]:
+    def work(
+        conn: Any,
+    ) -> tuple[dict[str, Any], int, list[dict[str, Any]]]:
         plan = repository.load_plan(conn, plan_id)
         if plan is None:
             raise TmfApiError(
                 TmfErrorKind.NOT_FOUND,
                 message=f"No processFlow with id {plan_id}.",
             )
-        return repository.list_items(
+        total, items = repository.list_items(
             conn,
             plan_id=plan_id,
             state=state,
@@ -634,10 +798,14 @@ def list_process_flow_jobs(request: TmfRequest) -> TmfResponse:
             offset=offset,
             limit=limit,
         )
+        return plan, total, items
 
-    total, items = db.transaction(work, provider=deps.get_provider())
+    plan, total, items = db.transaction(work, provider=deps.get_provider())
+    now = _now()
     bodies = apply_fields(
-        [job_to_resource(item) for item in items], fields, _JOB_IDENTITY_FIELDS
+        [job_to_resource(item, plan=plan, now=now) for item in items],
+        fields,
+        _JOB_IDENTITY_FIELDS,
     )
     return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
 
@@ -663,8 +831,11 @@ def list_jobs(request: TmfRequest) -> TmfResponse:
     state = _enum_filter(request, "state", domain.ITEM_STATES)
     site_id = _text_filter(request, "siteId")
     fields = parse_fields(request, _JOB_FIELDS)
-    total, items = db.transaction(
-        lambda conn: repository.list_items(
+
+    def work(
+        conn: Any,
+    ) -> tuple[int, list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        total, items = repository.list_items(
             conn,
             plan_id=plan_id,
             product_order_id=product_order_id,
@@ -672,11 +843,29 @@ def list_jobs(request: TmfRequest) -> TmfResponse:
             site_id=site_id,
             offset=offset,
             limit=limit,
-        ),
-        provider=deps.get_provider(),
-    )
+        )
+        # Recompute the derived values from each item's plan snapshot: one
+        # plan load per distinct plan on the page (bounded by the page limit).
+        plans: dict[str, dict[str, Any]] = {}
+        for item_plan_id in sorted({str(item["plan_id"]) for item in items}):
+            plan = repository.load_plan(conn, item_plan_id)
+            if plan is not None:
+                plans[item_plan_id] = plan
+        return total, items, plans
+
+    total, items, plans = db.transaction(work, provider=deps.get_provider())
+    now = _now()
     bodies = apply_fields(
-        [job_to_resource(item) for item in items], fields, _JOB_IDENTITY_FIELDS
+        [
+            job_to_resource(
+                item,
+                plan=plans.get(str(item["plan_id"])),
+                now=now,
+            )
+            for item in items
+        ],
+        fields,
+        _JOB_IDENTITY_FIELDS,
     )
     return TmfResponse(200, bodies, headers=page_headers(total, len(bodies)))
 
@@ -686,14 +875,23 @@ def retrieve_job(request: TmfRequest) -> TmfResponse:
     _authorize_view("PlanItem")
     item_id = uuid_or_404(path_id(request, "job"))
     fields = parse_fields(request, _JOB_FIELDS)
-    item = db.transaction(
-        lambda conn: repository.load_item(conn, item_id),
-        provider=deps.get_provider(),
-    )
+
+    def work(conn: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        item = repository.load_item(conn, item_id)
+        if item is None:
+            return None, None
+        return item, repository.load_plan(conn, str(item["plan_id"]))
+
+    item, plan = db.transaction(work, provider=deps.get_provider())
     if item is None:
         raise TmfApiError(TmfErrorKind.NOT_FOUND, message=f"No job with id {item_id}.")
     return TmfResponse(
-        200, apply_fields_one(job_to_resource(item), fields, _JOB_IDENTITY_FIELDS)
+        200,
+        apply_fields_one(
+            job_to_resource(item, plan=plan, now=_now()),
+            fields,
+            _JOB_IDENTITY_FIELDS,
+        ),
     )
 
 

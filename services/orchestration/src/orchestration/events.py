@@ -1,5 +1,7 @@
-"""EventSpec construction and publish ordering for the seven
-``galaxy.orchestration.*`` event types (design › D12/D13 / Events).
+"""EventSpec construction and publish ordering for the ten
+``galaxy.orchestration.*`` event types (design › D12/D13 / Events; the three
+add-four-date-model types are ``PlanItemDateChangeEvent``,
+``PlanItemAtRiskRaisedEvent`` and ``PlanItemAtRiskClearedEvent``).
 
 ``source = urn:galaxy:orchestration``, subject = the affected resource id
 (plan id / item id), extensions ``correlationid`` **and** ``orderid`` always
@@ -50,6 +52,9 @@ from orchestration import config, deps, repository
 __all__ = [
     "COMPONENT",
     "OUTBOX_TABLE",
+    "item_at_risk_cleared_spec",
+    "item_at_risk_raised_spec",
+    "item_date_change_spec",
     "item_fallout_spec",
     "item_state_change_spec",
     "jeopardy_cleared_spec",
@@ -74,13 +79,18 @@ _writer = OutboxWriter(OUTBOX_TABLE)
 
 
 def _isoformat(value: Any) -> str | None:
-    """Render a due-date column value as the contract's date-time string
+    """Render a date column value as the contract's date-time string
     (``timestamptz`` reads back as ``datetime``; seeds may carry strings)."""
     if value is None:
         return None
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def _optional_str(value: Any) -> str | None:
+    """Render a nullable text column value (enum source/derived status)."""
+    return None if value is None else str(value)
 
 
 # --------------------------------------------------------------------------
@@ -156,6 +166,8 @@ def item_state_change_spec(
         body["executionGeneration"] = int(item["execution_generation"])
     if item.get("step_id"):
         body["stepId"] = str(item["step_id"])
+    if item.get("product_order_item_id") is not None:
+        body["productOrderItemId"] = str(item["product_order_item_id"])
     if item.get("site_id") is not None:
         body["siteId"] = str(item["site_id"])
     if past_ponr:
@@ -176,16 +188,19 @@ def item_fallout_spec(item: dict[str, Any], task: dict[str, Any]) -> EventSpec:
     identifying fields — ``failureReason`` is the **redacted** reason (the
     caller redacts before persisting; the envelope guard is the backstop,
     TM-ORCH-06)."""
+    plan_item: dict[str, Any] = {
+        "id": str(item["id"]),
+        "planId": str(item["plan_id"]),
+        "state": "fallout",
+    }
+    if item.get("product_order_item_id") is not None:
+        plan_item["productOrderItemId"] = str(item["product_order_item_id"])
     return EventSpec(
         component=COMPONENT,
         event_type="PlanItemFalloutEvent",
         subject=str(item["id"]),
         event={
-            "planItem": {
-                "id": str(item["id"]),
-                "planId": str(item["plan_id"]),
-                "state": "fallout",
-            },
+            "planItem": plan_item,
             "falloutTask": {
                 "id": str(task["id"]),
                 "failureReason": str(task["failure_reason"]),
@@ -199,17 +214,17 @@ def item_fallout_spec(item: dict[str, Any], task: dict[str, Any]) -> EventSpec:
 
 def jeopardy_raised_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
     """``PlanJeopardyRaisedEvent`` — one jeopardy raise (subject the item
-    id; asyncapi › PlanJeopardyEventBody): the item at risk, with the due
-    date and the raise reason (``wait-timeout``, ``sweeper-threshold``, …)."""
+    id; asyncapi › PlanJeopardyEventBody): the item at risk, with the
+    requested-date alias ``dueDate``, the ``slaBasisDate`` evaluated and the
+    raise reason from the vocabulary (``wait-timeout``, ``sweeper-threshold``,
+    ``forecast-slippage``, ``order-held``, ``fallout``)."""
     body: dict[str, Any] = {
         "id": str(item["id"]),
         "planId": str(item["plan_id"]),
         "jeopardy": True,
         "reason": reason,
     }
-    due_date = _isoformat(item.get("due_date"))
-    if due_date is not None:
-        body["dueDate"] = due_date
+    _add_jeopardy_references(body, item)
     return EventSpec(
         component=COMPONENT,
         event_type="PlanJeopardyRaisedEvent",
@@ -222,21 +237,115 @@ def jeopardy_raised_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
 def jeopardy_cleared_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
     """``PlanJeopardyClearedEvent`` — one jeopardy clear (subject the item
     id): the risk cleared (``completed-within-due-date``,
-    ``due-date-arrived``, recovery)."""
+    ``overdue-basis-arrived``, ``hold-released``, ``recovered``,
+    ``due-date-arrived``)."""
     body: dict[str, Any] = {
         "id": str(item["id"]),
         "planId": str(item["plan_id"]),
         "jeopardy": False,
         "reason": reason,
     }
-    due_date = _isoformat(item.get("due_date"))
-    if due_date is not None:
-        body["dueDate"] = due_date
+    _add_jeopardy_references(body, item)
     return EventSpec(
         component=COMPONENT,
         event_type="PlanJeopardyClearedEvent",
         subject=str(item["id"]),
         event={"planItem": body},
+        order_id=str(item["product_order_id"]),
+    )
+
+
+def _add_jeopardy_references(body: dict[str, Any], item: dict[str, Any]) -> None:
+    """The add-four-date-model jeopardy payload fields: the product order
+    item join key, the requested-date alias and the SLA basis date."""
+    if item.get("product_order_item_id") is not None:
+        body["productOrderItemId"] = str(item["product_order_item_id"])
+    due_date = _isoformat(item.get("due_date"))
+    if due_date is not None:
+        body["dueDate"] = due_date
+    sla_basis_date = _isoformat(item.get("sla_basis_date"))
+    if sla_basis_date is not None:
+        body["slaBasisDate"] = sla_basis_date
+
+
+def item_date_change_spec(item: dict[str, Any]) -> EventSpec:
+    """``PlanItemDateChangeEvent`` — one per plan item whose requested,
+    committed, forecast or actual date changed (subject the item id;
+    asyncapi › PlanItemDateChangeEventBody). The payload carries the
+    post-change values of the four dates, the SLA basis date and source and
+    the derived status; null means the date is unset."""
+    body: dict[str, Any] = {
+        "id": str(item["id"]),
+        "planId": str(item["plan_id"]),
+    }
+    if item.get("product_order_item_id") is not None:
+        body["productOrderItemId"] = str(item["product_order_item_id"])
+    if item.get("site_id") is not None:
+        body["siteId"] = str(item["site_id"])
+    body["requestedDate"] = _isoformat(item.get("requested_date"))
+    body["committedDate"] = _isoformat(item.get("committed_date"))
+    body["forecastDate"] = _isoformat(item.get("forecast_date"))
+    body["actualDate"] = _isoformat(item.get("actual_date"))
+    body["slaBasisDate"] = _isoformat(item.get("sla_basis_date"))
+    body["slaBasisSource"] = _optional_str(item.get("sla_basis_source"))
+    body["derivedStatus"] = _optional_str(item.get("derived_status"))
+    return EventSpec(
+        component=COMPONENT,
+        event_type="PlanItemDateChangeEvent",
+        subject=str(item["id"]),
+        event={"planItem": body},
+        order_id=str(item["product_order_id"]),
+    )
+
+
+def _item_at_risk_body(
+    item: dict[str, Any], *, reason: str, at_risk: bool
+) -> dict[str, Any]:
+    """The ``PlanItemAtRiskEventBody`` planItem object shared by the raised
+    and cleared builders (asyncapi › PlanItemAtRiskEventBody)."""
+    body: dict[str, Any] = {
+        "id": str(item["id"]),
+        "planId": str(item["plan_id"]),
+        "atRisk": at_risk,
+        "reason": reason,
+    }
+    if item.get("product_order_item_id") is not None:
+        body["productOrderItemId"] = str(item["product_order_item_id"])
+    if item.get("site_id") is not None:
+        body["siteId"] = str(item["site_id"])
+    body["forecastDate"] = _isoformat(item.get("forecast_date"))
+    body["slaBasisDate"] = _isoformat(item.get("sla_basis_date"))
+    if item.get("derived_status") is not None:
+        body["derivedStatus"] = str(item["derived_status"])
+    return body
+
+
+def item_at_risk_raised_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
+    """``PlanItemAtRiskRaisedEvent`` — one At-Risk raise (subject the item
+    id; asyncapi › PlanItemAtRiskEventBody): the forecast is past the SLA
+    basis (or within the configured at-risk window) while incomplete. The
+    reason vocabulary is ``forecast-past-basis``, ``forecast-within-window``
+    and ``window-reconfigured``."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type="PlanItemAtRiskRaisedEvent",
+        subject=str(item["id"]),
+        event={"planItem": _item_at_risk_body(item, reason=reason, at_risk=True)},
+        order_id=str(item["product_order_id"]),
+    )
+
+
+def item_at_risk_cleared_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
+    """``PlanItemAtRiskClearedEvent`` — one At-Risk clear (subject the item
+    id; asyncapi › PlanItemAtRiskEventBody): the committed date was extended
+    (``committed-date-extended``), the SLA basis date arrived
+    (``basis-arrived-overdue``), the item completed (``completed``) or left a
+    final state (``not-applicable``)."""
+    return EventSpec(
+        component=COMPONENT,
+        event_type="PlanItemAtRiskClearedEvent",
+        subject=str(item["id"]),
+        event={"planItem": _item_at_risk_body(item, reason=reason, at_risk=False)},
         order_id=str(item["product_order_id"]),
     )
 

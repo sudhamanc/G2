@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-27T22:52:58.826Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: orchestration migration runner does not wait on ALTER TABLE ASYNC validate jobs (0028/0030/0032)",
+  "body": "The orchestration migration bundle runner (infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/migrate.py) detects and waits only CREATE [UNIQUE] INDEX ASYNC (_is_async_index_ddl). New migrations 0028, 0030 and 0032 are ALTER TABLE ASYNC ... VALIDATE CONSTRAINT and return a DSQL job_id, so run_migrations records those schema_migrations versions immediately without calling sys.wait_for_job: a failed validation is silent and a re-run of the stack custom resource skips them. The product-ordering and project-management runners already handle ALTER TABLE ASYNC via _is_async_ddl; the orchestration runner and its bundle test are outside m-3281's 38-file allowed writes, so not fixed here. Follow-up: extend async detection/waiter to ALTER TABLE ASYNC and add a test asserting the three validate jobs are waited on.",
+  "refs": [
+    "infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/migrate.py",
+    "infra/lambda/orchestration-migrations/tests/test_migrations.py",
+    "services/orchestration/migrations/0028_validate_ck_orchestration_plan_item_sla_basis_source.sql",
+    "services/orchestration/migrations/0030_validate_ck_orchestration_plan_item_derived_status.sql",
+    "services/orchestration/migrations/0032_validate_ck_orchestration_plan_lead_time_days.sql"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-3404",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-27T23:08:15.376Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T00:22:09.986Z",
+  "closedTs": "2026-12-28T00:22:10.120Z"
+}

@@ -16,6 +16,7 @@ from project_management import (
     appointments,
     documents,
     notes,
+    overrides,
     reads,
     reports,
     router,
@@ -88,7 +89,9 @@ def test_exactly_twenty_five_contracted_operations() -> None:
         "statusReport",
     }
     methods = {method for method, _, _ in ROUTES}
-    assert methods == {"GET", "POST", "PATCH"}  # no PUT/DELETE
+    # The 25 core routes carry no PUT/DELETE; the four forecast-override
+    # routes below add them (add-four-date-model, contract 1.5.0).
+    assert methods == {"GET", "POST", "PATCH"}
 
 
 @pytest.mark.parametrize(("method", "path_template", "handler"), ROUTES)
@@ -327,6 +330,81 @@ def test_every_document_note_route_dispatches(
     response = router.handler(event, None)
     assert response is sentinel
     assert called
+
+
+# --------------------------------------------------------------------------
+# add-four-date-model — the forecast override routes (PUT/DELETE)
+# --------------------------------------------------------------------------
+
+#: The four add-four-date-model forecast-override operations
+#: (contracts/openapi/project-management.yaml 1.5.0).
+FORECAST_OVERRIDE_ROUTES: list[tuple[str, str, Any]] = [
+    (
+        "PUT",
+        f"{BASE_PATH}/milestone/{{id}}/forecastOverride",
+        overrides.set_milestone_forecast_override_handler,
+    ),
+    (
+        "DELETE",
+        f"{BASE_PATH}/milestone/{{id}}/forecastOverride",
+        overrides.clear_milestone_forecast_override_handler,
+    ),
+    (
+        "PUT",
+        f"{BASE_PATH}/siteService/{{id}}/forecastOverride",
+        overrides.set_site_service_forecast_override_handler,
+    ),
+    (
+        "DELETE",
+        f"{BASE_PATH}/siteService/{{id}}/forecastOverride",
+        overrides.clear_site_service_forecast_override_handler,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("method", "path_template", "handler"), FORECAST_OVERRIDE_ROUTES
+)
+def test_every_forecast_override_route_dispatches(
+    method: str, path_template: str, handler: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each forecast-override route dispatches to its handler; the router
+    reads the handler off ``project_management.overrides`` at dispatch time."""
+    sentinel = {"statusCode": 418, "body": "{}", "headers": {}}
+    called: list[Any] = []
+
+    def fake_handler(event: Any, context: Any) -> dict[str, Any]:
+        called.append((event, context))
+        return sentinel
+
+    attr = next(name for name, value in vars(overrides).items() if value is handler)
+    monkeypatch.setattr(overrides, attr, fake_handler)
+
+    path = path_template.replace("{id}", str(uuid.uuid4()))
+    event = make_api_event(method=method, path=path)
+    response = router.handler(event, None)
+    assert response is sentinel
+    assert called
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", f"{BASE_PATH}/milestone/{{id}}/forecastOverride"),
+        ("POST", f"{BASE_PATH}/milestone/{{id}}/forecastOverride"),
+        ("PATCH", f"{BASE_PATH}/siteService/{{id}}/forecastOverride"),
+        ("GET", f"{BASE_PATH}/siteService/{{id}}"),
+    ],
+)
+def test_methods_without_a_contracted_override_route_are_tmf_404(
+    method: str, path: str
+) -> None:
+    event = make_api_event(method=method, path=path.replace("{id}", str(uuid.uuid4())))
+    response = router.handler(event, None)
+    assert response["statusCode"] == 404
+    body = json.loads(response["body"])
+    assert body["code"] == "404"
+    assert body["reason"] == "NotFound"
 
 
 def test_literal_upload_intent_is_not_shadowed_by_document_id(

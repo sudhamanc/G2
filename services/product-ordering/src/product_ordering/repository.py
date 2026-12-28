@@ -78,7 +78,8 @@ ACTIVE_CANCELLATION_STATES: tuple[str, ...] = ("acknowledged", "inProgress")
 
 _ORDER_COLUMNS = (
     "id, external_id, state, category, description, priority, "
-    "requested_start_date, requested_completion_date, order_payload, "
+    "requested_start_date, requested_completion_date, "
+    "expected_completion_date, order_payload, "
     "agreement_reference_id, agreement_reference_href, intake_path, "
     "contracted_value_validation, created_at, updated_at"
 )
@@ -86,10 +87,11 @@ _ORDER_COLUMNS = (
 _INSERT_ORDER = (
     "INSERT INTO product_order "
     "(id, external_id, state, category, description, priority, "
-    "requested_start_date, requested_completion_date, order_payload, "
+    "requested_start_date, requested_completion_date, "
+    "expected_completion_date, order_payload, "
     "agreement_reference_id, agreement_reference_href, intake_path, "
     "contracted_value_validation) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 _SELECT_ORDER_BY_ID = f"SELECT {_ORDER_COLUMNS} FROM product_order WHERE id = %s"
@@ -208,6 +210,7 @@ _PATCHABLE_COLUMNS: dict[str, str] = {
     "priority": "priority = %s",
     "requestedStartDate": "requested_start_date = %s",
     "requestedCompletionDate": "requested_completion_date = %s",
+    "expectedCompletionDate": "expected_completion_date = %s",
 }
 _PATCHABLE_ORDER: tuple[str, ...] = (
     "description",
@@ -215,6 +218,7 @@ _PATCHABLE_ORDER: tuple[str, ...] = (
     "priority",
     "requestedStartDate",
     "requestedCompletionDate",
+    "expectedCompletionDate",
 )
 
 _MARK_OUTBOX_PUBLISHED = (
@@ -248,8 +252,8 @@ def _iso(value: Any) -> str | None:
 
 
 def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
-    payload = row[8] if isinstance(row[8], dict) else {}
-    validation = row[12] if isinstance(row[12], dict) else None
+    payload = row[9] if isinstance(row[9], dict) else {}
+    validation = row[13] if isinstance(row[13], dict) else None
     return {
         "id": str(row[0]),
         "external_id": row[1],
@@ -259,13 +263,14 @@ def _order_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
         "priority": row[5],
         "requested_start_date": _iso(row[6]),
         "requested_completion_date": _iso(row[7]),
+        "expected_completion_date": _iso(row[8]),
         "order_payload": payload,
-        "agreement_reference_id": row[9],
-        "agreement_reference_href": row[10],
-        "intake_path": row[11],
+        "agreement_reference_id": row[10],
+        "agreement_reference_href": row[11],
+        "intake_path": row[12],
         "contracted_value_validation": validation,
-        "created_at": _iso(row[13]),
-        "updated_at": _iso(row[14]),
+        "created_at": _iso(row[14]),
+        "updated_at": _iso(row[15]),
     }
 
 
@@ -467,6 +472,7 @@ def insert_order(
     priority: str | None,
     requested_start_date: datetime | None,
     requested_completion_date: datetime | None,
+    expected_completion_date: datetime | None = None,
     agreement_reference_id: str | None = None,
     agreement_reference_href: str | None = None,
     intake_path: str | None = None,
@@ -498,6 +504,7 @@ def insert_order(
             priority,
             requested_start_date,
             requested_completion_date,
+            expected_completion_date,
             json.dumps(order_payload),
             agreement_reference_id,
             agreement_reference_href,

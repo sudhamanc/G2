@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:54:43.020Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-3836",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed CR-1 in infra/lib/orchestration-stack.ts: RouterFunction now receives GALAXY_PRODUCT_ORDERING_API_URL (${props.productOrderingApiUrl}${PRODUCT_ORDERING_API_BASE}, same fixed base as CoordinatorFunction) plus SCHEDULING_DEFAULTS_PARAMETER and SCHEDULING_DEFAULTS_TTL_SECONDS ('30'); its execution role carries ssm:GetParameter on the exact scheduling-defaults parameter ARN (no wildcard, no PutParameter/DeleteParameter — only the seed CR role writes it, A-2). infra/test/orchestration-stack.test.ts updated: router role ssm assertion, router env assertions, ssmDocs 3 -> 4 (seed, coordinator, sweeper, router), and a new sync-trigger wiring test pinning the router env/role/proxy route to the service env names (plan_builder deps.get_product_ordering_client()/get_scheduling_defaults(), reads/commands get_scheduling_defaults, deps.py GALAXY_PRODUCT_ORDERING_API_URL, scheduling_config env vars). Checks: npm test --workspace infra -- orchestration-stack (40 passed); npm run typecheck --workspace infra and npm run lint --workspace infra clean; npm run synth --workspace infra exit 0 with cdk-nag clean; synthesized template shows RouterFunction env GALAXY_PRODUCT_ORDERING_API_URL + SCHEDULING_DEFAULTS_* and exact-ARN ssm:GetParameter on arn:aws:ssm:us-east-2:<account>:parameter/galaxy/dev/platform/scheduling-defaults. design.md:778 not edited here (owned by technical-designer per CR-9).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3852"
+}

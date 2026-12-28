@@ -12,7 +12,7 @@ info:
     handoff and closure checklists gating execution readiness and closure,
     the immutable customer-acceptance archive, overdue-task reporting and
     the per-user "my follow-ups" aggregation.
-  version: 1.4.0
+  version: 1.5.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -164,6 +164,31 @@ info:
     **sync-only** (ADR-0029 — a deliberate, recorded exception to the §8.2
     async-entry default): `Idempotency-Key` and the duplicate-returns-original
     invariant are kept in full.
+
+    **Four dates and derived statuses (add-four-date-model).** Every
+    `projectSite`, its `services[]` (`SiteService`) and every `milestone`
+    expose the four dates — `requestedDate` (the order's
+    `requestedCompletionDate`), `committedDate` (the FOC — the order's
+    `expectedCompletionDate`), `forecastDate` (computed, or a PM override) and
+    `actualDate` — plus the effective SLA basis date `slaBasisDate` with its
+    source `slaBasisSource` (`committed` or `leadTimeFallback`). Until a
+    committed date is set the fallback basis is the order acceptance date plus
+    the resolved lead time (the configurable platform default lead time,
+    shipped at 14 days; the site lead time is the longest path sum over its
+    products' `reliesOn`/`dependsOn` dependencies and is exposed as
+    `siteLeadTimeDays`). Sites, site services and milestones carry a derived
+    `derivedStatus` in this precedence — `complete`, `cancelled`, `rejected`,
+    `jeopardyHeld`, `overdue`, `atRisk`, `onTrack` — computed on read with the
+    shared rules and persisted for the `derivedStatus` filter and transition
+    events. Milestones are read-only over REST **except** the PM forecast
+    override command (`PUT`/`DELETE /milestone/{id}/forecastOverride`);
+    site services (`PUT`/`DELETE /siteService/{id}/forecastOverride`) carry the
+    same command. The override requires a mandatory `reason`, an
+    `Idempotency-Key`, the `manageProjectData` authorization (assigned PM only,
+    fail closed), is audited, takes precedence over recomputation until cleared
+    and drives the derived status. Site and milestone date/status changes
+    publish `SiteStateChangeEvent` / `MilestoneStateChangeEvent`
+    (`contracts/asyncapi/project-management.yaml`).
 servers:
   - url: /
     description: >
@@ -504,10 +529,13 @@ paths:
       summary: List the sites of a project
       description: >
         Returns a page of the sites of a customer project, each carrying the
-        services (order items) being delivered at that site and their
-        rolled-up fulfillment status. Sites are **read-only** over REST — they
-        are registered and kept current by the event consumer from the orders'
-        `place[]` references. Supports TMF630 paging, `fields=` selection and
+        services (order items) being delivered at that site with their
+        rolled-up fulfillment status, four dates, SLA basis and derived
+        status, plus the site's four dates, SLA basis date/source, lead time
+        and derived status (add-four-date-model). Sites are **read-only** over
+        REST — they are registered and kept current by the event consumer from
+        the orders' `place[]` references (the forecast override command is a
+        site-service write). Supports TMF630 paging, `fields=` selection and
         filtering by `customerProjectId`. PM customer-scoping applies.
       tags: [projectSite]
       parameters:
@@ -542,10 +570,30 @@ paths:
                       siteName: "Site A"
                       rolledUpStatus: "inProgress"
                       services:
-                        - orderItemId: "oi-1"
+                        - id: "e4f5a6b7-0000-4000-8000-000000000001"
+                          href: "/tmf-api/projectManagement/v5/siteService/e4f5a6b7-0000-4000-8000-000000000001"
+                          orderItemId: "oi-1"
                           orderId: "po-1"
+                          siteId: "c2d3e4f5-0000-4000-8000-000000000001"
                           name: "OTT security — Site A"
                           fulfillmentStatus: "inProgress"
+                          requestedDate: "2027-03-31T00:00:00Z"
+                          committedDate: "2027-02-20T00:00:00Z"
+                          forecastDate: "2027-02-25T00:00:00Z"
+                          computedForecastDate: "2027-02-25T00:00:00Z"
+                          actualDate: null
+                          slaBasisDate: "2027-02-20T00:00:00Z"
+                          slaBasisSource: "committed"
+                          derivedStatus: "atRisk"
+                          forecastOverridden: false
+                      requestedDate: "2027-03-31T00:00:00Z"
+                      committedDate: "2027-02-20T00:00:00Z"
+                      forecastDate: "2027-02-25T00:00:00Z"
+                      actualDate: null
+                      slaBasisDate: "2027-02-20T00:00:00Z"
+                      slaBasisSource: "committed"
+                      siteLeadTimeDays: 14
+                      derivedStatus: "atRisk"
                       lastUpdated: "2026-12-06T18:10:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -616,12 +664,14 @@ paths:
       summary: List the milestones of a project
       description: >
         Returns a page of the milestones of a customer project, each with its
-        due date, state, jeopardy flag and reason. Milestones are
-        **read-only** over REST — they are derived from the orders' requested
-        completion dates and their jeopardy is rolled up by the event consumer.
-        Supports TMF630 paging, `fields=` selection and filtering by
-        `customerProjectId`, `state` and `jeopardy`. PM customer-scoping
-        applies.
+        due date (the requested completion date), the four dates, SLA basis
+        date and source, derived status, its forecast override and its state,
+        jeopardy flag and reason. Milestones are **read-only** over
+        REST except the forecast override command. Supports TMF630 paging,
+        `fields=` selection and filtering by `customerProjectId`, `state`,
+        `jeopardy` and `derivedStatus`. The `X-Total-Count` and
+        `X-Result-Count` headers reflect the filtered result. PM
+        customer-scoping applies.
       tags: [milestone]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -631,6 +681,7 @@ paths:
         - $ref: "#/components/parameters/CustomerProjectIdFilter"
         - $ref: "#/components/parameters/MilestoneStateFilter"
         - $ref: "#/components/parameters/MilestoneJeopardyFilter"
+        - $ref: "#/components/parameters/MilestoneDerivedStatusFilter"
       responses:
         "200":
           description: A page of milestones.
@@ -678,9 +729,11 @@ paths:
       operationId: getMilestone
       summary: Retrieve a milestone by id
       description: >
-        Returns the milestone. PM customer-scoping applies (via the
-        milestone's project); an unassigned customer's milestone is a TMF
-        `403`, an unknown id a TMF `404`.
+        Returns the milestone, with its four dates, SLA basis date and source,
+        derived status and active forecast override (add-four-date-model;
+        computed on read with the shared rules). PM customer-scoping applies
+        (via the milestone's project); an unassigned customer's milestone is a
+        TMF `403`, an unknown id a TMF `404`.
       tags: [milestone]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -711,6 +764,218 @@ paths:
                     jeopardyReason: "Order item oi-9 is in jeopardy"
                     createdDate: "2026-12-06T18:00:00Z"
                     lastUpdated: "2026-12-07T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/milestone/{id}/forecastOverride:
+    parameters:
+      - $ref: "#/components/parameters/MilestoneId"
+    put:
+      operationId: setMilestoneForecastOverride
+      summary: Set or replace the milestone's PM forecast override
+      description: >
+        **Galaxy extension command** (add-four-date-model). Sets (or replaces)
+        the project manager's forecast override on the milestone with a
+        mandatory `reason`. The override takes precedence over the computed
+        forecast until changed or cleared and drives the derived status
+        (`complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`,
+        `atRisk`, `onTrack`). Authorization reuses `manageProjectData` with
+        the assigned-customer context check (fail closed: deny → `403`, policy
+        service unavailable → `503`, no token → `401`); the override is audited
+        with actor, time and reason; an override without a reason is rejected
+        with a TMF `400` and nothing is stored. Requires an `Idempotency-Key`
+        (a duplicate submission returns the original result; exactly one
+        `MilestoneStateChangeEvent` is published per accepted change). A
+        rejected command publishes nothing.
+      tags: [milestone]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForecastOverrideSet"
+            examples:
+              override:
+                summary: Override the milestone forecast earlier with a reason
+                value:
+                  forecastDate: "2027-02-05T00:00:00Z"
+                  reason: "vendor confirmed earlier delivery"
+      responses:
+        "200":
+          description: The milestone with the override applied.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Milestone"
+              examples:
+                overridden:
+                  summary: The milestone reports the overridden forecast and recalculated status
+                  value:
+                    id: "d3e4f5a6-0000-4000-8000-000000000001"
+                    href: "/tmf-api/projectManagement/v5/milestone/d3e4f5a6-0000-4000-8000-000000000001"
+                    "@type": "Milestone"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    orderId: "po-1"
+                    name: "po-1 completion"
+                    dueDate: "2027-03-31T00:00:00Z"
+                    requestedDate: "2027-03-31T00:00:00Z"
+                    committedDate: "2027-02-20T00:00:00Z"
+                    forecastDate: "2027-02-05T00:00:00Z"
+                    computedForecastDate: "2027-02-25T00:00:00Z"
+                    actualDate: null
+                    slaBasisDate: "2027-02-20T00:00:00Z"
+                    slaBasisSource: "committed"
+                    derivedStatus: "onTrack"
+                    forecastOverridden: true
+                    forecastOverride:
+                      forecastDate: "2027-02-05T00:00:00Z"
+                      reason: "vendor confirmed earlier delivery"
+                      actor: "pm-1"
+                      overriddenAt: "2027-01-20T12:00:00Z"
+                    state: "pending"
+                    jeopardy: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: clearMilestoneForecastOverride
+      summary: Clear the milestone's PM forecast override
+      description: >
+        **Galaxy extension command** (add-four-date-model). Clears the active
+        override so the computed forecast becomes effective again and the
+        derived status is recalculated against it; the clear is audited and
+        publishes one `MilestoneStateChangeEvent` when the effective forecast
+        or derived status changes. Requires an `Idempotency-Key`. Authorized
+        by `manageProjectData` with the assigned-customer context check (fail
+        closed). Clearing when no override is active returns `200` with the
+        milestone unchanged and publishes nothing.
+      tags: [milestone]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The milestone with the override cleared (computed forecast restored).
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Milestone"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /tmf-api/projectManagement/v5/siteService/{id}/forecastOverride:
+    parameters:
+      - $ref: "#/components/parameters/SiteServiceId"
+    put:
+      operationId: setSiteServiceForecastOverride
+      summary: Set or replace the site service's PM forecast override
+      description: >
+        **Galaxy extension command** (add-four-date-model). Same command as
+        the milestone override, applied to a site service (a `projectSite`'s
+        service entry, addressed by its `id` — the `project_order_item`
+        projection row uuid). Mandatory `reason`; override precedence over
+        recomputation until cleared; drives the derived status; audited;
+        `manageProjectData` with the assigned-customer context check (fail
+        closed); requires an `Idempotency-Key`. A rejected command publishes
+        nothing.
+      tags: [projectSite]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForecastOverrideSet"
+            examples:
+              override:
+                summary: Override the site service forecast with a reason
+                value:
+                  forecastDate: "2027-02-05T00:00:00Z"
+                  reason: "vendor confirmed earlier delivery"
+      responses:
+        "200":
+          description: The site service with the override applied.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteService"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: clearSiteServiceForecastOverride
+      summary: Clear the site service's PM forecast override
+      description: >
+        **Galaxy extension command** (add-four-date-model). Clears the active
+        override so the computed forecast becomes effective again and the
+        derived status is recalculated; audited; requires an
+        `Idempotency-Key`; `manageProjectData` with the assigned-customer
+        context check (fail closed). Clearing when no override is active
+        returns `200` unchanged and publishes nothing.
+      tags: [projectSite]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The site service with the override cleared.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteService"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -4778,6 +5043,14 @@ components:
       schema:
         type: string
         minLength: 1
+    SiteServiceId:
+      name: id
+      in: path
+      required: true
+      description: The site service's id (the `project_order_item` projection row uuid).
+      schema:
+        type: string
+        minLength: 1
     RaItemId:
       name: id
       in: path
@@ -4856,6 +5129,14 @@ components:
           - siteName
           - rolledUpStatus
           - services
+          - requestedDate
+          - committedDate
+          - forecastDate
+          - actualDate
+          - slaBasisDate
+          - slaBasisSource
+          - siteLeadTimeDays
+          - derivedStatus
           - lastUpdated
     MilestoneFields:
       name: fields
@@ -4877,6 +5158,16 @@ components:
           - state
           - jeopardy
           - jeopardyReason
+          - requestedDate
+          - committedDate
+          - forecastDate
+          - computedForecastDate
+          - actualDate
+          - slaBasisDate
+          - slaBasisSource
+          - derivedStatus
+          - forecastOverridden
+          - forecastOverride
           - achievedDate
           - createdDate
           - lastUpdated
@@ -4968,6 +5259,19 @@ components:
       description: Filter by the milestone jeopardy flag.
       schema:
         type: boolean
+    MilestoneDerivedStatusFilter:
+      name: derivedStatus
+      in: query
+      required: false
+      description: >
+        Filter the milestone collection by derived status (add-four-date-model).
+        Matches the persisted derived status (bounded to ≤ one 5-minute
+        evaluation interval of staleness); an unknown value is rejected with a
+        TMF `400`. `X-Total-Count` and `X-Result-Count` reflect the filtered
+        page.
+      schema:
+        type: string
+        enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack]
     RaTypeFilter:
       name: raType
       in: query
@@ -5972,9 +6276,12 @@ components:
     ProjectSite:
       type: object
       description: >
-        A site of a customer project, with the per-site roll-up. Sites are
-        **read-only** over REST — registered and kept current by the event
-        consumer from the orders' `place[]` references.
+        A site of a customer project, with the per-site roll-up and the four
+        dates (add-four-date-model): requested, committed, forecast and actual,
+        the effective SLA basis date with its source, the site lead time and
+        the derived site status. Sites are **read-only** over REST — registered
+        and kept current by the event consumer from the orders' `place[]`
+        references.
       required:
         - id
         - href
@@ -6022,9 +6329,61 @@ components:
           type: array
           description: >
             The services (order items) being delivered at this site, each with
-            its rolled-up fulfillment status.
+            its rolled-up fulfillment status, four dates, SLA basis and derived
+            status.
           items:
             $ref: "#/components/schemas/SiteService"
+        requestedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The site's requested completion date (the latest requested date of
+            its services / the order's requested completion date).
+        committedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The site's committed (FOC) completion date (the order's
+            `expectedCompletionDate` when set).
+        forecastDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The site's effective forecast — the latest effective completion of
+            its services (computed from lead time and dependencies).
+        actualDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The date all underlying work at the site completed (null while
+            incomplete).
+        slaBasisDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The site's effective SLA basis date: the committed date when set,
+            else acceptance date + `siteLeadTimeDays`.
+        slaBasisSource:
+          type: ["string", "null"]
+          enum: [committed, leadTimeFallback, null]
+          description: Which rule produced `slaBasisDate`.
+        siteLeadTimeDays:
+          type: ["integer", "null"]
+          minimum: 1
+          maximum: 365
+          description: >
+            The site lead time: the longest-path sum of its products' resolved
+            lead times over their `reliesOn`/`dependsOn` dependencies
+            (independent products counted once). Until catalog lead-time
+            declarations exist this is the platform default lead time (shipped
+            at 14 days); snapshotted per order.
+        derivedStatus:
+          type: ["string", "null"]
+          enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+          description: >
+            The derived site status (same precedence as its services:
+            `complete`, `cancelled`, `rejected`, `jeopardyHeld`, `overdue`,
+            `atRisk`, `onTrack`).
         lastUpdated:
           type: string
           format: date-time
@@ -6038,18 +6397,32 @@ components:
       type: object
       description: >
         A service (order item) being delivered at a site, with its rolled-up
-        fulfillment status.
+        fulfillment status and (add-four-date-model) its four dates, effective
+        SLA basis and derived status. A site service is the product-level view
+        of one order item at a site; the PM forecast override command targets
+        it by `id`.
       required:
         - orderItemId
         - orderId
         - fulfillmentStatus
       properties:
+        id:
+          type: string
+          description: >
+            The site service's stable id (the `project_order_item` projection
+            row uuid) — the target of the forecast override command.
+        href:
+          type: string
+          description: The site service's canonical href.
         orderItemId:
           type: string
           description: The order item's id (TMF622 `productOrderItem[].id`).
         orderId:
           type: string
           description: The order the item belongs to.
+        siteId:
+          type: string
+          description: The project site the service is delivered at.
         name:
           type: string
           description: A human-readable label for the service.
@@ -6059,12 +6432,66 @@ components:
             The item's rolled-up fulfillment status (derived from the order's
             state — items inherit their order's state until orchestration
             delivers item-level signals).
+        requestedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: The requested completion date (the order's `requestedCompletionDate`).
+        committedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The committed (FOC) completion date (the order's
+            `expectedCompletionDate` when order operations sets it).
+        forecastDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The effective forecast — the computed forecast unless a PM
+            override is active (the override takes precedence).
+        computedForecastDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The forecast computed from lead time and product dependencies
+            (never rewritten by an override; restored as the effective forecast
+            when the override is cleared).
+        actualDate:
+          type: ["string", "null"]
+          format: date-time
+          description: The date the underlying work completed (null while incomplete).
+        slaBasisDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The effective SLA basis date: the committed date when set, else
+            the order acceptance date + the product's resolved lead time.
+        slaBasisSource:
+          type: ["string", "null"]
+          enum: [committed, leadTimeFallback, null]
+          description: Which rule produced `slaBasisDate`.
+        derivedStatus:
+          type: ["string", "null"]
+          enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+          description: >
+            The derived status, precedence `complete`, `cancelled`, `rejected`,
+            `jeopardyHeld`, `overdue`, `atRisk`, `onTrack`. Derived, never
+            entered (the PM override changes the forecast it is derived from).
+        forecastOverridden:
+          type: boolean
+          description: Whether an active PM forecast override applies.
+        forecastOverride:
+          $ref: "#/components/schemas/ForecastOverride"
     Milestone:
       type: object
       description: >
-        A milestone of a customer project, derived from an order's requested
-        completion date, with its jeopardy roll-up. Milestones are **read-only**
-        over REST.
+        A milestone of a customer project, derived from an order, with its
+        jeopardy roll-up and (add-four-date-model) the four dates, effective
+        SLA basis, derived status and forecast override. Milestones are
+        **read-only** over REST except the PM forecast override command
+        (`PUT`/`DELETE /milestone/{id}/forecastOverride`). The existing
+        `dueDate` is retained unchanged as the requested completion date
+        (`requestedDate`) and `achievedDate` as the actual completion date
+        (`actualDate`).
       required:
         - id
         - href
@@ -6118,6 +6545,56 @@ components:
         jeopardyReason:
           type: string
           description: The reason naming the underlying order item(s) in jeopardy.
+        requestedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: The requested completion date (equals `dueDate`; retained alias).
+        committedDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The committed (FOC) completion date (the order's
+            `expectedCompletionDate` when order operations sets it).
+        forecastDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The effective forecast — the computed forecast (the latest
+            effective completion of its services) unless a PM override is
+            active.
+        computedForecastDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The forecast computed from lead time and dependencies (restored as
+            the effective forecast when an override is cleared).
+        actualDate:
+          type: ["string", "null"]
+          format: date-time
+          description: The date the milestone was achieved (equals `achievedDate`).
+        slaBasisDate:
+          type: ["string", "null"]
+          format: date-time
+          description: >
+            The effective SLA basis date: the committed date when set, else
+            the order acceptance date + the longest-path lead time across the
+            order's products.
+        slaBasisSource:
+          type: ["string", "null"]
+          enum: [committed, leadTimeFallback, null]
+          description: Which rule produced `slaBasisDate`.
+        derivedStatus:
+          type: ["string", "null"]
+          enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+          description: >
+            The derived status, precedence `complete`, `cancelled`, `rejected`,
+            `jeopardyHeld`, `overdue`, `atRisk`, `onTrack`. Derived, never
+            entered.
+        forecastOverridden:
+          type: boolean
+          description: Whether an active PM forecast override applies.
+        forecastOverride:
+          $ref: "#/components/schemas/ForecastOverride"
         achievedDate:
           type: string
           format: date-time
@@ -6130,6 +6607,54 @@ components:
           type: string
           format: date-time
           description: The date the milestone was last updated.
+    ForecastOverride:
+      type: object
+      description: >
+        A project manager's active forecast override on a site service or
+        milestone (add-four-date-model): the overridden forecast date, the
+        mandatory reason, the actor and the time it was set. Takes precedence
+        over the computed forecast until changed or cleared; audited.
+      required:
+        - forecastDate
+        - reason
+        - actor
+        - overriddenAt
+      properties:
+        forecastDate:
+          type: string
+          format: date-time
+          description: The overridden effective forecast date.
+        reason:
+          type: string
+          description: The mandatory free-text reason for the override.
+        actor:
+          type: string
+          description: The acting project manager (the verified caller's subject).
+        overriddenAt:
+          type: string
+          format: date-time
+          description: When the override was set (or last replaced).
+    ForecastOverrideSet:
+      type: object
+      description: >
+        Payload of the PM forecast override command (`PUT .../forecastOverride`).
+        Closed (`additionalProperties: false`); `reason` is mandatory — an
+        override without a reason is rejected with a TMF `400` and nothing is
+        stored.
+      additionalProperties: false
+      required:
+        - forecastDate
+        - reason
+      properties:
+        forecastDate:
+          type: string
+          format: date-time
+          description: The overridden effective forecast date.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The mandatory reason for the override (non-empty, ≤ 500 chars).
     MilestoneCollection:
       type: array
       description: A page of milestones.

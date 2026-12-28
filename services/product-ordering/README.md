@@ -32,15 +32,25 @@ the assigned source of truth through [inventory-sync](../inventory-sync/README.m
 at intake, on both entries over the one idempotent handler — see
 [Lifecycle installed-base validation](#lifecycle-installed-base-validation-add-installed-base-read-and-adopt).
 
+Change `add-four-date-model` adds the **committed (FOC) completion date**:
+`expectedCompletionDate` on the ProductOrder (merge-patchable while
+`acknowledged` or `inProgress`, exposed on every read), the
+`ProductOrderAttributeValueChangeEvent` published once per date-changing patch,
+and the dedicated Cedar action `setProductOrderCommitmentDate` for order
+operations — see
+[The four-date model: committed date and attribute-change event](#the-four-date-model-committed-date-and-attribute-change-event-add-four-date-model).
+
 Contracts: [`contracts/openapi/product-ordering.yaml`](../../contracts/openapi/product-ordering.yaml)
-1.3.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
-(the four event types). Spec deltas:
+1.4.0 (the API) and [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml)
+1.1.0 (the five event types). Spec deltas:
 [`openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md)
 (12 requirements / 36 scenarios; delivered behavior now in
 [`openspec/specs/product-ordering/spec.md`](../../openspec/specs/product-ordering/spec.md)) and
-[`openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`](../../openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md).
+[`openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`](../../openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md)
+and [`openspec/changes/add-four-date-model/specs/product-ordering/spec.md`](../../openspec/changes/add-four-date-model/specs/product-ordering/spec.md).
 Design: [`openspec/changes/archive/2026-12-06-add-product-ordering/design.md`](../../openspec/changes/archive/2026-12-06-add-product-ordering/design.md)
-and [`openspec/changes/add-intake-routing-and-agreement/design.md`](../../openspec/changes/add-intake-routing-and-agreement/design.md).
+and [`openspec/changes/add-intake-routing-and-agreement/design.md`](../../openspec/changes/add-intake-routing-and-agreement/design.md)
+and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
 
 ## Resources — the 20-operation API surface
 
@@ -54,7 +64,7 @@ marked.
 | `listProductOrder` | `GET /productOrder` (`offset`/`limit`, `fields=`, filter `state`; `X-Total-Count`/`X-Result-Count`) | n/a (read) | auth-only |
 | `createProductOrder` | `POST /productOrder` → `201` + `Location` (the sync entry; the async SQS entry runs the same accept module) | **required** | `manageProductOrder` |
 | `getProductOrder` | `GET /productOrder/{id}` | n/a (read) | auth-only |
-| `updateProductOrder` | `PATCH /productOrder/{id}` (`application/merge-patch+json`, closed patchable allowlist) | optional | `manageProductOrder` |
+| `updateProductOrder` | `PATCH /productOrder/{id}` (`application/merge-patch+json`, closed patchable allowlist) | optional | field-scoped: `setProductOrderCommitmentDate` when the patch carries `expectedCompletionDate`; `manageProductOrder` for any other patchable field (a mixed patch needs both) |
 | `reportFulfillmentStatus` | `POST /productOrder/{id}/fulfillmentStatusReport` (**Galaxy extension**) | **required** | `manageProductOrder` |
 | `holdProductOrder` | `POST /productOrder/{id}/hold` (**Galaxy extension**) | optional | `manageProductOrder` |
 | `unholdProductOrder` | `POST /productOrder/{id}/unhold` (**Galaxy extension**) | optional | `manageProductOrder` |
@@ -87,10 +97,11 @@ place, relatedParty, billingAccount, orderRelationship, agreementReference}`
 + the optional `@type` — `state`, `id`, `href`, `creationDate`, `intakePath`,
 `contractedValueValidation` or any other key → 400 naming the key. The PATCH
 payload is closed against the patchable allowlist `{description,
-category, priority, requestedStartDate, requestedCompletionDate, place,
-relatedParty, billingAccount}` (`null` → 400) — `agreementReference`,
-`intakePath` and `contractedValueValidation` are **not** patchable. The cancel
-payload is closed against `{productOrder, cancellationReason, requestedCancellationDate}`.
+category, priority, requestedStartDate, requestedCompletionDate,
+expectedCompletionDate, place, relatedParty, billingAccount}` (`null` → 400) —
+`agreementReference`, `intakePath` and `contractedValueValidation` are **not**
+patchable. The cancel payload is closed against
+`{productOrder, cancellationReason, requestedCancellationDate}`.
 
 ## Domain model
 
@@ -358,6 +369,91 @@ from the assigned source of truth** at intake and validates it against reality
   [`docs/demo/add-installed-base-read-and-adopt.md`](../../docs/demo/add-installed-base-read-and-adopt.md);
   dev e2e: `tests/integration/test_installed_base_dev.py`.
 
+## The four-date model: committed date and attribute-change event (add-four-date-model)
+
+The `add-four-date-model` change makes the order the source of truth for the
+**committed completion date** (the firm order commitment, FOC) and announces
+date changes so orchestration and project-management refresh their projections
+without a rebuild. Design: `openspec/changes/add-four-date-model/design.md`;
+ADRs [0034](../../docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md)
+(the shared scheduling defaults), [0035](../../docs/adr/0035-shared-four-date-derivation-rules.md)
+(the shared derivation rules), [0036](../../docs/adr/0036-dedicated-cedar-action-for-committed-date.md)
+(the dedicated Cedar action), [0037](../../docs/adr/0037-per-component-scheduled-derived-date-evaluation.md)
+and [0038](../../docs/adr/0038-jeopardy-as-or-of-reason-sources.md).
+
+- **`expectedCompletionDate`** — the ProductOrder's committed (FOC) date, a
+  nullable RFC 3339 `date-time` on the resource (exposed on `listProductOrder`
+  and `getProductOrder`, `null` when unset). Accepted in a merge-patch while
+  the order is `acknowledged` or `inProgress`; any other state (including
+  `held` and every final state) is a `409 StateConflict` — order unchanged, no
+  event. A bare date (e.g. `2027-02-20`), a naive timestamp or a malformed
+  value is a `400 InvalidInput` naming the field; an offset timestamp is
+  accepted and normalised to a UTC instant. The date is never settable through
+  create (the create payload stays closed) and has no other write path.
+- **`ProductOrderAttributeValueChangeEvent`** — the fifth order-scoped event
+  (`type = galaxy.product-ordering.ProductOrderAttributeValueChangeEvent`,
+  `subject` = the order id, `orderid` and `correlationid` populated). A
+  merge-patch that **changes** `expectedCompletionDate` or
+  `requestedCompletionDate` writes **one** outbox row in the same DSQL
+  transaction as the update; the payload is
+  `{"productOrder": {"id", "expectedCompletionDate", "requestedCompletionDate",
+  "changedFields"}}`. A patch that changes no date (e.g. `description` only),
+  a rejected patch (`400`/`409`) and an `Idempotency-Key` replay publish
+  nothing; the event is at-least-once and consumers dedupe on `eventId`.
+  Orchestration's coordinator and project-management's projection consume it
+  and re-read the current order (ADR-0015 — the event is a trigger, not a data
+  source).
+- **Field-scoped authorization (ADR-0036, fail closed)** — setting
+  `expectedCompletionDate` is authorized by the new Cedar action
+  **`setProductOrderCommitmentDate`**, permitted to `User` principals holding
+  the `orderOperations` role (admins ride the delivered `adminFullAccess`
+  blanket; the schema entry is reference-only). Field presence is read from
+  the raw request body before the order load: a body carrying
+  `expectedCompletionDate` decides `setProductOrderCommitmentDate`; a body
+  carrying any **other** patchable field, carrying no `expectedCompletionDate`,
+  or not being a JSON object also decides `manageProductOrder`. A mixed patch
+  therefore needs **both** decisions (no escalation through a mixed payload);
+  `requestedCompletionDate` stays under `manageProductOrder`. Check order:
+  authenticate (`401`) → `fields=` (`400`) → field-scoped authorization
+  (`403`/`503`) → load (`404`) → state guard (`409`) → closed-payload
+  validation (`400`) → apply + audit + outbox (`200`). Deny → `403`,
+  policy service unavailable/timeout → `503`, no token → `401`, each a TMF
+  `Error` with no change and no event.
+- **Audit** — the existing `update` audit entry records the actor, old and new
+  dates and the correlation id; a rejected patch writes no `update` entry.
+- **Data** — `product_order.expected_completion_date timestamptz` (migration
+  `0026`) and `CREATE INDEX ASYNC product_order_expected_completion_date_idx`
+  (migration `0027`) — the migration range **0026–0027** inside the allocated
+  **0026–0034** range (next free `0035`). Nullable, no `DEFAULT`, no new table
+  or `CHECK`; legacy orders read `null`. The outbox and idempotency tables are
+  unchanged.
+- **No new surface:** no new route, no new secret, no agent/MCP, UI or
+  simulator change; `packages/api-clients` is regenerated from contract 1.4.0.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant OPS as Order operations
+    participant PO as product-ordering router
+    participant VP as Verified Permissions
+    participant DB as product-ordering DSQL
+    participant HUB as event-hub
+    participant C as orchestration coordinator
+    participant PM as project-management consumer
+    OPS->>PO: PATCH /productOrder/{id} {expectedCompletionDate}
+    PO->>VP: IsAuthorized setProductOrderCommitmentDate
+    VP-->>PO: allow
+    PO->>DB: one transaction — state guard, update, audit, outbox row
+    PO-->>OPS: 200 ProductOrder (expectedCompletionDate)
+    PO->>HUB: publish ProductOrderAttributeValueChangeEvent (failure absorbed)
+    HUB--)C: event (orchestration-po queue) → refresh committed/requested dates
+    HUB--)PM: event (component=product-ordering queue) → refresh site/milestone dates
+```
+
+The orchestration and project-management sides are documented in
+`services/orchestration/README.md` and
+`services/project-management/README.md`.
+
 ## Dual-entry idempotency model (design › D3)
 
 One accept module (`accept.py`) serves both entries; a duplicate on either
@@ -387,8 +483,8 @@ Studio redrive picks them up.
 
 ## Events
 
-Four **order-scoped** event types (CloudEvents 1.0, contract
-`contracts/asyncapi/product-ordering.yaml`):
+Five **order-scoped** event types (CloudEvents 1.0, contract
+`contracts/asyncapi/product-ordering.yaml` 1.1.0):
 
 | Event | `data.event` body | Written when |
 |---|---|---|
@@ -396,6 +492,14 @@ Four **order-scoped** event types (CloudEvents 1.0, contract
 | `galaxy.product-ordering.ProductOrderStateChangeEvent` | `{"productOrder": {"id", "state"}}` | every successful state change |
 | `galaxy.product-ordering.CancelProductOrderCreateEvent` | `{"cancelProductOrder": {"id", "state", "productOrder": {"id"}, "creationDate"}}` | cancellation acceptance |
 | `galaxy.product-ordering.CancelProductOrderStateChangeEvent` | `{"cancelProductOrder": {"id", "state", "productOrder": {"id"}}}` | every cancellation state change (incl. `done`) |
+| `galaxy.product-ordering.ProductOrderAttributeValueChangeEvent` | `{"productOrder": {"id", "expectedCompletionDate", "requestedCompletionDate", "changedFields"}}` | a merge-patch that **changes** `expectedCompletionDate` or `requestedCompletionDate` — one per patch (add-four-date-model) |
+
+The attribute-value-change event is written in the same transaction as the
+update and carries only the order id, the two post-change dates and
+`changedFields` (`["expectedCompletionDate"]`, `["requestedCompletionDate"]`
+or both); a patch that changes no date, a rejected patch and an idempotency
+replay write no row. It is a trigger, not a data source: consumers re-read the
+order (ADR-0015).
 
 Envelope invariants (enforced at the hub boundary, ADR-0001; hub ruling
 m-0025): `subject` = the **order** id (including both cancellation events),
@@ -432,11 +536,17 @@ M2M client id (auth is at the handler, not the gateway, so 401s keep the TMF
 `Error` body).
 
 **Authorization — Cedar via Verified Permissions, fail closed.** Every command
-makes one `galaxy_common.policy.authorize` decision (`manageProductOrder`, or
-`manageIntakeRules` for the intake-routing / contracted-value rule commands)
-before any work: deny → TMF `403` + `denied` audit entry; policy service
-unavailable → TMF `503` `PolicyServiceUnavailable` + `failed` audit entry
-(never allow). `manageIntakeRules` is granted to the `catalogManager` role
+makes `galaxy_common.policy.authorize` decisions before any work —
+`manageProductOrder`, `manageIntakeRules` for the intake-routing /
+contracted-value rule commands, or the field-scoped
+`setProductOrderCommitmentDate` decision on `PATCH /productOrder/{id}` (ADR-0036;
+see [The four-date model](#the-four-date-model-committed-date-and-attribute-change-event-add-four-date-model)):
+deny → TMF `403` + `denied` audit entry; policy service unavailable → TMF `503`
+`PolicyServiceUnavailable` + `failed` audit entry (never allow).
+`setProductOrderCommitmentDate` is granted to User principals holding the
+`orderOperations` role only (admins ride the `adminFullAccess` blanket); a
+patch carrying `expectedCompletionDate` plus another patchable field needs both
+this action and `manageProductOrder`. `manageIntakeRules` is granted to the `catalogManager` role
 (product ops) and admins (`catalogManagerManageIntakeRules` policy); rule
 **reads** are auth-only. The CPQ simulator's M2M client is granted the action by the
 `name/orderIntakeProductOrder` policy pinning its client id (the
@@ -454,7 +564,7 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 
 | Table | Contents |
 |---|---|
-| `product_order` | one row per order; `external_id` **UNIQUE** (the cross-entry natural-key guard, nullable); typed `state` column + CHECK enum; `order_payload` jsonb (never filtered on); **no TTL, no expiry column anywhere**; agreement-path additions: `agreement_reference_id` / `agreement_reference_href` (typed), `intake_path` (text + CHECK enum), `contracted_value_validation` (jsonb results blob — never filtered on) |
+| `product_order` | one row per order; `external_id` **UNIQUE** (the cross-entry natural-key guard, nullable); typed `state` column + CHECK enum; `order_payload` jsonb (never filtered on); **no TTL, no expiry column anywhere**; agreement-path additions: `agreement_reference_id` / `agreement_reference_href` (typed), `intake_path` (text + CHECK enum), `contracted_value_validation` (jsonb results blob — never filtered on); `expected_completion_date timestamptz` (nullable, async-indexed — the committed date, add-four-date-model) |
 | `product_order_item` | typed spec-ref columns (validation + usage registration); `item_key` unique per order; item payload jsonb |
 | `product_order_item_relationship` | same-order constraint enforced in the domain layer; self-reference CHECK |
 | `product_order_revision` | original↔revision link, retrievable from both orders |
@@ -463,11 +573,14 @@ Eight tables in the shared DSQL cluster (Foundation stack), all owned by
 | `intake_routing_rule` | the intake routing rules — `condition` jsonb (opaque predicate list, never filtered), `target_path` text+CHECK, `enabled` + `priority` typed (the evaluation read), `condition_version`, `seeded` |
 | `contracted_value_validation_rule` | the contracted-value validation rules — `ordered_value` / `contracted_value` selector jsonb, `comparison` text+CHECK, `enabled` + `priority`, `seeded` |
 
-`migrations/0001..0025` (the tables + async indexes; `0013..0019` the
+`migrations/0001..0027` (the tables + async indexes; `0013..0019` the
 intake-routing/agreement additions — both rule tables, the `product_order`
 columns, the `intake_path` CHECK added `NOT VALID` then validated
 asynchronously; `0020..0023` the four nullable installed-base columns on
-`product_order_item`; `0024..0025` the audit trail) and `outbox/0001..0002`
+`product_order_item`; `0024..0025` the audit trail; `0026..0027` the
+`expected_completion_date` column and its async index — inside the range
+**0026–0034** allocated to add-four-date-model, next free `0035`; 11 async
+indexes in total) and `outbox/0001..0002`
 hold one DDL statement per file, applied by the
 `Galaxy-dev-ProductOrdering`
 stack's migration custom resource (byte-identical bundled copies, parity
@@ -479,10 +592,11 @@ No new DynamoDB tables: idempotency uses the shared `galaxy-idempotency` table.
 | Failure | Status | `reason` |
 |---|---|---|
 | Missing / invalid / expired token, wrong audience | 401 | `MissingToken`, `InvalidToken`, `ExpiredToken`, `InvalidTokenType`, `InvalidAudience` |
-| Cedar deny on a command (no `manageProductOrder`) | 403 | `Forbidden` (+ `denied` audit) |
+| Cedar deny on a command (no `manageProductOrder`; on a merge-patch carrying `expectedCompletionDate`, no `setProductOrderCommitmentDate`, or a mixed patch missing either decision) | 403 | `Forbidden` (+ `denied` audit) — no change, no event |
 | VP unavailable on a command | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
 | Unknown order / cancellation id | 404 | `NotFound` |
 | Invalid payload (closed-payload key, missing required field, bad `action`, `null` in a merge-patch, unknown `fields=` attribute, unknown `signal`, duplicate `item_key`, non-`supplements` `orderRelationship`, async message missing the `externalId` attribute or attribute/body mismatch, catalog-validation violation — each names the offending field/item/characteristic) | 400 | `InvalidInput` |
+| Malformed `expectedCompletionDate` / `requestedCompletionDate` in a merge-patch — a bare date (`2027-02-20`), a naive timestamp or a non-date-time value (an offset timestamp is accepted and normalised to UTC) — nothing changed, no event | 400 | `InvalidInput` (message names the field) |
 | Retired new-sales reference — an `add`/`noChange` item cites a `retired` version; the message names the item, the version id, the state `retired` and the reason *"retired versions are not available for new sales"* (the action-aware rule accepts `retired` for `modify`/`delete` items only) | 400 | `InvalidInput` |
 | Rule save-time validation (unknown condition field, `op` outside the operator set, value type mismatched to field/operator, `targetPath` outside `{transactional, agreement}`, invalid validation-rule selector/pairing/`comparison`, closed-payload key on a rule) — each names the field; the rule set is unchanged | 400 | `InvalidInput` |
 | Command without `Idempotency-Key` (create, report, cancel, relationship, rule create) | 400 | `MissingIdempotencyKey` |
@@ -627,8 +741,11 @@ uv run mypy --strict src
 ```
 
 Or from the repo root: `npm run test` (runs this workspace's pytest among all
-workspaces). The contract suite (Schemathesis against
-`contracts/openapi/product-ordering.yaml`), the security suite and the
+workspaces). The `add-four-date-model` units are
+`tests/test_product_ordering_committed_date.py`,
+`tests/test_product_ordering_events.py` and
+`tests/test_product_ordering_migrations.py`. The contract suite (Schemathesis
+against `contracts/openapi/product-ordering.yaml`), the security suite and the
 real-AWS integration suites (`GALAXY_RUN_CLOUD_TESTS=1`, run **after deploy** —
 `tests/integration/test_product_ordering_dev.py`, incl. the routing /
 agreement-path scenarios, `tests/integration/test_retired_versions_dev.py`,
@@ -666,15 +783,18 @@ Demo notes: `docs/demo/add-product-ordering.md`,
 
 ## Links
 
-- Contracts: `contracts/openapi/product-ordering.yaml` (1.3.0 — includes the
-  read-only `auditRecord` collection and the `installedBaseReference` extension
-  on order items),
-  `contracts/asyncapi/product-ordering.yaml`
+- Contracts: `contracts/openapi/product-ordering.yaml` (1.4.0 — includes
+  `expectedCompletionDate`, the field-scoped PATCH authorization and the
+  read-only `auditRecord` collection; `installedBaseReference` extension on
+  order items),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0 — includes
+  `ProductOrderAttributeValueChangeEvent`)
 - Spec deltas: `openspec/changes/archive/2026-12-06-add-product-ordering/specs/product-ordering/spec.md`,
   `openspec/changes/add-intake-routing-and-agreement/specs/product-ordering/spec.md`,
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/specs/product-ordering/spec.md`,
   `openspec/changes/add-entity-audit-trail/specs/product-ordering/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md`
+  `openspec/changes/add-installed-base-read-and-adopt/specs/product-ordering/spec.md`,
+  `openspec/changes/add-four-date-model/specs/product-ordering/spec.md`
 - Changes: `openspec/changes/archive/2026-12-06-add-product-ordering/`,
   `openspec/changes/add-intake-routing-and-agreement/` (proposal, design, tasks,
   `factory/threat-model.md`),
@@ -682,7 +802,9 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   action-aware version-state rule),
   `openspec/changes/add-entity-audit-trail/` (the entity audit trail),
   `openspec/changes/add-installed-base-read-and-adopt/` (lifecycle intake
-  validation)
+  validation),
+  `openspec/changes/add-four-date-model/` (committed date, date-change event,
+  Cedar action)
 - ADRs: `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0004-component-identities-registry.md` (the
   registry that provisions it), `docs/adr/0001-hub-boundary-publish-api.md`
@@ -694,7 +816,20 @@ Demo notes: `docs/demo/add-product-ordering.md`,
   `docs/adr/0019-intake-routing-rule-conditions.md` (the routing condition
   vocabulary),
   `docs/adr/0021-per-component-transactional-audit-trail.md` (the audit
-  trail's per-component transactional store)
+  trail's per-component transactional store),
+  `docs/adr/0034-shared-scheduling-defaults-ssm-parameter.md`,
+  `docs/adr/0035-shared-four-date-derivation-rules.md`,
+  `docs/adr/0036-dedicated-cedar-action-for-committed-date.md`,
+  `docs/adr/0037-per-component-scheduled-derived-date-evaluation.md`,
+  `docs/adr/0038-jeopardy-as-or-of-reason-sources.md` (the four-date model
+  decisions)
+- Contracts touched by `add-four-date-model`:
+  `contracts/openapi/product-ordering.yaml` (1.4.0),
+  `contracts/asyncapi/product-ordering.yaml` (1.1.0),
+  `contracts/openapi/orchestration.yaml` (1.2.0),
+  `contracts/asyncapi/orchestration.yaml` (1.1.0),
+  `contracts/openapi/project-management.yaml` (1.5.0),
+  `contracts/asyncapi/project-management.yaml` (1.3.0)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
 - Rule-configuration / agreement-system runbook:
   `docs/runbooks/intake-routing-and-agreement.md`

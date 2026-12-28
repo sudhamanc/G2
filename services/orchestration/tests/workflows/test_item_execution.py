@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from aws_durable_execution_sdk_python.serdes import deserialize
 from aws_durable_execution_sdk_python_testing import DurableFunctionTestRunner
 
 from orchestration import deps, item_execution
@@ -22,6 +23,7 @@ from orchestration.hub_client import HubError, HubInvokeResult, HubPollResult
 from ..conftest import (
     ITEM_ID,
     PATTERN_ID,
+    PLAN_ID,
     PRODUCT_ORDER_ID,
     SERVICE_ORDER_ID,
     SERVICE_ORDER_ITEM_ID,
@@ -1376,3 +1378,469 @@ def test_rc8_skip_in_wait_for_completion_reports_actual_previous_state(
         state_events[0]["payload"]["data"]["event"]["planItem"]["previousState"]
         == "running"
     )
+
+
+# ==========================================================================
+# add-four-date-model task 3.8 — the complete-item step records the actual
+# date, the complete derived status and the four-date transition events
+# ==========================================================================
+
+
+#: The fixed completion instant of the task's verify condition.
+_COMPLETION_INSTANT = datetime(2027, 2, 10, 12, 0, 0, tzinfo=UTC)
+
+_DATED_ITEM_DEFAULTS: dict[str, Any] = {
+    "product_order_item_id": "poi-1",
+    "requested_date": "2027-03-31T00:00:00+00:00",
+    "committed_date": None,
+    "forecast_date": "2027-01-29T00:00:00+00:00",
+    "actual_date": None,
+    "sla_basis_date": "2027-01-29T00:00:00+00:00",
+    "sla_basis_source": "leadTimeFallback",
+    "at_risk": False,
+    "overdue": False,
+    "derived_status": "onTrack",
+    "step_timer_jeopardy": False,
+    "slippage_jeopardy": False,
+    "hold_jeopardy": False,
+    "fallout_jeopardy": False,
+    "jeopardy_reason": None,
+}
+
+
+def _as_utc(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+    return datetime.fromisoformat(str(value)).astimezone(UTC)
+
+
+def _freeze_completion_clock(
+    monkeypatch: pytest.MonkeyPatch, instant: datetime
+) -> None:
+    """Freeze the execution's clock seam (``_now`` is read inside the step)."""
+    monkeypatch.setattr(item_execution, "_now", lambda: instant)
+
+
+def _seed_dated_plan(
+    dsql: Any,
+    *,
+    acceptance_date: str | None = "2027-01-15T00:00:00+00:00",
+    lead_time_days: int | None = 14,
+) -> None:
+    dsql.tables["orchestration_plan"] = []
+    dsql.tables["orchestration_plan_item"] = []
+    seed_plan(dsql)
+    row = next(
+        entry for entry in dsql.tables["orchestration_plan"] if entry["id"] == PLAN_ID
+    )
+    row["acceptance_date"] = acceptance_date
+    row["lead_time_days"] = lead_time_days
+
+
+def _seed_dated_item(
+    dsql: Any,
+    *,
+    step_name: str | None = None,
+    jeopardy: bool = False,
+    **overrides: Any,
+) -> None:
+    dsql.tables["orchestration_plan_item"] = []
+    seed_item(
+        dsql,
+        item_id=ITEM_ID,
+        state="running",
+        step_id="design-connectivity",
+        step_name=step_name,
+        service_order_item_id=SERVICE_ORDER_ITEM_ID,
+        due_date=_DATED_ITEM_DEFAULTS["requested_date"],
+        jeopardy=jeopardy,
+    )
+    row = next(
+        entry
+        for entry in dsql.tables["orchestration_plan_item"]
+        if entry["id"] == ITEM_ID
+    )
+    row.update({**_DATED_ITEM_DEFAULTS, **overrides})
+
+
+def _outbox_types(dsql: Any) -> list[str]:
+    return [
+        str(row["payload"]["type"]).rsplit(".", 1)[-1]
+        for row in dsql.tables.get("orchestration_outbox", [])
+    ]
+
+
+def _outbox_of_type(dsql: Any, event_type: str) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == f"galaxy.orchestration.{event_type}"
+    ]
+
+
+def _recorded_step_result(result: Any, name: str) -> dict[str, Any]:
+    """The recorded result of a named durable step, deserialized with the
+    SDK's serializer."""
+    step = result.get_step(name)
+    assert step.result is not None
+    payload: dict[str, Any] = deserialize(
+        None, step.result, step.operation_id, ITEM_ARN
+    )
+    return payload
+
+
+def test_completion_records_actual_date_forecast_and_complete_status(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec scenario "Completion records the actual date": completing at
+    2027-02-10T12:00:00Z records ``actualDate`` equal to that instant and
+    ``forecastDate`` equal to ``actualDate``, derived status ``complete``, and
+    clears At-Risk/Overdue/jeopardy; the checkpointed ``complete-item`` step
+    result carries the actual date and status only."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    _seed_dated_item(dsql)
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    result = _run(_payload())
+    assert result.status.name == "SUCCEEDED"
+
+    item = _load_item(dsql)
+    assert item["state"] == "completed"
+    assert _as_utc(item["actual_date"]) == _COMPLETION_INSTANT
+    assert _as_utc(item["forecast_date"]) == _COMPLETION_INSTANT
+    assert item["derived_status"] == "complete"
+    assert item["at_risk"] is False
+    assert item["overdue"] is False
+    assert item["step_timer_jeopardy"] is False
+    assert item["slippage_jeopardy"] is False
+    assert item["hold_jeopardy"] is False
+    assert item["fallout_jeopardy"] is False
+    assert item["jeopardy"] is False
+
+    recorded = _recorded_step_result(result, "complete-item")
+    assert set(recorded) == {"status", "actualDate"}
+    assert recorded["status"] == "completed"
+    assert _as_utc(recorded["actualDate"]) == _COMPLETION_INSTANT
+
+
+def test_completion_publishes_state_change_and_date_change_events_only(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unnamed, on-track completion publishes exactly the completed
+    state-change event and one ``PlanItemDateChangeEvent`` carrying the
+    post-change dates (actual = forecast = completion instant), with the
+    order and correlation extensions populated — no milestone, at-risk or
+    jeopardy event."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    _seed_dated_item(dsql)
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+
+    assert _outbox_types(dsql) == [
+        "PlanItemStateChangeEvent",
+        "PlanItemDateChangeEvent",
+    ]
+    state_events = _outbox_of_type(dsql, "PlanItemStateChangeEvent")
+    envelope = state_events[0]["payload"]
+    assert envelope["subject"] == ITEM_ID
+    assert envelope["data"]["event"]["planItem"]["state"] == "completed"
+    assert envelope["orderid"] == PRODUCT_ORDER_ID
+    assert envelope["correlationid"]
+
+    date_events = _outbox_of_type(dsql, "PlanItemDateChangeEvent")
+    assert len(date_events) == 1
+    envelope = date_events[0]["payload"]
+    assert envelope["subject"] == ITEM_ID
+    assert envelope["orderid"] == PRODUCT_ORDER_ID
+    assert envelope["correlationid"]
+    body = envelope["data"]["event"]["planItem"]
+    assert body["id"] == ITEM_ID
+    assert body["productOrderItemId"] == "poi-1"
+    assert _as_utc(body["actualDate"]) == _COMPLETION_INSTANT
+    assert _as_utc(body["forecastDate"]) == _as_utc(body["actualDate"])
+    assert _as_utc(body["requestedDate"]) == datetime(2027, 3, 31, tzinfo=UTC)
+    assert body["committedDate"] is None
+    assert _as_utc(body["slaBasisDate"]) == datetime(2027, 1, 29, tzinfo=UTC)
+    assert body["slaBasisSource"] == "leadTimeFallback"
+    assert body["derivedStatus"] == "complete"
+    assert envelope["data"]["eventId"] == envelope["id"]
+
+    assert _outbox_of_type(dsql, "PlanMilestoneReachedEvent") == []
+    assert _outbox_of_type(dsql, "PlanItemAtRiskClearedEvent") == []
+    assert _outbox_of_type(dsql, "PlanJeopardyClearedEvent") == []
+
+
+def test_completion_of_named_step_publishes_milestone_between_state_and_date(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A named (milestone) step still publishes exactly one
+    ``PlanMilestoneReachedEvent``, ordered after the state-change event and
+    before the date-change event."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None, name="Service live")]
+    )
+    _seed_dated_item(dsql, step_name="Service live")
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+
+    assert _outbox_types(dsql) == [
+        "PlanItemStateChangeEvent",
+        "PlanMilestoneReachedEvent",
+        "PlanItemDateChangeEvent",
+    ]
+    milestones = _outbox_of_type(dsql, "PlanMilestoneReachedEvent")
+    assert len(milestones) == 1
+    assert milestones[0]["payload"]["subject"] == ITEM_ID
+    assert (
+        milestones[0]["payload"]["data"]["event"]["milestone"]["name"] == "Service live"
+    )
+
+
+def test_completion_of_at_risk_item_clears_at_risk_with_completed_reason(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An At-Risk item that completes clears At-Risk and publishes exactly one
+    ``PlanItemAtRiskClearedEvent`` with reason ``completed`` (no jeopardy
+    cleared event when the effective jeopardy flag was false)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    _seed_dated_item(
+        dsql,
+        committed_date="2027-02-20T00:00:00+00:00",
+        forecast_date="2027-02-25T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        at_risk=True,
+        overdue=False,
+        derived_status="atRisk",
+        slippage_jeopardy=True,
+        jeopardy=False,
+    )
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+
+    item = _load_item(dsql)
+    assert item["at_risk"] is False
+    assert item["overdue"] is False
+    assert item["derived_status"] == "complete"
+    assert item["slippage_jeopardy"] is False
+
+    assert _outbox_types(dsql) == [
+        "PlanItemStateChangeEvent",
+        "PlanItemDateChangeEvent",
+        "PlanItemAtRiskClearedEvent",
+    ]
+    cleared = _outbox_of_type(dsql, "PlanItemAtRiskClearedEvent")
+    assert len(cleared) == 1
+    envelope = cleared[0]["payload"]
+    assert envelope["subject"] == ITEM_ID
+    assert envelope["orderid"] == PRODUCT_ORDER_ID
+    assert envelope["correlationid"]
+    body = envelope["data"]["event"]["planItem"]
+    assert body["atRisk"] is False
+    assert body["reason"] == "completed"
+    assert body["derivedStatus"] == "complete"
+    assert _as_utc(body["forecastDate"]) == _COMPLETION_INSTANT
+    assert _as_utc(body["slaBasisDate"]) == datetime(2027, 2, 20, tzinfo=UTC)
+
+    assert _outbox_of_type(dsql, "PlanJeopardyClearedEvent") == []
+
+
+def test_completion_clears_jeopardy_within_basis_and_audits(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A completion within its SLA basis date clears the effective jeopardy
+    flag, publishes exactly one ``PlanJeopardyClearedEvent`` with reason
+    ``completed-within-due-date`` and writes the jeopardyCleared audit entry."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    _seed_dated_item(
+        dsql,
+        committed_date="2027-02-20T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        step_timer_jeopardy=True,
+        jeopardy=True,
+        jeopardy_reason="wait-timeout",
+    )
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+
+    item = _load_item(dsql)
+    assert item["jeopardy"] is False
+    assert item["step_timer_jeopardy"] is False
+    assert item["jeopardy_reason"] is None
+
+    assert _outbox_types(dsql) == [
+        "PlanItemStateChangeEvent",
+        "PlanItemDateChangeEvent",
+        "PlanJeopardyClearedEvent",
+    ]
+    cleared = _outbox_of_type(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 1
+    body = cleared[0]["payload"]["data"]["event"]["planItem"]
+    assert cleared[0]["payload"]["subject"] == ITEM_ID
+    assert body["jeopardy"] is False
+    assert body["reason"] == "completed-within-due-date"
+    assert _as_utc(body["slaBasisDate"]) == datetime(2027, 2, 20, tzinfo=UTC)
+
+    audits = [
+        row
+        for row in dsql.tables.get("orchestration_audit_record", [])
+        if row["action"] == "jeopardyCleared"
+    ]
+    assert len(audits) == 1
+    assert audits[0]["old_values"] == {"jeopardy": True}
+    assert audits[0]["new_values"] == {"jeopardy": False}
+    assert audits[0]["context"]["reason"] == "completed-within-due-date"
+
+
+def test_completion_after_basis_clears_jeopardy_with_completed_reason(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An overdue item completing after its SLA basis date clears Overdue and
+    numeric jeopardy, publishing the cleared event with reason ``completed``."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    _seed_dated_item(
+        dsql,
+        committed_date="2027-02-20T00:00:00+00:00",
+        forecast_date="2027-02-25T00:00:00+00:00",
+        sla_basis_date="2027-02-20T00:00:00+00:00",
+        sla_basis_source="committed",
+        overdue=True,
+        derived_status="overdue",
+        slippage_jeopardy=True,
+        jeopardy=True,
+    )
+    _freeze_completion_clock(monkeypatch, datetime(2027, 2, 21, 0, 0, 0, tzinfo=UTC))
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+
+    item = _load_item(dsql)
+    assert item["overdue"] is False
+    assert item["at_risk"] is False
+    assert item["derived_status"] == "complete"
+    assert item["jeopardy"] is False
+
+    cleared = _outbox_of_type(dsql, "PlanJeopardyClearedEvent")
+    assert len(cleared) == 1
+    assert cleared[0]["payload"]["data"]["event"]["planItem"]["reason"] == "completed"
+    assert _outbox_of_type(dsql, "PlanItemAtRiskClearedEvent") == []
+
+
+@pytest.mark.parametrize(
+    ("committed_date", "expected_basis", "expected_source"),
+    [
+        (None, datetime(2027, 1, 29, tzinfo=UTC), "leadTimeFallback"),
+        ("2027-02-20T00:00:00+00:00", datetime(2027, 2, 20, tzinfo=UTC), "committed"),
+    ],
+)
+def test_completion_recomputes_null_sla_basis_from_the_plan_snapshot(
+    durable_env: FakeHub,
+    dsql: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    committed_date: str | None,
+    expected_basis: datetime,
+    expected_source: str,
+) -> None:
+    """A legacy item whose SLA basis is null gets the basis recomputed from
+    the plan snapshot (acceptance date 2027-01-15 + 14-day lead time) or its
+    committed date, with the matching source."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="sync", jeopardy_after=None)]
+    )
+    _seed_dated_plan(dsql)
+    _seed_dated_item(
+        dsql,
+        committed_date=committed_date,
+        sla_basis_date=None,
+        sla_basis_source=None,
+    )
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    durable_env.queue_invoke(
+        HubInvokeResult(status="completed", external_ref="ext-1", data=None, error=None)
+    )
+    _run(_payload())
+
+    item = _load_item(dsql)
+    assert _as_utc(item["sla_basis_date"]) == expected_basis
+    assert item["sla_basis_source"] == expected_source
+
+    date_events = _outbox_of_type(dsql, "PlanItemDateChangeEvent")
+    body = date_events[0]["payload"]["data"]["event"]["planItem"]
+    assert _as_utc(body["slaBasisDate"]) == expected_basis
+    assert body["slaBasisSource"] == expected_source
+
+
+def test_complete_item_replay_returns_recorded_result_and_writes_nothing_twice(
+    durable_env: FakeHub, dsql: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole completion write runs inside the checkpointed named step: a
+    replay of the handler from the recorded checkpoint state returns the
+    recorded result and adds no row, event or audit entry (no double write, no
+    double publish)."""
+    deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
+        [_single_step(completion_mode="callback", jeopardy_after=None)]
+    )
+    _seed_dated_item(dsql)
+    _freeze_completion_clock(monkeypatch, _COMPLETION_INSTANT)
+    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    with runner:
+        arn = runner.run_async(input=_payload(), execution_timeout=15)
+        callback_id = runner.wait_for_callback(
+            arn, name="wait-for-completion", timeout=10
+        )
+        runner.send_callback_success(callback_id, result=_result_payload())
+        result = runner.wait_for_result(arn, timeout=10)
+        assert result.status.name == "SUCCEEDED"
+
+        completed_item = _load_item(dsql)
+        outbox_count = len(dsql.tables.get("orchestration_outbox", []))
+        audit_count = len(dsql.tables.get("orchestration_audit_record", []))
+        recorded = _recorded_step_result(result, "complete-item")
+        assert _as_utc(recorded["actualDate"]) == _COMPLETION_INSTANT
+
+        # Re-invoke the handler with the recorded checkpoint state: replays the
+        # completed operations and returns the checkpointed complete-item
+        # result without running the step function again.
+        execution = runner._store.load(arn)
+        replay_input = runner._invoker.create_invocation_input(execution)
+        replay = runner._invoker.invoke("test-function", replay_input)
+        assert replay.invocation_output.status.name == "SUCCEEDED"
+        replay_result = replay.invocation_output.result
+        assert replay_result is not None
+        assert json.loads(replay_result) == {"status": "completed"}
+
+    assert len(dsql.tables.get("orchestration_outbox", [])) == outbox_count
+    assert len(dsql.tables.get("orchestration_audit_record", [])) == audit_count
+    assert _load_item(dsql) == completed_item
+    assert _outbox_types(dsql) == [
+        "PlanItemStateChangeEvent",
+        "PlanItemDateChangeEvent",
+    ]
+    assert completed_item["state"] == "completed"
+    assert _as_utc(completed_item["actual_date"]) == _COMPLETION_INSTANT

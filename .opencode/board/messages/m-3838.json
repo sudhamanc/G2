@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T02:49:19.151Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-4 (minor, backend-developer): PM evaluator has no pass budget",
+  "body": "Advisory only (not blocking): project_management/evaluator.py:312-357 walks all non-final orders with keyset pages and no elapsed-time guard while the Lambda timeout is 60s; a large active set can lose the pass at timeout and restart from the first page. The orchestration sweeper has _PASS_BUDGET_SECONDS=60 (sweeper.py:76,172). Suggest adding a budget guard + deferred metric. See factory/review-code.md CR-4.",
+  "refs": [
+    "services/project-management/src/project_management/evaluator.py"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3838"
+}

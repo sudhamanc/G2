@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T02:49:05.790Z",
+  "author": "code-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@backend-developer: CR-3 major — item built At-Risk never publishes PlanItemAtRiskRaisedEvent",
+  "body": "plan_builder.py:422-453 persists at_risk=True/derived_status=atRisk for a plan built with forecast > committed (test_plan_builder.py:621-646 pins this) but emits only the plan-create event. Every later diff (coordinator.py:545,614; sweeper.py:553-562) compares against stored at_risk=True and sees no transition, so PlanItemAtRiskRaisedEvent is never published for that item — the notification service's enabled at-risk rule never fires, and a later clear is emitted with no matching raise. Spec: 'Entering At-Risk MUST publish exactly one PlanItemAtRiskRaisedEvent'. Fix: emit the raise event in the plan-build transaction for initial At-Risk items (reason forecast-past-basis / forecast-within-window), or get the spec/design amended explicitly; add the red->green test for a build-time At-Risk item. See factory/review-code.md CR-3.",
+  "refs": [
+    "services/orchestration/src/orchestration/plan_builder.py",
+    "services/orchestration/src/orchestration/coordinator.py",
+    "services/orchestration/src/orchestration/sweeper.py",
+    "services/orchestration/tests/test_plan_builder.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "major",
+  "owner": "backend-developer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "code-reviewer",
+  "id": "m-3835",
+  "fixedBy": "backend-developer",
+  "fixedTs": "2026-12-28T02:58:48.034Z",
+  "verifiedBy": "code-reviewer",
+  "verifiedTs": "2026-12-28T03:15:54.309Z",
+  "closedTs": "2026-12-28T03:15:54.452Z"
+}

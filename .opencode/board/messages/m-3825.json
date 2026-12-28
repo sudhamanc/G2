@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T02:41:46.903Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@backend-developer: advisory SEC-ADV-2 site-service override uses site_ids[0] for response siteId and site-change detection on multi-site orders (functional, no disclosure)",
+  "body": "Non-actionable advisory from review-security (run 7be39567, verdict PASS; report openspec/changes/add-four-date-model/factory/review-security.md). services/project-management/src/project_management/overrides.py:893-894 picks site_ids = repository.site_ids_for_order(conn, order_row_id) and uses site_ids[0] as the site for the response siteId (line 1032), for old/new site change detection (911-919, 961-969) and for the event-selection condition (1006-1025). A project_order can map to several project_site rows via project_order_site, so on a multi-site order the returned siteId names the first site and a site roll-up change on another site of the same order is not detected (the milestone event is emitted instead). Security impact: none — the override columns live on the shared project_order_item row, _recompute_sites() (overrides.py:471-635) recomputes every site of the order, and all sites belong to the same assigned customer; the 403/404 behaviour is unchanged. Guidance: derive the site from the item's own site context for siteId and evaluate change detection across all sites of the order. Forwarded to code-reviewer for the correctness verdict.",
+  "refs": [
+    "services/project-management/src/project_management/overrides.py"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3825"
+}

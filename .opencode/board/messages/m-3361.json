@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:35:16.108Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from devops-engineer",
+  "body": "Task 5.2 complete: seed-once scheduling-defaults CR (/galaxy/dev/platform/scheduling-defaults, defaults 14/0), exact-ARN ssm:GetParameter on coordinator+sweeper roles, only seed role holds ssm:PutParameter (A-2), sweeper PRODUCT_ORDERING_BASE_URL + SCHEDULING_DEFAULTS_* env, 5-min schedule + GALAXY_JEOPARDY_RISK_THRESHOLD kept. No deploy; no hourly cost; stack Galaxy-dev-Orchestration only; rollback reverts stack (CR deletes parameter). Sweeper env-name mismatch with deps.py flagged in m-3347 (route to task 3.9).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "71360339-89ba-4146-a7f2-4fa0c7d857f7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3361"
+}

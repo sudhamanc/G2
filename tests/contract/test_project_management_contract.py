@@ -360,6 +360,14 @@ _ROADMAP7_OPERATIONS = {
     "exportStatusReport",
 }
 
+#: The four add-four-date-model PM forecast-override operations.
+_FOUR_DATE_OPERATIONS = {
+    "setMilestoneForecastOverride",
+    "clearMilestoneForecastOverride",
+    "setSiteServiceForecastOverride",
+    "clearSiteServiceForecastOverride",
+}
+
 #: The seventeen add-project-documents-and-notes operations (tasks 1.1/4.x —
 #: the document, note and requirement-configuration surfaces).
 _DOCUMENTS_OPERATIONS = {
@@ -383,11 +391,13 @@ _DOCUMENTS_OPERATIONS = {
 }
 
 
-def test_exactly_seventy_two_operations_including_the_new_ones() -> None:
-    """T12 (#7 boundary, extended): the contract exposes exactly the 72
-    operations — the #6 sixteen, the nine appointment/jeopardy/report
-    operations of add-project-reporting-and-appointments and the seventeen
-    document/note operations of add-project-documents-and-notes.
+def test_exactly_seventy_six_operations_including_the_new_ones() -> None:
+    """T12 (#7 boundary, extended): the contract exposes exactly the 76
+    operations — the 72 delivered (the #6 sixteen, the nine
+    appointment/jeopardy/report operations of
+    add-project-reporting-and-appointments and the seventeen document/note
+    operations of add-project-documents-and-notes) plus the four
+    add-four-date-model forecast-override operations.
 
     The count pin was lifted from xfail (board m-2010 / m-2015) by the
     add-project-documents-and-notes test stage: the PM router implements the
@@ -403,9 +413,11 @@ def test_exactly_seventy_two_operations_including_the_new_ones() -> None:
         for method, op in item.items():
             if method in ("get", "post", "patch", "put", "delete"):
                 operations.append((path, method, op.get("operationId")))
-    assert len(operations) == 72, f"expected 72 operations, got {len(operations)}"
+    assert len(operations) == 76, f"expected 76 operations, got {len(operations)}"
     operation_ids = {operation_id for _, _, operation_id in operations}
-    missing = (_ROADMAP7_OPERATIONS | _DOCUMENTS_OPERATIONS) - operation_ids
+    missing = (
+        _ROADMAP7_OPERATIONS | _DOCUMENTS_OPERATIONS | _FOUR_DATE_OPERATIONS
+    ) - operation_ids
     assert not missing, f"the contract is missing the new operations: {sorted(missing)}"
 
 

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T00:11:46.636Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 4.5 project-management four-date consumer branches",
+  "body": "Task 4.5 built. Files: services/project-management/src/project_management/consumer.py, services/project-management/tests/test_consumer.py, services/project-management/tests/test_four_date_consumer.py. The consumer now selects the branch by the consuming queue's component from the SQS record eventSourceARN (galaxy-eventhub-project-management -> product-ordering; galaxy-eventhub-project-management-orch -> orchestration; unknown/missing -> permanent ack, advisory A-4), handles ProductOrderAttributeValueChangeEvent via projection.refresh_order_dates, validates detail.source == urn:galaxy:orchestration and the eight known types on the orchestration queue, maps by the (orderid, productOrderItemId) pair only (unlinked order -> transient batch item failure raised by the projection, unknown item -> permanent ack) and dispatches: PlanItemDateChangeEvent -> record_actual_date (monotonic max), PlanItemStateChangeEvent final states -> recompute from committed state, PlanItemAtRisk*/PlanJeopardy*/PlanItemFalloutEvent -> apply_jeopardy + recompute with reasons normalized via domain._normalize_jeopardy_reason, OrchestrationPlanStateChangeEvent(cancelled) -> refresh_rollup. Legacy non-prefixed jeopardy signal retained as the fallback else on the product-ordering queue only. Risky spots: (1) the branch depends on the exact queue names from task 5.3 (galaxy-eventhub-project-management-orch); (2) jeopardy applies the item flag then recomputes in two projection calls — both raise before any write for an unlinked order/unknown item; (3) a galaxy.orchestration.* event on the product-ordering queue is a permanent ack and never reaches the legacy branch; (4) existing test_consumer.py records now carry eventSourceARN and the legacy-signal test uses a non-prefixed type. Verify: uv run --directory services/project-management pytest tests/test_consumer.py tests/test_four_date_consumer.py -q (67 passed, consumer.py 96% line coverage); ruff check + format --check clean; mypy --strict src/project_management clean; full package suite 877 passed.",
+  "refs": [
+    "services/project-management/src/project_management/consumer.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3559",
+  "closedTs": "2026-12-28T02:29:24.563Z"
+}

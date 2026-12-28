@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:18.039Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3271",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: npm run test --workspace @galaxy/api-clients 3 passed and typecheck (tsc --noEmit) clean; generated tokens expectedCompletionDate/slaBasisSource/derivedStatus/forecastOverride/setMilestoneForecastOverride confirmed. No drift.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3770"
+}

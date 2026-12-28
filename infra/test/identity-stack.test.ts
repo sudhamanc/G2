@@ -103,10 +103,11 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     });
   });
 
-  test('the ten Cedar policies are created', () => {
+  test('the eleven Cedar policies are created', () => {
     const template = synthIdentity();
     const policies = template.findResources('AWS::VerifiedPermissions::Policy');
-    expect(Object.keys(policies)).toHaveLength(10);
+    // 10 delivered + setProductOrderCommitmentDateAccess (add-four-date-model 5.1).
+    expect(Object.keys(policies)).toHaveLength(11);
     const statements = Object.values(policies).map(
       (p) =>
         (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
@@ -120,7 +121,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
     // `principal.roles` (which Client entities lack) — M2M decisions stay ALLOW
     // instead of failing closed with a 503.
     const roleKeyed = statements.filter((s) => s.includes('principal.roles.contains'));
-    expect(roleKeyed.length).toBe(8);
+    expect(roleKeyed.length).toBe(9);
     for (const statement of roleKeyed) {
       expect(statement).toContain('principal is User');
     }
@@ -133,7 +134,7 @@ describe('IdentityStack — Verified Permissions (5.4)', () => {
       expect(name).toBe(`name/${id}`);
     }
     const actionStatements = statements.filter((s) => s.includes('action =='));
-    expect(actionStatements.length).toBe(8);
+    expect(actionStatements.length).toBe(9);
     for (const statement of actionStatements) {
       expect(statement).toMatch(/GalaxyIdentity::Action::"[a-zA-Z]+"/);
       expect(statement).not.toMatch(/GalaxyIdentity::Action::[a-zA-Z]/);
@@ -878,6 +879,87 @@ describe('IdentityStack — entity-audit-trail Cedar grant (add-entity-audit-tra
       for (const r of resourceTypes) {
         expect(schema.GalaxyIdentity.entityTypes).toHaveProperty(r);
       }
+    }
+  });
+});
+
+describe('IdentityStack — committed-date Cedar grant (add-four-date-model 5.1, ADR-0036)', () => {
+  function cedarSchema(): {
+    GalaxyIdentity: {
+      actions: Record<
+        string,
+        { appliesTo: { principalTypes: string[]; resourceTypes: string[] } }
+      >;
+      entityTypes: Record<string, unknown>;
+    };
+  } {
+    const schemas = synthIdentity().findResources('AWS::VerifiedPermissions::PolicyStore');
+    const store = Object.values(schemas)[0].Properties as { Schema?: { CedarJson?: string } };
+    return JSON.parse(store.Schema?.CedarJson ?? '{}');
+  }
+
+  function policyStatements(): Record<string, string> {
+    const policies = synthIdentity().findResources('AWS::VerifiedPermissions::Policy');
+    const out: Record<string, string> = {};
+    for (const policy of Object.values(policies)) {
+      const name = (policy.Properties as { Name?: string }).Name ?? '';
+      out[name] =
+        (policy.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition
+          ?.Static?.Statement ?? '';
+    }
+    return out;
+  }
+
+  test('registers GalaxyIdentity::Action setProductOrderCommitmentDate (User / ProductOrder)', () => {
+    // ADR-0036: the dedicated least-privilege action on resource ProductOrder,
+    // User principals only (no Client principal is granted it).
+    const schema = cedarSchema();
+    const action = schema.GalaxyIdentity.actions.setProductOrderCommitmentDate;
+    expect(action).toBeDefined();
+    expect(action.appliesTo.principalTypes).toEqual(['User']);
+    expect(action.appliesTo.resourceTypes).toEqual(['ProductOrder']);
+    expect(schema.GalaxyIdentity.entityTypes).toHaveProperty('ProductOrder');
+  });
+
+  test('orderOperations is granted setProductOrderCommitmentDate (admin rides the delivered blanket)', () => {
+    const statement = policyStatements()['name/setProductOrderCommitmentDateAccess'];
+    expect(statement).toBeDefined();
+    expect(statement).toContain('GalaxyIdentity::Action::"setProductOrderCommitmentDate"');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("orderOperations")');
+    // Fail closed: no other role and no M2M principal traverses the permit.
+    expect(statement).not.toContain('customerProjectManager');
+    expect(statement).not.toContain('integrationEngineer');
+    expect(statement).not.toContain('principal is Client');
+  });
+
+  test('admin is covered by the delivered adminFullAccess blanket, not a dedicated permit', () => {
+    const statements = policyStatements();
+    const blanket = statements['name/adminFullAccess'];
+    expect(blanket).toBe(
+      'permit(principal, action, resource) when { principal is User && ' +
+        'principal.roles.contains("admin") };',
+    );
+    // Exactly one policy mentions the action: the orderOperations permit.
+    const mentioning = Object.entries(statements).filter(([, s]) =>
+      s.includes('setProductOrderCommitmentDate'),
+    );
+    expect(mentioning).toHaveLength(1);
+    expect(mentioning[0][0]).toBe('name/setProductOrderCommitmentDateAccess');
+  });
+
+  test('no other role holds setProductOrderCommitmentDate', () => {
+    // Every policy mentioning the action names only the orderOperations role.
+    const statements = policyStatements();
+    const granting = Object.entries(statements).filter(([, s]) =>
+      s.includes('setProductOrderCommitmentDate'),
+    );
+    expect(granting.length).toBeGreaterThan(0);
+    for (const [, statement] of granting) {
+      const roles = [...statement.matchAll(/principal\.roles\.contains\("([^"]+)"\)/g)].map(
+        (m) => m[1],
+      );
+      expect(roles).toEqual(['orderOperations']);
     }
   });
 });

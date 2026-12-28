@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T22:38:15.781Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.3 orchestration repository four-date columns",
+  "body": "Task 3.3 complete. Files: services/orchestration/src/orchestration/repository.py, services/orchestration/tests/test_repository.py. New typed columns on orchestration_plan (acceptance_date, lead_time_days, product_dependencies) and orchestration_plan_item (product_order_item_id, requested/committed/forecast/actual dates, sla_basis_date/source, at_risk, overdue, derived_status, 4 jeopardy source flags, jeopardy_reason); due_date written in lockstep with requested_date; null booleans read False; new update helpers keyed by id (update_plan_snapshot, update_item_four_dates, update_item_derived_status, update_item_jeopardy_sources); parameterized SQL only. Risky spots: jsonb product_dependencies decode tolerance; existing callers passing due_date now also fill requested_date alias; new insert_item kwargs optional for legacy callers. Check: round-trip coverage of every new column and legacy NULL rows, no value interpolation (TM-ORCH-09), downstream tasks 3.4/3.6/3.8/3.9 use the helpers. Checks: tests/test_repository.py 29 passed (82% repository.py), full orchestration suite 611 passed, ruff check + format --check clean, mypy --strict src clean (18 files).",
+  "refs": [
+    "services/orchestration/src/orchestration/repository.py",
+    "services/orchestration/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3368",
+  "closedTs": "2026-12-28T02:29:21.450Z"
+}

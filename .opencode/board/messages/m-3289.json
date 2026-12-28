@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T20:58:38.592Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.2: ProductOrderAttributeValueChangeEvent outbox builder",
+  "body": "Added attribute_value_change_spec and write_attribute_value_change_event in services/product-ordering/src/product_ordering/events.py with tests in services/product-ordering/tests/test_product_ordering_events.py. Risky spots to check: (1) body carries both date keys always (null when unset) plus changedFields, matching ProductOrderAttributeValueChangeEventBody; (2) envelope order-scoped (subject=order_id, orderid + correlationid extensions, source urn:galaxy:product-ordering) and passes assert_no_secrets before any outbox row is written; (3) test validates the built body against contracts/asyncapi/product-ordering.yaml ProductOrderAttributeValueChangeEventBody via a minimal JSON-Schema check (no jsonschema dependency in the package environment). Checks: pytest 12 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/events.py",
+    "services/product-ordering/tests/test_product_ordering_events.py"
+  ],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3289",
+  "closedTs": "2026-12-28T02:29:19.136Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:58:30.852Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Task 3.9 done: sweeper reworked into reconciliation/backfill, derived-date and jeopardy diff (live window, sla_basis_date threshold) and unconfirmed-start re-invoke passes with keyset paging, metrics and identifier-only logs; board m-3347 answered and fixed (PRODUCT_ORDERING_BASE_URL). Focused suite 19 passed; ruff and mypy clean. Residual: two stale tests in tests/test_audit.py still call removed legacy helpers (ADV-3.9-1 advisory to test-engineer).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "2b225246-8d38-4447-bbd9-ccaaddc41d5d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3635"
+}

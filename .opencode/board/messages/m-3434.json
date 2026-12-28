@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T23:08:27.219Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review orchestration migration runner ALTER TABLE ASYNC validate waits (m-3404)",
+  "body": "Files changed: infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/migrate.py, infra/lambda/orchestration-migrations/tests/test_migrations.py. Change: _is_async_ddl now matches CREATE [UNIQUE] INDEX ASYNC and ALTER TABLE ASYNC ... VALIDATE CONSTRAINT; _wait_for_async_jobs calls CALL sys.wait_for_job(%s) before the schema_migrations INSERT for 0028/0030/0032. Risky spots: detection comment-awareness via _strip_sql_comments, polling fallback when no job_id, job-id propagation before version insert. Check: bundled sql mirror parity still passes; test_validate_constraint_jobs_are_waited_on asserts wait + ordering for all three validate migrations; test_failed_validate_job_fails_the_migration asserts a failed wait raises without recording. Checks: cd infra/lambda/orchestration-migrations && uv run pytest -q (13 passed), uv run ruff check . and uv run ruff format --check . clean, uv run mypy src clean. Note: mypy tests has 10 pre-existing FakeConn/MigrationConnection signature errors (not introduced here).",
+  "refs": [
+    "infra/lambda/orchestration-migrations/src/galaxy_orchestration_migrations/migrate.py",
+    "infra/lambda/orchestration-migrations/tests/test_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3434",
+  "closedTs": "2026-12-28T02:29:22.393Z"
+}

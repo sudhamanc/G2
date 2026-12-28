@@ -9,9 +9,14 @@ any 409 path.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+import pytest
+import yaml  # type: ignore[import-untyped]
 from galaxy_common.events import HubPublishError, build_envelope
+from galaxy_common.secrets import SecretLeakError, assert_no_secrets
 from galaxy_common.testing import make_api_event
 from product_ordering_fakedb import FakeDSQL
 
@@ -19,6 +24,13 @@ from product_ordering import deps, events, router
 
 ORDER_ID = "a1b2c3d4-0000-4000-8000-000000000001"
 BASE = "/tmf-api/productOrderingManagement/v5"
+ATTRIBUTE_VALUE_CHANGE = "ProductOrderAttributeValueChangeEvent"
+CONTRACT_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "contracts"
+    / "asyncapi"
+    / "product-ordering.yaml"
+)
 
 
 # --------------------------------------------------------------------------
@@ -82,6 +94,138 @@ def test_cancel_event_envelopes() -> None:
 
 
 # --------------------------------------------------------------------------
+# ProductOrderAttributeValueChangeEvent (add-four-date-model, task 2.2)
+# --------------------------------------------------------------------------
+
+_JSON_TYPES: dict[str, tuple[type[Any], ...]] = {
+    "object": (dict,),
+    "array": (list,),
+    "string": (str,),
+    "null": (type(None),),
+}
+
+
+def _type_matches(instance: Any, expected: Any) -> bool:
+    names = expected if isinstance(expected, list) else [expected]
+    return any(isinstance(instance, _JSON_TYPES[name]) for name in names)
+
+
+def _schema_errors(instance: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+    """Minimal JSON-Schema check for the keywords used by the AsyncAPI body
+    schema (``type``, ``required``, ``properties``, ``items``, ``enum``,
+    ``format: date-time``)."""
+    errors: list[str] = []
+    expected = schema.get("type")
+    if expected is not None and not _type_matches(instance, expected):
+        return [f"{path}: {instance!r} is not of type {expected}"]
+    if "enum" in schema and instance not in schema["enum"]:
+        errors.append(f"{path}: {instance!r} is not in {schema['enum']}")
+    if schema.get("format") == "date-time" and isinstance(instance, str):
+        try:
+            parsed = datetime.fromisoformat(instance)
+        except ValueError:
+            errors.append(f"{path}: {instance!r} is not a date-time")
+        else:
+            if parsed.tzinfo is None:
+                errors.append(f"{path}: {instance!r} has no timezone offset")
+    if isinstance(instance, dict):
+        for required in schema.get("required", []):
+            if required not in instance:
+                errors.append(f"{path}: missing required property {required!r}")
+        for name, sub in schema.get("properties", {}).items():
+            if name in instance:
+                errors.extend(_schema_errors(instance[name], sub, f"{path}.{name}"))
+    if isinstance(instance, list) and "items" in schema:
+        for index, item in enumerate(instance):
+            errors.extend(_schema_errors(item, schema["items"], f"{path}[{index}]"))
+    return errors
+
+
+def _contract_body_schema() -> dict[str, Any]:
+    document: dict[str, Any] = yaml.safe_load(CONTRACT_PATH.read_text("utf-8"))
+    schema: dict[str, Any] = document["components"]["schemas"][
+        "ProductOrderAttributeValueChangeEventBody"
+    ]
+    return schema
+
+
+def test_attribute_value_change_event_envelope() -> None:
+    spec = events.attribute_value_change_spec(
+        order_id=ORDER_ID,
+        expected_completion_date="2027-02-20T00:00:00+00:00",
+        requested_completion_date="2027-03-31T00:00:00+00:00",
+        changed_fields=["expectedCompletionDate"],
+    )
+    assert spec.component == "product-ordering"
+    assert spec.event_type == ATTRIBUTE_VALUE_CHANGE
+    assert spec.subject == ORDER_ID
+    assert spec.order_id == ORDER_ID
+    envelope = build_envelope(spec, correlation_id="corr-1")
+    assert envelope["specversion"] == "1.0"
+    assert (
+        envelope["type"]
+        == "galaxy.product-ordering.ProductOrderAttributeValueChangeEvent"
+    )
+    assert envelope["source"] == "urn:galaxy:product-ordering"
+    assert envelope["subject"] == ORDER_ID
+    assert envelope["orderid"] == ORDER_ID
+    assert envelope["correlationid"] == "corr-1"
+    assert envelope["data"]["eventId"] == envelope["id"]
+    assert envelope["data"]["eventType"] == ATTRIBUTE_VALUE_CHANGE
+    # Body carries ONLY id, the two dates and changedFields.
+    assert envelope["data"]["event"]["productOrder"] == {
+        "id": ORDER_ID,
+        "expectedCompletionDate": "2027-02-20T00:00:00+00:00",
+        "requestedCompletionDate": "2027-03-31T00:00:00+00:00",
+        "changedFields": ["expectedCompletionDate"],
+    }
+
+
+def test_attribute_value_change_event_carries_an_unset_date_as_null() -> None:
+    spec = events.attribute_value_change_spec(
+        order_id=ORDER_ID,
+        expected_completion_date=None,
+        requested_completion_date="2027-04-15T00:00:00+00:00",
+        changed_fields=["requestedCompletionDate"],
+    )
+    body = build_envelope(spec, correlation_id="corr-2")["data"]["event"][
+        "productOrder"
+    ]
+    assert body["expectedCompletionDate"] is None
+    assert body["requestedCompletionDate"] == "2027-04-15T00:00:00+00:00"
+    assert body["changedFields"] == ["requestedCompletionDate"]
+
+
+def test_attribute_value_change_body_validates_against_the_asyncapi_contract() -> None:
+    """The built body validates against the contract's
+    ``ProductOrderAttributeValueChangeEventBody`` schema."""
+    schema = _contract_body_schema()
+    cases: tuple[tuple[str | None, str | None, list[str]], ...] = (
+        (
+            "2027-02-20T00:00:00+00:00",
+            "2027-03-31T00:00:00+00:00",
+            ["expectedCompletionDate"],
+        ),
+        (None, "2027-04-15T00:00:00+00:00", ["requestedCompletionDate"]),
+        (
+            "2027-02-20T00:00:00Z",
+            "2027-03-31T00:00:00Z",
+            ["expectedCompletionDate", "requestedCompletionDate"],
+        ),
+    )
+    for expected, requested, changed in cases:
+        spec = events.attribute_value_change_spec(
+            order_id=ORDER_ID,
+            expected_completion_date=expected,
+            requested_completion_date=requested,
+            changed_fields=changed,
+        )
+        envelope = build_envelope(spec, correlation_id="corr-1")
+        errors = _schema_errors(envelope["data"]["event"], schema)
+        assert errors == [], errors
+
+
+# --------------------------------------------------------------------------
 # Outbox rows in the same transaction
 # --------------------------------------------------------------------------
 
@@ -98,6 +242,48 @@ def test_outbox_row_written_in_the_same_transaction() -> None:
     payload = outbox[0]["payload"]
     assert payload["id"] == row.id  # row id == envelope eventId
     assert payload["subject"] == ORDER_ID
+
+
+def test_attribute_value_change_event_writes_the_outbox_row_and_passes_the_guard(
+    dsql: Any,
+) -> None:
+    """The same-transaction outbox write and the fail-closed
+    ``assert_no_secrets`` guard on the built envelope."""
+    row = events.write_attribute_value_change_event(
+        dsql,
+        order_id=ORDER_ID,
+        expected_completion_date="2027-02-20T00:00:00+00:00",
+        requested_completion_date=None,
+        changed_fields=["expectedCompletionDate"],
+        correlation_id="corr-1",
+    )
+    outbox = dsql.tables["product_ordering_outbox"]
+    assert len(outbox) == 1
+    assert outbox[0]["id"] == row.id
+    assert outbox[0]["aggregate_id"] == ORDER_ID
+    assert outbox[0]["event_type"] == ATTRIBUTE_VALUE_CHANGE
+    envelope = outbox[0]["payload"]
+    assert envelope == row.envelope
+    assert envelope["type"] == (
+        "galaxy.product-ordering.ProductOrderAttributeValueChangeEvent"
+    )
+    assert envelope["data"]["event"]["productOrder"]["changedFields"] == [
+        "expectedCompletionDate"
+    ]
+    # The legitimate envelope passes the guard explicitly.
+    assert_no_secrets(envelope, context="event envelope")
+
+    # A secret-shaped extension is refused BEFORE any row is written.
+    with pytest.raises(SecretLeakError):
+        events.write_attribute_value_change_event(
+            dsql,
+            order_id=ORDER_ID,
+            expected_completion_date="2027-02-20T00:00:00+00:00",
+            requested_completion_date=None,
+            changed_fields=["expectedCompletionDate"],
+            correlation_id="Bearer abcdefghijklmnopqrstuvwxyz",
+        )
+    assert len(dsql.tables["product_ordering_outbox"]) == 1
 
 
 def test_immediate_cancel_writes_three_rows_in_one_transaction() -> None:

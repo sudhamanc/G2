@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:29:23.773Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3500",
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test stage verified: orchestration suite 680 passed; hold/unhold, fallout actions and cancellation evaluate jeopardy sources and emit one event per effective flip; cancellation sets notApplicable and clears at-risk/overdue. No defect.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3788"
+}

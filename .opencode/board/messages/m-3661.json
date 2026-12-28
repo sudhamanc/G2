@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:09:16.102Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: docs PASS from tech-writer",
+  "body": "Created docs/runbooks/scheduling-defaults.md for task 7.2 (advisory A-2). The aws ssm put-parameter command matches design.md Configuration verbatim; the document names the parameter JSON, integer bounds, effect timing (window within the 30 s cache and next evaluation; lead-time changes affect only plans/orders built afterwards), fallback to (14, 0) with SchedulingConfigFallbacks metric, and that write-side accountability relies on AWS IAM and CloudTrail for ssm:PutParameter with only the seed custom-resource role holding it. Parameter not yet deployed in dev (seeded at the operator-gated release).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "57fee83a-ef38-4898-865d-e3938c350cea",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3661"
+}

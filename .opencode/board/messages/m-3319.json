@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T21:07:16.611Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-four-date-model 4.3: review project-management repository four-date columns",
+  "body": "Task 4.3 changed services/project-management/src/project_management/repository.py and services/project-management/tests/test_repository.py. Extends project_order/project_order_item/project_milestone/project_site row mappers and SELECTs with the 0123-0144 typed columns (nullable, legacy rows read NULL), adds diff-friendly update helpers (update_order_snapshot, update_order_dates, update_order_item_four_dates, update_order_item_forecast_override, update_milestone_four_dates, update_milestone_forecast_override, update_site_four_dates) with milestone due_date=requested and achieved_at=actual kept in lockstep, and a closed-enum parameterized derived_status filter on list_milestones. Risky spots to check: product_dependencies jsonb decoded via _decode_jsonb for fake/connector tolerance; milestone alias sync; closed-enum ValueError before SQL; every new value is a bound parameter (no f-string SQL). Focused: 34 passed (test_repository.py); full package: 802 passed; ruff check/format and mypy --strict src clean. Verify round-trip covers every new column and null legacy rows, parameterized WHERE only.",
+  "refs": [
+    "services/project-management/src/project_management/repository.py",
+    "services/project-management/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3319",
+  "closedTs": "2026-12-28T02:29:19.447Z"
+}

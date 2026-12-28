@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T23:11:20.132Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.4 ready for review: product-ordering committed date",
+  "body": "Implemented task 2.4 in product-ordering: expectedCompletionDate read model and fields= allowlist; ProductOrderUpdate tz-aware date-time validation (bare/naive/malformed 400, offset normalised UTC); field-scoped Cedar decisions (setProductOrderCommitmentDate for expectedCompletionDate, manageProductOrder for other patchable fields or non-object body, both for mixed patches) decided before load; check order authenticate(401)->fields(400)->authorize(403/503)->load(404)->state guard(409)->validation(400); transaction writes update audit old/new dates and one ProductOrderAttributeValueChangeEvent outbox row only when a date actually changed, published post-commit with absorbed failure. Risky spots to check: mixed-patch action selection from raw request.json keys (unknown keys alone do not require manageProductOrder), UTC normalization and same-instant comparison in _changed_date_fields, authorization-before-uuid/load ordering. New tests in services/product-ordering/tests/test_product_ordering_committed_date.py (role-aware policy fake) and test_orders.py read-model tests; 47 passed in verify command, full package 658 passed, ruff/mypy src clean.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/orders.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": "2.4",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3444",
+  "closedTs": "2026-12-28T02:29:22.701Z"
+}

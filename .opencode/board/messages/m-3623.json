@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:53:10.120Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.9: four-date sweeper rework (test-engineer review)",
+  "body": "Task 3.9 complete: services/orchestration/src/orchestration/sweeper.py reworked into three passes over active/hold plans (keyset page 50, 60 s budget): (1) reconciliation/lazy backfill reading the order once per plan (PRODUCT_ORDERING_BASE_URL; board m-3347 answered), repairing acceptance_date/lead_time_days/product_dependencies and requested/committed dates with transition events; (2) derived-date and jeopardy diff pass using galaxy_common.scheduling + live at-risk window, timer threshold keyed to sla_basis_date, writes PlanItemDateChangeEvent/PlanItemAtRisk*/PlanJeopardy* + jeopardy audits on diffs only; (3) unconfirmed-start re-invoke unchanged. Metrics SweeperPlansEvaluated/SweeperTransitions (total + per event type)/SweeperReconciliationRepairs/SweeperReinvokes added; SchedulingConfigFallbacks via the shared reader; structured logs carry identifiers/counts/correlation id only. Tests: tests/test_sweeper.py re-pointed to sla_basis_date/source model; tests/test_four_date_sweeper.py new (19 focused tests pass; ruff check/format and mypy --strict src clean). Risky spots to check: stale tests in services/orchestration/tests/test_audit.py (test_system_raised_jeopardy_is_auditable, test_jeopardy_clear_is_auditable) still call the removed legacy sweeper._raise_jeopardy/_clear_jeopardy helpers and fail with AttributeError - they need re-pointing to the new diff pass (outside task 3.9 write scope; reported as issue). Also check the at-risk/jeopardy reason vocabulary and treating legacy effective jeopardy as stepTimer before backfill, and the keyset SQL in sweeper.py (active/hold state = ANY(%s), id > %s after first page).",
+  "refs": [
+    "services/orchestration/src/orchestration/sweeper.py",
+    "services/orchestration/tests/test_sweeper.py",
+    "services/orchestration/tests/test_four_date_sweeper.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-four-date-model",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-3623",
+  "closedTs": "2026-12-28T02:29:26.110Z"
+}

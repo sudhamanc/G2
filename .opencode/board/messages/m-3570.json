@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:18:50.181Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: build PASS from backend-developer",
+  "body": "Fixed red-flag m-3499: tests/test_audit.py::test_plan_build_records_a_state_change_entry and tests/test_router.py::test_router_reaches_the_command_handler now request the product_ordering fixture and seed product_ordering.orders[PRODUCT_ORDER_ID] (creationDate 2027-01-15, requestedCompletionDate 2027-03-31, productOrderItem [{\"id\":\"1\"}]) via a _product_order() helper matching test_commands.py. Assertions unchanged; no plan_builder workaround. Board thread m-3499 answered and marked fixed; review-request m-3569 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "4604f5c5-e54e-4541-bba6-7debe6edcf0c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3570"
+}

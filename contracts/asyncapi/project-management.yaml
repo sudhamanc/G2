@@ -1,13 +1,14 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Project Management — project, milestone, RAID and task events
-  version: 1.2.0
+  version: 1.3.0
   description: |
     The `project-management` component's event contract. It emits exactly
-    fourteen event types and consumes the delivered product-ordering events
-    plus the orchestration jeopardy signal.
+    fifteen event types and consumes the product-ordering events (including
+    the date attribute-change event) plus the orchestration plan-item events
+    (and the delivered orchestration jeopardy forward seam).
 
-    **Produced (fourteen event types):**
+    **Produced (fifteen event types):**
 
     - `CustomerProjectCreateEvent` — exactly one per created customer project
       (the event-fed path when an accepted order creates or joins the
@@ -15,9 +16,12 @@ info:
       the created `customerProject` resource;
     - `CustomerProjectStateChangeEvent` — exactly one per customer-project
       state change (e.g. `active → closed`); zero for a rejected patch;
-    - `MilestoneStateChangeEvent` — exactly one per milestone state or jeopardy
-      transition (jeopardy raised / cleared, milestone achieved), carrying the
-      milestone id and its changed fields;
+    - `MilestoneStateChangeEvent` — exactly one per milestone state, jeopardy
+      or date/derived-status transition (jeopardy raised / cleared, milestone
+      achieved, forecast/committed/requested/actual date change, derived
+      status change, forecast override set/cleared), carrying the milestone
+      id and its changed fields (add-four-date-model adds the four dates, SLA
+      basis date and source, derived status and override flags);
     - `RaItemStateChangeEvent` — exactly one per RAID item status transition;
     - `ProjectTaskStateChangeEvent` — exactly one per project-task status
       transition;
@@ -46,16 +50,29 @@ info:
       carrying the full `note` resource;
     - `NoteDeleteEvent` (notes change) — exactly one per deleted note,
       naming the note id. A rejected document/note command publishes nothing.
+    - `SiteStateChangeEvent` (add-four-date-model) — exactly one per site date
+      or derived-status transition (subject the site id), carrying the site's
+      four dates, SLA basis date and source, site lead time, derived status
+      and rolled-up status. A cancellation transition publishes exactly one
+      event per affected site/milestone, after which cancelled items publish
+      nothing further.
 
-    **Consumed:** the component's hub-registered delivery channel (query
-    `component=product-ordering`) delivers the product-ordering events; the
-    consumer branches on `detail.type`. `ProductOrderCreateEvent` (acceptance)
-    and `ProductOrderStateChangeEvent` / `CancelProductOrderStateChangeEvent`
+    **Consumed:** the component's hub-registered delivery channels deliver:
+    (a) the product-ordering events (query `component=product-ordering`,
+    existing queue) — including `ProductOrderAttributeValueChangeEvent`, which
+    refreshes the committed and requested dates on the order's site services
+    and milestones; (b) the orchestration plan-item events (NEW registration
+    `component=orchestration`, consumer `project-management-orch`, its own
+    queue + DLQ + ESM) — `PlanItemDateChangeEvent`, `PlanItemAtRiskRaised/
+    ClearedEvent`, `PlanItemStateChangeEvent`, `PlanItemFalloutEvent`,
+    `PlanJeopardyRaised/ClearedEvent`, `OrchestrationPlanStateChangeEvent` —
+    which feed the event-driven forecast recomputation, derived status and
+    cancellation; and (c) the legacy orchestration jeopardy forward seam
+    (retained, inert). The consumer branches on `detail.type` and deduplicates
+    on `detail.data.eventId`. `ProductOrderCreateEvent` (acceptance) and
+    `ProductOrderStateChangeEvent` / `CancelProductOrderStateChangeEvent`
     drive the idempotent find-or-create of the customer project, its sites,
-    order links and milestones and the per-site / milestone roll-ups. The
-    orchestration jeopardy signal (a forward seam — the authoritative producer
-    contract is owned by the `orchestration` change, roadmap skeleton #6) flags
-    an order item in jeopardy or recovered, which rolls up to the milestone.
+    order links and milestones and the per-site / milestone roll-ups.
 
     The envelope is the **platform event contract** defined in
     `contracts/asyncapi/event-hub.yaml` (CloudEvents 1.0, enforced at the hub
@@ -63,7 +80,7 @@ info:
     redefined here** — this contract adds only the concrete `data.event`
     resource bodies.
 
-    **Envelope invariants for the fourteen produced events:**
+    **Envelope invariants for the fifteen produced events:**
 
     - `type` = `galaxy.project-management.<TmfEventType>`;
     - `source` = `urn:galaxy:project-management`;
@@ -327,6 +344,66 @@ channels:
     messages:
       NoteDeleteEvent:
         $ref: "#/components/messages/NoteDeleteEvent"
+  siteStateChange:
+    address: galaxy-events
+    title: Site date / derived-status changes
+    description: |
+      One message per site date or derived-status transition
+      (add-four-date-model; subject the site id), carrying the site's four
+      dates, SLA basis date and source, site lead time, derived status and
+      rolled-up status. A cancellation transition publishes exactly one event
+      per affected site; cancelled items publish nothing further. Consumers
+      read the EventBridge event JSON whose `detail` is exactly the CloudEvents
+      envelope below and deduplicate on `detail.data.eventId`.
+    messages:
+      SiteStateChangeEvent:
+        $ref: "#/components/messages/SiteStateChangeEvent"
+  productOrderAttributeValueChange:
+    address: galaxy-events
+    title: Product-order date attribute change (consumed)
+    description: |
+      **Consumed by project-management** (add-four-date-model) on the existing
+      `component=product-ordering` delivery queue. The consumer reads the
+      current order (the event is a trigger — ADR-0015), refreshes the
+      committed and requested dates on the order's site services and
+      milestones, recomputes forecasts/derived statuses and publishes only
+      transition events. Deduplicated on `detail.data.eventId`. The message
+      contract is the product-ordering contract's.
+    messages:
+      ProductOrderAttributeValueChangeEvent:
+        $ref: "./product-ordering.yaml#/components/messages/ProductOrderAttributeValueChangeEvent"
+  orchestrationPlanItemEvents:
+    address: galaxy-events
+    title: Orchestration plan-item events (consumed)
+    description: |
+      **Consumed by project-management** through the NEW `component=orchestration`
+      hub registration (consumer `project-management-orch`, its own delivery
+      queue + DLQ + ESM; add-four-date-model). The consumer branches on
+      `detail.type`: `PlanItemDateChangeEvent` feeds event-driven forecast
+      recomputation and actual-date recording; `PlanItemAtRiskRaised/ClearedEvent`
+      and `PlanJeopardyRaised/ClearedEvent` feed derived status / jeopardy
+      roll-up; `PlanItemStateChangeEvent` and `OrchestrationPlanStateChangeEvent`
+      feed completion and cancellation (cancellation announces once, then
+      nothing); `PlanItemFalloutEvent` feeds fallout jeopardy. Deduplicated on
+      `detail.data.eventId`. The message contracts are the orchestration
+      contract's (referenced, not redefined).
+    messages:
+      PlanItemDateChangeEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemDateChangeEvent"
+      PlanItemAtRiskRaisedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemAtRiskRaisedEvent"
+      PlanItemAtRiskClearedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemAtRiskClearedEvent"
+      PlanItemStateChangeEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemStateChangeEvent"
+      PlanItemFalloutEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanItemFalloutEvent"
+      PlanJeopardyRaisedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanJeopardyRaisedEvent"
+      PlanJeopardyClearedEvent:
+        $ref: "./orchestration.yaml#/components/messages/PlanJeopardyClearedEvent"
+      OrchestrationPlanStateChangeEvent:
+        $ref: "./orchestration.yaml#/components/messages/OrchestrationPlanStateChangeEvent"
 operations:
   publishCustomerProjectCreate:
     action: send
@@ -373,6 +450,22 @@ operations:
       nothing (the roll-up is idempotent under event redelivery).
     messages:
       - $ref: "#/channels/milestoneStateChange/messages/MilestoneStateChangeEvent"
+    security:
+      - $ref: "#/components/securitySchemes/cognitoBearer"
+  publishSiteStateChange:
+    action: send
+    channel:
+      $ref: "#/channels/siteStateChange"
+    title: Publish a site date / derived-status change event
+    summary: project-management publishes one envelope per site date or derived-status transition
+    description: |
+      Called in the same transaction as the site date/derived-status change
+      (add-four-date-model — consumer projection, evaluator sweep, forecast
+      override). Exactly one event per transition; unchanged recomputations
+      publish nothing; the cancellation transition publishes exactly one event
+      per affected site and nothing after.
+    messages:
+      - $ref: "#/channels/siteStateChange/messages/SiteStateChangeEvent"
     security:
       - $ref: "#/components/securitySchemes/cognitoBearer"
   publishRaItemStateChange:
@@ -477,6 +570,46 @@ operations:
       and re-evaluates the milestone.
     messages:
       - $ref: "#/channels/cancelProductOrderStateChange/messages/CancelProductOrderStateChangeEvent"
+  consumeProductOrderAttributeValueChange:
+    action: receive
+    channel:
+      $ref: "#/channels/productOrderAttributeValueChange"
+    title: Consume the product-order date attribute-change event
+    summary: project-management refreshes committed/requested dates and recomputes derived statuses
+    description: |
+      Delivered on the existing `component=product-ordering` queue. The
+      consumer deduplicates on `detail.data.eventId`, reads the current order
+      (the event is a trigger — ADR-0015), refreshes the committed and
+      requested dates on the order's site services and milestones, recomputes
+      forecasts and derived statuses and publishes only transition events.
+    messages:
+      - $ref: "#/channels/productOrderAttributeValueChange/messages/ProductOrderAttributeValueChangeEvent"
+  consumeOrchestrationPlanItemEvents:
+    action: receive
+    channel:
+      $ref: "#/channels/orchestrationPlanItemEvents"
+    title: Consume the orchestration plan-item events
+    summary: project-management recomputes forecasts, derived status and cancellation from orchestration events
+    description: |
+      Delivered on the NEW `component=orchestration` registration's queue
+      (`project-management-orch`; own queue + DLQ + ESM). The consumer
+      validates the envelope `source` (`urn:galaxy:orchestration`) against the
+      registration, deduplicates on `detail.data.eventId`, branches on
+      `detail.type` and re-reads its own projection: it maps the payload's
+      `productOrderItemId` (with the envelope `orderid`) to the
+      `project_order_item` row, records actual dates, recomputes downstream
+      forecasts and derived statuses, and announces transitions only.
+      Malformed envelopes are logged + acked permanently; transient failures
+      are reported as batch item failures (redelivery → DLQ after 5).
+    messages:
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemDateChangeEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemAtRiskRaisedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemAtRiskClearedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemStateChangeEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanItemFalloutEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanJeopardyRaisedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/PlanJeopardyClearedEvent"
+      - $ref: "#/channels/orchestrationPlanItemEvents/messages/OrchestrationPlanStateChangeEvent"
   consumeOrchestrationJeopardy:
     action: receive
     channel:
@@ -1869,6 +2002,104 @@ components:
                 event:
                   note:
                     id: "f6a7b8c9-0000-4000-8000-000000000001"
+    SiteStateChangeEvent:
+      name: SiteStateChangeEvent
+      title: Site date / derived-status change (CloudEvents 1.0)
+      contentType: application/json
+      description: |
+        One site date or derived-status transition (add-four-date-model). The
+        envelope is the platform contract (`event-hub.yaml` ›
+        CloudEventsEnvelope); `data.event` carries the site id, its four
+        dates, SLA basis date and source, site lead time, derived status and
+        rolled-up status. Published exactly once per transition; unchanged
+        recomputations and cancelled items after their single cancellation
+        announcement publish nothing.
+      payload:
+        type: object
+        required:
+          - specversion
+          - id
+          - source
+          - type
+          - subject
+          - datacontenttype
+          - correlationid
+          - data
+        properties:
+          specversion:
+            type: string
+            const: "1.0"
+          id:
+            type: string
+            format: uuid
+            description: >
+              The event id; equals `data.eventId` and the `project_outbox` row
+              id (consumers deduplicate on it).
+          source:
+            type: string
+            const: urn:galaxy:project-management
+          type:
+            type: string
+            const: galaxy.project-management.SiteStateChangeEvent
+          subject:
+            type: string
+            minLength: 1
+            maxLength: 512
+            description: The project site id.
+          datacontenttype:
+            type: string
+            const: application/json
+          correlationid:
+            type: string
+            minLength: 1
+            description: >
+              The acting request's correlation id or, on the event-fed /
+              evaluator path, the trigger event's `correlationid` (or the
+              evaluator's generated id), preserved end to end.
+          orderid:
+            type: string
+            minLength: 1
+            description: >
+              The product order id when the transition is tied to one (carried
+              where an order tie exists so a trace of one order follows events
+              across components).
+          data:
+            allOf:
+              - $ref: "./event-hub.yaml#/components/schemas/TmfEventPayload"
+              - type: object
+                properties:
+                  event:
+                    $ref: "#/components/schemas/SiteStateChangeEventBody"
+        examples:
+          - name: forecastChanged
+            summary: An upstream completion moves the site forecast and derived status
+            payload:
+              specversion: "1.0"
+              id: "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.SiteStateChangeEvent"
+              subject: "c2d3e4f5-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-slip-001"
+              orderid: "a1b2c3d4-0000-4000-8000-000000000001"
+              data:
+                eventId: "6c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f"
+                eventTime: "2027-02-20T00:05:00Z"
+                eventType: "SiteStateChangeEvent"
+                correlationId: "corr-slip-001"
+                event:
+                  site:
+                    id: "c2d3e4f5-0000-4000-8000-000000000001"
+                    customerProjectId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    requestedDate: "2027-03-31T00:00:00Z"
+                    committedDate: "2027-02-20T00:00:00Z"
+                    forecastDate: "2027-03-06T00:00:00Z"
+                    actualDate: null
+                    slaBasisDate: "2027-02-20T00:00:00Z"
+                    slaBasisSource: "committed"
+                    siteLeadTimeDays: 14
+                    derivedStatus: "atRisk"
+                    rolledUpStatus: "inProgress"
   schemas:
     CustomerProjectCreateEventBody:
       type: object
@@ -1909,6 +2140,9 @@ components:
         The `event` body of a `MilestoneStateChangeEvent`: identifies the
         milestone and carries its changed fields (a subset of the `Milestone`
         resource in `contracts/openapi/project-management.yaml`).
+        add-four-date-model expands the payload with the four dates, SLA basis
+        date and source, derived status and override flag; the existing `state`
+        / `jeopardy` / `jeopardyReason` / `achievedDate` fields remain.
       required:
         - milestone
       properties:
@@ -1930,6 +2164,41 @@ components:
             jeopardyReason:
               type: string
               description: The reason naming the underlying order item(s) in jeopardy.
+            requestedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The requested completion date (the order's requested completion date).
+            committedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The committed (FOC) completion date (the order's `expectedCompletionDate`).
+            forecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The effective forecast (override active when set, else computed).
+            computedForecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The computed forecast (never rewritten by an override).
+            actualDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The actual completion date (equals `achievedDate`).
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The effective SLA basis date.
+            slaBasisSource:
+              type: ["string", "null"]
+              enum: [committed, leadTimeFallback, null]
+              description: Which rule produced `slaBasisDate`.
+            derivedStatus:
+              type: ["string", "null"]
+              enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+              description: The derived status after the transition.
+            forecastOverridden:
+              type: boolean
+              description: Whether an active PM forecast override applies.
             achievedDate:
               type: string
               format: date-time
@@ -2236,3 +2505,63 @@ components:
             id:
               type: string
               description: The note id (also the envelope `subject`).
+
+    SiteStateChangeEventBody:
+      type: object
+      description: >
+        The `event` body of a `SiteStateChangeEvent` (add-four-date-model):
+        identifies the project site and carries its four dates, SLA basis date
+        and source, site lead time, derived status and rolled-up status (a
+        subset of the `ProjectSite` schema in
+        `contracts/openapi/project-management.yaml`). One event per site date
+        or derived-status transition.
+      required:
+        - site
+      properties:
+        site:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: The project site id (also the envelope `subject`).
+            customerProjectId:
+              type: string
+              description: The owning customer project id.
+            requestedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's requested completion date.
+            committedDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's committed (FOC) completion date.
+            forecastDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's effective forecast (latest effective completion of its services).
+            actualDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The date all underlying work at the site completed.
+            slaBasisDate:
+              type: ["string", "null"]
+              format: date-time
+              description: The site's effective SLA basis date.
+            slaBasisSource:
+              type: ["string", "null"]
+              enum: [committed, leadTimeFallback, null]
+              description: Which rule produced `slaBasisDate`.
+            siteLeadTimeDays:
+              type: ["integer", "null"]
+              minimum: 1
+              maximum: 365
+              description: The site lead time (longest-path sum over product dependencies).
+            derivedStatus:
+              type: ["string", "null"]
+              enum: [complete, cancelled, rejected, jeopardyHeld, overdue, atRisk, onTrack, null]
+              description: The derived site status after the transition.
+            rolledUpStatus:
+              type: string
+              description: The site's rolled-up fulfillment status.
