@@ -21,6 +21,24 @@ class _FakeAppSync:
         self.published.append((channel, payload))
 
 
+class _FakeSecrets:
+    def __init__(self, value: str = "appsync-key-1") -> None:
+        self.value = value
+        self.calls: list[str] = []
+
+    def get_secret_value(self, *, SecretId: str) -> dict[str, str]:
+        self.calls.append(SecretId)
+        return {"SecretString": self.value}
+
+
+class _FakePostTransport:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def post(self, *, url: str, body: bytes, headers: dict[str, str]) -> None:
+        self.calls.append({"url": url, "body": body, "headers": headers})
+
+
 def test_channel_naming_per_recipient() -> None:
     """The per-user channel (the structural scoping — one channel per
     recipient)."""
@@ -59,6 +77,26 @@ def test_successful_publish_per_recipient_channel() -> None:
     ]
     payload = fake.published[0][1]
     assert payload["notificationId"] == "n-1"
+
+
+def test_publisher_reuses_cached_api_key_across_publishes() -> None:
+    """The AppSync API key is read once per warm publisher instance (cached
+    with a short TTL) — not on every live publish."""
+    secrets = _FakeSecrets("the-appsync-key")
+    deps.set_secrets(secrets)
+    transport = _FakePostTransport()
+    publisher = announce.AppSyncEventsPublisher(
+        endpoint="https://appsync.example.internal",
+        api_key_secret_name="galaxy/dev/appsync/events-api-key",
+        transport=transport,
+    )
+    for user_id in ("pm-1", "pm-2", "pm-3"):
+        publisher.publish(announce.channel_for(user_id), {"id": user_id})
+    assert len(transport.calls) == 3
+    assert all(
+        call["headers"]["x-api-key"] == "the-appsync-key" for call in transport.calls
+    )
+    assert secrets.calls == ["galaxy/dev/appsync/events-api-key"]
 
 
 def test_build_publisher_with_both_keys(monkeypatch: pytest.MonkeyPatch) -> None:

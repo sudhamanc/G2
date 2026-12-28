@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:13:17.708Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "intake: dispatched intake to product-analyst",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "intake",
+  "run": "4f8b9e2f-5308-4cb1-833c-a199bdd03371",
+  "assignment": null,
+  "stage": "intake",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3993"
+}

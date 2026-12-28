@@ -20,7 +20,6 @@ from typing import Any
 
 import boto3
 import pytest
-from moto import mock_aws
 
 from integration_hub import deps
 from integration_hub.config import HubConfig
@@ -97,68 +96,95 @@ class PosterRecorder:
         return self.status, b"{}"
 
 
-@pytest.fixture
-def hub_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
-    """The fully-faked hub environment (moto for the AWS data planes)."""
+@pytest.fixture(scope="session")
+def _moto_aws() -> Any:
+    """One moto backend for the whole suite (a fresh ``mock_aws`` context per
+    test costs ~50ms and dominated hub_env test runtime)."""
+    from moto import mock_aws
+
     with mock_aws():
-        ddb = boto3.resource("dynamodb", region_name=REGION)
-        corr = ddb.create_table(
-            TableName=CORR_TABLE,
-            KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        rate = ddb.create_table(
-            TableName=RATE_TABLE,
-            KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        ddb.create_table(
-            TableName=IDEM_TABLE,
-            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        boto3.client("s3", region_name=REGION).create_bucket(
-            Bucket=BUCKET,
-            CreateBucketConfiguration={"LocationConstraint": REGION},
-        )
+        yield
 
-        db = FakeDSQL()
-        secrets = FakeSecrets()
-        vp = FakeVP()
-        poster = PosterRecorder()
 
-        deps.reset()
-        deps.set_provider(FakeProvider(db))
-        deps.set_correlation_table(corr)
-        deps.set_rate_limit_table(rate)
-        deps.set_secrets_client(secrets)
-        deps.set_vp_client(vp)
-        deps.set_poster(poster)
-        deps.set_resolver(public_resolver)
-        deps.set_config(
-            HubConfig(
-                correlation_table=CORR_TABLE,
-                rate_limit_table=RATE_TABLE,
-                openapi_bucket=BUCKET,
-                aws_region=REGION,
-                aws_account_id=ACCOUNT,
-            )
+@pytest.fixture
+def hub_env(
+    _moto_aws: Any, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[dict[str, Any]]:
+    """The fully-faked hub environment (moto for the AWS data planes). The
+    moto backend is session-scoped; the tables/bucket are recreated per test
+    (~few ms) so each test starts empty."""
+    from botocore.exceptions import ClientError
+
+    ddb = boto3.resource("dynamodb", region_name=REGION)
+    client = ddb.meta.client
+    for table_name in (CORR_TABLE, RATE_TABLE, IDEM_TABLE):
+        try:
+            client.delete_table(TableName=table_name)
+        except client.exceptions.ResourceNotFoundException:
+            pass
+    corr = ddb.create_table(
+        TableName=CORR_TABLE,
+        KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    rate = ddb.create_table(
+        TableName=RATE_TABLE,
+        KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    ddb.create_table(
+        TableName=IDEM_TABLE,
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    bucket = boto3.resource("s3", region_name=REGION).Bucket(BUCKET)
+    try:
+        bucket.objects.all().delete()
+        bucket.delete()
+    except ClientError:
+        pass
+    boto3.client("s3", region_name=REGION).create_bucket(
+        Bucket=BUCKET,
+        CreateBucketConfiguration={"LocationConstraint": REGION},
+    )
+
+    db = FakeDSQL()
+    secrets = FakeSecrets()
+    vp = FakeVP()
+    poster = PosterRecorder()
+
+    deps.reset()
+    deps.set_provider(FakeProvider(db))
+    deps.set_correlation_table(corr)
+    deps.set_rate_limit_table(rate)
+    deps.set_secrets_client(secrets)
+    deps.set_vp_client(vp)
+    deps.set_poster(poster)
+    deps.set_resolver(public_resolver)
+    deps.set_config(
+        HubConfig(
+            correlation_table=CORR_TABLE,
+            rate_limit_table=RATE_TABLE,
+            openapi_bucket=BUCKET,
+            aws_region=REGION,
+            aws_account_id=ACCOUNT,
         )
-        monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", IDEM_TABLE)
-        monkeypatch.setenv("GALAXY_VP_POLICY_STORE_ID", "test-store")
+    )
+    monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", IDEM_TABLE)
+    monkeypatch.setenv("GALAXY_VP_POLICY_STORE_ID", "store-test")
 
-        yield {
-            "db": db,
-            "secrets": secrets,
-            "vp": vp,
-            "poster": poster,
-            "corr": corr,
-            "rate": rate,
-        }
-        deps.reset()
+    yield {
+        "db": db,
+        "secrets": secrets,
+        "vp": vp,
+        "poster": poster,
+        "corr": corr,
+        "rate": rate,
+    }
+    deps.reset()
 
 
 def seed_system(

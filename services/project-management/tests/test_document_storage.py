@@ -33,6 +33,14 @@ def s3() -> Any:
 
     with mock_aws():
         client = boto3.client("s3", region_name="us-east-2")
+        # The suite's session-scoped moto backend can retain an earlier test's
+        # bucket; clear it so each test starts from an empty bucket.
+        bucket = boto3.resource("s3", region_name="us-east-2").Bucket(BUCKET)
+        try:
+            bucket.objects.all().delete()
+            bucket.delete()
+        except ClientError:
+            pass
         client.create_bucket(
             Bucket=BUCKET,
             CreateBucketConfiguration={"LocationConstraint": "us-east-2"},

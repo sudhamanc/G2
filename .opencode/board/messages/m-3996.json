@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:14:35.017Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "factory-command-center intake document drafted and committed (1f4c4d0c) — awaiting human intake confirm",
+  "body": "docs/requirements/factory-command-center.md written by product-analyst from the human-approved playback (run 4f8b9e2f-5308-4cb1-833c-a199bdd03371 PASS) and committed on main as 1f4c4d0c. intake check reports confirmed=false; the human runs intake confirm in a terminal, then the add-factory-command-center director resumes at validate-spec.",
+  "refs": [],
+  "to": [],
+  "change": "intake",
+  "run": null,
+  "assignment": null,
+  "stage": "intake",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3996"
+}
