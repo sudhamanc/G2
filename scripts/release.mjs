@@ -1,0 +1,316 @@
+#!/usr/bin/env node
+/**
+ * Galaxy dev release: the one command the software factory may run without a
+ * person (`deployment` in .factory/config.json).
+ *
+ *   node scripts/release.mjs preview  --target=dev   read-only: what would change
+ *   node scripts/release.mjs apply    --target=dev   check, deploy, smoke test
+ *   node scripts/release.mjs teardown --target=dev   delete dev (a person, in a terminal)
+ *
+ * `apply` stops before touching dev when:
+ *   - the AWS session has expired;
+ *   - the checkout has uncommitted product changes, or lacks origin/main;
+ *   - dev runs a commit this checkout does not contain (it would undo that work);
+ *   - a live resource or a whole live stack would be deleted;
+ *   - a new resource has a standing charge (AGENTS.md §7 needs an ADR for those).
+ * Then, for each changed stack, it creates a CloudFormation change set and
+ * executes it only if nothing live would be deleted or replaced.
+ *
+ * Exit codes: 0 released (or nothing to do), 1 deploy or smoke failure,
+ * 2 usage, 3 stopped by a safety check (a person or a merge must resolve it).
+ */
+import { execFile, spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+const execFileP = promisify(execFile);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const INFRA = path.join(ROOT, 'infra');
+const CDK = path.join(ROOT, 'node_modules', '.bin', 'cdk');
+const PROFILE = 'aws-toolkit';
+const REGION = 'us-east-2';
+const PREFIX = 'Galaxy-dev-';
+const ENV = { ...process.env, AWS_PROFILE: PROFILE, AWS_REGION: REGION, AWS_DEFAULT_REGION: REGION, AWS_PAGER: '' };
+
+/** A safety check refused the release. */
+export class Stop extends Error {}
+
+// Published versions are immutable snapshots: every code change makes a new
+// one under a new logical id. API deployments work the same way.
+const CHURN = new Set(['AWS::Lambda::Version', 'AWS::ApiGatewayV2::Deployment', 'AWS::ApiGateway::Deployment', 'AWS::CDK::Metadata']);
+
+// For these, even a "maybe" replacement can lose data or break every client.
+const STATEFUL = new Set([
+  'AWS::DSQL::Cluster', 'AWS::DynamoDB::Table', 'AWS::DynamoDB::GlobalTable', 'AWS::S3::Bucket', 'AWS::Cognito::UserPool',
+  'AWS::Cognito::UserPoolClient', 'AWS::SecretsManager::Secret', 'AWS::SQS::Queue', 'AWS::Events::EventBus',
+  'AWS::VerifiedPermissions::PolicyStore', 'AWS::KMS::Key', 'AWS::SSM::Parameter', 'AWS::ApiGatewayV2::Api',
+]);
+
+const STANDING_COST = [
+  /^AWS::EC2::(NatGateway|Instance|VPCEndpoint|EIP|TransitGateway|VPNConnection|ClientVpnEndpoint)/,
+  /^AWS::(RDS|ElastiCache|MemoryDB|Neptune|Redshift|DocDB|DAX|EKS|MSK|AmazonMQ|Kinesis|KinesisFirehose|OpenSearchService|OpenSearchServerless|Elasticsearch|ElasticLoadBalancing|ElasticLoadBalancingV2|SageMaker|AppRunner|GlobalAccelerator|WAFv2|WAFRegional|FSx|EFS|Lightsail)::/,
+  /^AWS::ECS::(Service|CapacityProvider)/,
+  /^AWS::(AutoScaling::AutoScalingGroup|KMS::Key|Route53::HostedZone)$/,
+];
+
+/** Compare one live template with its new version. `live` is null for a new stack. */
+export function compareStack(stack, live, next) {
+  const before = live?.Resources ?? {};
+  const after = next.Resources ?? {};
+  const removed = [], costly = [];
+  for (const [id, r] of Object.entries(before)) {
+    if (CHURN.has(r.Type)) continue;
+    if (!after[id]) removed.push(`${stack}: ${id} (${r.Type})`);
+    else if (after[id].Type !== r.Type) removed.push(`${stack}: ${id} (${r.Type} becomes ${after[id].Type})`);
+  }
+  for (const [id, r] of Object.entries(after))
+    if (before[id]?.Type !== r.Type && STANDING_COST.some((p) => p.test(r.Type))) costly.push(`${stack}: ${id} (${r.Type})`);
+  return { stack, isNew: !live, changed: !live || !same(live, next), removed, costly };
+}
+
+function same(a, b) {
+  const canonical = (v) =>
+    Array.isArray(v) ? v.map(canonical)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])]))
+    : v;
+  // The metadata resource only records which CDK constructs were used.
+  const strip = (t) => ({
+    ...t, Resources: Object.fromEntries(Object.entries(t.Resources ?? {}).filter(([, r]) => r.Type !== 'AWS::CDK::Metadata')),
+  });
+  return JSON.stringify(canonical(strip(a))) === JSON.stringify(canonical(strip(b)));
+}
+
+/** Live resources a CloudFormation change set would delete or replace. */
+export function unsafeChanges(stack, changes) {
+  const out = [];
+  for (const { ResourceChange: c } of changes) {
+    if (!c || CHURN.has(c.ResourceType)) continue;
+    const name = `${stack}: ${c.LogicalResourceId} (${c.ResourceType})`;
+    // A custom resource holds nothing itself. It reruns its handler, such as a migration.
+    const custom = /^(Custom::|AWS::CloudFormation::CustomResource$)/.test(c.ResourceType);
+    if (c.Action === 'Remove') out.push(name + ' would be deleted');
+    else if (c.Action === 'Dynamic') out.push(name + ' has an undetermined change');
+    else if (c.Action === 'Modify' && !custom && c.Replacement === 'True') out.push(name + ' would be replaced');
+    else if (c.Action === 'Modify' && c.Replacement === 'Conditional' && STATEFUL.has(c.ResourceType)) out.push(name + ' might be replaced');
+  }
+  return out;
+}
+
+// Factory records move while a release runs and are never deployed.
+const RECORDS = ['openspec/', '.opencode/board/', '.opencode/agents/', 'docs/'];
+/** Product files with uncommitted changes, from `git status --porcelain -z`. */
+export function dirtyFiles(porcelain) {
+  const entries = porcelain.split('\0');
+  const files = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (!entries[i]) continue;
+    files.push(entries[i].slice(3));
+    if (/[RC]/.test(entries[i].slice(0, 2))) files.push(entries[++i]);
+  }
+  return files.filter((f) => !RECORDS.some((dir) => f.startsWith(dir)));
+}
+
+export function parseArgs(argv) {
+  const [action, target, ...rest] = argv;
+  if (!['preview', 'apply', 'teardown'].includes(action) || target !== '--target=dev' || rest.length)
+    throw Object.assign(Error('Usage: node scripts/release.mjs preview|apply|teardown --target=dev'), { usage: true });
+  return action;
+}
+
+async function capture(file, args, cwd = ROOT) {
+  const { stdout } = await execFileP(file, args, { cwd, env: ENV, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  return stdout;
+}
+const git = async (...args) => (await capture('git', args)).trim();
+const aws = async (...args) => {
+  const out = await capture('aws', [...args, '--profile', PROFILE, '--region', REGION, '--output', 'json']);
+  return out.trim() ? JSON.parse(out) : null;
+};
+const contains = (commit) => git('merge-base', '--is-ancestor', commit, 'HEAD').then(() => true, () => false);
+
+function run(file, args, cwd = ROOT) {
+  return new Promise((done, fail) => {
+    const child = spawn(file, args, { cwd, env: ENV, stdio: ['ignore', 'inherit', 'inherit'] });
+    child.on('error', fail);
+    child.on('exit', (code) => (code === 0 ? done() : fail(Error(`${path.basename(file)} ${args[0]} exited with ${code}`))));
+  });
+}
+
+async function pool(items, limit, fn) {
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; results[i] = await fn(items[i]); }
+  }));
+  return results;
+}
+
+async function login() {
+  try {
+    await aws('sts', 'get-caller-identity');
+  } catch (e) {
+    throw new Stop(`No valid AWS session. A person must run: aws login --profile ${PROFILE}\n${String(e.stderr ?? '').trim()}`);
+  }
+}
+
+/** Shared by every worktree, so parallel features see each other's releases. */
+async function stateFile(name) {
+  return path.join(path.resolve(ROOT, await git('rev-parse', '--git-common-dir')), name);
+}
+
+async function checkSource() {
+  await git('fetch', '--quiet', 'origin', 'main');
+  const problems = [];
+  const dirty = dirtyFiles(await capture('git', ['status', '--porcelain', '-z', '--untracked-files=all']));
+  if (dirty.length) problems.push(`Commit these first, so the release can be traced: ${dirty.slice(0, 10).join(', ')}${dirty.length > 10 ? ` and ${dirty.length - 10} more` : ''}`);
+  if (!(await contains('origin/main'))) problems.push('This branch is behind origin/main. Merge main first, or the release undoes merged work.');
+  const file = await stateFile('galaxy-dev-release.json');
+  if (existsSync(file)) {
+    const last = JSON.parse(readFileSync(file, 'utf8'));
+    if (!(await contains(last.commit)))
+      problems.push(`Dev runs ${last.commit.slice(0, 8)} from ${last.branch}, which this branch does not contain. Merge that feature to main, then merge main here.`);
+  }
+  return problems;
+}
+
+async function plan(out) {
+  console.log('Synthesizing the stacks...');
+  await run(CDK, ['synth', '--quiet', '--profile', PROFILE, '--output', out], INFRA);
+  const manifest = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  const next = new Map();
+  for (const a of Object.values(manifest.artifacts)) {
+    if (a.type !== 'aws:cloudformation:stack') continue;
+    const file = a.properties.templateFile;
+    next.set(a.properties.stackName ?? file.replace(/\.template\.json$/, ''), JSON.parse(readFileSync(path.join(out, file), 'utf8')));
+  }
+  const live = (await aws('cloudformation', 'describe-stacks')).Stacks.filter((s) => s.StackName.startsWith(PREFIX));
+  const names = new Set(live.map((s) => s.StackName));
+  const busy = live.filter((s) => !/^(CREATE|UPDATE|IMPORT)_COMPLETE$|^UPDATE_ROLLBACK_COMPLETE$/.test(s.StackStatus));
+  const stacks = await pool([...next], 8, async ([name, template]) =>
+    compareStack(name, names.has(name)
+      ? (await aws('cloudformation', 'get-template', '--stack-name', name, '--template-stage', 'Original')).TemplateBody
+      : null, template));
+  const missing = [...names].filter((n) => !next.has(n));
+  const problems = [
+    ...busy.map((s) => `${s.StackName} is ${s.StackStatus}`),
+    ...missing.map((n) => `${n} is live but not in this checkout`),
+    ...stacks.flatMap((s) => s.removed.map((r) => 'Would delete ' + r)),
+    ...stacks.flatMap((s) => s.costly.map((r) => 'Standing charge: ' + r)),
+  ];
+  return { changed: stacks.filter((s) => s.changed), problems };
+}
+
+async function deploy(stack, isNew, out) {
+  const changeSet = `galaxy-release-${Date.now()}`;
+  console.log(`\n${stack}: preparing the change set`);
+  await run(CDK, ['deploy', stack, '--exclusively', '--app', out, '--profile', PROFILE, '--require-approval', 'never',
+    '--method', 'prepare-change-set', '--change-set-name', changeSet, '--ci'], INFRA);
+  const id = ['--stack-name', stack, '--change-set-name', changeSet];
+  let set;
+  try {
+    set = await aws('cloudformation', 'describe-change-set', ...id);
+  } catch (e) {
+    // CDK removes a change set that turns out to be empty.
+    if (/ChangeSetNotFound/.test(String(e.stderr))) return console.log(`${stack}: nothing to change`);
+    throw e;
+  }
+  if (set.ExecutionStatus !== 'AVAILABLE') throw Error(`${stack}: change set is ${set.Status} (${set.StatusReason ?? 'no reason given'})`);
+  const unsafe = unsafeChanges(stack, set.Changes ?? []);
+  if (unsafe.length) {
+    await aws('cloudformation', 'delete-change-set', ...id);
+    throw new Stop(unsafe.join('\n'));
+  }
+  console.log(`${stack}: applying ${set.Changes.length} changes`);
+  await aws('cloudformation', 'execute-change-set', ...id);
+  await aws('cloudformation', 'wait', isNew ? 'stack-create-complete' : 'stack-update-complete', '--stack-name', stack);
+  console.log(`${stack}: done`);
+}
+
+/** Changed stacks in dependency order, as CDK recorded it. */
+export function ordered(manifest, wanted) {
+  const byName = new Map(Object.entries(manifest.artifacts).filter(([, a]) => a.type === 'aws:cloudformation:stack')
+    .map(([id, a]) => [id, a.properties.stackName ?? id]));
+  const done = new Set(), out = [];
+  const visit = (id) => {
+    if (done.has(id)) return;
+    done.add(id);
+    for (const d of manifest.artifacts[id]?.dependencies ?? []) visit(d);
+    if (byName.has(id) && wanted.has(byName.get(id))) out.push(byName.get(id));
+  };
+  for (const id of byName.keys()) visit(id);
+  return out;
+}
+
+async function lock() {
+  const file = await stateFile('galaxy-dev-release.lock');
+  try {
+    const fd = openSync(file, 'wx');
+    writeFileSync(fd, String(process.pid));
+    closeSync(fd);
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    const pid = Number(readFileSync(file, 'utf8'));
+    let alive = true;
+    try { process.kill(pid, 0); } catch (err) { alive = err.code === 'EPERM'; }
+    throw new Stop(alive ? `Another release is running (process ${pid}). Try again when it ends.`
+      : `A release was interrupted. Check the stacks in CloudFormation, then remove ${file}`);
+  }
+  return () => rmSync(file, { force: true });
+}
+
+async function release(action) {
+  await login();
+  const unlock = action === 'apply' ? await lock() : () => {};
+  const out = mkdtempSync(path.join(tmpdir(), 'galaxy-release-'));
+  try {
+    const source = await checkSource();
+    // A preview still shows the stack changes when the branch is not ready.
+    if (action === 'apply' && source.length) throw new Stop(source.join('\n'));
+    const commit = await git('rev-parse', 'HEAD');
+    const { changed, problems } = await plan(out);
+    console.log(changed.length ? `\nStacks to release:\n${changed.map((s) => `  ${s.stack}${s.isNew ? ' (new)' : ''}`).join('\n')}` : '\nDev already matches this checkout.');
+    const all = [...source, ...problems];
+    if (all.length) throw new Stop(all.join('\n'));
+    if (action === 'preview') return console.log('\nNo safety check would stop this release. Replacements are checked during apply.');
+
+    const manifest = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+    const stacks = new Map(changed.map((s) => [s.stack, s]));
+    // Recorded before the first change: a partial release must also be built upon.
+    if (stacks.size) writeFileSync(await stateFile('galaxy-dev-release.json'),
+      JSON.stringify({ commit, branch: await git('branch', '--show-current') || 'detached', at: new Date().toISOString(), stacks: [...stacks.keys()] }, null, 2) + '\n');
+    for (const name of ordered(manifest, new Set(stacks.keys()))) await deploy(name, stacks.get(name).isNew, out);
+
+    console.log('\nRefreshing outputs and running the smoke test');
+    await run(process.execPath, ['scripts/merge-cdk-outputs.mjs']);
+    await run(process.execPath, ['scripts/smoke-test.mjs']);
+    console.log(`\nReleased ${commit.slice(0, 8)} to dev. Smoke test passed.`);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+    unlock();
+  }
+}
+
+async function teardown() {
+  // Agents have no terminal, so only a person can get past this point.
+  if (!process.stdin.isTTY) throw new Stop('Teardown deletes dev and its data. A person must run it in a terminal.');
+  await login();
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await prompt.question('This deletes every Galaxy-dev stack and its data. Type "delete dev" to continue: ');
+  prompt.close();
+  if (answer !== 'delete dev') throw new Stop('Nothing was deleted.');
+  await run(CDK, ['destroy', '--all', '--force', '--profile', PROFILE], INFRA);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const action = parseArgs(process.argv.slice(2));
+    await (action === 'teardown' ? teardown() : release(action));
+  } catch (e) {
+    console.error(e instanceof Stop ? `\nSTOPPED\n${e.message}` : `\n${e.usage ? '' : 'FAILED\n'}${e.message}\n${String(e.stderr ?? '').trim()}`);
+    process.exitCode = e instanceof Stop ? 3 : e.usage ? 2 : 1;
+  }
+}

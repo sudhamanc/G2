@@ -223,7 +223,7 @@ specs for components not yet built; only archiving updates the main specs.
 
 `autoApprove` is `true` in [.factory/config.json](../.factory/config.json), so the director commits, pushes, creates worktrees and opens and merges PRs without a prompt once their gates pass. Commands that delete files, branches or GitHub data, and force pushes, are refused. The gate order is an instruction to the director, so protect `main` on GitHub with required checks. To review each Git write, set it to `false`, update [AGENTS.md §8.8](../AGENTS.md#88-git) and run `sync`.
 
-Automated deployment is off. The previous stack selection was dynamic. Before enabling deployment configure exact dev deployment and teardown commands, review the shell rules and verify that declining each independent prompt prevents execution. Keep the deployment and smoke gate for deployable changes. Escalate if the gate cannot be met.
+Dev releases run without a prompt through one command, `node scripts/release.mjs apply --target=dev`, set under `deployment` in [.factory/config.json](../.factory/config.json). It checks the AWS session, refuses a branch that is behind `main` or lacks what dev already runs, deploys the changed stacks and runs the smoke test. It stops before deleting or replacing a live resource or adding a standing charge. Use `preview` instead of `apply` to see the plan without changing anything. A teardown needs a person in a terminal. To turn releases off, set `stages.deploy` to `false` and run `sync`. Start fresh OpenCode sessions after either change, because running sessions can keep their old permissions.
 
 - **Permission prompts** for `cdk deploy` / `cdk destroy`, mutating `aws` CLI
   commands and paths outside the repo (enforced in `opencode.jsonc`). `git push`

@@ -21,7 +21,12 @@
   "stages": {
     "threatModel": true,
     "docs": true,
-    "deploy": false
+    "deploy": true
+  },
+  "deployment": {
+    "target": "dev",
+    "deploy": "node scripts/release.mjs apply --target=dev",
+    "teardown": "node scripts/release.mjs teardown --target=dev"
   },
   "loops": {
     "test": 3,

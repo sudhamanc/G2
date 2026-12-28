@@ -238,9 +238,14 @@ The director records each feature report with the project CLI’s `log` command 
 
 ### 4.4 Human approval points
 
-Automated deployment is disabled until project maintainers approve exact dev deployment and teardown commands. The dev release and smoke-test requirement still applies to deployable changes. Escalate before archive if it is unmet.
+Dev releases are pre-approved for one exact command, `node scripts/release.mjs apply --target=dev`, run by `devops-engineer` once `assign` accepts the evidence. Never ask the human first. Every other `cdk deploy` form stays denied. Act on its result:
 
-- **Permission prompts** for `cdk deploy`/`cdk destroy`, mutating `aws` CLI commands and paths outside the repo. See `opencode.jsonc`. Git writes by the Factory director are pre-approved (§8.8). `git push` still asks in other sessions.
+- **Exit 0:** released and smoke-tested. Run the change's own smoke script, write the deploy report and archive.
+- **Exit 1:** the deploy or smoke test failed. Route the cause to its owner.
+- **Exit 3:** a safety check stopped it. If it asks for a commit or for `main`, do that, repeat the test and reviews, and release again. If it names a deletion, a replacement, a standing charge or an expired AWS session, escalate. Never work around a stop.
+
+- **Teardown** of dev. Only a person can run it, in a terminal.
+- **Permission prompts** for mutating `aws` CLI commands and paths outside the repo. See `opencode.jsonc`. Git writes by the Factory director are pre-approved (§8.8). `git push` still asks in other sessions.
 - `BLOCKED` escalations.
 - **At the end of any factory run that deployed resources**, the human decides whether to keep them or clean them up to save cost.
 
