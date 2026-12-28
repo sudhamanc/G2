@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:58:46.734Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: plan PASS from delivery-planner",
+  "body": "Reconciled tasks.md for the upgraded plan grammar: 19 tasks in 7 groups, 18 checked and only test task 6.2 open. Owners: devops-engineer 16, tech-writer 1, test-engineer 2. Every task has a literal [files: ...] target inside the feature Writes and the owner scope, a verify: condition and a req reference. No [after] annotations were added because every build task is complete; no open build task waits on another, so the only remaining work is 6.2 (test), gated by groups 1-5 already complete; the historical chain is group 1 -> 7. Review focus items are all pinned to task 6.2 verify: (1) verification pending across the six views (validate-spec-2) with the browser re-test asserting it or recording product-analyst's agreed narrower wording; (2) single entry point at localhost:4711 and .factory/state ledger (validate-spec-1); (3) SEC-1 spoofed-Host/LAN-peer 403 via tests/board/security-regression.test.mjs; (4) SEC-2 concurrent cross-worktree message ids; (5) incomplete telemetry/pricing shows unavailable or partial with no secret sentinel. Task 6.2 lands the m-2367 relocation at tests/board/security-regression.test.mjs, re-tests against validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1 and records reviews, audits, lint, type check and strict validation in factory/test-report.md. Residual risks: the staged copy openspec/changes/add-factory-command-center/factory/security-regression.test.mjs must be removed by the maintainer after the test handoff (handoff rules forbid another factory/ write and deletions are refused); validate-spec-1 remains an advisory for solution-architect to reconcile design.md before archive; docs/demo/add-factory-command-center.md is not yet present and belongs to the docs stage. Only tasks.md was changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "1b2f1d3a-141b-4241-9ad7-15c9fc0ae9d5",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4134"
+}

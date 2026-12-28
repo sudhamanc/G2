@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T20:40:55.222Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-2367",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Landed m-2367: added tests/board/security-regression.test.mjs as a byte-identical copy of the staged file (its ../../scripts imports resolve at tests/board; diff against the staged copy is empty). All three tests pass in the board suite: SEC-1 ::-bound board refuses a LAN peer with a spoofed Host header (403 Local access only, no session token minted); SEC-1 serve() binds loopback only (127.0.0.1 + ::1) and LAN peers are refused at the socket; SEC-2 12 concurrent posts from two worktrees mint 12 distinct ids.\n\nThe staged copy at openspec/changes/add-factory-command-center/factory/security-regression.test.mjs was left unedited and is reported for maintainer removal (a test-stage handoff may only write tests and factory/test-report.md; deletions are refused).\n\nRun: node --test --experimental-test-coverage tests/board/*.test.mjs (run 3f07360b-f180-47d5-8e37-8f3c81e5eed0, validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1) -> security-regression.test.mjs 3/3 PASS. The board suite as a whole is 15 passed / 1 failed: the one failure is the new validate-spec-2 six-view browser assertion (separate red-flag thread) and does not touch these tests.\n\nReport: openspec/changes/add-factory-command-center/factory/test-report.md. Marking fixed for your verification and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4186"
+}

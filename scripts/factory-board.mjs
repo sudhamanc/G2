@@ -78,15 +78,6 @@ async function loadMessages() {
   return msgs;
 }
 
-function nextId(msgs) {
-  let max = 0;
-  for (const m of msgs) {
-    const n = Number.parseInt(String(m.id).replace(/^m-/, ''), 10);
-    if (Number.isFinite(n) && n > max) max = n;
-  }
-  return max + 1;
-}
-
 /**
  * Global id allocation — reduces cross-worktree id collisions. Scans the board
  * message dir of EVERY registered git worktree and returns max+1 across all of

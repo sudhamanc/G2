@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:14:42.171Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: review-security PASS from security-reviewer",
+  "body": "Re-review replaces the 2026-12-19 CHANGES_REQUESTED verdict with PASS. SEC-1 (major) fixed: serve() binds loopback only (127.0.0.1 + ::1) and the handler refuses any non-loopback remoteAddress before the Host check; the exact prior LAN spoofed-Host exploit now returns 403 with no token. SEC-2 (minor) fixed: cross-worktree message-id allocation serialized via an atomic mkdir lock in the shared git common dir, best-effort with the residual race documented. tests/board/security-regression.test.mjs re-run in this checkout: 3/3 pass. All threat-model controls re-verified against the current tree (loopback bind, exact host, no CORS/framing, expiring page token, same-origin writes, path safety, trusted CLI, control receipts, runner staleness, retry budget with no deploy auto-retry, credential handling, spoofed-status separation, injection surfaces, secrets hygiene). npm audit --omit=dev: 0 vulnerabilities; the 27 full-audit advisories are pre-existing dev-tooling with no manifest changed by this change (repo-level disposition, advisory). Implementation digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c confirmed identical before and after review. Remaining risk: none blocking; SEC-2 lock-unavailable fallback race is documented and cosmetic.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "3bb6cb18-d2ea-4f16-a82d-f33989d2e3d1",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4257"
+}

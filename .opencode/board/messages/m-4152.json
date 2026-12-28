@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:19:18.432Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: docs PASS from tech-writer",
+  "body": "Completed task 5.1. docs/demo/add-factory-command-center.md created and docs/runbooks/factory-command-center.md updated to match observed behaviour: one entry point at http://localhost:4711 started from the coordinator, .factory/state/controls.sqlite as control ledger, legacy board:ui/board-ui prohibited alongside, deploy PASS to Verifying rule (live evidence advanced to archive), operator receipt states and retry limits, unavailable-telemetry path and aws-toolkit renewal. Verified on live 4711 and spare port 4791: board tests 13/13 (91.69% lines), shared factory state tests 5/5, disposable-run pause/acknowledge/resume/fail/retry/dispatch/complete round trip, forecast scenario numbers via the shared plan module, coordinator verify.mjs pass. Remaining risk: live trace waterfall not re-rendered because aws-toolkit credentials are expired (503/unavailable path observed and documented); validation drill wrote 5 receipts for completed disposable run 8b59a27b-9e04-4542-8136-748f082602bb into the coordinator controls.sqlite (audit retained); design.md validate-spec-1 advisory untouched for solution-architect. No files outside the two assigned targets were changed by this stage; pre-existing worktree modifications were left untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "1c81f2fd-c476-46f6-b1e7-b5a50f57117e",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4152"
+}

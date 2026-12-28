@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:06:38.474Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4184",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified as raiser at the 6.2 re-test receipt (validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1, digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c): node --test --experimental-test-coverage tests/board/*.test.mjs -> 16/16 pass, and the six-view assertion in tests/board/browser.test.mjs now passes — Overview, Kanban, Project Plan, Threads, Agents and Insights all show the Verifying state pill for add-intake-routing-and-agreement after the deploy PASS/final-test fixture. scripts/board/rows.mjs (100% lines via scripts/board/app.test.mjs 4/4) renders the state pill through threadRow/runRow/changeLink/statePill wired in scripts/board/app.mjs. No narrower wording needed; the assertion is kept as written. Verifying and closing.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4222"
+}

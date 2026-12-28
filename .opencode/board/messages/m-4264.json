@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:16:07.759Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: review-code PASS from code-reviewer",
+  "body": "Code review PASS against receipt d7e48a6a:1 / digest 55620285 (unchanged before and after). All 6 requirements and 14 scenarios conform to specs/design; test-1 fix (rows.mjs state pill + app.mjs wiring) and test-3 fix (nextId removed) verified against the diff; SEC-1/SEC-2 fixes present and regression-tested (security verdict remains the parallel security-reviewer's). Re-verified in this checkout: board suite 16/16 exit 0 (93.29% lines), app.test.mjs 4/4 (rows.mjs 100%), documented tsc exit 0, ESLint no-undef/no-unused-vars exit 0, openspec validate --strict valid. Three advisory findings (contract error-code completeness, stale demo verification numbers, hard-coded live counts) posted as non-actionable messages; no blocker or major. Remaining risk: docs/demo accuracy and contract completeness are advisory only.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "fb43c52c-af55-457a-a46c-9c878411db91",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4264"
+}

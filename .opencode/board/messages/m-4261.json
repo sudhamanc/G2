@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T21:15:05.784Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory rev-3: demo doc hard-codes live card counts",
+  "body": "Code review (advisory nit): docs/demo/add-factory-command-center.md:158-160 hard-codes live counts (72 cards = 68 + 4) that drift; the spec Reconcile scope scenario is fixture-based (66+1=67 in tests/board/state.test.mjs). Label as at-time-of-writing or drop exact counts. Detail: openspec/changes/add-factory-command-center/factory/review-code.md rev-3.",
+  "refs": [
+    "docs/demo/add-factory-command-center.md"
+  ],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4261"
+}

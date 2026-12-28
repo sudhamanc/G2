@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:57:22.468Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: test PASS from test-engineer",
+  "body": "Fixed test-2 test-file JS type errors without weakening or altering assertions, test names or runtime behavior. Only the three declared files changed: tests/board/security-regression.test.mjs (JSDoc casts for Error.code, AddressInfo address/port, DualServer typedef for serve().v6, listen callback wrapper), tests/board/browser.test.mjs (typed Readable/Writable pipes, listen callback, AddressInfo narrowing), tests/board/server.test.mjs (listen callback, AddressInfo narrowing, readFile utf8 encoding, checkpoint wait callback typed via Parameters cast). On the current tree the documented tsc command exits 0 with 0 errors (sibling devops fixes to scripts/board-ui.mjs, app.mjs, factory-board.mjs, nextId and tracing-plugin dependency also landed during this run); security-regression 3/3, server 5/5, full board suite 16/16 (including the browser six-view assertion now passing after devops's test-1 fix); Node coverage 93.29% lines, Chromium app.mjs 1093/1202 nonblank lines. ESLint no-undef/no-unused-vars on the three files exits 0. Assertion counts unchanged (server 44-44, security 11-11; browser 17 current vs 10 HEAD includes the prior task-6.2 additions, none removed). test-report.md was not edited per assignment; note for re-test 6.2: its Suites row says server.test.mjs 4 passed, actual is 5 (suite totals 16 = 15 pass + 1 fail in that run). No board thread work required; m-4184/m-4185 remain open for devops/reviewer handling.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "fb1ffd19-9da8-4965-ab78-d72081683b44",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4208"
+}

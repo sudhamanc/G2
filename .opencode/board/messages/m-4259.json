@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T21:15:03.917Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory rev-1: factory-board.yaml under-documents returned error codes",
+  "body": "Code review (advisory, non-actionable for PASS): contracts/openapi/factory-board.yaml omits status codes the handlers return and design.md:89 mandates — /api/controls can return 400 (scripts/board-ui.mjs:164), /api/post can return 409 (board-ui.mjs:26,32), /api/lifecycle can return 409/400 (board-ui.mjs:38,58). Add the codes and re-lint. Detail: openspec/changes/add-factory-command-center/factory/review-code.md rev-1.",
+  "refs": [
+    "contracts/openapi/factory-board.yaml"
+  ],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4259"
+}

@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T21:15:05.692Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "advisory rev-2: demo doc cites stale verification numbers",
+  "body": "Code review (advisory): docs/demo/add-factory-command-center.md:277-279 cites the docs-stage run (13 passed, 91.69%) instead of the final receipt (16 passed, 93.29%, digest 55620285). Update or point at factory/test-report.md. Detail: openspec/changes/add-factory-command-center/factory/review-code.md rev-2.",
+  "refs": [
+    "docs/demo/add-factory-command-center.md"
+  ],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4260"
+}
