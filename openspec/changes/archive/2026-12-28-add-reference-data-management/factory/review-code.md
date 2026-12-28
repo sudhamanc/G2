@@ -2,11 +2,11 @@
 
 Verdict: **PASS** (no blocker or major findings; eight advisory minor/nit findings — listed with owners, non-blocking, unchanged and left active per the human operator decision to archive with these open)
 
-Reviewed: 2026-12-28 · reviewer: code-reviewer · checkout `change/add-reference-data-management` at `449e090d` + working tree
-Implementation digest: `69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a`
-(evidence digest computed before and after review — unchanged; matches the director digest)
-Test receipt (testRun): `19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1` (test report validation receipt `5d3b8e17-1e39-423b-931d-9c0cc837aac4:1`)
-Previous reviewed digest: `ca022b82d7816403997b666e15799fb0848b41e134fa0c62acb58d867daa3ce8` (same implementation content)
+Reviewed: 2026-12-28 · reviewer: code-reviewer · checkout `change/add-reference-data-management` at `760688c9` + working tree
+Implementation digest: `3913ecb20afb3364ce237ecf706b85157caabb56e164a06b076b7fbc33e9d638`
+(evidence digest computed before and after review — unchanged; matches the director digest and the `factory/test-report.md` header)
+Test receipt (testRun): `09eb7bbc-535a-4fbe-b31b-9906137a87b8:1` (report validation receipt `5d3b8e17-1e39-423b-931d-9c0cc837aac4:1`)
+Previous reviewed digest: `69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a` (same implementation content)
 
 Scope: the **whole** change — shared `py-common` catch-all validator/state machine, both catalog
 `referenceData` registries and their RC-1…RC-6 fixes, router dispatch and events, migrations
@@ -17,49 +17,61 @@ and the gated e2e spec.
 
 ## Summary
 
-**Re-verification at the post-merge digest `69712fdd…`** (`main` `f12b5398` merged into this
-branch, HEAD `449e090d`). The merge changes no reference-data implementation, contract, test,
-frontend, infra or change artifact — the implementation is identical in substance to the
-previously PASSed `ca022b82` content — and every suite the refreshed test report claims was
-re-run in this checkout and reproduces.
+**Re-verification at the post-base-merge digest `3913ecb2…`** (`main` `3d768a93` perf + `04985684`
+roadmap writes merged into this branch at `a7e363d1`; the change was re-opened at `760688c9` for
+this re-verification). The base advance changes no reference-data implementation, contract, Studio
+screen, generated client, migration or Cedar stack — the implementation is identical in substance
+to the previously PASSed `69712fdd` / `ca022b82` content — and every suite the refreshed test
+report claims was re-run in this checkout and reproduces.
 
-The change remains a faithful build of the specs and LLD. I independently re-ran every suite and
-gate: unit suites 437 / 353 / 692, contract 242/242 (both catalogs), integration 17, Studio
-Vitest 22, api-clients 3, coverage 100% / 96% / 95% on the three reference-data modules
-(package-scoped 94% / 93% / 95%), ruff/mypy/tsc/eslint/build/Redocly and `openspec validate
---strict` clean, infra four stack suites 133/133, and the Playwright e2e correctly reports 4
-skipped (deploy-gated). The six spec requirements on each catalog side are implemented as
-designed: TMF630 collection and item behavior, closed payloads with pinned
-validation/detection order, fixed type sets, OM-CAT-19 catch-all rejection via one shared
-validator (F-1 normalization, comparison-only), case-sensitive `UNIQUE (type, code)`
-arbitration (23505 → 409 naming the existing entry), retire-never-delete with a guarded update
-and 409 reactivation, transactional outbox events (exactly one per accepted create/retirement,
-zero on rejection, none on content edits), fail-closed Cedar role gating with auth-only reads,
-and principal-scoped idempotent creation. The Studio screen uses the generated clients, keeps
-tokens in memory, gates affordances from `cognito:groups` without making the UI the enforcement
-point, and renders the server's TMF 400 message in the form banner.
+The change remains a faithful build of the specs and LLD. Independently re-ran every suite and
+gate at this digest: unit suites 437 / 353 / 692, contract 242/242 (both catalogs), integration 17,
+Studio Vitest 22, api-clients 3, coverage 94% / 93% / 94% on the three changed packages (reference-
+data modules 100% / 96% / 95%), ruff check, mypy `--strict` on the three modules, Studio
+typecheck/lint/build (263 modules), infra four stack suites 133/133 plus infra typecheck/lint,
+Redocly on both catalog contracts and `openspec validate --strict` clean, and the Playwright e2e
+correctly reports 4 skipped (deploy-gated). The six requirements on each catalog side match the
+design: TMF630 collection and item behavior, closed payloads with pinned validation/detection
+order, fixed type sets, OM-CAT-19 catch-all rejection via one shared validator (F-1 normalization,
+comparison-only), case-sensitive `UNIQUE (type, code)` arbitration (23505 → 409 naming the existing
+entry), retire-never-delete with a guarded update and 409 reactivation, transactional outbox events
+(exactly one per accepted create/retirement, zero on rejection, none on content edits), fail-closed
+Cedar role gating with auth-only reads, and principal-scoped idempotent creation. The Studio screen
+uses the generated clients, keeps tokens in memory, gates affordances from `cognito:groups` without
+making the UI the enforcement point, and renders the server's TMF 400 message in the form banner.
 
-No blocker or major finding. The eight advisory minor/nit items (m-3029…m-3036) are unchanged
-and remain active; no new finding was raised. The test-stage re-verification review-request
-(m-3997) was answered, and the earlier verdicts on m-2992 and m-2470 were confirmed to still
-hold after the merge.
+No blocker or major finding. The eight advisory minor/nit items (m-3029…m-3036) are unchanged and
+remain active; no new finding was raised. The post-base-merge test re-verification review-request
+(m-4211) was answered, and the earlier verdicts on m-3997, m-2992 and m-2470 were confirmed to
+still hold at this digest.
 
-## What changed since the previous review (merge verification)
+## What changed since the previous review (post-base-merge verification)
 
-- `git diff --stat ba5bc244 449e090d -- services packages apps contracts tests infra openspec/changes`
-  → **empty**: no reference-data source, test, contract, frontend, infra or change-artifact
-  (specs/design/tasks) change since the reviewed RC-fix commit `ba5bc244`.
-- `git diff --stat 08cb13a8 449e090d` → only `.opencode/board/messages/m-3460.json`,
-  `m-3991.json` and `docs/roadmap/validate-requirements-and-close-stakeholder-gaps.md` (the
-  `f12b5398` roadmap write-scope chore). The broader `ba5bc244..449e090d` delta is factory
-  tooling (`.factory/*`), regenerated agent prompts (`.opencode/agents/*`), `AGENTS.md`,
-  `README.md`, `docs/factory.md`, roadmap docs and the command-center runbook — all unrelated to
-  the reference-data surface.
-- Working tree (`git status`): only `.opencode/agents/*.md` (role prompt sync), the factory
-  records `factory/log.md` and `factory/test-report.md`, and untracked board messages
-  `m-3994`, `m-3997`, `m-3998`, `m-3999`, `m-4000`. There are no non-factory changes and no
-  untracked files outside `.opencode/board/`. `tasks.md` is untouched (task 6.3 remains the only
-  unchecked line).
+- `git diff --stat 1da869d8..a7e363d1 -- services/product-catalog services/service-catalog
+  packages/py-common packages/api-clients apps/studio contracts infra tests openspec/changes` →
+  13 files, all from the base perf commit `3d768a93` (shared test/tooling helpers):
+  `apps/studio/vitest.config.ts` (`testTimeout: 20_000`), `services/product-catalog/tests/conftest.py`
+  and `services/service-catalog/tests/conftest.py` (session-scoped moto backend, table recreated
+  per test), `services/service-catalog/tests/test_concurrency.py` (monkeypatched rule-head SQL
+  constants), `tests/run_all_pytest.py` (parallel ThreadPool runner), `tests/security/test_orchestration_security.py`
+  (`poll_interval=0.01`), `tests/service_catalog/sc_harness.py` (DSQL `ALTER TABLE ASYNC` skip +
+  `CREATE [UNIQUE] INDEX ASYNC` → plain index), `tests/service_catalog/test_sc_concurrency.py`,
+  `infra/cdk.json`, `infra/eslint.config.mjs`, `infra/jest.config.js`, `infra/lib/constructs/galaxy-python-function.ts`
+  (bundle cache / exclusions) and `infra/tsconfig.json` (`isolatedModules`). No reference-data
+  source, test file, contract, generated client or Cedar stack file is in this list.
+- `git diff --stat ba5bc244..HEAD -- packages/py-common/src services/product-catalog/src
+  services/service-catalog/src apps/studio/src packages/api-clients contracts
+  services/product-catalog/migrations services/service-catalog/migrations` → **empty**: the
+  reference-data implementation is byte-identical to the reviewed RC-fix commit `ba5bc244`.
+- Re-open commit `760688c9` moved the 11 change artifacts back from `openspec/changes/archive/`
+  with 100% similarity (0 insertions, 0 deletions); `design.md`, both specs, `tasks.md` and the
+  factory records' content is unchanged. `04985684` (roadmap write scopes for rows 1/3/6) touches
+  no reference-data file.
+- Working tree (`git status`): only `.opencode/agents/*.md` (role prompt sync, incl. the reviewer
+  permission for this report), the factory records `factory/log.md`, `factory/test-report.md` and
+  `factory/review-security.md`, and untracked board messages. There are no non-factory changes and
+  no untracked files outside `.opencode/board/`. `tasks.md` is untouched (task 6.3 remains the
+  only unchecked line).
 
 ## Independent verification (this checkout, fresh runs)
 
@@ -69,32 +81,33 @@ hold after the merge.
 | `uv run pytest services/product-catalog/tests -q` | 353 passed (56 Powertools idempotency warnings, pre-existing) |
 | `uv run pytest services/service-catalog/tests -q` | 692 passed (132 Powertools idempotency warnings, pre-existing) |
 | `uv run pytest tests/integration/test_reference_data_local.py -q` | 17 passed |
-| `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -q` | 242 passed, 0 failed (~55.8s; 976 Powertools warnings, pre-existing) |
-| Reference-data modules with `--cov` (`galaxy_common.reference_data`, `product_catalog.reference_data`, `service_catalog.reference_data`) | 59 / 47 / 44 passed; coverage 100% / 96% / 95% |
-| Package-scoped `--cov` (isolated data files, run sequentially) | `galaxy_common` 94%, `product_catalog` 93%, `service_catalog` 95% |
+| `uv run --with schemathesis pytest tests/contract/test_product_catalog_contract.py tests/contract/test_service_catalog_contract.py -q` | 242 passed, 0 failed (~63.5s; 976 Powertools warnings, pre-existing) |
+| Coverage `--cov` run sequentially per package (`galaxy_common`, `product_catalog`, `service_catalog`) | packages 94% / 93% / 94% (measured total); reference-data modules 100% / 96% / 95% |
 | `npm run test -w @galaxy/studio` | 22 passed (2 files); jsdom `window.scrollTo` stderr noise — ADV-3 |
 | `npm test -w @galaxy/api-clients` | 3 passed |
 | `npm run typecheck / lint / build -w @galaxy/studio` | all exit 0; build 263 modules |
-| `uv run ruff check` on changed packages/tests | all checks passed |
-| `uv run ruff format --check` (six changed files) | 5 formatted; 1 pre-existing unformatted block at `tests/contract/test_service_catalog_contract.py:2790` (OS-4, identical at HEAD) |
-| `uv run mypy --strict src` (from each service directory) | clean (14 and 23 source files) |
+| `uv run ruff check` on the six changed reference-data/router files | all checks passed |
+| `uv run mypy --strict` on the three reference-data modules | clean — no issues in 3 source files |
 | `npx openspec validate add-reference-data-management --strict` | valid |
 | `npx @redocly/cli lint` on both catalog OpenAPI files | valid |
-| `npm test --workspace infra -- --runTestsByPath` (four stack suites: product-catalog, service-catalog, inventory-sync, billing-bridge) | 133 passed (4 suites) |
+| `npm test --workspace infra -- --runTestsByPath test/product-catalog-stack.test.ts test/service-catalog-stack.test.ts test/inventory-sync-stack.test.ts test/billing-bridge-stack.test.ts` | 133 passed (4 suites); Jest worker-exit warning noted below |
 | `npm run typecheck --workspace infra` + `lint --workspace infra` | clean |
 | `npx playwright test tests/e2e/reference-data.spec.ts` | 4 tests listed, 4 skipped (deploy-gated) |
-| `evidence digest add-reference-data-management` before/after review | `69712fdd…905e5a` (unchanged; matches director digest) |
+| `evidence digest add-reference-data-management` before/after review | `3913ecb2…9d638` (unchanged; matches director digest and the report header) |
 
-Test-run note: the Powertools idempotency `UserWarning` lines in the Python suites and the
-single JWT `InsecureKeyLengthWarning` in the py-common suite are pre-existing test-fixture noise
+Test-run note: the Powertools idempotency `UserWarning` lines in the Python suites and the single
+JWT `InsecureKeyLengthWarning` in the py-common suite are pre-existing test-fixture noise
 (unchanged from the previous review and not introduced here). `mypy --strict` must run from each
 service directory with that service's configuration; from the repo root it reports missing stubs
-for boto3/aurora_dsql_psycopg.
+for boto3/aurora_dsql_psycopg. The service-catalog coverage run reports a 94% measured total
+(it also traces the cross-imported `product_catalog/reference_data.py`); the report's 95% is the
+same package-scoped measurement rounded differently — both are ≥ 80% and the reference-data module
+is 95%.
 
 ## Verdict on the claimed fixes (RC-1…RC-7) — all verified, unchanged
 
-Implementation content is identical to the reviewed `ca022b82` tree (merge diff empty over the
-affected paths), so the prior verification holds; the fixes were re-confirmed by the green
+Implementation source is byte-identical to the reviewed `ba5bc244` tree (empty diff over all
+implementation paths), so the prior verification holds; the fixes were re-confirmed by the green
 suites at this digest.
 
 - **RC-1 (m-1954, minor) — fixed.** `_LIST_ORDER_BY = " ORDER BY created_at, id"` in both modules
@@ -139,26 +152,32 @@ suites at this digest.
 
 ## Incremental reviews answered on the board
 
-- **m-3997 (post-merge test re-verification review-request, test-engineer) — answered (m-4002).**
-  Re-ran every stated suite and gate in this checkout; numbers match the refreshed report and
-  the prior receipt. Risky spots verified: (1) report header digest/date/receipt match the
-  evidence-digest output and the assignment; (2) package-scoped coverage reproduces sequentially
-  with isolated data files (94/93/95); (3) the 54 scenarios (27+27) remain mapped and no scenario
-  test name changed; (4) `tasks.md` is untouched (6.3 remains the only unchecked line) and the
-  re-verification changed only `factory/test-report.md`. No test-report defect.
-- **m-2992 (test re-run review-request, test-engineer) — verdict confirmed (m-4003).** The
-  implementation at digest `69712fdd` is identical in substance to the reviewed `ca022b82`
-  content (empty diff over implementation paths since `ba5bc244`); the counts reproduce. Earlier
-  PASS verdict stands.
-- **m-2470 (platform-hygiene pass, commit `dbc59cc0`, devops-engineer) — PASS confirmed (m-4004).**
-  The hygiene commit content is unchanged at digest `69712fdd` (the merge touches no `infra/`
-  file); the four stack suites re-run at 133/133 and infra typecheck/lint are clean. The earlier
-  PASS verdict and deploy note stand.
+- **m-4211 (post-base-merge test re-verification review-request at digest `3913ecb2`, test-engineer) — answered (m-4243).**
+  Re-ran every stated suite and gate in this checkout; numbers match the refreshed report and the
+  prior receipt. Risky spots verified: (1) report header digest/date/receipt match the evidence-
+  digest output and the assignment; (2) coverage reproduces sequentially with isolated data files
+  (package 94/93/94, modules 100/96/95); (3) the perf commit's helper changes (`conftest.py`,
+  `sc_harness.py`, `run_all_pytest.py`, `vitest.config.ts`, `test_concurrency.py`) changed no
+  reference-data test file and the 54 scenarios (27+27) remain mapped — 37+37 reference-data
+  contract tests run and pass, RC-1 tiebreak tests present in both service suites; (4) `tasks.md`
+  is untouched (6.3 remains the only unchecked line) and the re-verification changed only
+  `factory/test-report.md` and `factory/log.md`. No test-report defect.
+- **m-3997 (post-merge test re-verification review-request, test-engineer) — verdict confirmed (m-4245).**
+  The implementation at digest `3913ecb2` is identical in substance to the reviewed `ba5bc244`
+  content (empty diff over implementation source/contracts/Studio/api-clients/migrations); the
+  counts reproduce. Earlier PASS verdict stands.
+- **m-2992 (test re-run review-request, test-engineer) — verdict confirmed (m-4244).** Same empty
+  implementation diff over all affected paths; the earlier test-stage PASS and review verdict stand.
+- **m-2470 (platform-hygiene pass, commit `dbc59cc0`, devops-engineer) — PASS confirmed (m-4246).**
+  The hygiene commit content is unchanged at digest `3913ecb2` (the base merge touches no `infra/lib`
+  stack file; the perf commit changes only `cdk.json`, eslint/jest/tsconfig and the Python bundling
+  construct); the four stack suites re-run at 133/133 and infra typecheck/lint are clean. The
+  earlier PASS verdict and deploy note stand.
 
 ## Advisory findings (minor/nit — non-blocking; owners notified on the board)
 
 All eight remain unchanged in the current tree (re-checked by grep/read) and are left active; per
-the human operator decision the change archives with these minor advisories open.
+the human operator decision they archive with these minor advisories open.
 
 ### ADV-1 — minor — product-catalog accepts an empty `fields=` where the mirror and design require 400
 - **File:** `services/product-catalog/src/product_catalog/reference_data.py:501-503`
@@ -281,18 +300,26 @@ the human operator decision the change archives with these minor advisories open
 - Root causes match the current source: product-catalog 184 (order-by), 24 (docstring), 361-368
   (rowcount), 547-549 (correlation fallback), 350-355 (reload error); service-catalog mirror 178,
   26, 353-360, 508-509, 342-347.
+- The test report's traceability claim (54 scenarios, 27+27) was checked against the contract
+  files: 37 `test_product_catalog__reference_data__*` and 37
+  `test_service_catalog__reference_data__*` tests exist and the two contract suites are 242/242.
 
 ## Observations / residual risk (not findings)
 
-- **Release/smoke status.** Per `factory/log.md` entry 26 (2026-12-27), both catalog stacks were
-  released under explicit human approval with the six migrations and both Cedar policies
-  confirmed; the 12-check smoke matrix and `factory/deploy-report.md` were still pending at that
-  entry, and no deployed environment is available in this checkout for fresh latency/smoke
-  evidence. The change archives on the human operator decision with tasks 6.3 (Playwright e2e)
-  and the smoke gate carried as operator steps.
+- **Release/smoke status.** The 2026-12-28 human operator decision (board m-4006) waived the
+  release/smoke DoD items for archive; per `factory/log.md`, both catalog stacks were released
+  under explicit human approval with the six migrations and both Cedar policies confirmed, but
+  `factory/deploy-report.md` and the 12-check smoke matrix are not present in this checkout. No
+  deployed environment is available for fresh latency/smoke evidence. Tasks 6.3 (Playwright e2e)
+  and the smoke gate remain operator steps.
 - **Persisted demo entries.** Entries are retired, never deleted; a second live e2e run against
   the same dev registry will 409 on `SITE_ACCESS_DENIED` / `PERMIT_PENDING` / `ACME-FIBER` unless
   the registry is reset or codes adjusted (flagged in the test report).
+- **Jest worker exit warning.** `npm test --workspace infra` prints
+  `A worker process has failed to exit gracefully and has been force exited` after reporting
+  133/133 passed; this comes from the post-merge perf tooling (`infra/jest.config.js`
+  `maxWorkers: '50%'`) and is shared tooling output, not a reference-data test failure. No finding
+  against this change.
 - **Content edits on retired entries** remain allowed (the content UPDATE carries no status guard);
   neither specs nor design forbid it — unchanged conscious choice from the previous review.
 - **`_parse_fields` is local in product-catalog** (mirrors delivered `specifications.parse_fields`,
@@ -339,17 +366,18 @@ the human operator decision the change archives with these minor advisories open
 
 ## Board actions this review
 
-- Replied to m-3997 (post-merge test re-verification review-request) with the independent
-  verification results at digest `69712fdd` — reply m-4002.
-- Confirmed earlier verdicts after the merge: m-2992 (reply m-4003) and m-2470 (reply m-4004).
+- Replied to m-4211 (post-base-merge test re-verification review-request at digest `3913ecb2`)
+  with the independent verification results — reply m-4243.
+- Confirmed earlier verdicts after the base advance: m-3997 (reply m-4245), m-2992 (reply m-4244)
+  and m-2470 (reply m-4246).
 - Advisory non-actionable messages m-3029…m-3036 remain active and unchanged; no new advisory was
   posted.
 
 ---
 
-**Verdict: PASS.** No blocker or major finding at post-merge digest
-`69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a` (testRun
-`19bf2656-6b2b-4b9c-aa43-bbf43ef06d91:1`). The implementation matches the specs, the LLD decisions
-and the project's engineering standards; the merge changes no reference-data artifact; the
+**Verdict: PASS.** No blocker or major finding at post-base-merge digest
+`3913ecb20afb3364ce237ecf706b85157caabb56e164a06b076b7fbc33e9d638` (testRun
+`09eb7bbc-535a-4fbe-b31b-9906137a87b8:1`). The implementation matches the specs, the LLD decisions
+and the project's engineering standards; the base merge changes no reference-data artifact; the
 remaining eight items are advisory, carry owners and stay open by human operator decision.
-Residual risk is the pending operator-gated smoke matrix and the gated Playwright e2e (task 6.3).
+Residual risk is the waived operator-gated smoke matrix and the gated Playwright e2e (task 6.3).

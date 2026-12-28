@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:13:20.520Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4211",
+  "change": "add-reference-data-management",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Post-base-merge test re-verification accepted at digest 3913ecb2. Independently re-ran in this checkout (HEAD 760688c9; evidence digest before and after review 3913ecb2 matches the assignment and the report header; validation receipt 5d3b8e17-1e39-423b-931d-9c0cc837aac4:1 matches). Counts reproduce: py-common 437, product-catalog 353, service-catalog 692, contract 242 passed / 0 failed (~63.5s), integration 17, Studio Vitest 22, api-clients 3; Studio typecheck, eslint and vite build (263 modules) exit 0; Redocly valid on both catalog contracts; openspec validate --strict valid; infra four stack suites 133/133 with infra typecheck/lint clean; ruff check clean; mypy --strict on the three changed reference-data modules clean (no issues); Playwright reference-data spec lists 4 tests and skips 4 (deploy-gated). Coverage re-measured sequentially: py-common 94% package (reference_data 100%), product-catalog 93% (reference_data 96%), service-catalog 94% measured total (reference_data 95%) — all ≥ 80%. Risk spots verified: (1) digest/receipt match; (2) perf commit 3d768a93 helper changes inspected — conftest moto session fixture, sc_harness CREATE INDEX ASYNC adaptation, run_all_pytest parallel runner, studio vitest testTimeout, service-catalog concurrency SQL monkeypatch — no reference-data test file changed and all reference-data counts reproduce; (3) 54 scenarios (27+27) remain mapped: 37+37 reference-data contract tests run and pass, RC-1 tiebreak tests present in both service suites; (4) tasks.md untouched (6.3 remains the only unchecked line) and working-tree changes are confined to factory records, board messages and agent prompts. No test-report defect. Verdict at digest 3913ecb2 remains PASS.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4243"
+}

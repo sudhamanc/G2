@@ -2,24 +2,35 @@
 
 Verdict: **PASS**
 Validation receipt: `5d3b8e17-1e39-423b-931d-9c0cc837aac4:1`
-Implementation digest: `69712fdd4bb28cb9c875f871b8060eac3b9af3beb21890505c1d0fa351905e5a`
-Run: 2026-12-28T08:18Z · git `449e090d` (post-merge: `main` `f12b5398` merged
-into `change/add-reference-data-management`; change files clean in the working
-tree)
+Implementation digest: `3913ecb20afb3364ce237ecf706b85157caabb56e164a06b076b7fbc33e9d638`
+Run: 2026-12-28T21:00Z · git `760688c9` (post-merge: `main` `3d768a93` perf and
+`04985684` roadmap writes merged at `a7e363d1` into
+`change/add-reference-data-management`; change re-opened for re-verification at
+`760688c9`; change files clean in the working tree)
 
 > Independent test-stage re-verification report for the reference-data registry
-> change at the post-merge implementation digest. The specs are the oracle.
-> Written by the test-engineer (independent of the build); production code and
-> test code were NOT modified in this re-verification run. The previous test
-> receipt (digest `ca022b82…`, run `0b7511e2-faf7-49d0-ae11-9262b2b920d9`) was
-> stale after the merge; every suite cited below was re-run in this checkout.
+> change at the current post-base-merge implementation digest. The specs are
+> the oracle. Written by the test-engineer (independent of the build);
+> production code and test code were NOT modified in this re-verification run.
+> The previous post-merge receipt (testRun `19bf2656-6b2b-4b9c-aa43-bbf43ef06d91`,
+> digest `69712fdd…`) was stale after the base advanced (`3d768a93` + `04985684`
+> merged at `a7e363d1`); every suite cited below was re-run in this checkout.
 > Changed files in this run: this report only.
 
 ## Summary
 
-**Re-verification at the post-merge digest `69712fdd…`** (`main` `f12b5398` merged
-into this branch, HEAD `449e090d`): every suite below was re-run in this
-checkout and the counts reproduce — nothing regressed from the merge.
+**Re-verification at digest `3913ecb2…`** (`main` `3d768a93` perf + `04985684`
+roadmap writes merged into this branch at `a7e363d1`, current HEAD `760688c9`
+after the change was re-opened for this re-verification): every suite below was
+re-run in this checkout and the counts reproduce — nothing regressed from the
+base advance. The perf/tooling commit `3d768a93` changed test and tooling files
+across services/apps (`conftest.py` helpers, `vitest.config.ts`, `tests/run_all_pytest.py`,
+`scripts/workspace-tasks.mjs`, smoke/merge scripts, `tests/service_catalog/sc_harness.py`),
+but nothing under the reference-data test surface: the commands below are
+unchanged and the reference-data counts and coverage reproduce. Evidence
+digest `3913ecb2…` was confirmed by `evidence digest` before and after the
+suites (unchanged; `validation check` returned receipt
+`5d3b8e17-1e39-423b-931d-9c0cc837aac4:1` before and after).
 
 The reference-data registry (product-catalog + service-catalog) is green for
 the current checkout — including the RC-1…RC-6 service fixes and the frontend
@@ -323,7 +334,7 @@ agents). Recorded as N/A.
 | Line coverage ≥ 80% on changed packages | ✅ 93–95% (changed modules 81–100%) |
 | `ruff check` (changed test files) | ✅ clean |
 | `ruff format --check` (changed test files) | ⚠️ one pre-existing unformatted line in `test_service_catalog_contract.py` (#21 promotions, identical in HEAD; see OS-4) |
-| `mypy --strict` (service modules; fixed in the earlier run by the developers) | ✅ clean (developer-reported; RC fixes verified through the green suites) |
+| `mypy --strict` (three changed reference-data modules) | ✅ clean (re-run on this checkout: `uv run mypy --strict packages/py-common/src/galaxy_common/reference_data.py services/product-catalog/src/product_catalog/reference_data.py services/service-catalog/src/service_catalog/reference_data.py` → no issues) |
 | `tsc --noEmit` + `eslint` + `vite build` (`apps/studio`) | ✅ clean |
 | Redocly contract lint (both contracts) | ✅ valid |
 | `npx openspec validate add-reference-data-management --strict` | ✅ valid |
@@ -337,8 +348,8 @@ agents). Recorded as N/A.
 ## Verdict rationale
 
 PASS requires all suites green for this checkout, ≥80% line coverage on changed
-packages, and no open blocker/major defects. On this post-merge checkout
-(digest `69712fdd…`, HEAD `449e090d`) the suites are green: contract 242/242,
+packages, and no open blocker/major defects. On this post-base-merge checkout
+(digest `3913ecb2…`, HEAD `760688c9`) the suites are green: contract 242/242,
 integration 17/17, unit 437/353/692, Studio 22, api-clients 3, plus
 typecheck/lint/build, Redocly, `openspec validate --strict` and both dependency
 audits. The 54 spec scenarios are each mapped to a passing test (the UI legs of
