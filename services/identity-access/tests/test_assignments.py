@@ -18,9 +18,10 @@ from galaxy_common.handler import TmfRequest, parse_request
 from galaxy_common.policy import authorize
 from galaxy_common.testing import make_api_event
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
-from identity_access.assignments import create_assignment, delete_assignment
 from identity_access_fakedb import FakeDSQL, FakeDSQLProvider
 from identity_access_principals import ADMIN, PM
+
+from identity_access.assignments import create_assignment, delete_assignment
 
 
 class FakeLambdaContext:

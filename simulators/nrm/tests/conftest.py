@@ -52,34 +52,48 @@ def _reset_deps() -> Any:
     router.reset_api_key_cache()
 
 
-@pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> NrmSimulatorStore:
-    """The real store over a moto-backed table, seeded with the default config
-    + the demo billing accounts."""
-    import boto3
+@pytest.fixture(scope="session")
+def _moto_aws() -> Any:
+    """One moto backend for the whole suite (a fresh ``mock_aws`` context per
+    test costs ~50ms and dominated store-fixture runtime)."""
     from moto import mock_aws
 
     with mock_aws():
-        monkeypatch.setenv("SIM_STATE_TABLE_NAME", STATE_TABLE)
-        dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
-        dynamodb.create_table(
-            TableName=STATE_TABLE,
-            KeySchema=[
-                {"AttributeName": "pk", "KeyType": "HASH"},
-                {"AttributeName": "sk", "KeyType": "RANGE"},
-            ],
-            AttributeDefinitions=[
-                {"AttributeName": "pk", "AttributeType": "S"},
-                {"AttributeName": "sk", "AttributeType": "S"},
-            ],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        fake = NrmSimulatorStore(STATE_TABLE)
-        fake.put_config_if_absent(dict(router.DEFAULT_CONFIG))
-        for account in seeded_accounts():
-            fake.put_account(account)
-        deps.set_store(fake)
-        yield fake
+        yield
+
+
+@pytest.fixture
+def store(_moto_aws: Any, monkeypatch: pytest.MonkeyPatch) -> NrmSimulatorStore:
+    """The real store over a moto-backed table, seeded with the default config
+    + the demo billing accounts. The moto backend is session-scoped; the table
+    is recreated per test."""
+    import boto3
+
+    monkeypatch.setenv("SIM_STATE_TABLE_NAME", STATE_TABLE)
+    dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
+    client = dynamodb.meta.client
+    try:
+        client.delete_table(TableName=STATE_TABLE)
+    except client.exceptions.ResourceNotFoundException:
+        pass
+    dynamodb.create_table(
+        TableName=STATE_TABLE,
+        KeySchema=[
+            {"AttributeName": "pk", "KeyType": "HASH"},
+            {"AttributeName": "sk", "KeyType": "RANGE"},
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "pk", "AttributeType": "S"},
+            {"AttributeName": "sk", "AttributeType": "S"},
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    fake = NrmSimulatorStore(STATE_TABLE)
+    fake.put_config_if_absent(dict(router.DEFAULT_CONFIG))
+    for account in seeded_accounts():
+        fake.put_account(account)
+    deps.set_store(fake)
+    yield fake
 
 
 @pytest.fixture(autouse=True)

@@ -14,7 +14,6 @@ from typing import Any
 
 import boto3
 import pytest
-from moto import mock_aws
 
 from cpq_simulator.domain import (
     SCENARIO_NAMES,
@@ -35,36 +34,40 @@ TABLE = "cpq-simulator-state-test"
 
 
 @pytest.fixture
-def seeded_env(monkeypatch: pytest.MonkeyPatch) -> Any:
+def seeded_env(_moto_aws: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     """A moto state table + the ``CPQ_STATE_TABLE_NAME`` the handler reads."""
-    with mock_aws():
-        dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
-        dynamodb.create_table(
-            TableName=TABLE,
-            KeySchema=[
-                {"AttributeName": "pk", "KeyType": "HASH"},
-                {"AttributeName": "sk", "KeyType": "RANGE"},
-            ],
-            AttributeDefinitions=[
-                {"AttributeName": "pk", "AttributeType": "S"},
-                {"AttributeName": "sk", "AttributeType": "S"},
-                {"AttributeName": "entity", "AttributeType": "S"},
-                {"AttributeName": "created_at", "AttributeType": "N"},
-            ],
-            GlobalSecondaryIndexes=[
-                {
-                    "IndexName": "gsi1",
-                    "KeySchema": [
-                        {"AttributeName": "entity", "KeyType": "HASH"},
-                        {"AttributeName": "created_at", "KeyType": "RANGE"},
-                    ],
-                    "Projection": {"ProjectionType": "ALL"},
-                }
-            ],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        monkeypatch.setenv("CPQ_STATE_TABLE_NAME", TABLE)
-        yield CpqSimulatorStore(TABLE)
+    dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
+    client = dynamodb.meta.client
+    try:
+        client.delete_table(TableName=TABLE)
+    except client.exceptions.ResourceNotFoundException:
+        pass
+    dynamodb.create_table(
+        TableName=TABLE,
+        KeySchema=[
+            {"AttributeName": "pk", "KeyType": "HASH"},
+            {"AttributeName": "sk", "KeyType": "RANGE"},
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "pk", "AttributeType": "S"},
+            {"AttributeName": "sk", "AttributeType": "S"},
+            {"AttributeName": "entity", "AttributeType": "S"},
+            {"AttributeName": "created_at", "AttributeType": "N"},
+        ],
+        GlobalSecondaryIndexes=[
+            {
+                "IndexName": "gsi1",
+                "KeySchema": [
+                    {"AttributeName": "entity", "KeyType": "HASH"},
+                    {"AttributeName": "created_at", "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    monkeypatch.setenv("CPQ_STATE_TABLE_NAME", TABLE)
+    yield CpqSimulatorStore(TABLE)
 
 
 def test_create_seeds_everything_and_returns_data(seeded_env: Any) -> None:
