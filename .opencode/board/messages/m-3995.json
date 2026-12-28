@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T08:14:24.960Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "intake: intake PASS from product-analyst",
+  "body": "Wrote docs/requirements/factory-command-center.md capturing the approved playback in their words, with required intake sections, typical and boundary examples from the demo story, stated scope, out-of-scope, assumptions and no unresolved questions. No other files changed. Document is unconfirmed until the human runs intake confirm and intake check reports a valid receipt.",
+  "refs": [],
+  "to": [],
+  "change": "intake",
+  "run": "4f8b9e2f-5308-4cb1-833c-a199bdd03371",
+  "assignment": null,
+  "stage": "intake",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3995"
+}
