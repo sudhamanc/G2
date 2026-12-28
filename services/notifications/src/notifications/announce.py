@@ -22,6 +22,7 @@ the shared events API key is publish-side/Lambda only.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -38,6 +39,11 @@ __all__ = [
 ]
 
 _metrics = Metrics()
+
+#: In-memory cache TTL for the AppSync Events API key (per warm publisher):
+#: avoids a Secrets Manager round-trip on every live publish while still
+#: picking up a rotated key promptly.
+_APPSYNC_API_KEY_TTL_S = 5 * 60
 
 
 def channel_for(user_id: str) -> str:
@@ -60,10 +66,17 @@ class AppSyncEventsPublisher:
         self._endpoint = endpoint.rstrip("/")
         self._secret_name = api_key_secret_name
         self._transport = transport
+        self._api_key_cache: tuple[str, float] | None = None
 
     def _api_key(self) -> str:
+        cached = self._api_key_cache
+        now = time.monotonic()
+        if cached is not None and cached[1] > now:
+            return cached[0]
         response = deps.get_secrets().get_secret_value(SecretId=self._secret_name)
-        return str(response["SecretString"])
+        value = str(response["SecretString"])
+        self._api_key_cache = (value, now + _APPSYNC_API_KEY_TTL_S)
+        return value
 
     def publish(self, channel: str, payload: dict[str, Any]) -> None:
         """POST the lightweight live message to the channel."""

@@ -415,21 +415,30 @@ def recover_pending_sends(
         return repository.list_pending_email_rows(conn, source_event_id)
 
     pending = transaction(load, provider=provider)
+    deliverable = [row for row in pending if row.get("recipient_email")]
+    if not deliverable:
+        return []
+
+    delivery_ids = [str(row["id"]) for row in deliverable]
+
+    def load_attempt_counts(
+        conn: Executor, delivery_ids: list[str] = delivery_ids
+    ) -> dict[str, list[dict[str, Any]]]:
+        return repository.list_attempts_for_deliveries(conn, delivery_ids)
+
+    # One batched query for all pending deliveries' attempt histories
+    # (instead of one point-query transaction per row).
+    attempts_by_delivery = transaction(load_attempt_counts, provider=provider)
+
     outbox_rows: list[OutboxRow] = []
-    for row in pending:
+    for row in deliverable:
         delivery_id = str(row["id"])
-        to = row.get("recipient_email")
-        if not to:  # pragma: no cover — the email row exists only with an email
-            continue
-
-        def count_attempts(conn: Executor, delivery_id: str = delivery_id) -> int:
-            return len(repository.list_attempts(conn, delivery_id))
-
-        existing = transaction(count_attempts, provider=provider)
+        to = str(row["recipient_email"])
+        existing = len(attempts_by_delivery.get(delivery_id, []))
         outbox_rows.extend(
             _send_with_retries(
                 delivery_id,
-                str(to),
+                to,
                 str(row["title"]),
                 str(row["body"]),
                 str(row["correlation_id"]),

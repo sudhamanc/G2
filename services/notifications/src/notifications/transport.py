@@ -33,6 +33,7 @@ Bounded in-invocation retries live in the caller (:mod:`notifications.notify`
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,6 +55,11 @@ _CAPTURE_PATH = "/v1/emails"
 #: The capture sender identity default (the fixed capture sender — the
 #: contract's EmailSendRequest.from example).
 _DEFAULT_CAPTURE_FROM = "galaxy-notifications@example.internal"
+
+#: In-memory cache TTL for the capture API key (per warm transport instance):
+#: avoids a Secrets Manager round-trip on every email send while still picking
+#: up a rotated secret promptly.
+_CAPTURE_API_KEY_TTL_S = 5 * 60
 
 
 class EmailTransportError(Exception):
@@ -159,10 +165,17 @@ class CaptureTransport:
         self._secret_name = api_key_secret_name
         self._from = strip_crlf(from_address or _DEFAULT_CAPTURE_FROM)
         self._transport = transport
+        self._api_key_cache: tuple[str, float] | None = None
 
     def _api_key(self) -> str:
+        cached = self._api_key_cache
+        now = time.monotonic()
+        if cached is not None and cached[1] > now:
+            return cached[0]
         response = deps.get_secrets().get_secret_value(SecretId=self._secret_name)
-        return str(response["SecretString"])
+        value = str(response["SecretString"])
+        self._api_key_cache = (value, now + _CAPTURE_API_KEY_TTL_S)
+        return value
 
     def _post(self, url: str, headers: dict[str, str], body: bytes) -> tuple[int, str]:
         if self._transport is not None:

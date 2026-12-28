@@ -26,7 +26,6 @@ from typing import Any
 import boto3
 import pytest
 from botocore.exceptions import ClientError
-from moto import mock_aws
 
 from integration_hub.correlation import (
     CompletionOutcome,
@@ -108,23 +107,27 @@ class AlwaysConflictTable:
 
 
 @pytest.fixture()
-def aws() -> Iterator[tuple[Any, Any]]:
-    with mock_aws():
-        import os
+def aws(_moto_aws: Any) -> Iterator[tuple[Any, Any]]:
+    import os
 
-        os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
-        os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
-        os.environ.setdefault("AWS_DEFAULT_REGION", REGION)
-        client = boto3.client("dynamodb", region_name=REGION)
-        for name in (CORR_TABLE, RATE_TABLE):
-            client.create_table(
-                TableName=name,
-                KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
-                AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
-                BillingMode="PAY_PER_REQUEST",
-            )
-        resource = boto3.resource("dynamodb", region_name=REGION)
-        yield resource.Table(CORR_TABLE), resource.Table(RATE_TABLE)
+    os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
+    os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
+    os.environ.setdefault("AWS_DEFAULT_REGION", REGION)
+    client = boto3.client("dynamodb", region_name=REGION)
+    for name in (CORR_TABLE, RATE_TABLE):
+        try:
+            client.delete_table(TableName=name)
+        except client.exceptions.ResourceNotFoundException:
+            pass
+    for name in (CORR_TABLE, RATE_TABLE):
+        client.create_table(
+            TableName=name,
+            KeySchema=[{"AttributeName": "pk", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "pk", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+    resource = boto3.resource("dynamodb", region_name=REGION)
+    yield resource.Table(CORR_TABLE), resource.Table(RATE_TABLE)
 
 
 def _store(table: Any, clock: Any = None) -> CorrelationStore:

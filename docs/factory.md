@@ -16,7 +16,7 @@ the readable guide.
 ## Switch an existing checkout
 
 1. Stop scheduling on the previous director. Drain outstanding writers, record unresolved approvals and inspect uncommitted records in every checkout. Never copy active control databases, leases or verification receipts.
-2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/ccd987c5d8aa91ca923620d9db1da25b4df621fb) separately. Repeat the install in each new worktree.
+2. From a trusted Galaxy root with Node 24.5+ and Galaxy's normal dependencies installed, install the pinned [Factory](https://github.com/sudhamanc/factory/tree/0f2a6349e5492e8185936ba8051d1ea29c762d60) separately. Repeat the install in each new worktree.
 
 ```bash
 npm ci --prefix .factory --ignore-scripts
@@ -214,18 +214,20 @@ npx openspec archive <id> --yes
 ```
 
 Large initiatives are split into several changes in a roadmap at
-`docs/roadmap/<initiative>.md` and delivered in dependency order. Use disjoint worktrees for independent features. Rows without a Writes column run exclusively. Row 19 in the stakeholder roadmap stays blocked until the owner identifies which roadmap contains prerequisite 4. `openspec/specs/` holds delivered capability specs plus planned-baseline
+`docs/roadmap/<initiative>.md` and delivered in dependency order. Use disjoint worktrees for independent features. Every unfinished row needs literal `Writes` paths, or `exclusive` when it must run alone. Run `dispatch <initiative> --check` to list rows that block a claim. An old unfinished change also blocks claims until it is archived, added to a roadmap or set aside with `park <id>`. Row 19 in the stakeholder roadmap stays blocked until the owner identifies which roadmap contains prerequisite 4. `openspec/specs/` holds delivered capability specs plus planned-baseline
 specs for components not yet built; only archiving updates the main specs.
 
 ---
 
 ## Human approval points
 
+`autoApprove` is `true` in [.factory/config.json](../.factory/config.json), so the director commits, pushes, creates worktrees and opens and merges PRs without a prompt once their gates pass. Commands that delete files, branches or GitHub data, and force pushes, are refused. The gate order is an instruction to the director, so protect `main` on GitHub with required checks. To review each Git write, set it to `false`, update [AGENTS.md §8.8](../AGENTS.md#88-git) and run `sync`.
+
 Automated deployment is off. The previous stack selection was dynamic. Before enabling deployment configure exact dev deployment and teardown commands, review the shell rules and verify that declining each independent prompt prevents execution. Keep the deployment and smoke gate for deployable changes. Escalate if the gate cannot be met.
 
 - **Permission prompts** for `cdk deploy` / `cdk destroy`, mutating `aws` CLI
-  commands, `git push` and paths outside the repo (enforced in
-  `opencode.jsonc`).
+  commands and paths outside the repo (enforced in `opencode.jsonc`). `git push`
+  also asks in sessions outside the Factory.
 - **BLOCKED escalations** — when an agent needs a decision it cannot make
   (expired AWS credentials, spend-limit pauses, arbitration of blocker
   challenges, loop-limit exhaustion).

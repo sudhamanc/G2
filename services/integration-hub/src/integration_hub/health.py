@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
@@ -70,10 +71,16 @@ def health_sweeper_handler(event: dict[str, Any], context: Any) -> dict[str, Any
             return repository.list_health_due(conn, now=datetime.now(UTC))
 
         entries = db.transaction(due, provider=provider)
+        # Independent outbound health checks run concurrently (bounded); map
+        # preserves entry order for the deterministic per-row updates below.
+        if entries:
+            with ThreadPoolExecutor(max_workers=min(8, len(entries))) as pool:
+                health_results = list(pool.map(check_entry, entries))
+        else:
+            health_results = []
         checked = 0
         unhealthy = 0
-        for entry in entries:
-            healthy = check_entry(entry)
+        for entry, healthy in zip(entries, health_results, strict=True):
             status = "healthy" if healthy else "unhealthy"
 
             def update(
