@@ -43,7 +43,7 @@
  *       <timeout>s" + the last status seen) OR a 401 probe failed
  *   2 — usage/config errors (missing outputs file or keys, invalid URL)
  *
- * Env: SMOKE_POLL_INTERVAL_S (default 5), SMOKE_TIMEOUT_S (default 120).
+ * Env: SMOKE_POLL_INTERVAL_S (default 2), SMOKE_TIMEOUT_S (default 120).
  *
  * TM-03 URL guard (threat model §3.4 T1): only https:// URLs whose host is an
  * API Gateway endpoint in us-east-2 (*.execute-api.us-east-2.amazonaws.com)
@@ -79,7 +79,7 @@ const SERVICE_CATALOG_OUTPUT_KEY = 'ApiEndpoint';
 const SERVICE_CATALOG_PROBE_PATH = '/tmf-api/serviceCatalogManagement/v5/serviceSpecification';
 const REQUEST_TIMEOUT_MS = 10_000;
 
-const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 5);
+const POLL_INTERVAL_S = Number(process.env.SMOKE_POLL_INTERVAL_S ?? 2);
 const TIMEOUT_S = Number(process.env.SMOKE_TIMEOUT_S ?? 120);
 
 /**
@@ -369,68 +369,64 @@ if (!healthPassed) {
 }
 console.log(healthMessage);
 
-// --- event-hub unauthenticated 401 probe (add-event-hub task 6.5) ---
-// The health endpoint is unaffected by this probe (it already passed above);
-// the probe confirms the hub rejects an unauthenticated call with a TMF 401.
+// --- unauthenticated TMF 401 probes (event-hub, product-catalog, service-catalog) ---
+// The health endpoint is unaffected by these probes (it already passed above);
+// each probe confirms its API rejects an unauthenticated call with a TMF 401.
+// The probes are independent, so run them concurrently instead of serially.
+const probes = [];
+
 const hubUrl = resolveHubUrl();
 if (hubUrl) {
   assertAllowedUrl(hubUrl);
-  const probeUrl = `${hubUrl.replace(/\/$/, '')}${HUB_PROBE_PATH}`;
-  console.log(`smoke test: probing event-hub unauthenticated 401 at ${probeUrl}`);
-  const result = await checkTmf401(probeUrl);
-  if (!result.ok) {
-    console.error(`smoke test: event-hub 401 probe failed: ${result.detail}`);
-    process.exit(1);
-  }
-  console.log(`smoke test: event-hub unauthenticated call → TMF 401 (${result.detail}) ✓`);
+  probes.push({
+    name: 'event-hub',
+    probeUrl: `${hubUrl.replace(/\/$/, '')}${HUB_PROBE_PATH}`,
+  });
 } else {
   console.log(
     'smoke test: skipping event-hub 401 probe (no hub URL resolved — pass --hub-url or deploy Galaxy-dev-EventHub)',
   );
 }
 
-// --- product-catalog unauthenticated 401 probe (add-product-catalog task 6.3) ---
-// Same pattern as the hub probe: an unauthenticated GET on the product-
-// specification collection must return a TMF-shaped 401 (product-catalog spec:
-// "A caller without a token is unauthorized").
 const catalogUrl = resolveCatalogUrl();
 if (catalogUrl) {
   assertAllowedUrl(catalogUrl);
-  const probeUrl = `${catalogUrl.replace(/\/$/, '')}${CATALOG_PROBE_PATH}`;
-  console.log(`smoke test: probing product-catalog unauthenticated 401 at ${probeUrl}`);
-  const result = await checkTmf401(probeUrl);
-  if (!result.ok) {
-    console.error(`smoke test: product-catalog 401 probe failed: ${result.detail}`);
-    process.exit(1);
-  }
-  console.log(
-    `smoke test: product-catalog unauthenticated call → TMF 401 (${result.detail}) ✓`,
-  );
+  probes.push({
+    name: 'product-catalog',
+    probeUrl: `${catalogUrl.replace(/\/$/, '')}${CATALOG_PROBE_PATH}`,
+  });
 } else {
   console.log(
     'smoke test: skipping product-catalog 401 probe (no catalog URL resolved — pass --catalog-url or deploy Galaxy-dev-ProductCatalog)',
   );
 }
 
-// --- service-catalog unauthenticated 401 probe (add-service-catalog task 6.4) ---
-// An unauthenticated GET on the service-specification collection must return a
-// TMF-shaped 401 (service-catalog spec: "Unauthenticated caller").
 const serviceCatalogUrl = resolveServiceCatalogUrl();
 if (serviceCatalogUrl) {
   assertAllowedUrl(serviceCatalogUrl);
-  const probeUrl = `${serviceCatalogUrl.replace(/\/$/, '')}${SERVICE_CATALOG_PROBE_PATH}`;
-  console.log(`smoke test: probing service-catalog unauthenticated 401 at ${probeUrl}`);
-  const result = await checkTmf401(probeUrl);
-  if (!result.ok) {
-    console.error(`smoke test: service-catalog 401 probe failed: ${result.detail}`);
-    process.exit(1);
-  }
-  console.log(
-    `smoke test: service-catalog unauthenticated call → TMF 401 (${result.detail}) ✓`,
-  );
+  probes.push({
+    name: 'service-catalog',
+    probeUrl: `${serviceCatalogUrl.replace(/\/$/, '')}${SERVICE_CATALOG_PROBE_PATH}`,
+  });
 } else {
   console.log(
     'smoke test: skipping service-catalog 401 probe (no service-catalog URL resolved — pass --service-catalog-url or deploy Galaxy-dev-ServiceCatalog)',
+  );
+}
+
+for (const probe of probes) {
+  console.log(`smoke test: probing ${probe.name} unauthenticated 401 at ${probe.probeUrl}`);
+}
+const probeResults = await Promise.all(
+  probes.map(async (probe) => ({ probe, result: await checkTmf401(probe.probeUrl) })),
+);
+for (const { probe, result } of probeResults) {
+  if (!result.ok) {
+    console.error(`smoke test: ${probe.name} 401 probe failed: ${result.detail}`);
+    process.exit(1);
+  }
+  console.log(
+    `smoke test: ${probe.name} unauthenticated call → TMF 401 (${result.detail}) ✓`,
   );
 }
 

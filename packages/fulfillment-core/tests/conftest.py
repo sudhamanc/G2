@@ -174,17 +174,30 @@ def seeded_profile(store: Any) -> Any:
     return store
 
 
-@pytest.fixture
-def store() -> Any:
-    """A moto-backed store seeded with the default config."""
+@pytest.fixture(scope="session")
+def _moto_aws() -> Any:
+    """One moto backend for the whole suite (a fresh ``mock_aws`` context per
+    test costs ~50ms and dominated store-fixture runtime)."""
     with mock_aws():
-        resource = boto3.resource("dynamodb", region_name="us-east-2")
-        create_state_table(resource)
-        fulfillment_store = FulfillmentStore(TABLE, resource=resource)
-        fulfillment_store.put_config_if_absent(default_config())
-        deps.set_store(fulfillment_store)
-        yield fulfillment_store
-        deps.reset()
+        yield
+
+
+@pytest.fixture
+def store(_moto_aws: Any) -> Any:
+    """A moto-backed store seeded with the default config (the moto backend is
+    session-scoped; the state table is recreated per test)."""
+    resource = boto3.resource("dynamodb", region_name="us-east-2")
+    client = resource.meta.client
+    try:
+        client.delete_table(TableName=TABLE)
+    except client.exceptions.ResourceNotFoundException:
+        pass
+    create_state_table(resource)
+    fulfillment_store = FulfillmentStore(TABLE, resource=resource)
+    fulfillment_store.put_config_if_absent(default_config())
+    deps.set_store(fulfillment_store)
+    yield fulfillment_store
+    deps.reset()
 
 
 @pytest.fixture

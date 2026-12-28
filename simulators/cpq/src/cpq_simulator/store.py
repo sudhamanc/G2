@@ -25,6 +25,7 @@ applied in code after the query (demo-scale volumes, ≤ 10,000 records).
 
 from __future__ import annotations
 
+import threading
 import time
 from decimal import Decimal, Overflow, Underflow
 from typing import Any
@@ -172,6 +173,10 @@ class CpqSimulatorStore:
             resource = boto3.resource("dynamodb")
         self._resource = resource
         self._table = resource.Table(table_name)
+        # Serialises the counter update on the shared boto3 table object (the
+        # DynamoDB expression itself is atomic, but the client is not safe for
+        # concurrent request handlers sharing one instance).
+        self._counter_lock = threading.Lock()
 
     # -- keys ---------------------------------------------------------------
 
@@ -242,14 +247,15 @@ class CpqSimulatorStore:
         with ``ReturnValues = ALL_NEW`` — concurrent triggers cannot lose an
         increment and no read-modify-write race exists.
         """
-        response: dict[str, Any] = self._table.update_item(
-            Key=self.config_key(),
-            UpdateExpression=(
-                "SET submissionCounter = if_not_exists(submissionCounter, :zero) + :one"
-            ),
-            ExpressionAttributeValues={":zero": 0, ":one": 1},
-            ReturnValues="ALL_NEW",
-        )
+        with self._counter_lock:
+            response: dict[str, Any] = self._table.update_item(
+                Key=self.config_key(),
+                UpdateExpression=(
+                    "SET submissionCounter = if_not_exists(submissionCounter, :zero) + :one"
+                ),
+                ExpressionAttributeValues={":zero": 0, ":one": 1},
+                ReturnValues="ALL_NEW",
+            )
         item = response.get("Attributes") or {}
         return int(item.get("submissionCounter", 1))
 

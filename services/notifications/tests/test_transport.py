@@ -145,6 +145,34 @@ def test_capture_payload_shape_and_api_key_header(
     assert secrets.calls == ["galaxy/dev/email-capture-simulator/api-key"]
 
 
+def test_capture_reuses_the_cached_api_key_across_sends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The capture API key is read once per warm transport instance (cached
+    with a short TTL) — not on every email send."""
+    from notifications import deps
+
+    secrets = _FakeSecrets("the-capture-key")
+    deps.set_secrets(secrets)
+    fake = _FakeCaptureTransport()
+    t = transport.CaptureTransport(
+        base_url="https://capture.example.internal/",
+        api_key_secret_name="galaxy/dev/email-capture-simulator/api-key",
+        transport=fake,
+    )
+    for _ in range(3):
+        t.send(
+            to="pm-1@example.internal",
+            from_address="galaxy-notifications@example.internal",
+            subject="Subject",
+            body="Body",
+            correlation_id="corr-1",
+        )
+    assert len(fake.calls) == 3
+    assert all(call["headers"]["X-Api-Key"] == "the-capture-key" for call in fake.calls)
+    assert secrets.calls == ["galaxy/dev/email-capture-simulator/api-key"]
+
+
 def test_capture_strips_crlf_from_subject_and_addresses() -> None:
     """TM-5: the strip happens in the transport for BOTH transports — a
     mis-rendered template cannot smuggle headers."""
