@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T18:44:39.126Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "add-appointment-flowback Stage 9 re-test PASS at digest 23fdcfb7… — re-review the whole change",
+  "body": "Stage 9 re-test completed at the current implementation digest after the base merge moved it. Re-review of the whole change is requested.\n\nDigest: 23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7 (was 4cb15f09…2d1b at the prior PASS; the move came from two main merges e90b93da + af57156a — no production change from this stage).\nValidation receipt: 6167c3f4-fa15-4493-b743-5437509c601e:1 (unchanged, checked before and after the runs).\nVerdict: PASS. All 22 scenarios (8 integration-hub + 14 project-management, incl. the landed \"Native mutations of externally sourced appointments are refused\" + its 3 scenarios) map to named passing tests; D8/tm-3/RC-1/RC-2 hooks and the 5 review-focus rows pass.\n\nFiles changed this re-run (test-report only — no production code, contracts, docs, specs, design, tasks or test files modified):\n- openspec/changes/add-appointment-flowback/factory/test-report.md (refreshed: new digest, receipt, run stamp, re-run rationale; suite counts/coverage/scenario mappings unchanged from the prior PASS)\n\nGates re-run at this digest (all green):\n- services/integration-hub: ruff check + ruff format --check + mypy --strict src clean; pytest --cov=integration_hub -> 383 passed, 83%\n- services/project-management: ruff + format + mypy clean; pytest --cov=project_management -> 790 passed, 87%\n- packages/py-common: ruff + format + mypy clean; pytest --cov=galaxy_common -> 437 passed, 94%\n- tests/contract/test_appointment_flowback_contract.py -> 11 passed; test_integration_hub_contract.py -> 90 passed; test_project_management_contract.py -> 193 passed / 9 xfailed / 3 xpassed / 0 failed; appointment legs 25/25\n- redocly lint integration-hub.yaml + project-management.yaml -> valid, exit 0 (2 pre-existing projectAcceptance patch/delete warnings, parallel cluster, not flowback)\n- asyncapi bundle + validate integration-hub.yaml -> exit 0, 0 errors / 0 warnings / 1 info\n- npx openspec validate add-appointment-flowback --strict -> valid\n- tests/integration/test_appointment_flowback_dev.py -> 7 skipped (deploy-gated @pytest.mark.cloud)\n- evidence digest before + after the suites -> identical; validation check before + after -> same key\n\nNo defects in the change under test. The two dev-suite fixture defects (m-2216 minor, m-3095 major) were fixed in the prior Stage 9 run and are re-confirmed fixed here. No flaky tests observed.\n\nPlease re-review the whole change against this digest and receipt.\n",
+  "refs": [],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4007"
+}

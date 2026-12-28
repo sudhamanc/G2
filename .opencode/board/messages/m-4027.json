@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:56:30.836Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: review-security PASS from security-reviewer",
+  "body": "Fresh full security re-review at implementation digest 23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7 and test receipt 9e1f4f35-b2c4-4e02-9467-ca87db128ecb:1: PASS. The two main merges (e90b93da, af57156a) and roadmap-Writes commit f12b5398 that moved the digest introduced no change inside this change's scope (git-diff verified: only factory tooling/docs/roadmap/board files; working tree adds only the refreshed test-report.md). All security-relevant gates re-run fresh at this digest and green: hub ingress+registry 75, hub full 383, PM D8 guard 10, PM full 790, flowback contract 11, npm audit 0 vuln, pip-audit none, secret grep clean, openspec validate --strict valid, redocly valid (2 pre-existing projectAcceptance warnings, not flowback), asyncapi 0 errors/0 warnings/1 info. Every threat-model mitigation re-verified in the delivered code. Evidence digest identical before/after the review. One advisory minor restated (adv-rc2-1, still accurate, contained by the trusted-internal author boundary and closed model). Residual risk: the advisory RC-2 forward-looking delivery-time ownership residual; deploy-gated evidence (concurrent dedupe, registration idempotency, hub_outbox quarantine alarm, latency, 7 dev-suite legs) waived by the human operator 2026-12-28 and out of scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "875cd948-ba2c-437e-a742-eba225cd88b3",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4027"
+}

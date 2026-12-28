@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:49:49.014Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: review-code PASS from code-reviewer",
+  "body": "Fresh full re-review at digest 23fdcfb7…57d7: PASS. The two main merges moved the digest without touching anything inside this change's scope (verified by git diff: only .factory/.opencode/AGENTS/README/docs-roadmap-runbook files changed; working tree adds only the refreshed test-report.md in scope). All gates re-run fresh at this digest and green: hub 383 passed (83%), PM 790 passed (87%), py-common 437 passed (94%), flowback contract 11, hub contract 90, PM contract 193/9xf/3xp/0 failed, appointment legs 25/25, ruff + mypy --strict clean, redocly/asyncapi valid, openspec strict valid, digest identical before/after. No blocker or major. Eight advisory minor/nit items (RC-A1..A8) re-verified still accurate; existing board messages m-3306..m-3313 stand. Remaining risk: deploy-gated live checks (dev smoke, concurrent re-delivery, hub_outbox quarantine alarm, latency, 7 dev-suite legs) await the human-approved operator gate; archive-time wording reconciliation (RC-A1..A4, A6, A7) remains with the listed owners.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "095b55c2-b14a-45ae-9b29-1787027e2452",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4018"
+}

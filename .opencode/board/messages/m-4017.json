@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T18:49:31.953Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4007",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Code re-review of add-appointment-flowback at digest 23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7 and test receipt 9e1f4f35-b2c4-4e02-9467-ca87db128ecb:1: PASS. Scope verified: the two main merges (e90b93da, af57156a) touched only .factory/.opencode/AGENTS/README/docs-roadmap-runbook files — no file under services/, packages/, apps/, agents/, simulators/, infra/, tests/, contracts/ or this change's openspec folder changed; the working tree adds only the refreshed test-report.md in scope. All gates re-run fresh at this digest and green: integration-hub 383 passed (83%), project-management 790 passed (87%, 162 warnings = RC-A8), py-common 437 passed (94%), flowback contract 11, hub contract 90, PM contract 193/9xf/3xp/0 failed, appointment legs 25/25, ruff check+format and mypy --strict clean (20/33/17 files), redocly valid (2 pre-existing projectAcceptance warnings), asyncapi 0 errors/0 warnings/1 info, openspec validate --strict valid, evidence digest identical before/after. No blocker or major. Advisory RC-A1..RC-A8 re-verified still accurate (citations checked in the current tree); existing board messages m-3306..m-3313 stand, not re-posted. Report: openspec/changes/add-appointment-flowback/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4017"
+}

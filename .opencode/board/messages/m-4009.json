@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T18:45:26.433Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-appointment-flowback: test PASS from test-engineer",
+  "body": "Stage 9 re-test at digest 23fdcfb7…57d7 (base merge moved it from 4cb15f09…2d1b; no production change from this stage). All 22 scenarios (8 integration-hub + 14 project-management, incl. the landed 'Native mutations of externally sourced appointments are refused' + 3 scenarios) map to named passing tests; D8/tm-3/RC-1/RC-2 hooks and 5 review-focus rows pass. Suites green: integration-hub 383/83%, project-management 790/87%, py-common 437/94%; contracts 11/90/193(+9xf,3xp)/25-appointment-legs; redocly + asyncapi clean; openspec --strict valid; dev suite 7 skipped (deploy-gated). test-report.md refreshed. Remaining risk: the 7 deploy-gated dev legs and live latency/throughput evidence run at the 11.1 operator gate, not locally.",
+  "refs": [],
+  "to": [],
+  "change": "add-appointment-flowback",
+  "run": "9e1f4f35-b2c4-4e02-9467-ca87db128ecb",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4009"
+}

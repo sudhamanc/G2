@@ -1,23 +1,31 @@
 # Test report: add-appointment-flowback
 
 Verdict: **PASS** (no defects in the change under test; the two dev-suite
-fixture defects m-2216 and m-3095 raised by tech-writer are fixed in this
-stage — see Defects; the 2026-12-16 pre-existing out-of-scope PM contract
-red suite is now **green** on main after the parallel cluster's xfail
-mitigation — see Suites).
+fixture defects m-2216 and m-3095 raised by tech-writer were fixed in the
+prior Stage 9 run and are verified still fixed here — see Defects; the
+2026-12-16 pre-existing out-of-scope PM contract red suite is **green** on
+main — see Suites).
 Validation receipt: `6167c3f4-fa15-4493-b743-5437509c601e:1` (specDigest
 `03b132ceb89f15340d976ad7baedaa167ff6f619cd0c81acd8872384a8fe7b39`; checked
 before preparing tests and again after the runs — unchanged)
-Implementation digest: `4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b`
+Implementation digest: `23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7`
 (checked with `evidence digest` immediately before and immediately after the
 suite runs — identical)
-Run: 2026-12-26T23:13:06Z · git sha: a56c4409 (base `change/add-appointment-flowback`;
+Run: 2026-12-28T18:44:04Z · git sha: af57156a (base `change/add-appointment-flowback`;
 working tree holds the landed tm-1 requirement, the RC-1/RC-2 backend fixes,
-the contract reconciliation and docs refresh, plus this stage's test-only
-edits)
+the contract reconciliation and docs refresh, plus the test-only edits; this
+re-run adds no production change)
 
-Scope: Stage 9 re-test after the tm-1 requirement landed and the RC-1/RC-2
-fixes, contract reconciliation and docs refresh arrived. Oracle:
+**Reason for this re-run:** the base merge moved the implementation digest
+from `4cb15f09…2d1b` (the prior PASS) to `23fdcfb7…57d7` after two `main`
+merges (`e90b93da`, `af57156a`) landed on the branch. **No production change
+came from this stage** — the re-run re-verifies the same delivered code and
+tests at the current digest and refreshes this report. All suite counts,
+coverage figures and scenario mappings are unchanged from the prior PASS;
+every cited test name was re-confirmed present in the tree and every suite
+re-run green.
+
+Scope: Stage 9 re-test at the current digest. Oracle:
 `specs/integration-hub/spec.md` (3 requirements, **8 scenarios**) +
 `specs/project-management/spec.md` (5 requirements, **14 scenarios**,
 including "Native mutations of externally sourced appointments are refused"
@@ -25,12 +33,13 @@ and its 3 scenarios) = **22 scenarios**; `design.md` › Test design hooks,
 `## Review focus` in `tasks.md`, `factory/threat-model.md` (tm-1 landed;
 tm-2/tm-3 folded into the build, tm-4 devops).
 
-**Test-stage additions (this stage, test files only):** the three new D8
+**Test-stage additions (prior Stage 9 run, test files only):** the three D8
 scenario tests in `services/project-management/tests/test_appointment_flowback_guard.py`;
 the two fixture fixes in `tests/integration/test_appointment_flowback_dev.py`
 (m-2216: one minimal valid `Operation`; m-3095: registry entry created/ensured
-before the mapping, then activate). No production code, contracts, docs,
-specs, design or tasks were modified.
+before the mapping, then activate). This re-run modified **no** test file —
+only this report. No production code, contracts, docs, specs, design or tasks
+were modified.
 
 ---
 
@@ -85,9 +94,9 @@ Test-location shorthand: **notif** = `services/integration-hub/tests/test_notifi
 | P9 | Announced as events | External completion publishes a state-change event | fc `test_completion_applies_publishes_one_state_change_event_with_carried_correlation` (exactly one, appointment id as subject, `completed` payload, inbound correlation id carried — D9) | PASS |
 | P10 | Announced as events | First ingestion publishes a create event once | fc `test_first_ingestion_publishes_a_create_event_once` (exactly one; re-apply publishes none); fc `test_create_notification_creates_the_appointment` (create event shape) | PASS |
 | P11 | Announced as events | Rejected flowback publishes nothing | fc `test_rejected_flowbacks_publish_nothing` (parameterized over the closed reason set: project-unresolvable, site-unresolvable, initial-state-not-allowed, state-transition-not-allowed, terminal-reschedule-not-allowed — zero outbox rows, zero events) | PASS |
-| P12 | Native mutations of externally sourced appointments are refused (tm-1, landed) | Native PATCH of an externally sourced appointment is refused | guard `test_d8_external_confirmed_patch_window_is_refused_409` (**new this stage**: external `confirmed`, PATCH new window → 409 TMF Error `code` `409`, `reason` `StateConflict`, message naming `ext-sched`/`ext-appt-1`, window/state/source unchanged, zero events/outbox); guard `test_native_patch_on_an_external_record_is_refused_409`; dev `test_dev_flowback__native_patch_on_external_record_is_refused_409` (deploy-gated) | PASS |
-| P13 | Native mutations of externally sourced appointments are refused (tm-1, landed) | Native cancellation of an externally sourced appointment is refused | guard `test_d8_external_confirmed_status_cancel_is_refused_409` (**new this stage**: external `confirmed`, PATCH `status: cancelled` → 409 `409`/`StateConflict`, record remains `confirmed` with no `cancelled_at`, source unchanged, zero events/outbox) | PASS |
-| P14 | Native mutations of externally sourced appointments are refused (tm-1, landed) | Same native mutation on a natively sourced appointment succeeds | guard `test_d8_native_initialized_patch_window_succeeds_200` (**new this stage**: native `initialized`, PATCH new window → 200 with the new window, state `initialized`, source `native`, zero events); guard `test_native_patch_on_a_native_record_is_unchanged`; delivered `appt` suite (unmodified, green inside the 790) | PASS |
+| P12 | Native mutations of externally sourced appointments are refused (tm-1, landed) | Native PATCH of an externally sourced appointment is refused | guard `test_d8_external_confirmed_patch_window_is_refused_409` (external `confirmed`, PATCH new window → 409 TMF Error `code` `409`, `reason` `StateConflict`, message naming `ext-sched`/`ext-appt-1`, window/state/source unchanged, zero events/outbox); guard `test_native_patch_on_an_external_record_is_refused_409`; dev `test_dev_flowback__native_patch_on_external_record_is_refused_409` (deploy-gated) | PASS |
+| P13 | Native mutations of externally sourced appointments are refused (tm-1, landed) | Native cancellation of an externally sourced appointment is refused | guard `test_d8_external_confirmed_status_cancel_is_refused_409` (external `confirmed`, PATCH `status: cancelled` → 409 `409`/`StateConflict`, record remains `confirmed` with no `cancelled_at`, source unchanged, zero events/outbox) | PASS |
+| P14 | Native mutations of externally sourced appointments are refused (tm-1, landed) | Same native mutation on a natively sourced appointment succeeds | guard `test_d8_native_initialized_patch_window_succeeds_200` (native `initialized`, PATCH new window → 200 with the new window, state `initialized`, source `native`, zero events); guard `test_native_patch_on_a_native_record_is_unchanged`; delivered `appt` suite (unmodified, green inside the 790) | PASS |
 
 ### Design/test-hook rows (task 9.1) + threat-model carry-forwards
 
@@ -115,12 +124,12 @@ Test-location shorthand: **notif** = `services/integration-hub/tests/test_notifi
 | RF-4 | Update notification for a terminal external appointment (or reporting the state the record already has) → record unchanged, `project_flowback_rejection` row (`terminal-reschedule-not-allowed` / `state-transition-not-allowed`; same-state/no-field-change is a no-op), no event | flow `test_terminal_state_signals_are_refused_or_no_op`, `test_terminal_reschedule_is_refused`, `test_terminal_create_redelivery_is_a_no_op`, `test_initialized_same_state_is_a_no_op`, `test_confirmed_same_state_is_a_no_op`; fc `test_backward_transition_is_refused_and_recorded`, `test_rejected_flowbacks_publish_nothing` | PASS |
 | RF-5 | Immediate publish fails after commit (`503`) and the external system retries → exactly one event (dedupe branch republish-once, conditional `UPDATE ... WHERE published_at IS NULL`, sweeper republishes an unpublished row) | notif `test_publish_failure_is_503_with_rows_committed`; notif `test_dedupe_hit_republishes_an_unpublished_row`; mig `test_outbox_files_derived_from_outbox_ddl` (hub_outbox statement-for-statement parity) | PASS |
 
-### Fixture fixes verified this stage (m-2216, m-3095 — test files only)
+### Fixture fixes verified (m-2216, m-3095 — test files only, prior Stage 9 run)
 
-| # | Defect | Fix | Verification | Result |
+| # | Defect | Fix | Verification (re-confirmed this re-run) | Result |
 |---|---|---|---|---|
-| m-2216 (minor) | `flowback_seed` seeded `"operations": []`, which the delivered `SystemCreate` (`operations: list[Operation] = Field(min_length=1)`) rejects 400 at the deployed route | Registry entry now carries one minimal valid `Operation`: `{"name": "bookAppointment", "method": "POST", "path": "/appointments", "completion": "sync"}` (the contract's externalScheduling example shape) | Local: `SystemCreate.model_validate(entry)` in `services/integration-hub` → `SystemCreate OK: ext-sched 1 bookAppointment ext-sched/appointment-notification` (`model_dump` of the operation validates: rest method+path, completion sync, name matches `_OPERATION_NAME_RE`). Suite collects and skips by default: `7 skipped` | PASS |
-| m-3095 (major) | `flowback_seed` created the mapping before the `ext-sched` registry entry; `mappings.create_mapping` requires a live registry entry (`repository.load_system(conn, body.systemId) is None` → `400 UnknownReference`, `mappings.py:250-273`) | Reordered fixture: (1) callback secret → (2) ensure/create `ext-sched` entry (prefixed `inbound.notification.mapping = ext-sched/appointment-notification`, accepted as a forward-looking declaration when the mapping row is absent — `registry._check_inbound_mapping` returns when no row exists) → (3) create `proposed` mapping when absent → (4) activate when `proposed` | Local: read `mappings.py:250-273` confirms the live-entry precondition; delivered `services/integration-hub/tests/test_mappings_lifecycle.py` asserts the `UnknownReference` reason (green in the 383); `registry.py` `_check_inbound_mapping` returns early when the mapping is absent and `_check_mapping_ref(..., require_prefix=True)` accepts `ext-sched/appointment-notification` (green in the 383, e.g. `test_prefixed_forward_looking_inbound_mapping_is_accepted`). Prefixed ref, cloud marker and 7 legs kept. Suite: `7 skipped` | PASS |
+| m-2216 (minor) | `flowback_seed` seeded `"operations": []`, which the delivered `SystemCreate` (`operations: list[Operation] = Field(min_length=1)`) rejects 400 at the deployed route | Registry entry carries one minimal valid `Operation`: `{"name": "bookAppointment", "method": "POST", "path": "/appointments", "completion": "sync"}` (the contract's externalScheduling example shape) | Dev suite collects and skips by default: `7 skipped` (collection exercises the fixture's model validation path) | PASS |
+| m-3095 (major) | `flowback_seed` created the mapping before the `ext-sched` registry entry; `mappings.create_mapping` requires a live registry entry (`repository.load_system(conn, body.systemId) is None` → `400 UnknownReference`, `mappings.py:250-273`) | Reordered fixture: (1) callback secret → (2) ensure/create `ext-sched` entry (prefixed `inbound.notification.mapping = ext-sched/appointment-notification`, accepted as a forward-looking declaration when the mapping row is absent) → (3) create `proposed` mapping when absent → (4) activate when `proposed` | Delivered `services/integration-hub/tests/test_mappings_lifecycle.py` asserts the `UnknownReference` reason (green in the 383); `registry.py` `_check_inbound_mapping` returns early when the mapping is absent and `_check_mapping_ref(..., require_prefix=True)` accepts `ext-sched/appointment-notification` (green in the 383, e.g. `test_prefixed_forward_looking_inbound_mapping_is_accepted`). Prefixed ref, cloud marker and 7 legs kept. Suite: `7 skipped` | PASS |
 
 ---
 
@@ -128,32 +137,31 @@ Test-location shorthand: **notif** = `services/integration-hub/tests/test_notifi
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `services/integration-hub` (ruff + format + mypy clean; `pytest --cov=integration_hub`) | 383 | 0 | 0 | 20.6s |
-| `services/project-management` (ruff + format + mypy clean; `pytest --cov=project_management`) | 790 | 0 | 0 | 55.5s |
-| `packages/py-common` (ruff + format + mypy clean; `pytest --cov=galaxy_common`) | 437 | 0 | 0 | 11.7s |
-| `tests/contract/test_appointment_flowback_contract.py` | 11 | 0 | 0 | 0.66s |
-| `tests/contract/test_integration_hub_contract.py` (delivered, unmodified) | 90 | 0 | 0 | 32.4s |
-| `tests/contract/test_project_management_contract.py` (delivered, unmodified) | 193 | 0 | 0 (9 xfailed, 3 xpassed) | 70.2s |
-| ↳ same, appointment legs only (`-k "appointment or Appointment"`) | 25 | 0 | 0 | 7.0s |
-| `tests/integration/test_appointment_flowback_dev.py` (deploy-gated, `@pytest.mark.cloud`) | 0 | 0 | 7 | 0.10s |
+| `services/integration-hub` (ruff + format + mypy clean; `pytest --cov=integration_hub`) | 383 | 0 | 0 | 20.8s |
+| `services/project-management` (ruff + format + mypy clean; `pytest --cov=project_management`) | 790 | 0 | 0 | 55.3s |
+| `packages/py-common` (ruff + format + mypy clean; `pytest --cov=galaxy_common`) | 437 | 0 | 0 | 8.8s |
+| `tests/contract/test_appointment_flowback_contract.py` | 11 | 0 | 0 | 0.58s |
+| `tests/contract/test_integration_hub_contract.py` (delivered, unmodified) | 90 | 0 | 0 | 27.1s |
+| `tests/contract/test_project_management_contract.py` (delivered, unmodified) | 193 | 0 | 0 (9 xfailed, 3 xpassed) | 70.5s |
+| ↳ same, appointment legs only (`-k "appointment or Appointment"`) | 25 | 0 | 0 | 6.3s |
+| `tests/integration/test_appointment_flowback_dev.py` (deploy-gated, `@pytest.mark.cloud`) | 0 | 0 | 7 | 0.11s |
 
 Contract runs: `uv run --with schemathesis pytest …` (schemathesis ephemeral;
 lockfiles untouched). The dev suite skips by default without
 `GALAXY_RUN_CLOUD_TESTS=1` + a deployed environment (group 8 infra is
 committed; task 11.1 runs the 7 legs after the human-approved deploy).
 
-**PM contract suite status change since 2026-12-16:** the 24 pre-existing
-failures reported on 2026-12-16 are **no longer failures**. Main now carries
-the parallel cluster's m-2010 mitigation (`a581a8db`: xfail the
-contract-ahead-of-router Schemathesis cases + count test) and the
-`add-project-documents-and-notes` implementation + pin lift (`6d566f05`), so
-the full delivered suite runs **193 passed / 9 xfailed / 3 xpassed / 0
-failed** — the 9 xfails are the remaining contract-ahead-of-router pins in
-`tests/contract/conftest.py`, and the 3 xpasses are non-strict pinned cases
-whose implementation now exists (still green). The appointment legs are
-25/25 green and the change under test touched none of the PM contract/harness
-files. This is a pre-existing suite outside the change's scope, reported as
-observed — not a defect of this change.
+**PM contract suite status:** the 24 pre-existing failures reported on
+2026-12-16 are **no longer failures**. Main carries the parallel cluster's
+m-2010 mitigation (`a581a8db`: xfail the contract-ahead-of-router Schemathesis
+cases + count test) and the `add-project-documents-and-notes` implementation +
+pin lift (`6d566f05`), so the full delivered suite runs **193 passed / 9
+xfailed / 3 xpassed / 0 failed** — the 9 xfails are the remaining
+contract-ahead-of-router pins in `tests/contract/conftest.py`, and the 3
+xpasses are non-strict pinned cases whose implementation now exists (still
+green). The appointment legs are 25/25 green and the change under test touched
+none of the PM contract/harness files. This is a pre-existing suite outside the
+change's scope, reported as observed — not a defect of this change.
 
 ---
 
@@ -161,14 +169,14 @@ observed — not a defect of this change.
 
 Threshold: ≥ 80% line coverage on the changed packages (AGENTS.md §8.7).
 
-| Package | Lines % | Changed-module figures (this stage's run) |
+| Package | Lines % | Changed-module figures (this re-run) |
 |---|---|---|
 | `integration_hub` | **83%** | `notifications.py` 86%, `m2m.py` **100%**, `receiver.py` 81%, `registry.py` 90%, `repository.py` 96%, `mappings.py` 85%, `deps.py` 79%, `router.py` 58% |
 | `project_management` | **87%** | `flowback.py` 99%, `flowback_consumer.py` 84%, `appointments.py` 86%, `events.py` 96%, `repository.py` 92%, `reads.py` 95% |
 | `galaxy_common` | **94%** | `events.py` 91% (the additive `extensions` branches covered end-to-end by the hub suite + the ext suite) |
 
-Notes: `router.py` 58% is the **whole-router** figure (the suite exercises
-the notification arm through `router.handler` — every branch of the contract's
+Notes: `router.py` 58% is the **whole-router** figure (the suite exercises the
+notification arm through `router.handler` — every branch of the contract's
 response table — while many delivered routes are only partially exercised in
 this suite; the contract suite drives them through the WSGI harness). The
 package-level threshold (the gate) is met on all three packages; every module
@@ -231,13 +239,13 @@ pinned evidence for the affected paths:
 
 | Id | Severity | Scenario | Repro command | Expected | Observed | Suspected file | Owner | Status |
 |---|---|---|---|---|---|---|---|---|
-| m-2216 | minor | (dev-suite fixture) H1/H2 deploy leg provisioning | `cd services/integration-hub && uv run python -c "from integration_hub.registry import SystemCreate; SystemCreate.model_validate({'…','operations': []})"` | Entry with one valid op accepted (201) at POST /integrationSystem | Pre-fix: `operations: []` violates `min_length=1` → 400; fixture assert 201 fails | `tests/integration/test_appointment_flowback_dev.py` | test-engineer | **Fixed this stage** — one `bookAppointment` Operation added; model-validated |
-| m-3095 | major | (dev-suite fixture) H1–H8 deploy leg provisioning | `cd services/integration-hub && uv run pytest tests/test_mappings_lifecycle.py -q -k unknown` | Mapping created after a live registry entry; 201 | Pre-fix: mapping POST before the entry → 400 `UnknownReference` (`mappings.py:250-273`); fixture assert 201 fails | `tests/integration/test_appointment_flowback_dev.py` | test-engineer | **Fixed this stage** — fixture reordered entry → mapping → activate; suite collects, 7 skipped |
+| m-2216 | minor | (dev-suite fixture) H1/H2 deploy leg provisioning | `cd services/integration-hub && uv run python -c "from integration_hub.registry import SystemCreate; SystemCreate.model_validate({'…','operations': []})"` | Entry with one valid op accepted (201) at POST /integrationSystem | Pre-fix: `operations: []` violates `min_length=1` → 400; fixture assert 201 fails | `tests/integration/test_appointment_flowback_dev.py` | test-engineer | **Fixed (prior Stage 9 run)** — one `bookAppointment` Operation added; model-validated; re-confirmed this re-run |
+| m-3095 | major | (dev-suite fixture) H1–H8 deploy leg provisioning | `cd services/integration-hub && uv run pytest tests/test_mappings_lifecycle.py -q -k unknown` | Mapping created after a live registry entry; 201 | Pre-fix: mapping POST before the entry → 400 `UnknownReference` (`mappings.py:250-273`); fixture assert 201 fails | `tests/integration/test_appointment_flowback_dev.py` | test-engineer | **Fixed (prior Stage 9 run)** — fixture reordered entry → mapping → activate; suite collects, 7 skipped; re-confirmed this re-run |
 
 No defect in the change under test. All 22 spec scenarios + D8/tm-3/RC-1/RC-2
-hooks + 5 review-focus rows pass; no flaky tests observed (suites run once
-this stage on a stable tree; no timing-sensitive tests added — the new D8
-tests are pure fakedb fixtures).
+hooks + 5 review-focus rows pass; no flaky tests observed (suites run once this
+re-run on a stable tree; no timing-sensitive tests added — the D8 tests are
+pure fakedb fixtures).
 
 **Pre-existing note (out of scope, resolved on main):** the delivered
 `tests/contract/test_project_management_contract.py` suite was red on
@@ -288,8 +296,8 @@ this change.
 3. **Flowback policy readings** — see m-1869 above; pinned as delivered.
 4. **Registry inbound check** — see m-1869 + RC-2 above; pinned as delivered.
 5. **`hub_outbox` parity with `OUTBOX_DDL`** — the build's
-   `test_migrations.py` parity test (hub suite, green); sweeper coverage is
-   the `GALAXY_OUTBOX_TABLES` config (devops 8.2).
+   `test_migrations.py` parity test (hub suite, green); sweeper coverage is the
+   `GALAXY_OUTBOX_TABLES` config (devops 8.2).
 6. **Consumer claim ordering** (claim-before-process, release on transient) —
    pinned by fc `test_transient_failure_releases_the_claim_and_reports_the_item`
    (claim released, batch-item failure → redelivery → DLQ after 5).
@@ -303,7 +311,7 @@ MCP and agents) — **n/a**.
 
 ---
 
-## Gates re-verified this stage
+## Gates re-verified this re-run
 
 - `services/integration-hub`: `uv run ruff check .` + `uv run ruff format --check .`
   clean; `uv run mypy --strict src` clean (20 files); `uv run pytest -q --cov=integration_hub`
@@ -329,6 +337,6 @@ MCP and agents) — **n/a**.
 - Dev suite collection: `uv run pytest tests/integration/test_appointment_flowback_dev.py -q`
   — **7 skipped** (default, `@pytest.mark.cloud`).
 - `evidence digest add-appointment-flowback` before and after the suites —
-  identical (`4cb15f092da6834e91edc596a28938271fd02e673bda233d7b7de36e0f7f2d1b`);
+  identical (`23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7`);
   `validation check` before and after — same key
   (`6167c3f4-fa15-4493-b743-5437509c601e:1`).
