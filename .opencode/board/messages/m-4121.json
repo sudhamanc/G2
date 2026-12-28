@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:49:08.053Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "1b2f1d3a-141b-4241-9ad7-15c9fc0ae9d5",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4121"
+}

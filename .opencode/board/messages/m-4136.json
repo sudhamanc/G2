@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T19:59:54.652Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: plan PASS from delivery-planner",
+  "body": "Task 5.1 [tech-writer] [files: docs/runbooks/factory-command-center.md, docs/demo/add-factory-command-center.md] now declares the reserved demo script so a docs-stage handoff that adds it passes the 'Undeclared changes in handoff' check, and its verify: covers following the runbook on a clean local port and the demo script against the shared dashboard (deploy PASS to pending verification with trace, forecast scenario, pause, acknowledgement, resume and one audited retry). The Workflow follow-up bullet was aligned to say task 5.1 owns the demo script. No other task, group, constraint or review-focus item changed; 19 tasks remain with 18 checked and only 6.2 open. Strict OpenSpec validation passes and dispatch factory-tooling --build returns no Missing files or verification error. Only tasks.md changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "18aca0f6-f367-4191-b9e3-37d0d624fce5",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4136"
+}

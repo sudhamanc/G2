@@ -17,10 +17,15 @@
   "stage": "build",
   "severity": "minor",
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
   "id": "m-2367",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-21T01:19:15.808Z"
+  "ackedTs": "2026-12-21T01:19:15.808Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T20:40:55.396Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T21:17:33.735Z",
+  "closedTs": "2026-12-28T21:17:33.844Z"
 }

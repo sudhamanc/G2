@@ -1,5 +1,6 @@
 import { schedule } from './plan.mjs';
 import { busy, usage, performanceFor, counters, categories, estimate } from './metrics.mjs';
+import { esc, title, date, pill, link, line, statePill, threadRow, runRow, changeLink } from './rows.mjs';
 
 const $ = (id) => document.getElementById(id),
   view = $('view');
@@ -11,14 +12,7 @@ const nav = {
   agents: 'Agents',
   insights: 'Insights',
 };
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const enc = encodeURIComponent;
-const title = (id) =>
-  String(id || '')
-    .replace(/^add-/, '')
-    .replaceAll('-', ' ')
-    .replace(/^./, (s) => s.toUpperCase());
-const date = (t) => (t ? new Date(t).toLocaleString() : 'Unknown');
 const duration = (n) =>
   !Number.isFinite(n)
     ? 'Unavailable'
@@ -29,18 +23,10 @@ const duration = (n) =>
         : `${(n / 3600000).toFixed(1)}h`;
 const count = (n) => (Number.isFinite(n) ? n.toLocaleString() : 'Unavailable');
 const money = (n) => (Number.isFinite(n) ? `$${n.toFixed(4)}` : 'Unavailable');
-const link = (href, text, cls = 'btn') => `<a class="${cls}" href="#${esc(href)}">${text}</a>`;
-const pill = (text, cls = '') => `<span class="pill ${cls}">${esc(text)}</span>`;
 const heading = (label, side = '') => `<div class="spread mb"><h1>${esc(label)}</h1>${side}</div>`;
 const box = (label, body, side = '') =>
   `<section class="box"><div class="hd"><h3>${esc(label)}</h3>${side}</div>${body || empty('No matching records.')}</section>`;
 const empty = (text) => `<p class="pad">${esc(text)}</p>`;
-const line = (to, label, sub = '', right = '') =>
-  link(
-    to,
-    `<span class="grow"><b>${esc(label)}</b><small>${esc(sub)}</small></span>${right}<span class="chev">›</span>`,
-    'line',
-  );
 const stats = (items) =>
   `<div class="metrics">${items
     .map(([label, n, to, color = '']) => {
@@ -94,12 +80,15 @@ const tracks = () =>
     return (order.indexOf(a) < 0 ? 3 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 3 : order.indexOf(b));
   });
 const runFor = (c) => data.runs.find((r) => r.change === c.id && !r.stale && r.state !== 'complete');
-const label = (c) => (runFor(c)?.state === 'paused' ? 'Paused' : c.state);
-const status = (c) =>
-  pill(
-    label(c),
-    c.archived ? 'green' : c.state === 'Blocked' ? 'red' : c.issue || c.state === 'Verifying' ? 'amber' : 'blue',
-  );
+const status = (c) => statePill(c, runFor(c));
+const changeState = (k) => {
+  const c = card(k);
+  return statePill(c, c ? runFor(c) : null);
+};
+const changeRun = (k) => {
+  const c = card(k);
+  return c ? runFor(c) : null;
+};
 const change = (c, tab = 'summary') =>
   line(`change/${c.id}/${tab}`, title(c.id), c.track ? title(c.track) : 'Outside roadmaps', status(c));
 const rootOptions = () => data.roots.map((r) => [r.key, r.label]);
@@ -109,13 +98,10 @@ const roleList = () =>
     ...data.runs.map((r) => r.agent),
     ...sessions().map((s) => s.role),
   ]);
-const threadRow = (t) =>
-  line(
-    `thread/${t.key}`,
-    t.subject || t.id,
-    `${t.id} · ${t.author} · ${t.wt} · ${t.count} replies`,
-    (t.severity ? pill(t.severity, 'amber') : '') + pill(t.open ? 'Open' : t.kind, t.open ? 'amber' : ''),
-  );
+const threadLine = (t) => {
+  const c = card(t.change);
+  return threadRow(t, c, c ? runFor(c) : null);
+};
 const changeList = (list) => list.map((c) => change(c)).join('');
 const queryInput = () =>
   `<input type="search" id="q" aria-label="Search" value="${esc(filters.get('q'))}" placeholder="Search by name, ID or agent">`;
@@ -165,7 +151,7 @@ function overview() {
       ),
     ) +
     (needs.length || blocked.length
-      ? box('Needs attention', needs.slice(0, 3).map(threadRow).join('') + changeList(blocked))
+      ? box('Needs attention', needs.slice(0, 3).map(threadLine).join('') + changeList(blocked))
       : '') +
     hero +
     stats([
@@ -179,7 +165,7 @@ function overview() {
       ['Archived', cards().filter((c) => c.archived).length, 'kanban/done', 'green'],
     ]) +
     `<div class="grid">${box('Roadmap progress', tracks().map(lane).join('') + line('plan/outside', 'Outside roadmaps', `${outside.length} additional changes`), pill(`${p.filter((c) => c.archived).length} / ${p.length}`, 'green'))}
-    ${box('Factory activity', changeList(active.slice(1, 3)) + data.threads.slice(0, 3).map(threadRow).join(''), link('threads', 'All threads ›', 'blue'))}</div>
+    ${box('Factory activity', changeList(active.slice(1, 3)) + data.threads.slice(0, 3).map(threadLine).join(''), link('threads', 'All threads ›', 'blue'))}</div>
     <div class="gap box">${line('plan/critical', 'What controls the finish date?', 'Explore dependencies and model delays')}${line('insights', 'Factory performance', 'Throughput, traces and spend')}</div>`
   );
 }
@@ -401,7 +387,7 @@ function inspect() {
         'Related threads',
         data.threads
           .filter((t) => t.change === id)
-          .map(threadRow)
+          .map(threadLine)
           .join(''),
       )
     );
@@ -463,7 +449,7 @@ function threads() {
       ],
       mode,
     ) +
-    `<div class="scroll">${[...groups].map(([group, records]) => box(`${group} · ${records.length}`, records.map(threadRow).join(''))).join('') || empty('No matching threads.')}</div>`
+    `<div class="scroll">${[...groups].map(([group, records]) => box(`${group} · ${records.length}`, records.map(threadLine).join(''))).join('') || empty('No matching threads.')}</div>`
   );
 }
 function compose(t) {
@@ -520,7 +506,7 @@ function search() {
           .join('') +
         data.threads
           .filter((t) => matches(t.id, t.subject, t.author, t.change))
-          .map(threadRow)
+          .map(threadLine)
           .join('') || empty('No matching records.')
     }</div>`
   );
@@ -557,7 +543,7 @@ function reportedUsage(items) {
             `trace/${enc(o.trace)}/${enc(o.id)}?window=${days()}&change=${enc(o.change)}`,
             `${count(o.sessionUsage.input)} input · ${count(o.sessionUsage.output)} output`,
             `${title(o.change)} · ${date(o.start)}`,
-            pill(money(o.sessionUsage.cost)),
+            pill(money(o.sessionUsage.cost)) + changeState(o.change),
           ),
         )
         .join(''),
@@ -569,7 +555,7 @@ function traceList() {
       observations().filter((o) => !stage || o.stage === stage),
       (o) => o.trace,
     );
-  return `<div class="row gap">${windowSelect()}${stage ? pill(stage) : ''}</div>${traceNote()}<div class="gap">${box('Factory traces', [...groups.values()].map((items) => line(traceHref(items[0]), `${title(items[0].change)} · ${items[0].stage}`, `${items.length} observations · ${date(items[0].start)}`, pill(money(usage(items).cost)))).join(''))}</div>`;
+  return `<div class="row gap">${windowSelect()}${stage ? pill(stage) : ''}</div>${traceNote()}<div class="gap">${box('Factory traces', [...groups.values()].map((items) => line(traceHref(items[0]), `${title(items[0].change)} · ${items[0].stage}`, `${items.length} observations · ${date(items[0].start)}`, pill(money(usage(items).cost)) + changeState(items[0].change))).join(''))}</div>`;
 }
 function traceDetail() {
   const items = observations()
@@ -738,7 +724,7 @@ function insights() {
               `change/${k}/traces?window=${days()}`,
               title(k),
               `${usage(a).total} generation / embedding observations`,
-              pill(money(usage(a).cost)),
+              pill(money(usage(a).cost)) + changeState(k),
             ),
           )
           .join(''),
@@ -777,13 +763,7 @@ function insights() {
     `<p class="note">Archive timing uses the last recorded report. Cycle time spans first to last report. First pass counts the first recorded verdict per change, stage and role. Gate retries count confirmed redispatches only.</p>`
   );
 }
-const runRow = (r) =>
-  line(
-    'run/' + r.run,
-    `${title(r.change)} · ${r.agent}`,
-    `${r.stage} · attempt ${r.attempt} · ${date(r.time)}`,
-    pill(r.stale ? 'Unknown' : r.state, r.stale ? 'amber' : 'blue'),
-  );
+const runLine = (r) => runRow(r, card(r.change), changeRun(r.change));
 function audit(run) {
   return box(
     'Operator log',
@@ -794,7 +774,7 @@ function audit(run) {
           'run/' + a.run,
           `${a.operator} · ${a.action} · ${a.change}`,
           `${date(a.time)} · attempt ${a.attempt} · ${a.reason || a.reference || a.requestId}`,
-          pill(a.status),
+          pill(a.status) + changeState(a.change),
         ),
       )
       .join(''),
@@ -824,7 +804,7 @@ function agents() {
       (s) => `<div class="line"><span class="grow"><b>${esc(title(s.role))} · ${esc(s.scope)}</b>
     <small>${esc(s.model)} · ${date(s.updated)} · ${esc(s.key.slice(0, 8))}</small>
     <small>${count(s.input)} in · ${count(s.output)} out · ${count(s.reasoning)} reasoning · ${money(s.cost)} reported</small>
-    ${card(s.change) ? link('change/' + s.change, esc(title(s.change)), 'blue') : ''}</span>${pill(activityFailed ? 'Stale' : s.state, s.state === 'Running' ? 'green' : '')}</div>`,
+    ${changeLink(s.change, card(s.change), changeRun(s.change))}</span>${pill(activityFailed ? 'Stale' : s.state, s.state === 'Running' ? 'green' : '')}</div>`,
     )
     .join('');
   const history = records ? box('Session history', `<div class="scroll">${records}</div>`) : '';
@@ -834,7 +814,7 @@ function agents() {
       `<h2>${esc(title(id))}</h2>` +
       summary +
       history +
-      (runs.length ? box('Runner controls', runs.map(runRow).join('')) : '') +
+      (runs.length ? box('Runner controls', runs.map(runLine).join('')) : '') +
       traceNote() +
       box(
         'Agent observations',
@@ -862,7 +842,7 @@ function agents() {
       'Runner activity',
       runs
         .filter((r) => r.state !== 'complete')
-        .map(runRow)
+        .map(runLine)
         .join('') || empty('No runner attached for pause or retry. OpenCode activity is read-only.'),
     ) +
     box(
@@ -900,7 +880,7 @@ function agents() {
             traceHref(o),
             o.name,
             `${title(o.change)} · ${o.stage} · ${date(o.start)}`,
-            pill(o.end ? duration(o.end - o.start) : 'No end'),
+            pill(o.end ? duration(o.end - o.start) : 'No end') + changeState(o.change),
           ),
         )
         .join('') || empty('No agent spans in this period.'),

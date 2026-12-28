@@ -1,0 +1,36 @@
+{
+  "ts": "2026-12-28T20:40:50.682Z",
+  "author": "test-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: JS type check (22 errors) and ESLint no-unused-vars (nextId) fail on changed files",
+  "body": "Two toolchain gates fail on the current change tree; recorded in factory/test-report.md as test-2 and test-3 (minor).\n\n1) JS type check (tsc --allowJs --checkJs --allowImportingTsExtensions --noEmit --target esnext --module nodenext --skipLibCheck over the changed JS scripts and board tests): exit 2, 22 errors.\n- scripts/board-ui.mjs 2: TS2769 line 257 (createServer(server.listeners('request')[0])) and TS2339 line 258 (server.v6) from the SEC-1 serve() dual listener.\n- tests/board/security-regression.test.mjs 11: server.v6 (75,77,80,82,85), listen() overloads (57,69), address() (59,70,84), Error.code (34) - the staged test landed verbatim from m-2367.\n- pre-existing tests/board/browser.test.mjs 4 (38,63,162,167) and tests/board/server.test.mjs 4 (44,46,68,99).\n- .opencode/plugins/galaxy-factory-tracing/credentials.ts 1: TS2307 @aws-sdk/client-secrets-manager not installed in this checkout (plugin dependencies per runbook).\nPure board modules (state, plan, metrics, control, activity, app, factory-board, factory-log, factory-gate) type-check clean.\n\n2) ESLint no-undef/no-unused-vars (ESLint 9.39.5, --no-config-lookup, node and browser globals): exit 1, 1 error - 'nextId' is defined but never used at scripts/factory-board.mjs:81 (leftover helper after globalNextId()/SEC-2 commit 9200ec57).\n\nExact repro commands are in factory/test-report.md rows test-2 and test-3. Suggested: type the v6 listener (JSDoc or equivalent) in board-ui.mjs and the test, remove the unused nextId helper, and install the tracing plugin dependencies or exclude credentials.ts from the JS type check.\n",
+  "refs": [
+    "scripts/board-ui.mjs",
+    "scripts/factory-board.mjs",
+    "tests/board/security-regression.test.mjs",
+    "tests/board/browser.test.mjs",
+    "tests/board/server.test.mjs",
+    "openspec/changes/add-factory-command-center/factory/test-report.md"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-4185",
+  "ackedBy": "devops-engineer",
+  "ackedTs": "2026-12-28T20:55:58.956Z",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-28T20:55:59.379Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-28T21:06:39.080Z",
+  "closedTs": "2026-12-28T21:06:39.211Z"
+}

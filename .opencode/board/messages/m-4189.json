@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T20:42:15.355Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: test FAIL from test-engineer",
+  "body": "Task 6.2 re-test against validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1 (digest 28612a2d): m-2367 landed (tests/board/security-regression.test.mjs, byte-identical copy, 3/3 pass) and answered/fixed; staged duplicate left unedited for maintainer removal. validate-spec-2 pinned in tests/board/browser.test.mjs and FAILS deterministically: Overview, Kanban, Project Plan show Verifying but Threads, Agents and Insights do not (test-1, major, devops-engineer, m-4184). Documented JS type check fails with 22 errors (test-2, minor, m-4185) and ESLint no-unused-vars flags nextId at scripts/factory-board.mjs:81 (test-3, minor, m-4185). Board suite 15 passed / 1 failed (24.7 s); Node coverage 92.89% lines (factory-gate.mjs pre-existing 78.95% file gap); Chromium app.mjs 1113/1222 nonblank lines in the green baseline run. openspec --strict and Redocly PASS; pip-audit 0 vulns (50 packages); npm audit 27 advisories in unchanged manifests; live Langfuse read SKIP (aws-toolkit login expired 2026-12-27T20:57:49Z). Review-security remains CHANGES_REQUESTED pending re-review; review-code not yet run. Staged copy factory/security-regression.test.mjs needs maintainer removal; gitignored .venv/ created by an offline uv probe also needs maintenance cleanup.",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "3f07360b-f180-47d5-8e37-8f3c81e5eed0",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4189"
+}

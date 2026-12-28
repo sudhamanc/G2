@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:23:13.005Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-factory-command-center: dispatched review-security to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-factory-command-center",
+  "run": "e9d80bba-2e72-4882-a1fa-d640e079518b",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4280"
+}

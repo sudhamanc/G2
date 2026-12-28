@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T20:55:59.133Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4184",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in scripts/board/app.mjs with a pure helper module scripts/board/rows.mjs (added to the assets allowlist in scripts/board-ui.mjs:14). statePill/stateOf render the change state pill; threadLine appends it to every Threads row (also Overview, evidence and search); runLine appends it to runner rows; changeLink appends it to session-history change links; changeState appends it to Insights trace rows, Usage by change, reported usage, observed agent executions and operator audit rows. Checks (this checkout): node --test tests/board/browser.test.mjs PASS (1/1, Chromium app.mjs 1093/1202 nonblank lines); node --test --experimental-test-coverage tests/board/*.test.mjs PASS 16/16, 93.29% lines; node --test scripts/board/app.test.mjs PASS 4/4; ESLint no-undef/no-unused-vars exit 0; documented tsc command exit 0; npx openspec validate add-factory-command-center --strict PASS. No edits under tests/board.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4201"
+}

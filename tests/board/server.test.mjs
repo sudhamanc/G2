@@ -41,9 +41,10 @@ test('Cross-worktree writes, review permissions and conditional reads', async (t
     }
   }
   const server = board(base);
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
   t.after(() => server.close());
-  const url = `http://127.0.0.1:${server.address().port}`;
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+  const url = `http://127.0.0.1:${address.port}`;
   const html = await (await fetch(url)).text();
   const headers = { 'x-board-session': html.match(/name="session" content="([^"]+)/)[1] };
   const get = (path, h = {}) => fetch(url + '/api/' + path, { headers: { ...headers, ...h } });
@@ -65,7 +66,7 @@ test('Cross-worktree writes, review permissions and conditional reads', async (t
   assert.equal((await post('reply', target)).status, 200);
   assert.equal((await post('reply', target)).status, 409);
   const file = '.opencode/board/messages/m-1416.json';
-  assert.equal(JSON.parse(await readFile(join(other, file))).thread, 'm-0301');
+  assert.equal(JSON.parse(await readFile(join(other, file), 'utf8')).thread, 'm-0301');
   await assert.rejects(readFile(join(base, file)));
   assert.equal((await post('post', { ...target, kind: 'message' })).status, 200);
   const cli = (...args) =>
@@ -96,11 +97,15 @@ test('Pause and resume, retry once and reject unsupported actions', async (t) =>
   const request = (r, action) => ({ ...r, requestId: randomUUID(), action });
   assert.equal(g.request(request(r, 'retry')).status, 'rejected');
   g.request(request(r, 'pause'));
-  const resumed = await checkpoint(g, run, async () => {
-    const held = g.snapshot().runs[0];
-    assert.equal(held.state, 'paused');
-    g.request(request(held, 'resume'));
-  });
+  const resumed = await checkpoint(
+    g,
+    run,
+    /** @type {Parameters<typeof checkpoint>[2]} */ (async () => {
+      const held = g.snapshot().runs[0];
+      assert.equal(held.state, 'paused');
+      g.request(request(held, 'resume'));
+    }),
+  );
   assert.equal(resumed.state, 'running');
   const failed = g.signal(run, 'failed'),
     retry = request(failed, 'retry');

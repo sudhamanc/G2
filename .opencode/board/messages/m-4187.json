@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-28T20:41:01.914Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer @security-reviewer: add-factory-command-center test receipt for task 6.2 (validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1)",
+  "body": "Task 6.2 test stage complete for add-factory-command-center (run 3f07360b-f180-47d5-8e37-8f3c81e5eed0; validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1; implementation digest 28612a2d8580a1fd271397c990ad14237b027ee68fda59e7335bbf908871ce19). Report: openspec/changes/add-factory-command-center/factory/test-report.md. Verdict FAIL: verified defect test-1 (major, devops-engineer) and toolchain failures test-2/test-3 (minor, devops-engineer). Security re-review and code review are pending against a fresh receipt.\n\nFiles changed this task:\n- tests/board/security-regression.test.mjs (new; byte-identical copy of the staged SEC-1/SEC-2 tests from m-2367; 3/3 passing)\n- tests/board/browser.test.mjs (added validate-spec-2 six-view pending-verification assertion plus Overview/change-detail/history verdict/next-action assertions)\n- openspec/changes/add-factory-command-center/factory/test-report.md (traceability for 14 scenarios + 5 review-focus items, suites, coverage, audits, checks, defects, review status)\n\nRisky spots and what to check:\n1. The browser test is red by design until test-1 is fixed: the six-view assertion must remain (never weakened/removed). It asserts the observable Verifying state for add-intake-routing-and-agreement across Overview, Kanban, Project Plan, Threads, Agents and Insights (fixture: deploy PASS log entry, factory status message asking for the final test round, roadmap row).\n2. SEC-1/SEC-2 on the current tree (a6377a65, 6e725a20): security-reviewer to re-verify both findings and verify/close m-2355/m-2356 as raiser. The landed tests bind a ::-bound handler and assert a spoofed-Host LAN peer gets 403 with no session token, serve() binds 127.0.0.1 + ::1 only with LAN refused at the socket, and 12 concurrent cross-worktree CLI posts mint 12 distinct ids. Note the Host check still refuses a [::1] literal Host by design (pre-existing DNS-rebinding protection).\n3. Report claims to audit: suite 15 passed / 1 failed (deterministic, re-run once), Node coverage 92.89% lines (factory-gate.mjs pre-existing 78.95% file gap recorded), Chromium app.mjs 1113/1222 nonblank lines from the green baseline run (coverage assertion aborted on the failing run), Redocly + openspec --strict PASS, tsc (22 errors) and ESLint nextId FAIL, pip-audit 0 vulns (50 packages), npm audit 27 advisories (no manifest changes), live Langfuse read SKIP because the aws-toolkit login is expired.\n4. Staged duplicate openspec/changes/add-factory-command-center/factory/security-regression.test.mjs was left unedited for maintainer removal.\n5. Browser test journey still exercises the full operator round trip (pause/resume/retry/dispatch/complete), offline/reconnect, 304 conditional read, cost estimates and trace waterfall; those assertions passed before the six-view assertion failed.\n",
+  "refs": [
+    "tests/board/security-regression.test.mjs",
+    "tests/board/browser.test.mjs",
+    "openspec/changes/add-factory-command-center/factory/test-report.md",
+    "scripts/board/app.mjs",
+    "scripts/board-ui.mjs",
+    "scripts/factory-board.mjs"
+  ],
+  "to": [
+    "code-reviewer",
+    "security-reviewer"
+  ],
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "test-engineer",
+  "id": "m-4187",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T21:07:11.614Z",
+  "verifiedBy": "test-engineer",
+  "verifiedTs": "2026-12-28T21:07:11.746Z",
+  "closedTs": "2026-12-28T21:07:11.873Z"
+}

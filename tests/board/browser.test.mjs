@@ -35,7 +35,9 @@ async function chromium(t, dir) {
   let buf = '',
     seq = 0,
     sessionId;
-  proc.stdio[4].setEncoding('utf8').on('data', (s) => {
+  const output = /** @type {import('node:stream').Readable} */ (proc.stdio[4]);
+  const input = /** @type {import('node:stream').Writable} */ (proc.stdio[3]);
+  output.setEncoding('utf8').on('data', (s) => {
     const messages = (buf + s).split('\0');
     buf = messages.pop();
     for (const line of messages) {
@@ -60,7 +62,7 @@ async function chromium(t, dir) {
         if (m.error) reject(Error(m.error.message));
         else resolve(m.result);
       });
-      proc.stdio[3].write(JSON.stringify({ method, params, id, sessionId }) + '\0');
+      input.write(JSON.stringify({ method, params, id, sessionId }) + '\0');
     });
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
   sessionId = (await call('Target.attachToTarget', { targetId, flatten: true })).sessionId;
@@ -159,12 +161,13 @@ test(
         },
       }),
     );
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
     t.after(() => {
       server.closeAllConnections();
       server.close();
     });
-    const path = `http://127.0.0.1:${server.address().port}/`;
+    const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+    const path = `http://127.0.0.1:${address.port}/`;
     const waitText = (text) => until(`document.body?.innerText.includes(${JSON.stringify(text)})`);
     const navigate = async (hash, text) => {
       await evaluate(`location.hash=${JSON.stringify(hash)}`);
@@ -179,8 +182,17 @@ test(
     await call('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
     await call('Page.navigate', { url: path });
     await waitText('Verifying');
+    assert.match(
+      await evaluate(`document.querySelector('.hero').innerText`),
+      /Verifying[\s\S]*Intake routing and agreement/,
+      'Overview shows the pending-verification state for the change',
+    );
     await click('.hero .btn');
     await waitText('Collect final test report');
+    const summary = await evaluate(`document.getElementById('view').innerText`);
+    assert.match(summary, /Verifying/, 'change detail shows the pending-verification state');
+    assert.match(summary, /final test round/, 'change detail links the outstanding-verification request');
+    assert.match(summary, /Last report: devops-engineer/, 'last reporter is shown as the last report, not as assigned');
     await navigate(`change/${f.id}/dependencies`, 'Downstream');
     await navigate(`change/${f.id}/evidence`, 'Related threads');
     await click('a[href^="#thread/"]');
@@ -224,6 +236,9 @@ test(
     await navigate('plan/forecast', 'Earliest modeled finish');
     await navigate('plan/critical', 'Longest remaining chain');
     await navigate('change/' + f.id + '/history', 'Stage reports');
+    const history = await evaluate(`document.getElementById('view').innerText`);
+    assert.match(history, /deploy · devops-engineer/, 'history keeps the deploy report');
+    assert.match(history, /PASS/, 'history keeps the last formal verdict PASS');
     await navigate('threads', 'All worktrees');
     await navigate('insights/cost', 'Usage by change');
     await waitText('local/demo');
@@ -257,6 +272,32 @@ test(
     assert.throws(() => cli('dispatched', retry.dispatch));
     cli('complete');
     await waitText('dispatched');
+    // validate-spec-2: Scenario 'Verification follows deployment' — a deploy PASS
+    // with final tests outstanding must show pending verification in all six
+    // views (Overview, Kanban, Project Plan, Threads, Agents, Insights).
+    const pendingViews = [
+      ['Overview', 'overview', 'Delivery overview', 'Intake routing and agreement'],
+      ['Kanban', 'kanban', 'Board', 'Intake routing and agreement'],
+      ['Project Plan', 'plan/roadmaps/demo', 'Change 1', 'Intake routing and agreement'],
+      ['Threads', 'threads', 'All worktrees', f.id],
+      ['Agents', 'agents', 'Runner activity', 'Intake routing and agreement'],
+      ['Insights', 'insights/traces', 'Factory traces', 'Intake routing and agreement'],
+    ];
+    const missing = [];
+    for (const [view, hash, marker, name] of pendingViews) {
+      await navigate(hash, marker);
+      const shown = await evaluate(`(() => {
+        const text = document.getElementById('view').innerText;
+        return { pending: text.includes('Verifying'), named: text.includes(${JSON.stringify(name)}) };
+      })()`);
+      if (!shown.named) missing.push(`${view} does not name ${name}`);
+      if (!shown.pending) missing.push(`${view} does not show verification pending (Verifying)`);
+    }
+    assert.deepEqual(
+      missing,
+      [],
+      `pending verification must be visible in every view: ${missing.join('; ')}`,
+    );
     await call('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, mobile: true, deviceScaleFactor: 1 });
     for (const [hash, text] of [
       ['overview', 'Delivery overview'],

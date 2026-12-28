@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T21:15:08.381Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4225",
+  "change": "add-factory-command-center",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Code review verdict: PASS against receipt d7e48a6a-1798-4077-937b-db14b2f897bd:1 / validationRun 41c3ebf3-aecd-4b79-ad48-f9096b9a3601:1 / digest 556202858b61a8d4d124348da35b1cb856905e029721b893793ac7c7b7218c5c (unchanged before and after review). Report: openspec/changes/add-factory-command-center/factory/review-code.md. Re-verified in this checkout: board suite 16/16 exit 0 (93.29% lines), app.test.mjs 4/4 (rows.mjs 100%), documented tsc exit 0, ESLint no-undef/no-unused-vars exit 0, openspec validate --strict valid. All 6 requirements / 14 scenarios conform; test-1 fix (rows.mjs state pill precedence + app.mjs wiring) and test-3 fix (nextId removed) verified against the diff; SEC-1/SEC-2 fixes present and regression-tested (security verdict remains security-reviewer's). Three advisory findings posted: rev-1 (m-4259, contract error codes, devops-engineer), rev-2 (m-4260, stale demo numbers, tech-writer), rev-3 (m-4261, hard-coded live counts, tech-writer). No blocker or major; PASS allowed with advisories.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4262"
+}
