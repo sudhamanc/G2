@@ -52,6 +52,47 @@ BASE = "/tmf-api/integrationHubManagement/v5"
         ("POST", "/invoke", router.invoke_handler),
         ("POST", "/poll", router.poll_handler),
         ("POST", "/callbacks/cosmos", router.callback_handler),
+        # add-capability-registry (task 2.3): the capability-routing routes.
+        ("GET", f"{BASE}/capability", router.capability_list_handler),
+        ("POST", f"{BASE}/capability", router.capability_create_handler),
+        ("GET", f"{BASE}/capability/cap-1", router.capability_item_handler),
+        ("GET", f"{BASE}/capabilityAdapter", router.capability_adapter_list_handler),
+        (
+            "POST",
+            f"{BASE}/capabilityAdapter",
+            router.capability_adapter_create_handler,
+        ),
+        (
+            "GET",
+            f"{BASE}/capabilityAdapter/ca-1",
+            router.capability_adapter_item_handler,
+        ),
+        ("GET", f"{BASE}/capabilityRoute", router.capability_route_list_handler),
+        (
+            "POST",
+            f"{BASE}/capabilityRoute",
+            router.capability_route_create_handler,
+        ),
+        (
+            "GET",
+            f"{BASE}/capabilityRoute/route-1",
+            router.capability_route_item_handler,
+        ),
+        (
+            "PATCH",
+            f"{BASE}/capabilityRoute/route-1",
+            router.capability_route_item_handler,
+        ),
+        (
+            "GET",
+            f"{BASE}/capabilityRoute/route-1/versions",
+            router.capability_route_versions_handler,
+        ),
+        (
+            "GET",
+            f"{BASE}/capabilityResolution",
+            router.capability_resolution_handler,
+        ),
     ],
 )
 def test_dispatch_of_every_route(method: str, path: str, expected: Any) -> None:
@@ -67,6 +108,26 @@ def test_dispatch_of_every_route(method: str, path: str, expected: Any) -> None:
         ("PUT", f"{BASE}/mapping"),  # no such operation
         ("GET", "/tmf-api/otherManagement/v5/thing"),  # unknown family
         ("GET", "/"),
+        # V-1 negative matrix: no DELETE/PATCH on capability or adapter; no
+        # unmapped method or shape on the routing routes.
+        ("DELETE", f"{BASE}/capability"),
+        ("PATCH", f"{BASE}/capability"),
+        ("PUT", f"{BASE}/capability"),
+        ("DELETE", f"{BASE}/capability/cap-1"),
+        ("PATCH", f"{BASE}/capability/cap-1"),
+        ("POST", f"{BASE}/capability/cap-1"),
+        ("DELETE", f"{BASE}/capabilityAdapter"),
+        ("PATCH", f"{BASE}/capabilityAdapter"),
+        ("DELETE", f"{BASE}/capabilityAdapter/ca-1"),
+        ("PATCH", f"{BASE}/capabilityAdapter/ca-1"),
+        ("DELETE", f"{BASE}/capabilityRoute"),
+        ("DELETE", f"{BASE}/capabilityRoute/route-1"),
+        ("PUT", f"{BASE}/capabilityRoute/route-1"),
+        ("POST", f"{BASE}/capabilityRoute/route-1"),
+        ("POST", f"{BASE}/capabilityRoute/route-1/versions"),
+        ("DELETE", f"{BASE}/capabilityRoute/route-1/versions"),
+        ("POST", f"{BASE}/capabilityResolution"),
+        ("GET", f"{BASE}/capabilityResolution/extra"),
     ],
 )
 def test_unknown_routes_get_a_tmf_404(method: str, path: str) -> None:
@@ -285,3 +346,138 @@ def test_in_contract_filters_pass(hub_env: dict[str, Any]) -> None:
         )
     assert systems.status == 200
     assert mappings.status == 200
+
+
+# --------------------------------------------------------------------------
+# add-capability-registry (task 2.3): Cedar gates + F-2 on the new handlers
+# --------------------------------------------------------------------------
+
+
+def test_capability_routing_handlers_deny_a_customer_project_manager(
+    hub_env: dict[str, Any],
+) -> None:
+    """A CPM holds none of the capability-routing actions → 403 on every new
+    handler (authorization runs before any body/query validation or load)."""
+    hub_env["vp"].decision = "EXPLICIT_DENY"
+    pm = Caller(kind="user", subject="pm-1", roles=("customerProjectManager",))
+    actions = [
+        lambda: router._capability_list(_query_request(f"{BASE}/capability", {})),
+        lambda: router._capability_create(
+            _request("POST", f"{BASE}/capability", body={})
+        ),
+        lambda: router._capability_item(
+            _request("GET", f"{BASE}/capability/cap-1"), "cap-1"
+        ),
+        lambda: router._capability_adapter_list(
+            _query_request(f"{BASE}/capabilityAdapter", {})
+        ),
+        lambda: router._capability_adapter_create(
+            _request("POST", f"{BASE}/capabilityAdapter", body={})
+        ),
+        lambda: router._capability_adapter_item(
+            _request("GET", f"{BASE}/capabilityAdapter/ca-1"), "ca-1"
+        ),
+        lambda: router._capability_route_list(
+            _query_request(f"{BASE}/capabilityRoute", {})
+        ),
+        lambda: router._capability_route_create(
+            _request("POST", f"{BASE}/capabilityRoute", body={})
+        ),
+        lambda: router._capability_route_item(
+            _request("GET", f"{BASE}/capabilityRoute/route-1"), "route-1"
+        ),
+        lambda: router._capability_route_item(
+            _request("PATCH", f"{BASE}/capabilityRoute/route-1", body={"p": 1}),
+            "route-1",
+        ),
+        lambda: router._capability_route_versions(
+            _query_request(f"{BASE}/capabilityRoute/route-1/versions", {}),
+            "route-1",
+        ),
+        lambda: router._capability_resolution(
+            _query_request(
+                f"{BASE}/capabilityResolution", {"capability": "activateService"}
+            )
+        ),
+    ]
+    with use_caller(pm):
+        for action in actions:
+            with pytest.raises(TmfApiError) as excinfo:
+                action()
+            assert excinfo.value.kind == TmfErrorKind.AUTHORIZATION
+    assert hub_env["vp"].calls  # every handler gated by one Cedar decision
+
+
+def test_resolution_authorizes_with_no_caller_supplied_resource_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F-2: the resolution handler authorizes first with no caller-supplied
+    resource id (the query is validated only after the allow)."""
+    calls: list[tuple[str, str, str | None]] = []
+
+    def fake_authorize(
+        action: str, resource: str, resource_id: str | None = None
+    ) -> None:
+        calls.append((action, resource, resource_id))
+
+    monkeypatch.setattr(router, "_authorize", fake_authorize)
+    request = _query_request(f"{BASE}/capabilityResolution", {"capability": "x" * 400})
+    with pytest.raises(TmfApiError) as excinfo:
+        router._capability_resolution(request)
+    assert excinfo.value.kind is TmfErrorKind.VALIDATION
+    assert excinfo.value.reason == "InvalidInput"
+    assert calls == [("resolveCapability", "Capability", None)]
+
+
+def test_resolution_denied_audit_target_never_echoes_the_query_value(
+    hub_env: dict[str, Any],
+) -> None:
+    """F-2: a crafted capability query value is not written to the deny audit
+    target (oracle: the audit target is the resource name only)."""
+    hub_env["vp"].decision = "EXPLICIT_DENY"
+    pm = Caller(kind="user", subject="pm-1", roles=("customerProjectManager",))
+    crafted = "x" * 400 + "; drop table hub_capability"
+    with use_caller(pm), pytest.raises(TmfApiError) as excinfo:
+        router._capability_resolution(
+            _query_request(f"{BASE}/capabilityResolution", {"capability": crafted})
+        )
+    assert excinfo.value.kind == TmfErrorKind.AUTHORIZATION
+    rows = list(hub_env["db"].tables["identity_audit_entry"].values())
+    assert rows
+    assert rows[0]["target"] == "Capability"
+    assert crafted not in rows[0]["target"]
+    assert len(rows[0]["target"]) <= 64
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", f"{BASE}/capability"),
+        ("POST", f"{BASE}/capability"),
+        ("GET", f"{BASE}/capability/1a2b3c4d-0000-4000-8000-000000000001"),
+        ("GET", f"{BASE}/capabilityAdapter"),
+        ("POST", f"{BASE}/capabilityAdapter"),
+        ("GET", f"{BASE}/capabilityAdapter/2b3c4d5e-0000-4000-8000-000000000002"),
+        ("GET", f"{BASE}/capabilityRoute"),
+        ("POST", f"{BASE}/capabilityRoute"),
+        ("GET", f"{BASE}/capabilityRoute/3c4d5e6f-0000-4000-8000-000000000003"),
+        ("PATCH", f"{BASE}/capabilityRoute/3c4d5e6f-0000-4000-8000-000000000003"),
+        (
+            "GET",
+            f"{BASE}/capabilityRoute/3c4d5e6f-0000-4000-8000-000000000003/versions",
+        ),
+        ("GET", f"{BASE}/capabilityResolution"),
+    ],
+)
+def test_new_capability_routing_routes_reject_a_missing_token(
+    method: str, path: str
+) -> None:
+    """Handler-side auth required-by-default (real authenticator): no token →
+    401 TMF-shaped on every new route (no fake auth installed)."""
+    response = router.handler(
+        _event(method, path, body={} if method != "GET" else None),
+        None,
+    )
+    assert response["statusCode"] == 401
+    body = __import__("json").loads(response["body"])
+    assert body["code"] and body["reason"]

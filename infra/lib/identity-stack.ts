@@ -285,6 +285,26 @@ export class IdentityStack extends cdk.Stack {
         '    GalaxyIdentity::Action::"viewMapping"\n' +
         '  ], resource)\n' +
         '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      // add-capability-registry (task 1.7; design › §10.2, D8 / threat-model
+      // V-2): the two additive integrationEngineer role policies for capability
+      // routing. `manageCapabilityRouting` covers capability/adapter/route
+      // mutations; `capabilityRoutingRead` covers the config reads and the
+      // resolution query. User principals only (ICA-08 `principal is User`
+      // guard so a Client never evaluates `principal.roles`); `admin` rides the
+      // delivered `adminFullAccess` blanket and `customerProjectManager` holds
+      // neither (implicit deny → 403, fail closed). The named-`Client` policy
+      // for orchestration's M2M `resolveCapability` call lives in the
+      // IntegrationHub stack (it pins the ComponentIdentities-issued client
+      // id, so a reference here would close a CFN cycle — board m-1143).
+      capabilityRoutingManage:
+        'permit(principal, action == GalaxyIdentity::Action::"manageCapabilityRouting", resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
+      capabilityRoutingRead:
+        'permit(principal, action in [\n' +
+        '    GalaxyIdentity::Action::"viewCapabilityRouting",\n' +
+        '    GalaxyIdentity::Action::"resolveCapability"\n' +
+        '  ], resource)\n' +
+        '  when { principal is User && principal.roles.contains("integrationEngineer") };',
       // add-model-registry (task 6.1; design › §10, D11/R3): the
       // any-authenticated read/resolution permit — profile/binding reads +
       // resolution for ANY authenticated User or Client (the narrowing
@@ -939,7 +959,10 @@ function buildCedarSchema(): Record<string, unknown> {
         orchestrationCommand: {
           appliesTo: {
             principalTypes: ['User'],
-            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask'],
+            // add-capability-registry (task 1.7; design › §10.3): ManualTask
+            // joins orchestrationCommand so manual-task completion is gated by
+            // the delivered orchestrationCommand action (orderOperations only).
+            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'ManualTask'],
           },
         },
         // add-orchestration (task 7.1; design › D14, m-1129 / TM-ORCH-01):
@@ -957,7 +980,11 @@ function buildCedarSchema(): Record<string, unknown> {
         viewOrchestrationData: {
           appliesTo: {
             principalTypes: ['User'],
-            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus'],
+            // add-capability-registry (task 1.7; design › §10.3): ManualTask
+            // joins viewOrchestrationData so manual-task reads are gated by the
+            // delivered orchestration-read action (orderOperations +
+            // integrationEngineer; CPM denied).
+            resourceTypes: ['ProcessFlow', 'PlanItem', 'FalloutTask', 'OrderStatus', 'ManualTask'],
           },
         },
         // add-notification-service (task 8.2; design › Security and IAM): the
@@ -1034,6 +1061,30 @@ function buildCedarSchema(): Record<string, unknown> {
             principalTypes: ['User'],
             resourceTypes: ['AdoptionBatch', 'AdoptionEntry'],
           },
+        },
+        // add-capability-registry (task 1.7; design › §10.3, D8 / threat-model
+        // V-2): the three additive capability-routing actions.
+        // `manageCapabilityRouting` and `viewCapabilityRouting` apply to User
+        // principals only (integrationEngineer via the two role policies above;
+        // admin via the delivered blanket; no Client permit). `resolveCapability`
+        // applies to [User, Client] — users via `capabilityRoutingRead` and the
+        // orchestration M2M client via the IntegrationHub stack's named-Client
+        // `orchestrationCapabilityResolution` permit. Reference-only (validation
+        // is OFF); resource types match the router's Cedar `resource=` strings.
+        manageCapabilityRouting: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['Capability', 'CapabilityAdapter', 'CapabilityRoute'],
+          },
+        },
+        viewCapabilityRouting: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['Capability', 'CapabilityAdapter', 'CapabilityRoute'],
+          },
+        },
+        resolveCapability: {
+          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['Capability'] },
         },
       },
       entityTypes: {
@@ -1135,6 +1186,14 @@ function buildCedarSchema(): Record<string, unknown> {
         NotificationDelivery: entityType(),
         NotificationUnresolvedResolution: entityType(),
         DeadlineSweep: entityType(),
+        // add-capability-registry (task 1.7; design › §10.3): the capability
+        // routing decisions resources and the manual-task decision resource.
+        // Empty attribute records like the delivered decision resources;
+        // reference-only (validation is OFF).
+        Capability: entityType(),
+        CapabilityAdapter: entityType(),
+        CapabilityRoute: entityType(),
+        ManualTask: entityType(),
       },
     },
   };

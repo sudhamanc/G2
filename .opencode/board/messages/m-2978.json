@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:13:17.898Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched requirements to product-analyst",
+  "body": "Assigned: VAL-1,VAL-2",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "f20792be-cefc-4396-96d2-3333768b59d1",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2978"
+}

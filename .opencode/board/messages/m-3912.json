@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:42.914Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3577",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: coordinator tests (async unregistered capability logs TMF-shaped rejection naming teleportCustomer and acks; transient hub 503/timeout/OCC releases claim and redelivers; duplicate trigger zero hub calls; sync/async resolve same pinned target with zero extra call; advance/cancellation/sweeper zero resolution calls) pass; integration mirrors sync 400/no plan/event and async log+ack/transient redelivery. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3912"
+}

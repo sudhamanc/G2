@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T03:41:36.079Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A7 (test-engineer): test report omits warning counts",
+  "body": "Minor advisory from review-code (digest 55cea405). factory/test-report.md Suites table omits warnings; this checkout shows 67 (integration-hub), 91 (orchestration), 107 (contract set), 144 (service-catalog), 1 (py-common) Powertools warnings, incl. new test files (test_capability_api.py 66, test_capability_routing_contract.py 19, test_manual_task_contract.py 5, test_coordinator.py 12). Pre-existing harness noise, not failures. Suggest recording counts or registering a Lambda context/clearing metrics dimensions in new fixtures. Non-actionable.",
+  "refs": [
+    "openspec/changes/add-capability-registry/factory/test-report.md"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3954"
+}

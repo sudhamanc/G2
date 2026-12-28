@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import psycopg.errors
@@ -57,6 +58,7 @@ from orchestration import (
     reads,
     repository,
 )
+from orchestration.hub_client import ResolutionOutcome
 
 __all__ = [
     "act_on_fallout_task_handler",
@@ -348,6 +350,11 @@ def _service_order_item_views(
     return views
 
 
+def _rfc3339_utc(instant: datetime) -> str:
+    """RFC 3339 UTC with the ``Z`` suffix (the resolution query ``instant``)."""
+    return instant.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
 def apply_amendment(
     plan_id: str,
     revision_ref: str,
@@ -495,6 +502,50 @@ def apply_amendment(
                 step_names[str(step["id"])] = str(name) if name else None
         additions.append((soi, list(preview.items), step_names, resolved))
 
+    # Amendment-add capability resolution (design §5.2, D4/ADR-0036): resolve
+    # ONLY the items added by this revision, after expanding and before the
+    # revision transaction. Existing, amended-in-place, removed and past-PONR
+    # items keep their pinned routing and are never re-resolved. One product
+    # order read (only when an added item is a capability step), one
+    # amendment instant, one hub call per distinct (capability, context); an
+    # unregistered capability (400 UnknownCapability) or a hub outage (503
+    # DependencyUnavailable) stops here, leaving no added items, no revision
+    # row and no outbox row.
+    has_capability_step = any(
+        "capability" in plan_item.attributes
+        for _soi, preview_items, _step_names, _resolved in additions
+        for plan_item in preview_items
+    )
+    pinned_by_item: dict[tuple[int, str], dict[str, Any]] = {}
+    if has_capability_step:
+        product_order = deps.get_product_ordering_client().get_product_order(
+            str(plan["product_order_id"])
+        )
+        amendment_instant = datetime.now(UTC)
+        instant_text = _rfc3339_utc(amendment_instant)
+        hub = deps.get_hub_client()
+        cache: dict[tuple[str, str], ResolutionOutcome] = {}
+        for addition_index, (soi, preview_items, _step_names, _resolved) in enumerate(
+            additions
+        ):
+            context = plan_builder.order_context(order, product_order, soi)
+            for plan_item in preview_items:
+                if "capability" not in plan_item.attributes:
+                    continue
+                capability = str(plan_item.attributes["capability"])
+                outcome = plan_builder.resolve_capability_outcome(
+                    hub,
+                    capability=capability,
+                    context=context,
+                    instant=instant_text,
+                    cache=cache,
+                )
+                pinned_by_item[(addition_index, plan_item.item_id)] = (
+                    plan_builder.pinned_routing(
+                        outcome, capability, resolved_at=amendment_instant
+                    )
+                )
+
     # add-entity-audit-trail (m-1555 item 3): the per-field old/new pairs for
     # the ``revisionAmended`` entries — each pre-PONR changed item's STORED
     # build inputs (``input_values``) vs the post-revision service-order-item
@@ -545,11 +596,17 @@ def apply_amendment(
             rejection_report=None,
         )
         added_rows: list[tuple[str, str]] = []
-        for soi, preview_items, step_names, resolved in additions:
+        for addition_index, (soi, preview_items, step_names, resolved) in enumerate(
+            additions
+        ):
             fingerprint = plan_builder.input_fingerprint(soi)
             values = plan_builder.input_values(soi)
             id_map: dict[str, str] = {}
             for plan_item in preview_items:
+                # Fixed-system / non-capability items pass no pinned columns
+                # (the nullable columns read NULL); capability items pass the
+                # pinned routing resolved above.
+                pinned = pinned_by_item.get((addition_index, plan_item.item_id)) or {}
                 row_id = repository.insert_item(
                     conn,
                     plan_id=plan_id,
@@ -566,6 +623,7 @@ def apply_amendment(
                     due_date=None,
                     input_fingerprint=fingerprint,
                     input_values=values,
+                    **pinned,
                 )
                 id_map[plan_item.item_id] = row_id
                 added_rows.append((row_id, str(plan["product_order_id"])))

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:33:17.528Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "22ab48ce-0a92-4a6f-8636-727e9eb1b7da",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3690"
+}

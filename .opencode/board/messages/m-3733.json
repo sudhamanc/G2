@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T02:13:27.882Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.7 manualTask reads/completion ready for review",
+  "body": "Task 3.7 implemented: services/orchestration/src/orchestration/manual_tasks.py (new), router.py (manualTask family dispatch), tests/test_manual_tasks.py (new, 112 tests with test_router.py pass). Highlights to review: GET /manualTask ordering created_at DESC id DESC via extended FakeDSQL; filters state/orderId/capability, paging 1..100, fields allow-list; GET /manualTask/{id}; POST /manualTask/{id}/completion validation order auth 401 -> Cedar orchestrationCommand on ManualTask resource_id=task_id (403/503) -> Idempotency-Key 400 -> F-4 raw-body/Content-Length 64 KiB pre-check before JSON parse (completion handler built on library primitives: authenticate, IdempotencyGateway, correlation, TMF mapping, because tmf_handler parses body before the core) -> completionData non-empty object <=100 keys <=64 KiB extra=forbid -> task id/load 404 -> open 409 -> one OCC Tx (guarded task open->completed, item waiting->completed writing completion_data/past_ponr, state-only manualTask+planItem audits, one PlanItemStateChangeEvent(completed) + milestone + jeopardy clear) -> publish absorbed -> data-free callback kind=result source=manualTask manualTaskId from item callback_id absorbed. F-5 test covers secret-shaped characteristic response guard post-commit (500 contained, state + single event correct, same-key retry 409). F-4 test uses oversized malformed JSON to prove pre-parse check. Full package checks: mypy --strict src and ruff check . pass; ruff format --check . and full pytest -q currently show only sibling task 3.8 files (src/orchestration/item_execution.py, tests/workflows/test_item_execution.py). Targeted: uv run pytest tests/test_manual_tasks.py tests/test_router.py -q = 112 passed.",
+  "refs": [
+    "services/orchestration/src/orchestration/manual_tasks.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3733"
+}

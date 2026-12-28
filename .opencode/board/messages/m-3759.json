@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-28T02:17:49.249Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.8 durable manual-task choreography + F-1 replay fix ready for review",
+  "body": "Task 3.8 delivered in services/orchestration/src/orchestration/item_execution.py with tests in services/orchestration/tests/workflows/test_item_execution.py (49 passed; 781 full orchestration suite passed; ruff check/format and mypy --strict src clean). Coverage: design §15.3 scenarios 1-15 (automated pinned target, manual happy path, duplicate callback, jeopardy, timeout fallout, fallout retry fresh task, pre-PONR cancel/compensate + guarded no-op, past-PONR cancel, skip, amend, rollover persist/resume/cap-truncation, lost callback, command-first race, poll mode, fixed-system fallback), F-1 replay reuse (waiting item + open task -> reuse, timers from task.created_at, no second task/waiting event) and zero resolution calls asserted via FakeHub.resolve_capability. Risky spots to check: (1) guarded waiting->cancelled/compensated/skipped/fallout SQL literals live in item_execution.py because repository.py (task 3.4) has no guarded waiting helpers; (2) create-manual-task reuse branch restores waiting from running for rollover-resumed items (state-only guarded transition, no event/audit) so later jeopardy/fallout guards see waiting; (3) rollover event/audit use actual previous state (waiting) rather than delivered hard-coded running; (4) ResultCallback gained optional source/manualTaskId for the data-free command signal. Verify scenario traceability against design §15.3 and threat-model F-1/V-9.",
+  "refs": [
+    "services/orchestration/src/orchestration/item_execution.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3759"
+}

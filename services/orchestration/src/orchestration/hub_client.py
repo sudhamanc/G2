@@ -32,20 +32,35 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
-from urllib.parse import urlsplit
+from typing import Any, Literal, Protocol
+from urllib.parse import quote, urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 __all__ = [
+    "HUB_MANAGEMENT_BASE",
+    "RESOLUTION_CONNECT_TIMEOUT_S",
+    "RESOLUTION_READ_TIMEOUT_S",
+    "CapabilityResolutionResponse",
     "HubClient",
     "HubError",
     "HubInvokeResult",
     "HubPollResult",
     "HubTransport",
+    "ResolutionOutcome",
 ]
 
 logger = logging.getLogger(__name__)
 
-_CONNECT_TIMEOUT_S = 2.0
+#: Management API base path on the integration-hub HTTP API (design §11).
+HUB_MANAGEMENT_BASE = "/tmf-api/integrationHubManagement/v5"
+#: Resolution query budgets (design §5.3): connect 2 s, read 5 s. The read
+#: budget covers the response-header wait and the body read, and the call
+#: never retries in-request (retry ownership is layered).
+RESOLUTION_CONNECT_TIMEOUT_S = 2.0
+RESOLUTION_READ_TIMEOUT_S = 5.0
 _READ_TIMEOUT_S = 5.0
 #: The durable ``/invoke`` read budget (m-1273): the cold chain spans several
 #: Lambdas (hub router → invoke → stub → receiver; observed 6.66–14.5 s cold)
@@ -55,6 +70,14 @@ _READ_TIMEOUT_S = 5.0
 #: durable step budget (execution timeout ≤ 1800 s; retry intervals ≥ 30 s).
 _INVOKE_READ_TIMEOUT_S = 20.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
+#: The resolution context attribute allow-list (design §5.3): only these keys
+#: are sent to the hub query; any other caller key is ignored.
+_ALLOWED_RESOLUTION_CONTEXT_KEYS = (
+    "vendor",
+    "productSpecificationId",
+    "region",
+    "customerId",
+)
 
 
 @dataclass(frozen=True)
@@ -88,6 +111,48 @@ class HubPollResult:
     error: HubError | None
 
 
+@dataclass(frozen=True)
+class ResolutionOutcome:
+    """The parsed capability resolution outcome (design §5.3).
+
+    ``adapter_kind`` is ``automated`` (adapter/rule/system/operation and
+    ``completion_mode`` set) or ``manual`` (ids and ``completion_mode`` None).
+    """
+
+    capability: str
+    instant: str
+    resolved_at: str
+    adapter_kind: Literal["automated", "manual"]
+    adapter_id: str | None = None
+    routing_rule_id: str | None = None
+    routing_rule_version: int | None = None
+    system_id: str | None = None
+    operation: str | None = None
+    completion_mode: str | None = None
+
+
+class CapabilityResolutionResponse(BaseModel):
+    """The hub ``CapabilityResolution`` response (closed field set; additive
+    hub fields are ignored for forward compatibility — ``extra="ignore"``)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    capability: str = Field(min_length=1)
+    instant: str = Field(min_length=1)
+    resolved_at: str = Field(alias="resolvedAt", min_length=1)
+    adapter_kind: Literal["automated", "manual"] = Field(alias="adapterKind")
+    adapter_id: str | None = Field(default=None, alias="adapterId")
+    routing_rule_id: str | None = Field(default=None, alias="routingRuleId")
+    routing_rule_version: int | None = Field(
+        default=None, alias="routingRuleVersion", ge=1
+    )
+    system_id: str | None = Field(default=None, alias="systemId")
+    operation: str | None = None
+    completion_mode: Literal["sync", "callback", "poll"] | None = Field(
+        default=None, alias="completionMode"
+    )
+
+
 class HubTransport(Protocol):
     """The HTTP surface :class:`HubClient` uses (injectable for tests).
 
@@ -107,7 +172,8 @@ class HubTransport(Protocol):
 
 
 class HubClient:
-    """The bounded hub seam client (``/invoke`` + ``/poll``)."""
+    """The bounded hub seam client (``/invoke`` + ``/poll`` + capability
+    resolution)."""
 
     def __init__(
         self,
@@ -140,7 +206,7 @@ class HubClient:
                 host=self._host,
                 port=self._port,
                 secure=self._secure,
-                connect_timeout_s=_CONNECT_TIMEOUT_S,
+                connect_timeout_s=RESOLUTION_CONNECT_TIMEOUT_S,
                 read_timeout_s=_READ_TIMEOUT_S,
                 max_bytes=_MAX_RESPONSE_BYTES,
             )
@@ -222,6 +288,105 @@ class HubClient:
             error=_error_of(raw.get("error")),
         )
 
+    def resolve_capability(
+        self,
+        *,
+        capability: str,
+        context: dict[str, str],
+        instant: str,
+    ) -> ResolutionOutcome:
+        """Resolve one capability for ``context`` at ``instant`` via the hub's
+        side-effect-free ``GET /capabilityResolution`` query (design §5.3).
+
+        Only the allowed context keys are sent and every value is
+        percent-encoded; the call reuses the orchestration M2M bearer, applies
+        the resolution read budget (connect 2 s / read 5 s), sends no retries
+        in-request, and never logs the query. Error mapping (board m-3113):
+        hub 404 -> 400 ``UnknownCapability`` naming the capability; hub 400 ->
+        400 ``InvalidInput``; hub 401/403 -> 503 ``DependencyUnavailable``;
+        timeout / transport error / 5xx / malformed body -> 503
+        ``DependencyUnavailable``; an automated result missing
+        ``completionMode`` -> 400 ``UnknownReference`` naming
+        adapter/system/operation.
+        """
+        token = (
+            self._token_provider()
+            if self._token_provider is not None
+            else _default_token_provider()()
+        )
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        }
+        query = _resolution_query(
+            capability=capability, context=context, instant=instant
+        )
+        path = f"{self._base_path}{HUB_MANAGEMENT_BASE}/capabilityResolution?{query}"
+        try:
+            status, raw = self._transport.request(
+                method="GET",
+                path=path,
+                headers=headers,
+                body=None,
+                read_timeout_s=RESOLUTION_READ_TIMEOUT_S,
+            )
+        except Exception as exc:  # noqa: BLE001 — any transport failure is an
+            # outage; the error names only the exception type.
+            logger.warning(
+                "hub capability resolution transport failed",
+                extra={"failure": type(exc).__name__},
+            )
+            raise _dependency_unavailable() from None
+        if status == 404:
+            logger.warning(
+                "hub capability resolution failed", extra={"hub_status": status}
+            )
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="UnknownCapability",
+                message=(
+                    f"capability '{capability}' is not registered in the "
+                    "integration hub"
+                ),
+            )
+        if status == 400:
+            logger.warning(
+                "hub capability resolution failed", extra={"hub_status": status}
+            )
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="InvalidInput",
+                message="resolution query rejected by the integration hub",
+            )
+        if status != 200:
+            logger.warning(
+                "hub capability resolution failed", extra={"hub_status": status}
+            )
+            raise _dependency_unavailable()
+        response = _parse_resolution_response(raw)
+        if response.adapter_kind == "automated" and response.completion_mode is None:
+            raise TmfApiError(
+                TmfErrorKind.VALIDATION,
+                reason="UnknownReference",
+                message=(
+                    f"automated adapter '{response.adapter_id}' on system "
+                    f"'{response.system_id}' no longer declares operation "
+                    f"'{response.operation}' (completionMode missing)"
+                ),
+            )
+        return ResolutionOutcome(
+            capability=response.capability,
+            instant=response.instant,
+            resolved_at=response.resolved_at,
+            adapter_kind=response.adapter_kind,
+            adapter_id=response.adapter_id,
+            routing_rule_id=response.routing_rule_id,
+            routing_rule_version=response.routing_rule_version,
+            system_id=response.system_id,
+            operation=response.operation,
+            completion_mode=response.completion_mode,
+        )
+
     # -- shared request path ------------------------------------------------
 
     def _post(
@@ -272,6 +437,44 @@ def _error_of(raw: Any) -> HubError | None:
         retryable=bool(raw.get("retryable", False)),
         code=str(code) if isinstance(code, str) else None,
         message=str(raw.get("message", "")),
+    )
+
+
+def _resolution_query(*, capability: str, context: dict[str, str], instant: str) -> str:
+    """The percent-encoded resolution query: capability, the allow-listed
+    context keys present in ``context`` (unknown caller keys are ignored), and
+    ``instant``."""
+    pairs: list[tuple[str, str]] = [("capability", capability)]
+    for key in _ALLOWED_RESOLUTION_CONTEXT_KEYS:
+        if key in context:
+            pairs.append((key, context[key]))
+    pairs.append(("instant", instant))
+    return "&".join(
+        f"{quote(key, safe='')}={quote(value, safe='')}" for key, value in pairs
+    )
+
+
+def _parse_resolution_response(raw: bytes) -> CapabilityResolutionResponse:
+    """Parse the hub resolution body against the closed response model; a
+    malformed body is an outage (503), never a caller error."""
+    try:
+        parsed: Any = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise TypeError("resolution body is not a JSON object")
+        return CapabilityResolutionResponse.model_validate(parsed)
+    except (ValueError, TypeError, ValidationError) as exc:
+        logger.warning(
+            "hub capability resolution returned a malformed body",
+            extra={"failure": type(exc).__name__},
+        )
+        raise _dependency_unavailable() from None
+
+
+def _dependency_unavailable() -> TmfApiError:
+    return TmfApiError(
+        TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+        reason="DependencyUnavailable",
+        message="Integration hub resolution is unavailable; retry the trigger",
     )
 
 

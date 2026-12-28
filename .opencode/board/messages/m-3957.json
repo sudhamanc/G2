@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:42:17.991Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "Reviewed the full change at digest 55cea405 (unchanged before/after) with testRun 6b3a8ab6-3d36-4dea-8160-7a63a6e83fe5:1. All spec deltas, contracts, DSQL/durable/security standards, review-focus items and advisory carries were checked; suites, lint, type checks, contract/integration/migration/infra tests, coverage (85%/92% reproduced), openspec validate, Redocly/AsyncAPI lint, audits and traceability references all reproduce green. One major finding blocks PASS: CallSystemStep made target fields nullable without changing the key-presence checks, so JSON null target fields pass save/publish validation and canonicalize into a callSystem step with no target, violating fulfillment-patterns exclusivity/completeness and weakening delivered system-target validation (CR-M1, owner backend-developer, challenge m-3947). Advisories CR-A1..CR-A7 posted non-actionable (router docstring 17 vs 18, nested completionData 500, duplicated py-common handler helpers, LLD-A1 wording, VAL-3 timeout state wording, pre-existing DEF-1 actorId filter, test-report warning counts). Remaining risk: operator-gated dev deploy, live smoke and p50/p95/p99 performance remain unexecuted (automatic deployment OFF).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "b38f1a9a-8b93-49ef-bd60-904d5c0603fd",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3957"
+}

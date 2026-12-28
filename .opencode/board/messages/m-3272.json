@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T20:48:50.573Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry plan — F-1..F-5 pinned as concrete build tasks (3.3, 3.7, 3.8, 2.3) plus regression tests",
+  "body": "Plan pins every threat-model advisory F-1..F-5 with the security-reviewer's explicit fix guidance in a concrete backend build task and a test-engineer regression test: F-1 durable create-manual-task reuse-before-skip guard in task 3.8 (durable replay test, V-9); F-2 bounded/validated resolution Cedar resource_id in task 2.3 (V-2/V-5); F-3 omit empty/>256 order-context values in task 3.3 (V-6); F-4 early raw-body precheck and intentional assert_no_secrets exemption in task 3.7 (V-7/V-8); F-5 fail-closed idempotency response-guard behavior test in task 3.7 (V-7/V-8). Alternatives rejected: a technical-designer pre-build LLD task (dispatch validateTasks rejects technical-designer as a build owner — only config.developers, devops-engineer, test-engineer and tech-writer are valid owners; a technical-designer proposal task is not selectable in --build) and leaving F-1..F-5 only in review notes (would leave concrete replay/audit/context bugs unpinned). Review focus carries the same five conditions; task 5.2 adds regression coverage. Downstream owners may challenge specific wording in-thread.",
+  "refs": [
+    "openspec/changes/add-capability-registry/tasks.md",
+    "openspec/changes/add-capability-registry/factory/threat-model.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3272"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:45:07.803Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 1.4 complete: expander _ATTRIBUTES gains capability so capability-target previews carry only capability (no system/operation/completionMode/pollInterval or adapter/rule/system ids), system-target preview shape unchanged, expand stays pure (no I/O, clock or hub call). Targeted 21 tests and full 185 tests, ruff check/format and mypy --strict src all green. Remaining risk: preview allow-list only; downstream service-catalog and orchestration tests (1.5/3.3) consume this behavior.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "a2e9b6dc-859b-4db5-a0f7-3fed0b16f43c",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3391"
+}

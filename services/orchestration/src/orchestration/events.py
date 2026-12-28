@@ -83,6 +83,28 @@ def _isoformat(value: Any) -> str | None:
     return str(value)
 
 
+def _add_capability_fields(body: dict[str, Any], item: dict[str, Any]) -> None:
+    """Add the additive capability routing fields (add-capability-registry,
+    design §7; asyncapi 1.1.0) to a ``planItem`` event body.
+
+    Present only when the item row carries ``capability_name``: a manual item
+    adds ``manualTaskId``, an automated capability item adds ``capability``
+    and ``adapterKind`` only, and a fixed-system (or pre-existing) item is
+    unchanged. ``completion_data`` is never read here — it is confined to
+    ``orchestration_plan_item.completion_data`` and never enters any event
+    payload (threat-model I-2/V-9)."""
+    capability_name = item.get("capability_name")
+    if not capability_name:
+        return
+    body["capability"] = str(capability_name)
+    adapter_kind = item.get("adapter_kind")
+    if adapter_kind is not None:
+        body["adapterKind"] = str(adapter_kind)
+    manual_task_id = item.get("manual_task_id")
+    if manual_task_id is not None:
+        body["manualTaskId"] = str(manual_task_id)
+
+
 # --------------------------------------------------------------------------
 # EventSpec construction (pure — no I/O)
 # --------------------------------------------------------------------------
@@ -160,6 +182,7 @@ def item_state_change_spec(
         body["siteId"] = str(item["site_id"])
     if past_ponr:
         body["pastPONR"] = True
+    _add_capability_fields(body, item)
     return EventSpec(
         component=COMPONENT,
         event_type="PlanItemStateChangeEvent",
@@ -176,16 +199,18 @@ def item_fallout_spec(item: dict[str, Any], task: dict[str, Any]) -> EventSpec:
     identifying fields — ``failureReason`` is the **redacted** reason (the
     caller redacts before persisting; the envelope guard is the backstop,
     TM-ORCH-06)."""
+    plan_item: dict[str, Any] = {
+        "id": str(item["id"]),
+        "planId": str(item["plan_id"]),
+        "state": "fallout",
+    }
+    _add_capability_fields(plan_item, item)
     return EventSpec(
         component=COMPONENT,
         event_type="PlanItemFalloutEvent",
         subject=str(item["id"]),
         event={
-            "planItem": {
-                "id": str(item["id"]),
-                "planId": str(item["plan_id"]),
-                "state": "fallout",
-            },
+            "planItem": plan_item,
             "falloutTask": {
                 "id": str(task["id"]),
                 "failureReason": str(task["failure_reason"]),
@@ -210,6 +235,7 @@ def jeopardy_raised_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
     due_date = _isoformat(item.get("due_date"))
     if due_date is not None:
         body["dueDate"] = due_date
+    _add_capability_fields(body, item)
     return EventSpec(
         component=COMPONENT,
         event_type="PlanJeopardyRaisedEvent",
@@ -232,6 +258,7 @@ def jeopardy_cleared_spec(item: dict[str, Any], *, reason: str) -> EventSpec:
     due_date = _isoformat(item.get("due_date"))
     if due_date is not None:
         body["dueDate"] = due_date
+    _add_capability_fields(body, item)
     return EventSpec(
         component=COMPONENT,
         event_type="PlanJeopardyClearedEvent",

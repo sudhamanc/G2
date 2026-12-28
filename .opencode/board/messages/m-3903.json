@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:41.325Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3370",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: select_route unit 11 tests pass; contract/integration tests (test_capability_routing__resolution_smallest_priority_mismatch_and_default, test_capability_routing__resolution_effective_window_is_half_open, test_hub_resolution_window_priority_default_and_absent_attribute) confirm smallest-priority first match, exact AND, absent attribute, {} default, None/manual and repeated-input identity. Caller priority-order dependency is covered by repository SQL tests test_repository__routing_sql_is_parameterized_and_window_half_open and integration boundary cases. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3903"
+}

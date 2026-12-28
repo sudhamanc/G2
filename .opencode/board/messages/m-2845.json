@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-25T21:39:42.804Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-capability-registry: priority-based deterministic routing with per-capability default and manual fallback",
+  "body": "Routing precedence is an explicit positive integer priority unique per capability (duplicate priority is 409); the matching rule with the smallest value wins. Conditions are ANDed exact string matches over vendor, productSpecificationId, region and customerId; an empty conditions object is a default rule, which is how shared capabilities stay automated across vendors while a capability with no matching rule resolves to its built-in generic manual adapter (adapterKind manual). Resolution is per capability (OM-TTM-13) and queryable side-effect free; routing rules are versioned and audited. Alternatives rejected: implicit specificity ordering (harder to audit and predict), product-level fallback (violates OM-TTM-13).",
+  "refs": [
+    "openspec/changes/add-capability-registry/specs/integration-hub/spec.md"
+  ],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2845"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:41:10.964Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 3.6 complete: events.py builders for PlanItemStateChangeEvent, PlanItemFalloutEvent, PlanJeopardyRaisedEvent and PlanJeopardyClearedEvent add additive capability/adapterKind/manualTaskId when the item row carries capability_name (manual items add manualTaskId; automated capability items add capability + adapterKind only; fixed-system items unchanged). Event type names unchanged, completion_data never read (guard dict test), assert_no_secrets still guards the full envelope. TDD red observed on 8 new tests (KeyError 'capability' / DID NOT RAISE SecretLeakError), then green. Review-request m-3712 posted to test-engineer; accidental board draft m-3711 resolved. No remaining risk in the changed surface.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "2c71e4af-f145-4006-8bf4-d9681b5fdaee",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3713"
+}

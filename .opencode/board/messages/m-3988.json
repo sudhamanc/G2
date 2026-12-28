@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:58:50.250Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: review-security PASS from security-reviewer",
+  "body": "Refreshed implementation security review at digest 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce (verified identical before and after) with testRun dc0f21a0-9124-4366-8df8-37df69e7b9d6:1. CR-M1 fix reviewed: explicit JSON null on callSystem target fields rejected via field_validator naming step and field (message includes 'null'), valid capability/system targets unchanged, absent fields keep delivered rules, canonicalization raises instead of storing a target-less step, nothing stored on 400, messages echo no values; stricter fail-closed, no new input path, no security regression. All prior invariants re-verified in code and by re-running checks: handler-side JWT 401 on all new routes; fail-closed Cedar (integrationEngineer User only manage/view; resolveCapability User + named Client for orchestration M2M only; ManualTask view/command with CPM denied; VP outage 503+audit); hub F-2 fix retained; principal-scoped idempotency; SSRF-free bounded resolution client; completionData confined to orchestration_plan_item.completion_data; guarded manual-task state machine + partial unique index; parameterized SQL with non-indexed jsonb; 19/19 byte-identical migration bundles; outbox integrity, no hub events; no new secret/IAM grant/stack/API/Lambda/queue/schedule/table/VPC, us-east-2, synth nag-clean; audits clean, secret grep 0 new. F-1/F-3/F-4 fixed, F-5 accepted+tested. One minor advisory S-1 remains open (manualTask raw path id as Cedar resource_id; audit/log pollution only, no data disclosure; posted m-3987); R-1 and R-2 remain accepted residual risks. Remaining risk: operator-gated dev deploy, live smoke, API e2e and p50/p95/p99 perf unexecuted (automatic deployment OFF) recorded as a verification gap.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "17a5093e-9a4b-4edf-b880-7692bea403e1",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3988"
+}

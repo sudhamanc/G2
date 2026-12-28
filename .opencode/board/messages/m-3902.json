@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:41.145Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3331",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified at test stage: manualTask is in py-common ORCHESTRATION_ENTITY_TYPES, the contract AuditEntityType enum is {plan,planItem,manualTask}, and orchestration audit CHECK migration 0031-0033 matches. tests/contract/test_manual_task_contract.py::test_manual_task__audit_vocabulary_includes_manual_task pins the lock-step. py-common 439 passed (94% coverage); orchestration 781 passed. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3902"
+}

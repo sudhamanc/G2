@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T03:41:35.872Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A4 (product-analyst): LLD-A1 spec wording instant vs resolvedAt",
+  "body": "Minor advisory carried from LLD (LLD-A1, digest 55cea405). specs/integration-hub/spec.md requirement text names 'instant' while its scenario asserts 'resolvedAt'; the contract and code return both with the identical UTC Z value. No behaviour change; align wording in a later spec edit. Non-actionable.",
+  "refs": [
+    "openspec/changes/add-capability-registry/specs/integration-hub/spec.md",
+    "contracts/openapi/integration-hub.yaml"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3951"
+}

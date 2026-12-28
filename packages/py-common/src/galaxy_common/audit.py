@@ -123,7 +123,14 @@ PROJECT_MANAGEMENT_ENTITY_TYPES: frozenset[str] = frozenset(
 PROJECT_MANAGEMENT_ACTIONS: frozenset[str] = frozenset(
     {"create", "update", "stateChange"}
 )
-ORCHESTRATION_ENTITY_TYPES: frozenset[str] = frozenset({"plan", "planItem"})
+# add-capability-registry (design › Detailed design §3.3, threat-model V-10):
+# entity_type widened with ``manualTask`` to match the orchestration audit
+# CHECK (migrations 0031-0033) and the contract ``AuditEntityType`` enum;
+# the action vocabulary is unchanged (manual-task transitions use
+# ``stateChange``).
+ORCHESTRATION_ENTITY_TYPES: frozenset[str] = frozenset(
+    {"plan", "planItem", "manualTask"}
+)
 ORCHESTRATION_ACTIONS: frozenset[str] = frozenset(
     {
         "stateChange",

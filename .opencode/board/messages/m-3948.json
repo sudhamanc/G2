@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T03:41:35.659Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A1 (backend-developer): router.py docstring says 17 operations; contract 1.2.0 has 18",
+  "body": "Minor advisory from review-code (digest 55cea405). services/orchestration/src/orchestration/router.py:3-6 says '17 operations … 10 reads … 7 commands' while contracts/openapi/orchestration.yaml has 18 operationIds (11 reads incl. listAuditRecord + 7 commands); services/orchestration/README.md already says 18. Non-actionable; fix the docstring when convenient.",
+  "refs": [
+    "services/orchestration/src/orchestration/router.py",
+    "services/orchestration/README.md"
+  ],
+  "to": [
+    "backend-developer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3948"
+}

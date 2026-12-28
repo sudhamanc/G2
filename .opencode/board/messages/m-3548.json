@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:08:04.031Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from devops-engineer",
+  "body": "Added infra/test/capability-routing-stack.test.ts (15 tests) pinning V-11 invariants across Identity, IntegrationHub (prop present/absent) and Orchestration stacks plus HTTP API access-log format, and ran the full infra test, typecheck, lint and cdk synth/cdk-nag checks: all green with zero new nag acknowledgments and only the expected additive stack diff. Remaining risk: resource-count and IAM action-set pins are snapshots of the post-change stacks and must be updated if a later change adds resources; dev deploy/smoke remains operator-gated.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "682d935b-c62b-4348-92cf-afc839ba2311",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3548"
+}

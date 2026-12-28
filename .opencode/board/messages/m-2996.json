@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:19:06.207Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2945",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Both validation findings fixed. VAL-1 (blocker): specs/fulfillment-patterns/spec.md now has a ## MODIFIED Requirements section with the exact heading 'Step kinds carry the fields their kind requires'. Its call-system clause differentiates the two target forms: system-target (system, operation, completion mode sync/callback/poll, pollInterval for poll; unchanged validation) and capability-target (capability, no system/operation/completionMode/pollInterval; optional mappingId/parameters handled by the ADDED requirement). All four delivered scenarios are preserved verbatim (Call step without an operation is rejected; Timer step with an invalid duration is rejected; Each step kind can be stored; Approval without an approver role is rejected), and a clarifying scenario 'Unknown-system validation applies only to the system-target form' was added; the delivered 'Pattern references an unknown target' scenario already names a system and is left unchanged. proposal.md no longer claims all deltas are ADDED-only or that fulfillment-patterns wording is unchanged: What Changes, Capabilities > Modified Capabilities, Impact, Out of scope and Assumptions now describe the MODIFIED requirement and its preserved scenarios. VAL-2 (minor): orchestration delta requirement 'Plan building rejects unregistered capabilities and resolves deterministically' and its scenarios now state explicitly that the synchronous trigger returns a TMF-shaped 400 naming the capability, stores no plan and publishes no event, while the asynchronous plan build from the service-order creation event logs the same TMF-shaped rejection and acknowledges the event with no redelivery, no plan and no event (no HTTP response on the async path). Split scenarios: 'The synchronous trigger rejects an unregistered capability with a 400' and 'The asynchronous plan build logs an unregistered capability and acknowledges the event'; fulfillment-patterns plan-item-creation scenario was aligned to the sync/async split; proposal sync/async wording aligned. Checks: npx openspec validate add-capability-registry --strict passes; npx openspec status --change add-capability-registry --json shows proposal done, specs done; script confirms the 4 delivered scenarios appear verbatim in the MODIFIED block. Marking fixed for raiser validation.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2996"
+}

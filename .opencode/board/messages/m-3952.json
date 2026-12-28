@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T03:41:35.940Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory CR-A5 (product-analyst): VAL-3 manual-task state on timeout unspecified in spec",
+  "body": "Minor advisory carried from spec validation (VAL-3, digest 55cea405). specs/orchestration/spec.md scenario 'A manual task whose timeout elapses becomes fallout' leaves the manual task state unspecified; code cancels the open task on timeout per design D6 (later completion is 409). Consistent with spec and design, no contradiction. Suggest adding 'mt-7 reports state cancelled' in a later spec edit. Non-actionable.",
+  "refs": [
+    "openspec/changes/add-capability-registry/specs/orchestration/spec.md",
+    "services/orchestration/src/orchestration/item_execution.py"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3952"
+}

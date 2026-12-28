@@ -46,7 +46,7 @@ from typing import Any
 from aws_lambda_powertools import Metrics
 from botocore.exceptions import ClientError
 
-from galaxy_common import TmfApiError, db
+from galaxy_common import TmfApiError, db, tmf_error_response
 from galaxy_common.observability import (
     new_correlation_id,
     setup_observability,
@@ -104,6 +104,10 @@ _PLAN_ITEM_FALLOUT = "galaxy.orchestration.PlanItemFalloutEvent"
 #: The plan states that accept an amendment/cancellation re-entry (the shared
 #: handlers pin these; the coordinator logs + acks anything else).
 _PERMANENT_KINDS = frozenset({400, 403, 404, 409})
+
+#: Upper bound on the TMF ``Error.message`` logged with a permanent rejection
+#: (a bounded structured log — threat-model R-4).
+_MAX_LOG_MESSAGE_LENGTH = 500
 
 
 class PermanentReject(Exception):
@@ -713,6 +717,23 @@ def _is_permanent(exc: BaseException) -> bool:
     return isinstance(exc, TmfApiError) and exc.kind.value in _PERMANENT_KINDS
 
 
+def _tmf_error_fields(exc: BaseException) -> dict[str, Any] | None:
+    """The TMF ``Error`` body of a permanent ``TmfApiError`` for the outcome
+    log (threat-model D-3/R-4): the synchronous path returns this body to the
+    caller; the asynchronous path logs it (code, reason, bounded message,
+    status) so a rejection — such as an unregistered capability — stays
+    traceable and names the capability. ``None`` for a non-``TmfApiError``
+    permanent reject (an envelope reject has no TMF body)."""
+    if not isinstance(exc, TmfApiError):
+        return None
+    status, body = tmf_error_response(exc)
+    message = body.get("message")
+    if isinstance(message, str) and len(message) > _MAX_LOG_MESSAGE_LENGTH:
+        body["message"] = message[:_MAX_LOG_MESSAGE_LENGTH]
+    body["status"] = str(status)
+    return body
+
+
 def _attempt_count(message: dict[str, Any]) -> int:
     attributes = message.get("attributes") or {}
     try:
@@ -758,6 +779,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                         "attempt": attempt,
                         "reason": getattr(exc, "reason", None),
                         "detail": str(exc)[:200],
+                        "tmf_error": _tmf_error_fields(exc),
                     },
                 )
                 _metrics.add_dimension("outcome", "rejected-permanent")

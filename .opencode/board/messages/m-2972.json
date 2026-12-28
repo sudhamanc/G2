@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:06:34.600Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-2945",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md against design.md D3/Key flows and ADR-0034. Covered: (1) capability-target callSystem form, regex ^[a-z][A-Za-z0-9]{0,63}$, optional mappingId/parameters, no system/operation/completionMode/pollInterval; (2) target-form exclusivity 400s for both forms, capability alongside any system-target field (system-only and pollInterval-only cases), and neither form; (3) system-targeted steps and dslVersion 1.0 backward compatibility, including existing published patterns and 400 for dslVersion 1.1; (4) save/publish validates syntax and exclusivity only, no hub lookup, registry membership checked at plan-item creation 400, consistent with the orchestration delta's unregistered-capability 400; (5) dry run previews capability steps unresolved with no hub call even when a matching rule exists. proposal.md Capabilities > Modified Capabilities, Impact and Assumptions include the delta. npx openspec validate add-capability-registry --strict passes.\n\nGAP (reopening): the delta is ADDED-only, so after archive openspec/specs/fulfillment-patterns/spec.md will contain a direct contradiction with its own delivered requirement 'Step kinds carry the fields their kind requires' (openspec/specs/fulfillment-patterns/spec.md line 171): 'call system (system, operation, completion mode sync, callback or poll) ... A step missing a field MUST be rejected with a TMF-shaped 400 error.' A capability-target callSystem step declares none of those fields, so under that requirement it would still have to be rejected. The added requirement 'CallSystem steps accept a capability target form' says it MUST NOT declare them, so the two requirements conflict and save-time behavior is undefined after archive.\n\nRequired fix: add a MODIFIED requirement replacing 'Step kinds carry the fields their kind requires' in the delta (same heading, full revised text) that differentiates the two call-system target forms: the system-target form requires system, operation and completionMode (with pollInterval for poll) and unchanged validation; the capability-target form requires capability and forbids system/operation/completionMode/pollInterval; the other step kinds' required fields and all existing scenarios (call step names system oso without operation -> 400 naming operation; timer invalid duration; each step kind stored; approval without approverRole) stay as delivered. Note: 'Patterns are data-defined workflow templates' (line 13, 'its target') reads acceptably with a capability as the target and needs no change. Reopen stays until the MODIFIED requirement lands; spec-validator should then re-validate the change including this conflict.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2972"
+}

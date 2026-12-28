@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:22:18.550Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-2945",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified the VAL-1 fix (m-2996). openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md now carries a ## MODIFIED Requirements section whose heading is the exact delivered heading 'Step kinds carry the fields their kind requires' (single occurrence; HEADING_MATCH, openspec/specs/fulfillment-patterns/spec.md:169). The revised requirement text differentiates the two call-system target forms: system-target (system, operation, completion mode sync/callback/poll, pollInterval for poll; unchanged validation) and capability-target (capability; no system/operation/completion mode/pollInterval). The four delivered scenarios ('Call step without an operation is rejected', 'Timer step with an invalid duration is rejected', 'Each step kind can be stored', 'Approval without an approver role is rejected') are byte-identical to openspec/specs/fulfillment-patterns/spec.md lines 173-191 (scripted substring check: 4/4 True). One clarifying scenario ('Unknown-system validation applies only to the system-target form') was added and is consistent with the delivered 'Pattern references an unknown target' scenario, which still names a system.\nNo contradiction with the ADDED requirement 'CallSystem steps accept a capability target form' or with ADDED 'CallSystem target forms are mutually exclusive': both ADDED and MODIFIED state the same exclusivity (capability forbids system/operation/completionMode/pollInterval; exactly one target form). Matches design.md D3 (capability form, syntax-only save validation, registry check at plan-item creation, dslVersion 1.0, unresolved dry run) and ADR-0034 decision items 1-3. Orchestration delta requirement 'Plan building rejects unregistered capabilities and resolves deterministically' now splits sync (TMF-shaped 400, no plan, no event) and async (logged rejection, ack, no redelivery, no plan, no event), consistent with D4 and the fulfillment-patterns plan-item-creation scenarios. proposal.md line 20/32/44/57/63/72 no longer claims an ADDED-only fulfillment-patterns delta; the removed 'stay within the integration-hub and orchestration' assumption is gone. npx openspec validate add-capability-registry --strict: 'Change add-capability-registry is valid'.\nAdvisory (minor, my own artifact, not a blocker): design.md D3 (line 186) and ADR-0034 decision item 6 still read 'A fulfillment-patterns ADDED spec delta is required'; the delta is now ADDED plus one MODIFIED requirement. Substance (delta required, owned by product-analyst) holds; wording to be aligned when design.md is next touched or folded into LLD. Verifying and closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2999"
+}

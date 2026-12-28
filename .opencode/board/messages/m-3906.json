@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:41.867Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3452",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: config constants, percent-encoded allow-listed query, 2s/5s timeouts, no in-request retry, 1 MiB response bound, closed response model and error mapping (404->400 UnknownCapability, 400->400 InvalidInput, 401/403/5xx/timeout->503 DependencyUnavailable, missing completionMode->400 UnknownReference) pass in test_hub_client.py; orchestration integration outage/unregistered tests pass. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3906"
+}

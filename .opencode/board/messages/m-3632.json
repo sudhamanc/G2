@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:57:45.477Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from devops-engineer",
+  "body": "Authored scripts/smoke_capability_routing.py mapping design §10.5 rows 1-5 (CRUD, CPM 403/401, orchestration M2M, Cedar outage guard, demo path) and §15.5 budgets/call counts to assertions; lazy outputs loading and cognito_auth reuse keep --help credential-free. Validated only by py_compile and --help (operator-gated, not run against AWS). Residual risk: CloudWatch log-count probe and cosmos/oso simulator workRecords dependency at operator run time.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "5023bdf1-7d3c-47e2-ba2f-d187000b3005",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3632"
+}

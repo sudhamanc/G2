@@ -87,6 +87,11 @@ _PK: dict[str, tuple[str, ...]] = {
     # management routes authorize through galaxy_common.policy.
     "identity_audit_entry": ("actor", "action", "target", "outcome", "correlation_id"),
     "identity_customer_assignment": ("user_id", "customer_key"),
+    # add-capability-registry (design §3.1): capability routing tables.
+    "hub_capability": ("id",),
+    "hub_capability_adapter": ("id",),
+    "hub_capability_route": ("id",),
+    "hub_capability_route_version": ("route_id", "version"),
 }
 
 #: Unique constraints beyond the PK (enforced at commit).
@@ -98,9 +103,12 @@ _UNIQUE: dict[str, tuple[tuple[str, ...], ...]] = {
 #: retryable conflict) — and whose columns follow Postgres/DSQL NULL semantics
 #: (a row with any NULL in the key columns never collides: every rejected
 #: delivery appends its own audit row, design › Data model › 1). The dedupe
-#: triple is the hub_notification case (D4).
+#: triple is the hub_notification case (D4). Capability routing adds
+#: ``UNIQUE(name)`` and ``UNIQUE(capability_name, priority)`` (design §3.1).
 _UNIQUE_23505: dict[str, tuple[tuple[str, ...], ...]] = {
     "hub_notification": (("system_id", "external_ref", "notification_id"),),
+    "hub_capability": (("name",),),
+    "hub_capability_route": (("capability_name", "priority"),),
 }
 
 #: The jsonb columns (the repository binds ``json.dumps`` strings; the fake
@@ -122,6 +130,10 @@ _JSONB: dict[str, frozenset[str]] = {
     "hub_system_version": frozenset({"snapshot", "changed_fields"}),
     # add-appointment-flowback: the outbox envelope (the sweeper reads it).
     "hub_outbox": frozenset({"payload"}),
+    # add-capability-registry: opaque route conditions + immutable version
+    # snapshot/changed_fields (never filtered or indexed).
+    "hub_capability_route": frozenset({"conditions"}),
+    "hub_capability_route_version": frozenset({"snapshot", "changed_fields"}),
 }
 
 #: Column defaults from the DDL (``DEFAULT`` clauses), applied on insert —
@@ -142,6 +154,25 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     # add-appointment-flowback (design › Data model › 1 DDL defaults).
     "hub_notification": {"id": lambda: str(uuid.uuid4()), "received_at": _now},
     "hub_outbox": {"created_at": _now, "published_at": None},
+    # add-capability-registry (design §3.1 DDL defaults).
+    "hub_capability": {
+        "id": lambda: str(uuid.uuid4()),
+        "created_at": _now,
+        "updated_at": _now,
+    },
+    "hub_capability_adapter": {"id": lambda: str(uuid.uuid4()), "created_at": _now},
+    "hub_capability_route": {
+        "id": lambda: str(uuid.uuid4()),
+        "effective_to": None,
+        "conditions": dict,
+        "current_version": 1,
+        "created_at": _now,
+        "updated_at": _now,
+    },
+    "hub_capability_route_version": {
+        "changed_fields": list,
+        "created_at": _now,
+    },
 }
 
 _INSERT_RE = re.compile(
@@ -180,6 +211,26 @@ _WHERE_COND_RE = re.compile(
     r"(?P<col>\w+)\s*(?:(?P<op>=|>=|<=|<>|>|<)\s*%s|IS\s+(?P<not>NOT\s+)?NULL)",
     re.IGNORECASE,
 )
+#: The effective-dated route lookup (add-capability-registry, design §4.1):
+#: the half-open window predicate has an OR over the nullable ``effective_to``
+#: that the generic condition parser does not model, so the exact repository
+#: statement shape is recognised here.
+_EFFECTIVE_ROUTES_RE = re.compile(
+    r"SELECT\s+(?P<cols>.+?)\s+FROM\s+hub_capability_route\s+"
+    r"WHERE\s+capability_name\s*=\s*%s\s+AND\s+effective_from\s*<=\s*%s\s+"
+    r"AND\s+\(effective_to\s+IS\s+NULL\s+OR\s+%s\s*<\s*effective_to\)\s+"
+    r"ORDER\s+BY\s+priority\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _as_utc(value: Any) -> Any:
+    """Normalize a datetime to UTC for comparisons (naive is assumed UTC)."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+    return value
 
 
 def _key(table: str, row: dict[str, Any]) -> tuple[Any, ...]:
@@ -319,12 +370,33 @@ class FakeDSQL:
                         raise SerializationError(
                             f"unique violation on commit: {table}{columns}"
                         )
+        # 2b. Unique constraints on UPDATEs (add-capability-registry): a PATCH
+        #     that moves a route priority onto another rule's priority is a
+        #     non-retryable 23505 (the service maps it to 409). The row itself
+        #     is excluded (as Postgres does).
+        for (table, key), (op, row) in tx.writes.items():
+            if op != "update":
+                continue
+            for columns in _UNIQUE_23505.get(table, ()):
+                if any(row.get(col) is None for col in columns):
+                    continue
+                for other_key, other in self.tables[table].items():
+                    if other_key == key:
+                        continue
+                    if all(other.get(col) == row.get(col) for col in columns):
+                        raise UniqueViolationError(
+                            f"duplicate key value violates unique constraint "
+                            f"{table}{columns}"
+                        )
         # 3. Apply the buffered writes.
         for (table, key), (_op, row) in tx.writes.items():
             self.tables[table][key] = row
 
     # -- statement dispatch ------------------------------------------------------
     def _dispatch(self, sql: str, p: tuple[Any, ...], tx: _Tx) -> Result:
+        effective = _EFFECTIVE_ROUTES_RE.match(sql)
+        if effective:
+            return self._effective_routes(effective, p, tx)
         health = _HEALTH_DUE_RE.match(sql)
         if health:
             return self._health_due(health, p, tx)
@@ -445,6 +517,31 @@ class FakeDSQL:
             int(v) for v in (row.get(col) for row in rows) if v is not None
         ]
         return Result([(max(values) if values else 0,)])
+
+    def _effective_routes(
+        self, match: re.Match[str], p: tuple[Any, ...], tx: _Tx
+    ) -> Result:
+        """The half-open window lookup: ``effective_from <= instant <
+        effective_to`` (open-ended when ``effective_to`` is NULL), ordered by
+        ``priority`` (design §4.1)."""
+        columns = [c.strip() for c in match.group("cols").split(",")]
+        capability_name, instant_raw, instant_again = p
+        instant = _as_utc(instant_raw)
+        assert isinstance(instant, datetime)
+        assert instant == _as_utc(instant_again)
+        rows: list[dict[str, Any]] = []
+        for row in tx.visible_table("hub_capability_route").values():
+            if row.get("capability_name") != capability_name:
+                continue
+            start = _as_utc(row.get("effective_from"))
+            end = _as_utc(row.get("effective_to"))
+            if start is None or not (start <= instant):
+                continue
+            if end is not None and not (instant < end):
+                continue
+            rows.append(row)
+        rows.sort(key=lambda r: _sort_key(r.get("priority")))
+        return Result([tuple(row.get(col) for col in columns) for row in rows])
 
     def _health_due(self, match: re.Match[str], p: tuple[Any, ...], tx: _Tx) -> Result:
         columns = [c.strip() for c in match.group("cols").split(",")]

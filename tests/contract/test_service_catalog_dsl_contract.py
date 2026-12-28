@@ -118,7 +118,33 @@ def _model_step_defs() -> dict[str, dict[str, Any]]:
     return dict(schema.get("$defs", {}))
 
 
-def _model_required_and_enums(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _property_enum(prop_schema: dict[str, Any]) -> set[Any] | None:
+    """The ``enum`` of a property schema, resolving the nullable ``anyOf``
+    form (``string|enum`` or ``null``) Pydantic emits for an optional enum
+    field (e.g. ``CallSystemStep.completionMode`` now nullable for the
+    capability-target form — add-capability-registry)."""
+    if "enum" in prop_schema:
+        return set(prop_schema["enum"])
+    for branch in prop_schema.get("anyOf", []):
+        if isinstance(branch, dict) and "enum" in branch:
+            return set(branch["enum"])
+    return None
+
+
+def _property_pattern(prop_schema: dict[str, Any]) -> str | None:
+    """The ``pattern`` of a property schema, resolving the nullable ``anyOf``
+    form for an optional string field."""
+    if "pattern" in prop_schema:
+        return str(prop_schema["pattern"])
+    for branch in prop_schema.get("anyOf", []):
+        if isinstance(branch, dict) and "pattern" in branch:
+            return str(branch["pattern"])
+    return None
+
+
+def _model_required_and_enums(
+    defs: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
     """``{model-name: {required: set, enums: {prop: set(values)}}}``."""
     out: dict[str, dict[str, Any]] = {}
     for name, definition in defs.items():
@@ -127,9 +153,14 @@ def _model_required_and_enums(defs: dict[str, dict[str, Any]]) -> dict[str, dict
         required = set(definition.get("required", []))
         enums: dict[str, set[Any]] = {}
         for prop, prop_schema in definition.get("properties", {}).items():
-            if "enum" in prop_schema:
-                enums[prop] = set(prop_schema["enum"])
-        out[name] = {"required": required, "enums": enums, "properties": set(definition.get("properties", {}))}
+            values = _property_enum(prop_schema)
+            if values is not None:
+                enums[prop] = values
+        out[name] = {
+            "required": required,
+            "enums": enums,
+            "properties": set(definition.get("properties", {})),
+        }
     return out
 
 
@@ -191,8 +222,33 @@ def _check_dsl_covers_openapi(
     assert dsl_enum == {"1.0"}
     assert FulfillmentPattern.model_fields["dslVersion"].annotation is not None
 
+    # (e) The additive capability-target form is present in both the contract
+    #     and the model (add-capability-registry, ADR-0034): the contract
+    #     ``CallSystemStep`` declares ``capability`` with the pinned name
+    #     pattern and the model accepts it with the same pattern; the
+    #     contract's ``PlanPreviewItem`` carries ``capability`` so a dry run
+    #     can report an unresolved target.
+    call_branch = branches["callSystem"]
+    assert "capability" in call_branch["properties"], (
+        "contract CallSystemStep lost the capability-target field"
+    )
+    contract_pattern = _property_pattern(call_branch["properties"]["capability"])
+    assert contract_pattern == r"^[a-z][A-Za-z0-9]{0,63}$", (
+        f"contract CallSystemStep.capability pattern drifted: {contract_pattern!r}"
+    )
+    assert "capability" in models["CallSystemStep"]["properties"], (
+        "model CallSystemStep no longer accepts the capability-target field"
+    )
+    preview = openapi_doc["components"]["schemas"]["PlanPreviewItem"]
+    assert "capability" in preview["properties"], (
+        "contract PlanPreviewItem lost the capability preview attribute"
+    )
+    assert _property_pattern(preview["properties"]["capability"]) == contract_pattern
 
-def test_dsl_model_schema_covers_the_openapi_step_contract(openapi_doc: dict[str, Any]) -> None:
+
+def test_dsl_model_schema_covers_the_openapi_step_contract(
+    openapi_doc: dict[str, Any],
+) -> None:
     """``galaxy_fulfillment_dsl``'s model schema is a superset of the contract's
     ``Step``/``FulfillmentPattern`` required and enum sets: every step kind,
     every kind-specific required field and every enum value the contract
@@ -216,17 +272,211 @@ def test_mutation_dropping_a_step_kind_breaks_the_dsl_contract_check(
 def test_mutation_dropping_a_required_field_breaks_the_dsl_contract_check(
     openapi_doc: dict[str, Any],
 ) -> None:
-    """Mutation check: if a kind-specific required field is dropped from the
-    model, the coverage check must fail."""
+    """Mutation check: if a still-contract-required field is dropped from the
+    model, the coverage check must fail.
+
+    The capability-target form made the delivered system-only fields optional
+    on ``CallSystemStep`` (the contract now requires only ``kind`` plus the
+    ``StepBase`` fields), so the mutation drops ``kind`` — still `required` on
+    every contract step branch."""
     defs = _model_step_defs()
     mutated = copy.deepcopy(defs)
-    # The contract requires `operation` on a callSystem step.
     mutated["CallSystemStep"]["required"] = [
-        f for f in mutated["CallSystemStep"].get("required", []) if f != "operation"
+        f for f in mutated["CallSystemStep"].get("required", []) if f != "kind"
     ]
-    mutated["CallSystemStep"]["properties"].pop("operation", None)
+    mutated["CallSystemStep"]["properties"].pop("kind", None)
     with pytest.raises(AssertionError):
         _check_dsl_covers_openapi(openapi_doc, mutated)
+
+
+def test_mutation_dropping_the_capability_field_breaks_the_dsl_contract_check(
+    openapi_doc: dict[str, Any],
+) -> None:
+    """Mutation check: dropping the capability-target field from the model
+    (or the contract) must fail the coverage check — the additive form is
+    pinned in lock-step (fulfillment-patterns › CallSystem steps accept a
+    capability target form)."""
+    defs = _model_step_defs()
+    mutated = copy.deepcopy(defs)
+    mutated["CallSystemStep"]["properties"].pop("capability", None)
+    with pytest.raises(AssertionError):
+        _check_dsl_covers_openapi(openapi_doc, mutated)
+
+    contract_mutated = copy.deepcopy(openapi_doc)
+    contract_mutated["components"]["schemas"]["CallSystemStep"]["allOf"][1][
+        "properties"
+    ].pop("capability", None)
+    with pytest.raises(AssertionError):
+        _check_dsl_covers_openapi(contract_mutated, _model_step_defs())
+
+    contract_preview_mutated = copy.deepcopy(openapi_doc)
+    contract_preview_mutated["components"]["schemas"]["PlanPreviewItem"][
+        "properties"
+    ].pop("capability", None)
+    with pytest.raises(AssertionError):
+        _check_dsl_covers_openapi(contract_preview_mutated, _model_step_defs())
+
+
+def test_capability_target_preview_carries_capability_and_no_adapter_fields(
+    openapi_doc: dict[str, Any],
+) -> None:
+    """Contract-shaped assertion for the preview surface: a dry run of a
+    capability-target ``callSystem`` step emits a ``PlanPreviewItem`` carrying
+    ``capability`` and no adapter/routing/system/operation/completionMode
+    attributes (fulfillment-patterns › Dry run previews capability-target
+    steps unresolved)."""
+    from galaxy_fulfillment_dsl.expand import Sample, expand
+
+    retry = {
+        "maxAttempts": 3,
+        "initialInterval": "PT30S",
+        "backoffCoefficient": 2.0,
+        "maxInterval": "PT15M",
+    }
+    document = {
+        "dslVersion": "1.0",
+        "steps": [
+            {
+                "id": "activate",
+                "kind": "callSystem",
+                "capability": "activateService",
+                "dependsOn": [],
+                "retryPolicy": retry,
+                "timeout": "P10D",
+                "jeopardyAfter": "P7D",
+                "ponr": True,
+            }
+        ],
+    }
+    preview = expand(document, Sample.of(["site-a"]))
+    item = preview.items[0].to_dict()
+    assert item["capability"] == "activateService"
+    for absent in (
+        "adapterId",
+        "routingRuleId",
+        "systemId",
+        "system",
+        "operation",
+        "completionMode",
+        "pollInterval",
+    ):
+        assert absent not in item, f"preview must not resolve {absent}"
+    # The contract's PlanPreviewItem declares the capability attribute.
+    assert (
+        "capability"
+        in openapi_doc["components"]["schemas"]["PlanPreviewItem"]["properties"]
+    )
+
+
+def test_explicit_null_target_fields_are_rejected_by_the_dsl_validator() -> None:
+    """CR-M1 contract pin: explicit JSON ``null`` on any ``callSystem`` target
+    field is rejected in phase 1 naming the step and field (message includes
+    ``null``) — a null target never passes validation and never canonicalizes
+    into a target-less step (fulfillment-patterns › CallSystem target forms are
+    mutually exclusive; › Step kinds carry the fields their kind requires).
+
+    Omitted target fields keep the delivered phase-3 rules: neither form is
+    ``MissingField`` and a capability alongside a system-target field is
+    ``ConflictingTarget``; a valid capability or system target stays accepted.
+    """
+    from galaxy_fulfillment_dsl.validate import validate
+
+    retry = {
+        "maxAttempts": 1,
+        "initialInterval": "PT1S",
+        "backoffCoefficient": 1,
+        "maxInterval": "PT1S",
+    }
+    base = {
+        "id": "activate",
+        "kind": "callSystem",
+        "retryPolicy": retry,
+        "timeout": "P10D",
+    }
+
+    def _doc(step: dict[str, Any]) -> dict[str, Any]:
+        return {"dslVersion": "1.0", "steps": [step]}
+
+    # capability: null alone — rejected naming step activate and field capability.
+    issues = validate(_doc({**base, "capability": None}), lambda _s: True)
+    assert issues, "capability: null must not pass validation"
+    assert issues[0].code == "InvalidStep"
+    assert issues[0].step_id == "activate"
+    assert issues[0].field == "capability"
+    assert "null" in issues[0].message.lower()
+
+    # Explicit null on each system-target field — all rejected naming the field.
+    for field in ("system", "operation", "completionMode", "pollInterval"):
+        step = {
+            **base,
+            "system": "oso",
+            "operation": "createDesign",
+            "completionMode": "callback",
+            field: None,
+        }
+        issues = validate(_doc(step), lambda _s: True)
+        # system/operation/completionMode null alone still fail phase 1; for
+        # pollInterval the valid system target plus explicit null fails phase 1.
+        assert any(
+            issue.code == "InvalidStep"
+            and issue.step_id == "activate"
+            and issue.field == field
+            and "null" in issue.message.lower()
+            for issue in issues
+        ), f"{field}: null was not rejected naming the field: {issues}"
+
+    # All-null system target fields — each field named, never accepted.
+    all_null = {**base, "system": None, "operation": None, "completionMode": None}
+    issues = validate(_doc(all_null), lambda _s: True)
+    fields_rejected = {
+        issue.field
+        for issue in issues
+        if issue.code == "InvalidStep" and "null" in issue.message.lower()
+    }
+    assert {"system", "operation", "completionMode"} <= fields_rejected
+
+    # capability: null alongside a valid system target — null wins (InvalidStep
+    # naming capability), never the ConflictingTarget misclassification.
+    mixed = {
+        **base,
+        "capability": None,
+        "system": "oso",
+        "operation": "createDesign",
+        "completionMode": "callback",
+    }
+    issues = validate(_doc(mixed), lambda _s: True)
+    assert any(
+        issue.code == "InvalidStep"
+        and issue.field == "capability"
+        and "null" in issue.message.lower()
+        for issue in issues
+    )
+    assert all(issue.code != "ConflictingTarget" for issue in issues)
+
+    # Delivered omitted-field rules still hold, and valid target forms pass.
+    neither = validate(_doc(base), lambda _s: True)
+    assert {issue.field for issue in neither if issue.code == "MissingField"} == {
+        "system",
+        "operation",
+        "completionMode",
+    }
+    assert (
+        validate(_doc({**base, "capability": "activateService"}), lambda _s: True) == []
+    )
+    assert (
+        validate(
+            _doc(
+                {
+                    **base,
+                    "system": "oso",
+                    "operation": "createDesign",
+                    "completionMode": "callback",
+                }
+            ),
+            lambda _s: True,
+        )
+        == []
+    )
 
 
 def test_mutation_dropping_an_enum_value_breaks_the_dsl_contract_check(
@@ -247,13 +497,13 @@ def test_mutation_dropping_an_enum_value_breaks_the_dsl_contract_check(
 # ===========================================================================
 
 
-def _asyncapi_validator(asyncapi_doc: dict[str, Any], event_hub_doc: dict[str, Any], message: str):
+def _asyncapi_validator(
+    asyncapi_doc: dict[str, Any], event_hub_doc: dict[str, Any], message: str
+):
     """A validator for one AsyncAPI message payload with its ``$ref``s resolved
     (the platform ``TmfEventPayload`` from event-hub.yaml and the concrete
     ``<Resource>StateChange`` body from the same document)."""
-    payload = copy.deepcopy(
-        asyncapi_doc["components"]["messages"][message]["payload"]
-    )
+    payload = copy.deepcopy(asyncapi_doc["components"]["messages"][message]["payload"])
     schemas = asyncapi_doc["components"]["schemas"]
     all_of = payload["properties"]["data"]["allOf"]
     resolved = []
@@ -262,7 +512,9 @@ def _asyncapi_validator(asyncapi_doc: dict[str, Any], event_hub_doc: dict[str, A
             ref = part["$ref"]
             if ref.startswith("./event-hub.yaml"):
                 resolved.append(
-                    copy.deepcopy(event_hub_doc["components"]["schemas"]["TmfEventPayload"])
+                    copy.deepcopy(
+                        event_hub_doc["components"]["schemas"]["TmfEventPayload"]
+                    )
                 )
             else:
                 resolved.append(copy.deepcopy(schemas[ref.rsplit("/", 1)[-1]]))
@@ -300,7 +552,9 @@ def _rule_doc(rule_id: str = "8c1c2d3e-0000-4000-8000-000000000001") -> dict[str
     }
 
 
-def _pattern_doc(pattern_id: str = "7f1c2d3e-0000-4000-8000-000000000001") -> dict[str, Any]:
+def _pattern_doc(
+    pattern_id: str = "7f1c2d3e-0000-4000-8000-000000000001",
+) -> dict[str, Any]:
     return {
         "id": pattern_id,
         "spec_id": "5a1c2d3e-0000-4000-8000-000000000001",
@@ -312,7 +566,9 @@ def _pattern_doc(pattern_id: str = "7f1c2d3e-0000-4000-8000-000000000001") -> di
 _EVENT_BUILDERS = {
     "ServiceSpecificationStateChangeEvent": lambda: sc_events.spec_event(_spec_doc()),
     "DecompositionRuleStateChangeEvent": lambda: sc_events.rule_event(_rule_doc()),
-    "FulfillmentPatternStateChangeEvent": lambda: sc_events.pattern_event(_pattern_doc()),
+    "FulfillmentPatternStateChangeEvent": lambda: sc_events.pattern_event(
+        _pattern_doc()
+    ),
 }
 
 

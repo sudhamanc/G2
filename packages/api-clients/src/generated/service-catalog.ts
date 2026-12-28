@@ -497,7 +497,7 @@ export interface components {
         };
         PatternValidationError: {
             /** @enum {string} */
-            code: "UnsupportedDslVersion" | "LimitExceeded" | "InvalidStep" | "DuplicateStepId" | "MissingRetryPolicy" | "MissingTimeout" | "MissingField" | "InvalidDuration" | "InvalidRetryPolicy" | "JeopardyNotBeforeTimeout" | "SecretShapedValue" | "UnknownDependency" | "UnknownSystem" | "UnknownStep" | "CyclicDependency" | "InvalidFanOut" | "CompensationTargetNotAncestor" | "CompensationOnPonr" | "DuplicateCompensation" | "DependsOnCompensation";
+            code: "UnsupportedDslVersion" | "LimitExceeded" | "InvalidStep" | "DuplicateStepId" | "MissingRetryPolicy" | "MissingTimeout" | "MissingField" | "InvalidDuration" | "InvalidRetryPolicy" | "JeopardyNotBeforeTimeout" | "SecretShapedValue" | "UnknownDependency" | "UnknownSystem" | "UnknownStep" | "CyclicDependency" | "InvalidFanOut" | "CompensationTargetNotAncestor" | "CompensationOnPonr" | "DuplicateCompensation" | "DependsOnCompensation" | "ConflictingTarget";
             stepId?: string;
             field?: string;
             message: string;
@@ -751,15 +751,23 @@ export interface components {
             /** @description Read-only: the id of the compensation step that compensates this step, when one exists. */
             readonly compensatedBy?: string;
         };
+        /** @description A call step declaring exactly one of two target forms — the delivered system-target form (`system`, `operation`, `completionMode`, optional `pollInterval`, `mappingId`, `parameters`) or the capability-target form (`capability`, optional `mappingId`, `parameters`; no `system`, `operation`, `completionMode` or `pollInterval`; the target system and completion mode come from the adapter resolved at plan-item creation). Declaring both forms, declaring a capability alongside any system-target field, or declaring neither is a TMF-shaped 400 (`reason: InvalidPattern`; `errors[]` naming the step and the conflicting or missing fields). The exclusivity and per-form completeness rules are enforced by the shared DSL validator (validation phase 3); the allOf composition below is the delivered shape (closed objects cannot be expressed by an allOf), so absent target fields are allowed here and validated by the component. */
         CallSystemStep: components["schemas"]["StepBase"] & {
             /** @constant */
-            kind?: "callSystem";
-            /** @description A known system id (stack configuration list until the integration-hub registry exists). */
-            system: string;
-            operation: string;
-            /** @enum {string} */
-            completionMode: "sync" | "callback" | "poll";
+            kind: "callSystem";
+            /** @description System-target form only (required with `operation` and `completionMode` when `capability` is absent): a known system id (the known-systems / integration-hub registry list). */
+            system?: string;
+            /** @description System-target form only (required with `system` and `completionMode`). */
+            operation?: string;
+            /**
+             * @description System-target form only (required with `system` and `operation`); `poll` requires `pollInterval`.
+             * @enum {string}
+             */
+            completionMode?: "sync" | "callback" | "poll";
+            /** @description System-target form only — required when `completionMode` is `poll`. */
             pollInterval?: components["schemas"]["Duration"];
+            /** @description Capability-target form only: a capability name from the integration-hub capability registry. Save, dry run and publish validate the name syntax only; registry membership is validated at routing resolution at plan-item creation (an unregistered capability is a 400 on the synchronous plan build). Must not be declared with `system`, `operation`, `completionMode` or `pollInterval`. */
+            capability?: string;
             /** @description Opaque mapping reference (not validated). */
             mappingId?: string;
             /** @description Static, non-secret literals; secret-shaped values are rejected. */
@@ -930,6 +938,8 @@ export interface components {
             system?: string;
             operation?: string;
             completionMode?: string;
+            /** @description Present for a capability-target call step. The preview stays unresolved: no adapter id, routing-rule id, system id, operation or completion mode is reported and no integration-hub call is made. */
+            capability?: string;
             eventType?: string;
             assigneeRole?: string;
             approverRole?: string;

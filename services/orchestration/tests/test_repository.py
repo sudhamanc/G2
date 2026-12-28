@@ -6,6 +6,7 @@ never interpolated into SQL text)."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 import psycopg
@@ -17,8 +18,10 @@ from galaxy_common.db import (
     RetryPolicy,
     transaction,
 )
-from orchestration import repository
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from orchestration import audit, repository
 
+from . import fakedb
 from .fakedb import FakeDSQL, FakeDSQLProvider
 
 
@@ -527,3 +530,655 @@ def test_fields_selection_never_reaches_sql(conn: FakeDSQL) -> None:
     repository.load_items_for_plan(conn, conn.tables["orchestration_plan"][0]["id"])
     for sql, _ in conn.executed:
         assert "fields" not in sql.lower()
+
+
+# ==========================================================================
+# add-capability-registry (task 3.4) — pinned routing columns
+# ==========================================================================
+
+PINNED_CAPABILITY = "activateService"
+PINNED_ADAPTER = "2b3c4d5e-0000-4000-8000-000000000002"
+PINNED_RULE = "3c4d5e6f-0000-4000-8000-000000000003"
+PINNED_SYSTEM = "acme-fulfillment"
+PINNED_OPERATION = "activateService"
+PINNED_RESOLVED_AT = datetime(2027, 1, 2, 0, 0, 0, tzinfo=UTC)
+_PINNED_KEYS = (
+    "capability_name",
+    "adapter_kind",
+    "adapter_id",
+    "routing_rule_id",
+    "resolved_system_id",
+    "resolved_operation",
+    "resolved_completion_mode",
+    "resolved_at",
+)
+
+
+def _pinned_kwargs(**overrides: object) -> dict[str, object]:
+    kwargs: dict[str, object] = {
+        "capability_name": PINNED_CAPABILITY,
+        "adapter_kind": "automated",
+        "adapter_id": PINNED_ADAPTER,
+        "routing_rule_id": PINNED_RULE,
+        "resolved_system_id": PINNED_SYSTEM,
+        "resolved_operation": PINNED_OPERATION,
+        "resolved_completion_mode": "callback",
+        "resolved_at": PINNED_RESOLVED_AT,
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
+def test_insert_item_persists_the_pinned_routing_columns(conn: FakeDSQL) -> None:
+    """``insert_item`` accepts and persists the eight pinned routing columns;
+    ``manual_task_id`` and ``completion_data`` stay NULL at insert (written
+    only by the manual-task/completion guarded updates)."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id, **_pinned_kwargs())
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    assert loaded["capability_name"] == PINNED_CAPABILITY
+    assert loaded["adapter_kind"] == "automated"
+    assert loaded["adapter_id"] == PINNED_ADAPTER
+    assert loaded["routing_rule_id"] == PINNED_RULE
+    assert loaded["resolved_system_id"] == PINNED_SYSTEM
+    assert loaded["resolved_operation"] == PINNED_OPERATION
+    assert loaded["resolved_completion_mode"] == "callback"
+    assert loaded["resolved_at"] == PINNED_RESOLVED_AT.isoformat()
+    assert loaded["manual_task_id"] is None
+    assert loaded["completion_data"] is None
+
+
+def test_insert_item_fixed_system_defaults_all_new_columns_null(
+    conn: FakeDSQL,
+) -> None:
+    """Fixed-system items (no capability) keep the delivered behavior: every
+    new column reads NULL; the explicit column list stays aligned."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    for key in (*_PINNED_KEYS, "manual_task_id", "completion_data"):
+        assert loaded[key] is None
+
+
+def test_insert_item_manual_item_pins_kind_with_null_ids(conn: FakeDSQL) -> None:
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(
+        conn,
+        plan_id,
+        **_pinned_kwargs(
+            capability_name="provisionDevice",
+            adapter_kind="manual",
+            adapter_id=None,
+            routing_rule_id=None,
+            resolved_system_id=None,
+            resolved_operation=None,
+            resolved_completion_mode=None,
+        ),
+    )
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    assert loaded["capability_name"] == "provisionDevice"
+    assert loaded["adapter_kind"] == "manual"
+    assert loaded["adapter_id"] is None
+    assert loaded["routing_rule_id"] is None
+    assert loaded["resolved_system_id"] is None
+    assert loaded["resolved_operation"] is None
+    assert loaded["resolved_completion_mode"] is None
+    assert loaded["resolved_at"] == PINNED_RESOLVED_AT.isoformat()
+
+
+# ==========================================================================
+# add-capability-registry (task 3.4) — manual-task SQL
+# ==========================================================================
+
+MANUAL_TASK_ID = "c3d4e5f6-0000-4000-8000-00000000000d"
+OTHER_TASK_ID = "c3d4e5f6-0000-4000-8000-0000000000ee"
+
+
+@pytest.fixture
+def manual_task_fake(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Adapt the shared fake for the manual-task SQL vocabulary without
+    editing ``fakedb.py`` (outside task 3.4's [files:] list): parse the two
+    new jsonb columns the way the real DSQL connector does and accept the
+    contract's two-key ordering ``ORDER BY created_at DESC, id DESC`` (the
+    fake sorts by the first key; a dedicated test pins the full clause)."""
+    monkeypatch.setattr(
+        fakedb,
+        "_JSONB_COLUMNS",
+        fakedb._JSONB_COLUMNS | {"characteristics", "completion_data"},
+    )
+    monkeypatch.setattr(
+        fakedb,
+        "_SELECT_RE",
+        re.compile(
+            r"SELECT\s+(?P<cols>.+?)\s+FROM\s+(?P<table>\w+)"
+            r"(?:\s+WHERE\s+(?P<where>.+?))?"
+            r"(?:\s+ORDER\s+BY\s+(?P<order>\w+)(?:\s+(?P<dir>ASC|DESC))?"
+            r"(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)?)?"
+            r"(?:\s+LIMIT\s+%s(?:\s+OFFSET\s+%s)?)?\s*$",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    )
+
+
+def _manual_task_kwargs(
+    plan_id: str, plan_item_id: str, **overrides: object
+) -> dict[str, object]:
+    kwargs: dict[str, object] = {
+        "plan_item_id": plan_item_id,
+        "plan_id": plan_id,
+        "product_order_id": "po-1",
+        "service_order_id": "so-1",
+        "service_order_item_id": "soi-1",
+        "site_id": "site-a",
+        "capability": "provisionDevice",
+        "characteristics": [{"name": "model", "value": "X100"}],
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
+def _insert_task(
+    conn: FakeDSQL, plan_id: str, plan_item_id: str, **overrides: object
+) -> str:
+    return repository.insert_manual_task(
+        conn, **_manual_task_kwargs(plan_id, plan_item_id, **overrides)
+    )  # type: ignore[arg-type]
+
+
+def test_insert_and_load_manual_task(conn: FakeDSQL, manual_task_fake: None) -> None:
+    """``insert_manual_task`` opens a task with its references and
+    characteristics snapshot; ``load_manual_task`` reads it back and an
+    unknown id is None (the entity-exists probe for the audit read)."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    task_id = _insert_task(conn, plan_id, item_id)
+    assert task_id
+
+    loaded = repository.load_manual_task(conn, task_id)
+    assert loaded is not None
+    assert loaded["id"] == task_id
+    assert loaded["plan_item_id"] == item_id
+    assert loaded["plan_id"] == plan_id
+    assert loaded["product_order_id"] == "po-1"
+    assert loaded["service_order_id"] == "so-1"
+    assert loaded["service_order_item_id"] == "soi-1"
+    assert loaded["site_id"] == "site-a"
+    assert loaded["capability"] == "provisionDevice"
+    assert loaded["state"] == "open"
+    assert loaded["characteristics"] == [{"name": "model", "value": "X100"}]
+    assert loaded["completed_at"] is None
+    assert loaded["completed_by"] is None
+    assert loaded["created_at"] is not None
+    assert loaded["updated_at"] is not None
+    # Completion data is confined to orchestration_plan_item — never a
+    # manual-task row attribute.
+    assert "completion_data" not in loaded
+
+    assert repository.load_manual_task(conn, "unknown-task") is None
+
+
+def test_insert_manual_task_can_take_a_pre_generated_task_id(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """The create-manual-task transition writes ``manual_task_id`` first and
+    inserts the task with the same id."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    task_id = repository.insert_manual_task(
+        conn,
+        task_id=MANUAL_TASK_ID,
+        **_manual_task_kwargs(plan_id, item_id),
+    )  # type: ignore[arg-type]
+    assert task_id == MANUAL_TASK_ID
+    loaded = repository.load_manual_task(conn, MANUAL_TASK_ID)
+    assert loaded is not None and loaded["id"] == MANUAL_TASK_ID
+
+
+def test_second_open_manual_task_for_the_same_item_hits_the_partial_unique(
+    conn: FakeDSQL,
+) -> None:
+    """``orchestration_manual_task_open_uk`` (``WHERE state = 'open'``): a
+    second OPEN task for the same plan item raises ``UniqueViolation``
+    (non-retryable; the caller reuses the existing open task)."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    _insert_task(conn, plan_id, item_id)
+    conn.violate_unique("INSERT INTO orchestration_manual_task")
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        _insert_task(conn, plan_id, item_id)
+
+
+def test_complete_manual_task_row_guards_on_open_state(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """``complete_manual_task_row`` lands only while the task is open
+    (rowcount 1 → True); a second completion is a guarded no-op (rowcount 0)
+    and never overwrites the actor/timestamp."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    task_id = _insert_task(conn, plan_id, item_id)
+    assert (
+        repository.complete_manual_task_row(conn, task_id, completed_by="ops-1") is True
+    )
+    loaded = repository.load_manual_task(conn, task_id)
+    assert loaded is not None
+    assert loaded["state"] == "completed"
+    assert loaded["completed_by"] == "ops-1"
+    assert loaded["completed_at"] is not None
+
+    assert (
+        repository.complete_manual_task_row(conn, task_id, completed_by="ops-2")
+        is False
+    )
+    loaded = repository.load_manual_task(conn, task_id)
+    assert loaded is not None
+    assert loaded["completed_by"] == "ops-1"
+    assert loaded["state"] == "completed"
+
+
+def test_cancel_open_manual_task_for_item_cancels_only_the_open_task(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """``cancel_open_manual_task_for_item`` cancels the OPEN task for the
+    plan item (rowcount 1 → True); a cancelled or completed task is untouched
+    (rowcount 0) and a repeated cancel is a no-op."""
+    plan_id = _insert_plan(conn)
+    item_a = _insert_item(conn, plan_id, step_id="a")
+    item_b = _insert_item(conn, plan_id, step_id="b")
+    task_a = _insert_task(conn, plan_id, item_a)
+    task_b = _insert_task(conn, plan_id, item_b)
+    assert repository.complete_manual_task_row(conn, task_b, completed_by="ops-1")
+
+    assert repository.cancel_open_manual_task_for_item(conn, item_a) is True
+    loaded_a = repository.load_manual_task(conn, task_a)
+    assert loaded_a is not None and loaded_a["state"] == "cancelled"
+    assert repository.cancel_open_manual_task_for_item(conn, item_a) is False
+    assert repository.cancel_open_manual_task_for_item(conn, item_b) is False
+    loaded_b = repository.load_manual_task(conn, task_b)
+    assert loaded_b is not None and loaded_b["state"] == "completed"
+    # The task cancel does not touch the item row (the guarded item update is
+    # a separate statement in the same transaction).
+    item = repository.load_item(conn, item_a)
+    assert item is not None and item["state"] == "pending"
+
+
+def test_update_open_manual_task_characteristics_only_updates_the_open_task(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """The amend re-entry refreshes the characteristics of the OPEN task; a
+    completed task (no open task for the item) is a no-op (rowcount 0)."""
+    plan_id = _insert_plan(conn)
+    item_a = _insert_item(conn, plan_id, step_id="a")
+    item_b = _insert_item(conn, plan_id, step_id="b")
+    task_a = _insert_task(conn, plan_id, item_a)
+    task_b = _insert_task(conn, plan_id, item_b)
+    assert repository.complete_manual_task_row(conn, task_b, completed_by="ops-1")
+
+    refreshed = [{"name": "model", "value": "X200"}]
+    assert (
+        repository.update_open_manual_task_characteristics(
+            conn, item_a, characteristics=refreshed
+        )
+        is True
+    )
+    loaded_a = repository.load_manual_task(conn, task_a)
+    assert loaded_a is not None and loaded_a["characteristics"] == refreshed
+
+    assert (
+        repository.update_open_manual_task_characteristics(
+            conn, item_b, characteristics=[{"name": "model", "value": "X300"}]
+        )
+        is False
+    )
+    loaded_b = repository.load_manual_task(conn, task_b)
+    assert loaded_b is not None
+    assert loaded_b["characteristics"] == [{"name": "model", "value": "X100"}]
+
+
+def test_transition_item_to_waiting_manual_guards_running_state(
+    conn: FakeDSQL,
+) -> None:
+    """``transition_item_to_waiting_manual`` lands only from ``running``
+    (rowcount 1 → True), sets the ``manual_task_id`` pointer and the state
+    timestamp; a pending or already-waiting item is a no-op (rowcount 0) and
+    the pointer is never overwritten."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    task_id = _insert_task(conn, plan_id, item_id)
+
+    assert repository.transition_item_to_waiting_manual(conn, item_id, task_id) is False
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    assert loaded["state"] == "pending"
+    assert loaded["manual_task_id"] is None
+
+    assert repository.start_item(conn, item_id, execution_generation=1, attempt=1)
+    assert repository.transition_item_to_waiting_manual(conn, item_id, task_id) is True
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    assert loaded["state"] == "waiting"
+    assert loaded["manual_task_id"] == task_id
+    assert loaded["state_changed_at"] is not None
+
+    assert (
+        repository.transition_item_to_waiting_manual(conn, item_id, OTHER_TASK_ID)
+        is False
+    )
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None and loaded["manual_task_id"] == task_id
+
+
+def test_complete_item_from_manual_guards_waiting_state_and_stores_data(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """``complete_item_from_manual`` lands only while the item is
+    ``waiting`` (rowcount 1 → True), stores the completion data on the plan
+    item only and crosses the PONR fact when the item's ``ponr`` is set
+    (monotonic; a pre-PONR item stays ``past_ponr`` false). A second
+    completion or a non-waiting item is rowcount 0 with nothing overwritten."""
+    plan_id = _insert_plan(conn)
+    item_ponr = _insert_item(conn, plan_id, step_id="a", ponr=True)
+    repository.update_item_state(conn, item_ponr, state="waiting")
+    assert (
+        repository.complete_item_from_manual(
+            conn, item_ponr, completion_data={"serialNumber": "SN-12345"}
+        )
+        is True
+    )
+    loaded = repository.load_item(conn, item_ponr)
+    assert loaded is not None
+    assert loaded["state"] == "completed"
+    assert loaded["past_ponr"] is True
+    assert loaded["completion_data"] == {"serialNumber": "SN-12345"}
+    assert loaded["state_changed_at"] is not None
+
+    # Wrong state (now completed): rowcount 0, the stored data is not replaced.
+    assert (
+        repository.complete_item_from_manual(
+            conn, item_ponr, completion_data={"serialNumber": "SN-99999"}
+        )
+        is False
+    )
+    loaded = repository.load_item(conn, item_ponr)
+    assert loaded is not None
+    assert loaded["completion_data"] == {"serialNumber": "SN-12345"}
+
+    # A pre-PONR item completed: past_ponr stays false.
+    item_pre = _insert_item(conn, plan_id, step_id="b", ponr=False)
+    repository.update_item_state(conn, item_pre, state="waiting")
+    assert (
+        repository.complete_item_from_manual(
+            conn, item_pre, completion_data={"serialNumber": "SN-2"}
+        )
+        is True
+    )
+    loaded = repository.load_item(conn, item_pre)
+    assert loaded is not None
+    assert loaded["past_ponr"] is False
+    assert loaded["completion_data"] == {"serialNumber": "SN-2"}
+
+    # A pending item (not waiting): rowcount 0, no store.
+    item_pending = _insert_item(conn, plan_id, step_id="c")
+    assert (
+        repository.complete_item_from_manual(
+            conn, item_pending, completion_data={"serialNumber": "SN-3"}
+        )
+        is False
+    )
+    loaded = repository.load_item(conn, item_pending)
+    assert loaded is not None
+    assert loaded["state"] == "pending"
+    assert loaded["completion_data"] is None
+
+
+def test_guarded_rowcount_zero_rolls_back_the_whole_transaction(
+    conn: FakeDSQL,
+) -> None:
+    """The command owns one transaction: when the item guard finds the item
+    not ``waiting`` (rowcount 0 → 409) the already-completed task row rolls
+    back with it — nothing changed, nothing to publish."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)  # pending, not waiting
+    task_id = _insert_task(conn, plan_id, item_id)
+
+    def work(c: Executor) -> None:
+        if not repository.complete_manual_task_row(c, task_id, completed_by="ops-1"):
+            raise TmfApiError(TmfErrorKind.STATE_CONFLICT, reason="StateConflict")
+        if not repository.complete_item_from_manual(
+            c, item_id, completion_data={"serialNumber": "SN-1"}
+        ):
+            raise TmfApiError(TmfErrorKind.STATE_CONFLICT, reason="StateConflict")
+
+    with pytest.raises(TmfApiError):
+        transaction(
+            work,
+            provider=FakeDSQLProvider(conn),
+            retry=RetryPolicy(max_attempts=5, base_delay_s=0.0, max_delay_s=0.0),
+            sleep=_no_sleep,
+        )
+
+    task = repository.load_manual_task(conn, task_id)
+    assert task is not None
+    assert task["state"] == "open"
+    assert task["completed_at"] is None
+    assert task["completed_by"] is None
+    item = repository.load_item(conn, item_id)
+    assert item is not None
+    assert item["state"] == "pending"
+    assert item["completion_data"] is None
+
+
+def test_list_and_count_manual_tasks_filter_and_page(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """``list_manual_tasks``/``count_manual_tasks``: typed filters (state,
+    order id, capability), paging and the contract ordering
+    ``created_at DESC, id DESC``."""
+    plan_id = _insert_plan(conn)
+    item_a = _insert_item(conn, plan_id, step_id="a")
+    item_b = _insert_item(conn, plan_id, step_id="b")
+    item_c = _insert_item(conn, plan_id, step_id="c")
+    task_a = _insert_task(
+        conn,
+        plan_id,
+        item_a,
+        capability="provisionDevice",
+        product_order_id="po-1",
+    )
+    task_b = _insert_task(
+        conn,
+        plan_id,
+        item_b,
+        capability="activateService",
+        product_order_id="po-2",
+    )
+    task_c = _insert_task(
+        conn,
+        plan_id,
+        item_c,
+        capability="activateService",
+        product_order_id="po-1",
+    )
+    assert repository.complete_manual_task_row(conn, task_a, completed_by="ops-1")
+    rows = conn.tables["orchestration_manual_task"]
+    by_id = {row["id"]: row for row in rows}
+    by_id[task_a]["created_at"] = "2027-01-01T00:00:00+00:00"
+    by_id[task_c]["created_at"] = "2027-01-02T00:00:00+00:00"
+    by_id[task_b]["created_at"] = "2027-01-03T00:00:00+00:00"
+
+    total, all_tasks = repository.list_manual_tasks(conn, offset=0, limit=50)
+    assert total == 3
+    assert [task["id"] for task in all_tasks] == [task_b, task_c, task_a]
+
+    total, open_tasks = repository.list_manual_tasks(
+        conn, state="open", offset=0, limit=50
+    )
+    assert total == 2
+    assert [task["id"] for task in open_tasks] == [task_b, task_c]
+
+    total, po1_tasks = repository.list_manual_tasks(
+        conn, product_order_id="po-1", offset=0, limit=50
+    )
+    assert total == 2
+    assert [task["id"] for task in po1_tasks] == [task_c, task_a]
+
+    total, activate_tasks = repository.list_manual_tasks(
+        conn, capability="activateService", offset=0, limit=50
+    )
+    assert total == 2
+    assert [task["id"] for task in activate_tasks] == [task_b, task_c]
+
+    total, combined = repository.list_manual_tasks(
+        conn,
+        state="open",
+        product_order_id="po-1",
+        capability="activateService",
+        offset=0,
+        limit=50,
+    )
+    assert total == 1
+    assert [task["id"] for task in combined] == [task_c]
+
+    total, page = repository.list_manual_tasks(conn, offset=1, limit=1)
+    assert total == 3
+    assert [task["id"] for task in page] == [task_c]
+
+    assert repository.count_manual_tasks(conn) == 3
+    assert repository.count_manual_tasks(conn, state="open") == 2
+    assert repository.count_manual_tasks(conn, product_order_id="po-1") == 2
+    assert repository.count_manual_tasks(conn, capability="activateService") == 2
+    assert (
+        repository.count_manual_tasks(
+            conn,
+            state="open",
+            product_order_id="po-1",
+            capability="activateService",
+        )
+        == 1
+    )
+
+    selects = [
+        sql
+        for sql, _ in conn.sql_for("FROM orchestration_manual_task")
+        if sql.startswith("SELECT id,")
+    ]
+    assert any(
+        "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s" in sql for sql in selects
+    )
+
+
+def test_manual_task_sql_is_parameterized_and_never_filters_jsonb(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """Every value is a bound parameter (never interpolated) and jsonb
+    columns (``characteristics``, ``completion_data``) never appear in a
+    WHERE or ORDER BY predicate."""
+    hostile = "'; DROP TABLE orchestration_manual_task; --"
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    _insert_task(
+        conn,
+        plan_id,
+        item_id,
+        site_id=hostile,
+        capability=hostile,
+        characteristics=[{"name": hostile, "value": hostile}],
+    )
+    repository.load_manual_task(conn, hostile)
+    repository.list_manual_tasks(
+        conn,
+        state=hostile,
+        product_order_id=hostile,
+        capability=hostile,
+        offset=0,
+        limit=10,
+    )
+    repository.count_manual_tasks(
+        conn, state=hostile, product_order_id=hostile, capability=hostile
+    )
+    repository.complete_manual_task_row(conn, hostile, completed_by=hostile)
+    repository.cancel_open_manual_task_for_item(conn, hostile)
+    repository.update_open_manual_task_characteristics(
+        conn, hostile, characteristics=[{"name": hostile}]
+    )
+    repository.transition_item_to_waiting_manual(conn, hostile, hostile)
+    repository.complete_item_from_manual(conn, hostile, completion_data={"k": hostile})
+
+    for sql, _ in conn.executed:
+        assert hostile not in sql, f"value interpolated into SQL text: {sql!r}"
+        assert "DROP TABLE" not in sql
+        upper = sql.upper()
+        jsonb_columns = ("CHARACTERISTICS", "COMPLETION_DATA")
+        predicates = ""
+        if " WHERE " in upper:
+            predicates += upper.split(" WHERE ", 1)[1]
+        if "ORDER BY" in upper:
+            predicates += upper.split("ORDER BY", 1)[1]
+        for name in jsonb_columns:
+            assert name not in predicates, f"jsonb predicate in SQL: {sql!r}"
+    param_values = [
+        str(value) for _, params in conn.executed if params for value in params
+    ]
+    assert hostile in param_values
+
+
+def test_completion_data_exists_only_on_the_plan_item(
+    conn: FakeDSQL, manual_task_fake: None
+) -> None:
+    """``completion_data`` is written on ``orchestration_plan_item`` only —
+    no manual-task statement references it (it is never a manual-task row
+    attribute, list filter or predicate)."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id, ponr=True)
+    task_id = _insert_task(conn, plan_id, item_id)
+    repository.update_item_state(conn, item_id, state="waiting")
+    repository.load_manual_task(conn, task_id)
+    repository.list_manual_tasks(conn, offset=0, limit=50)
+    repository.complete_manual_task_row(conn, task_id, completed_by="ops-1")
+    repository.cancel_open_manual_task_for_item(conn, item_id)
+    repository.update_open_manual_task_characteristics(
+        conn, item_id, characteristics=[{"name": "model", "value": "X200"}]
+    )
+    repository.complete_item_from_manual(
+        conn, item_id, completion_data={"serialNumber": "SN-12345"}
+    )
+
+    for sql, _ in conn.sql_for("orchestration_manual_task"):
+        assert "completion_data" not in sql.lower()
+    item_statements = conn.sql_for("orchestration_plan_item")
+    assert any("completion_data = %s" in sql for sql, _ in item_statements)
+    loaded = repository.load_item(conn, item_id)
+    assert loaded is not None
+    assert loaded["completion_data"] == {"serialNumber": "SN-12345"}
+
+
+def test_manual_task_entity_type_audit_row_round_trips(conn: FakeDSQL) -> None:
+    """The widened audit entity vocabulary accepts a ``manualTask`` entry and
+    the audit read serves it; ``load_manual_task`` is the entity-exists probe
+    the audit read consumes for such an ``entityId``."""
+    plan_id = _insert_plan(conn)
+    item_id = _insert_item(conn, plan_id)
+    task_id = _insert_task(conn, plan_id, item_id)
+    audit.write(
+        conn,
+        entity_type="manualTask",
+        entity_id=task_id,
+        action="stateChange",
+        actor=audit.system_actor(),
+        correlation_id="corr-1",
+        order_id="po-1",
+        old_values={},
+        new_values={"state": "open"},
+        context={"capability": "provisionDevice", "planItemId": item_id},
+    )
+    total, rows = repository.list_audit_records(
+        conn, entity_id=task_id, entity_type="manualTask", offset=0, limit=50
+    )
+    assert total == 1
+    assert rows[0]["entity_type"] == "manualTask"
+    assert rows[0]["entity_id"] == task_id
+    assert rows[0]["new_values"] == {"state": "open"}
+    assert repository.load_manual_task(conn, task_id) is not None

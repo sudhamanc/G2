@@ -202,6 +202,142 @@ def test_compensation_system_requires_operation() -> None:
     assert codes(doc(call("a"), c)) == ["MissingField"]
 
 
+# -- capability target form (task 1.3, ADR-0034) ---------------------------------
+
+
+def capability(step_id: str = "activate", **kw: Any) -> dict[str, Any]:
+    return {
+        **without(call(step_id), "system", "operation", "completionMode"),
+        "capability": "activateService",
+        **kw,
+    }
+
+
+def test_capability_target_is_accepted() -> None:
+    step = capability(
+        mappingId="map-activate",
+        parameters={"region": "US"},
+        timeout="P10D",
+        jeopardyAfter="P7D",
+    )
+    assert validate(doc(step), known) == []
+
+
+@pytest.mark.parametrize("name", ["ActivateService", "activate_service"])
+def test_invalid_capability_name_is_rejected(name: str) -> None:
+    issues = validate(doc(capability(capability=name)), known)
+    assert len(issues) == 1
+    i = issues[0]
+    assert (i.code, i.step_id, i.field) == ("InvalidStep", "activate", "capability")
+    assert "activate" in i.message
+
+
+def test_both_target_forms_report_each_conflicting_field() -> None:
+    step = call("activate", capability="activateService")
+    issues = validate(doc(step), known)
+    assert [i.code for i in issues] == [
+        "ConflictingTarget",
+        "ConflictingTarget",
+        "ConflictingTarget",
+    ]
+    assert [i.field for i in issues] == ["system", "operation", "completionMode"]
+    assert all(i.step_id == "activate" for i in issues)
+    assert all("activate" in i.message and "capability" in i.message for i in issues)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("system", "oso"),
+        ("operation", "doIt"),
+        ("completionMode", "sync"),
+        ("pollInterval", "PT30S"),
+    ],
+)
+def test_capability_with_any_system_target_field_is_rejected(
+    field: str, value: Any
+) -> None:
+    issues = validate(doc(capability(**{field: value})), known)
+    assert [(i.code, i.step_id, i.field) for i in issues] == [
+        ("ConflictingTarget", "activate", field)
+    ]
+    assert field in issues[0].message
+
+
+def test_neither_target_form_reports_missing_target_fields() -> None:
+    step = without(capability(), "capability")
+    issues = validate(doc(step), known)
+    assert [(i.code, i.step_id, i.field) for i in issues] == [
+        ("MissingField", "activate", "system"),
+        ("MissingField", "activate", "operation"),
+        ("MissingField", "activate", "completionMode"),
+    ]
+
+
+def test_system_target_without_operation_still_names_operation() -> None:
+    issues = validate(doc(without(call("activate"), "operation")), known)
+    assert [(i.code, i.step_id, i.field) for i in issues] == [
+        ("MissingField", "activate", "operation")
+    ]
+
+
+def test_capability_is_not_checked_against_known_systems() -> None:
+    assert validate(doc(capability()), lambda _system: False) == []
+
+
+_TARGET_FIELDS = ("capability", "system", "operation", "completionMode", "pollInterval")
+
+
+@pytest.mark.parametrize("field", _TARGET_FIELDS)
+def test_explicit_null_target_field_is_rejected(field: str) -> None:
+    issues = validate(doc(capability(**{field: None})), known)
+    assert len(issues) == 1
+    i = issues[0]
+    assert (i.code, i.step_id, i.field) == ("InvalidStep", "activate", field)
+    assert "activate" in i.message and field in i.message and "null" in i.message
+
+
+def test_explicit_null_system_target_fields_are_rejected() -> None:
+    step = {
+        **call("activate"),
+        "system": None,
+        "operation": None,
+        "completionMode": None,
+    }
+    issues = validate(doc(step), known)
+    assert [(i.code, i.step_id, i.field) for i in issues] == [
+        ("InvalidStep", "activate", "system"),
+        ("InvalidStep", "activate", "operation"),
+        ("InvalidStep", "activate", "completionMode"),
+    ]
+
+
+def test_null_capability_alongside_system_target_is_rejected_as_null_not_conflict() -> (
+    None
+):
+    step = call("activate", capability=None)
+    issues = validate(doc(step), known)
+    assert [(i.code, i.step_id, i.field) for i in issues] == [
+        ("InvalidStep", "activate", "capability")
+    ]
+    assert "null" in issues[0].message
+    assert "ConflictingTarget" not in [i.code for i in issues]
+
+
+def test_absent_target_fields_keep_the_delivered_missing_field_rules() -> None:
+    assert validate(doc(capability()), known) == []
+    assert validate(doc(call("design")), known) == []
+    missing = without(capability(), "capability")
+    assert [(i.code, i.field) for i in validate(doc(missing), known)] == [
+        ("MissingField", "system"),
+        ("MissingField", "operation"),
+        ("MissingField", "completionMode"),
+    ]
+    assert [
+        (i.code, i.field) for i in validate(doc(without(call("a"), "operation")), known)
+    ] == [("MissingField", "operation")]
+
+
 def test_ponr_flag_is_visible_on_the_step() -> None:
     from galaxy_fulfillment_dsl.canonical import canonical_document
 
@@ -273,6 +409,16 @@ def test_secret_scan_exemptions(value: str) -> None:
 def test_secret_in_list_values_is_found() -> None:
     step = call(retryPolicy=retry(nonRetryableErrors=[HIGH_ENTROPY]))
     assert codes(doc(step)) == ["SecretShapedValue"]
+
+
+def test_secret_scan_covers_capability_and_parameters() -> None:
+    issues = validate(doc(capability(capability=HIGH_ENTROPY)), known)
+    assert [i.code for i in issues] == ["SecretShapedValue"]
+    assert (issues[0].step_id, issues[0].field) == ("activate", "capability")
+    assert HIGH_ENTROPY not in issues[0].message
+    parameters = validate(doc(capability(parameters={"note": HIGH_ENTROPY})), known)
+    assert [i.code for i in parameters] == ["SecretShapedValue"]
+    assert (parameters[0].step_id, parameters[0].field) == ("activate", "parameters")
 
 
 # -- phase 4 -----------------------------------------------------------------------------------------

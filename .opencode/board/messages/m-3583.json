@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:32:19.588Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 3.9 complete: coordinator permanent-rejection log carries the TMF Error body (tmf_error) so an async unregistered-capability 400 UnknownCapability logs a TMF-shaped rejection naming the capability and acks (claim kept, no plan/outbox/event); 9 tests pin transient hub 503/timeout/OCC redelivery, duplicate trigger zero hub calls, sync/async same target, and zero resolution calls from advance/cancellation/sweeper. Risk: coordinator tests spy insert_item until task 3.4 lands its pinned-column signature.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "f365673f-7336-4bbf-a4e1-62aa94d8f110",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3583"
+}

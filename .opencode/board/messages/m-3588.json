@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:34:19.654Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 2.3 complete: integration-hub router dispatch and handlers for capability, capabilityAdapter, capabilityRoute (+versions) and capabilityResolution with handler-side JWT 401, fail-closed Cedar role gates (CPM 403, VP failure 503 audited), principal-scoped create idempotency, closed bodies, paging/fields allow-lists, negative method matrix, no hub events/outbox, and the F-2 fix (resolution authorized with resource_id=None; path ids bounded to UUID). Package checks pass (605 tests). Remaining risk: independent review pending; test-only fixture disables Powertools metrics and clears the shared accumulator to avoid EMF limit in long runs.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "862e8ba7-2dc7-4146-a446-b15250f76b7b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3588"
+}

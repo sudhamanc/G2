@@ -7,7 +7,7 @@ import random
 from typing import Any
 
 import pytest
-from helpers import act1, call, doc
+from helpers import act1, call, doc, without
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
@@ -177,3 +177,68 @@ def test_hash_is_stable_golden() -> None:
     assert canonical_document(act1())[1] == (
         "b18ab41fd6d6d2b67ef6af7c42a05206f8319da0325c9b991c7033a8255856a2"
     )
+
+
+# -- capability target form (task 1.3, ADR-0034) -------------------------------
+
+
+def capability(step_id: str = "activate", **kw: Any) -> dict[str, Any]:
+    base = without(call(step_id), "system", "operation", "completionMode")
+    return {**base, "capability": "activateService", **kw}
+
+
+def test_system_target_canonical_has_no_capability_key() -> None:
+    canonical, _ = canonical_document(doc(call("a")))
+    step = canonical["steps"][0]
+    assert "capability" not in step
+    assert step["system"] == "oso"
+    assert step["operation"] == "doIt"
+    assert step["completionMode"] == "callback"
+
+
+def test_capability_canonical_shape_omits_system_target_fields() -> None:
+    canonical, digest = canonical_document(
+        doc(
+            capability(
+                mappingId="map-activate",
+                parameters={"region": "US", "limit": 2.0},
+            )
+        )
+    )
+    step = canonical["steps"][0]
+    assert step["kind"] == "callSystem"
+    assert step["capability"] == "activateService"
+    assert step["mappingId"] == "map-activate"
+    assert step["parameters"] == {"region": "US", "limit": 2}
+    assert step["dependsOn"] == [] and step["ponr"] is False
+    assert "system" not in step
+    assert "operation" not in step
+    assert "completionMode" not in step
+    assert "pollInterval" not in step
+    assert len(digest) == 64
+    assert canonical_json(canonical) == canonical_json(canonical_document(canonical)[0])
+
+
+def test_capability_hash_is_stable_golden() -> None:
+    assert canonical_document(doc(capability()))[1] == (
+        "f5ff7146fe202ab2a6b5affdd3a69411a58c251d14d7d76eca4e1fc5346c9afc"
+    )
+
+
+@pytest.mark.parametrize(
+    "field", ("capability", "system", "operation", "completionMode", "pollInterval")
+)
+def test_explicit_null_target_field_is_not_canonicalized(field: str) -> None:
+    with pytest.raises(ValidationError):
+        canonical_document(doc(capability(**{field: None})))
+
+
+def test_null_capability_alongside_system_target_is_not_canonicalized() -> None:
+    with pytest.raises(ValidationError):
+        canonical_document(doc(call("activate", capability=None)))
+
+
+@given(st.integers(min_value=0, max_value=10_000))
+def test_shuffling_never_changes_a_capability_document_hash(seed: int) -> None:
+    base = doc(capability(), call("design", dependsOn=["activate"]))
+    assert canonical_document(_shuffled(base, seed))[1] == canonical_document(base)[1]

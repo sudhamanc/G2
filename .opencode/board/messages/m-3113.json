@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:17:17.237Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry LLD — orchestration -> hub resolution error mapping",
+  "body": "LLD §5.3/§12: hub resolution 404 -> TMF 400 reason UnknownCapability naming the capability (permanent; coordinator logs + acks); hub 400 (our query rejected) -> 400 InvalidInput permanent; hub 401/403 (our token or named-Client Cedar misconfigured) -> 503 DependencyUnavailable transient (fail closed); timeout/transport/5xx/malformed body -> 503 DependencyUnavailable transient (sync 503; async SQS redelivery); automated result missing completionMode (adapter bound to an operation removed by a later system patch) -> 400 UnknownReference naming adapter/system/operation. No partial plan, no outbox row, no event.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "contracts/openapi/integration-hub.yaml"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "minor",
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3113"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:54:11.861Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [advisory] idempotency response guard can turn a committed completion into a 500 (minor)",
+  "body": "Threat-model F-5 (minor, advisory): the completion handler returns ManualTask (including characteristics) and is idempotency-wrapped (design.md §8.3). Delivered idempotency.py _apply_guards runs assert_no_secrets on the response body AFTER the handler transaction, publish and callback have committed, and handler.py deletes the IN_PROGRESS record on exception so the key is not consumed. If a serviceCharacteristic value matches a secret pattern, the caller gets a contained 500; a same-key retry re-runs the command, hits the WHERE state='open' guard and returns 409 even though the task/item are completed and the event committed (state remains correct; fail-closed; surprising UX). Fix: document the fail-closed behaviour in the LLD error model and add a test that such a response does not corrupt state; optionally redact characteristics in the stored idempotency response. Verification V-7/V-8.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "packages/py-common/src/galaxy_common/idempotency.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3211"
+}

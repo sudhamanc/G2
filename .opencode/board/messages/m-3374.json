@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:40:28.081Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 1.6 done: pure deterministic select_route(rules, context) added in services/integration-hub/src/integration_hub/resolution.py with 11 unit tests in tests/test_resolution.py covering smallest-priority winner (rules pre-ordered priority ASC), exact case-sensitive AND condition match, absent attribute not matching declared values, {} default matching all contexts, None no-match/manual fallback, repeated-identical results, and no I/O/clock/mutation. Red then green TDD; full integration-hub suite 382 passed. Note: bare uv run mypy --strict src tests reports pre-existing errors in unrelated existing test files; package documented target uv run mypy --strict src and my two files are clean. Remaining risk: priority ordering and effective-window prefiltering are the caller/SQL boundary owned by task 2.2; rule rows are expected to carry a conditions mapping per design §4.1.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "3159a640-05b8-400b-854c-74234dec4d72",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3374"
+}

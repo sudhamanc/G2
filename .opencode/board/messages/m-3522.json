@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:54:58.486Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Task 3.3 done: capability resolution/pinning at plan-item creation (order_context omits absent/invalid/over-256 values per F-3; pre-check returns existing plan with zero hub calls; one instant; dedupe; automated/manual/fixed pinning; 400 UnknownCapability/UnknownReference; 503 DependencyUnavailable; nothing stored on rejection). For queued task 3.4: capability items pass 8 pinned kwargs to repository.insert_item (fixed omit -> NULL); 3.4 must extend insert_item to accept/persist them. 39 plan-builder tests and orchestration suite 628 pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "19f9ecff-45ee-4107-b57b-e9975c5f8c70",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3522"
+}

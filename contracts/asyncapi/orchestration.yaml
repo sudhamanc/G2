@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Orchestration — plan, plan-item, fallout, jeopardy and milestone events
-  version: 1.0.0
+  version: 1.1.0
   description: |
     The `orchestration` component's event contract. It emits exactly seven
     event types (board decision m-1100 / design › D12):
@@ -20,6 +20,14 @@ info:
     - `PlanMilestoneReachedEvent` — exactly one per completed **named**
       (milestone) step (D13/m-1104: a step carrying a non-empty `name` is the
       milestone declaration).
+
+    **Capability routing and manual tasks (add-capability-registry, additive).**
+    The three plan-item event bodies (`PlanItemStateChangeEvent`,
+    `PlanItemFalloutEvent`, `PlanJeopardyRaisedEvent`) gain the optional
+    capability fields `capability`, `adapterKind` (`automated` | `manual`) and
+    `manualTaskId`, present for capability-target plan items and absent for
+    fixed-system items. No new event type is introduced and completion data is
+    never included in any event payload.
 
     It also **consumes** (its own hub-registered delivery channels):
     `ServiceOrderCreateEvent` and `CancelServiceOrderCreateEvent`
@@ -1067,6 +1075,22 @@ components:
                 Present (true) when this transition carried the item past its
                 point of no return — the monotonic PONR fact reported
                 upstream. Never un-reported.
+            capability:
+              type: ["string", "null"]
+              description: >
+                The capability name for a capability-target plan item
+                (additive; absent/null for fixed-system items).
+            adapterKind:
+              type: ["string", "null"]
+              enum: [automated, manual, null]
+              description: The resolved adapter kind for a capability-target item.
+            manualTaskId:
+              type: ["string", "null"]
+              format: uuid
+              description: >
+                The manual task id for an item resolved to the manual adapter
+                (additive; absent/null otherwise). Never carries completion
+                data.
     PlanItemFalloutEventBody:
       type: object
       required:
@@ -1089,6 +1113,20 @@ components:
             state:
               type: string
               const: fallout
+            capability:
+              type: ["string", "null"]
+              description: The capability name for a capability-target item (additive; absent/null otherwise).
+            adapterKind:
+              type: ["string", "null"]
+              enum: [automated, manual, null]
+              description: The resolved adapter kind for a capability-target item.
+            manualTaskId:
+              type: ["string", "null"]
+              format: uuid
+              description: >
+                The manual task id for a manual-adapter item (cancelled on
+                timeout when the fallout is a manual-task timeout; absent/null
+                otherwise).
         falloutTask:
           type: object
           required:
@@ -1135,6 +1173,17 @@ components:
                 The raise/clear reason (e.g. `wait-timeout`,
                 `sweeper-threshold`, `completed-within-due-date`,
                 `due-date-arrived`).
+            capability:
+              type: ["string", "null"]
+              description: The capability name for a capability-target item (additive; absent/null otherwise).
+            adapterKind:
+              type: ["string", "null"]
+              enum: [automated, manual, null]
+              description: The resolved adapter kind for a capability-target item.
+            manualTaskId:
+              type: ["string", "null"]
+              format: uuid
+              description: The manual task id for a manual-adapter item (additive; absent/null otherwise).
     PlanMilestoneReachedEventBody:
       type: object
       required:

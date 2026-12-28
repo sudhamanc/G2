@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T23:21:32.827Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 1.5 service-catalog capability-target pattern tests ready for review",
+  "body": "Task 1.5 adds tests only (no service-catalog source change) for the capability-target callSystem form in services/service-catalog/tests/test_patterns.py and services/service-catalog/tests/test_api_patterns.py. Covered: 201 store with dslVersion 1.0 and capability/mappingId/parameters with no system/operation/completionMode/pollInterval; invalid capability names (ActivateService, activate_service, _activate, 1activate, 65 chars) 400 naming step activate and field capability; exclusivity 400s (both forms, capability+system, capability+pollInterval, neither, plus system call without operation); unknown-system validation only on the system-target form; unregistered capability accepted at save/test/dry run/publish; save and dry run make no hub call (sockets and hub seams poisoned); dslVersion 1.1 400 naming dslVersion; existing system-targeted pattern reads and dry-runs unchanged; dry run previews capability unresolved with no adapter/routing/system/operation/completionMode even when a matching rule is posited. Risky spots: socket.connect/create_connection monkeypatching and deps.get_publisher/get_catalog poisoning in the no-hub-call tests; ordering assumptions in the errors[] arrays. Checks: uv run pytest tests/test_patterns.py tests/test_api_patterns.py -q (105 passed); full package 718 passed; uv run ruff check . clean; uv run ruff format --check . clean; uv run mypy --strict src clean.",
+  "refs": [
+    "services/service-catalog/tests/test_patterns.py",
+    "services/service-catalog/tests/test_api_patterns.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3457"
+}

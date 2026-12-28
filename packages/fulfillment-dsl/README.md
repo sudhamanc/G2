@@ -5,9 +5,12 @@ D3): Pydantic v2 models for the pattern document, the six-phase structural
 validator, the canonical-JSON content hash, the plan-preview expander and the
 decomposition-rule evaluator. It is a **shared data contract**:
 `services/service-catalog` uses all of it (save-time validation, dry run,
-`/decompositionEvaluation`), and service-ordering (change 5) and orchestration
-(change 6) will import the same evaluator and expander so preview and real
-plan building cannot drift.
+`/decompositionEvaluation`), and orchestration (change 6) imports the same
+expander and evaluator so preview and real plan building cannot drift. Change
+`add-capability-registry` adds the **additive capability-target `callSystem`
+form** (ADR-0034) — see
+[Capability-target call steps](#capability-target-call-steps-add-capability-registry)
+below.
 
 **Hard rules:** no AWS, no I/O, no network — the package depends only on
 pydantic (an import-linter-style unit test asserts it imports no `boto3` or
@@ -16,11 +19,11 @@ produces the same output, the same hash and the same plan preview.
 
 | Module | Purpose |
 |---|---|
-| `models` | Pydantic v2 `extra="forbid"` models: `FulfillmentPattern`, `Step` and the seven step kinds, `RetryPolicy`; `DSL_VERSION = "1.0"` (closed enum) |
+| `models` | Pydantic v2 `extra="forbid"` models: `FulfillmentPattern`, `Step` and the seven step kinds (incl. `CallSystemStep`'s two target forms), `RetryPolicy`; `DSL_VERSION = "1.0"` (closed enum) |
 | `durations` | ISO-8601 `P[nD][T[nH][nM][nS]]` parse/normalize — `> 0`, ≤ `P365D`, no Y/M/W; normalization from total seconds (`PT90S → PT1M30S`, `PT24H → P1D`, `PT0S` rejected) |
 | `canonical` | `canonical_document()` / `content_sha256()`: canonical JSON + SHA-256 over `{dslVersion, steps}` only |
 | `validate` | `validate(document, known_systems) -> list[ValidationIssue]` — the six-phase validator |
-| `expand` | `expand(document, sample) -> PlanPreview` — the plan-preview expander (fan-out per site, join items, `dependsOn` rewrite, compensation items) |
+| `expand` | `expand(document, sample) -> PlanPreview` — the plan-preview expander (fan-out per site, join items, `dependsOn` rewrite, compensation items; capability steps preview unresolved) |
 | `conditions` / `evaluate` | decomposition-rule predicates (`eq`/`in`/`between`, AND) and `evaluate()` (ADR-0007) |
 
 ## The DSL 1.0 document
@@ -44,7 +47,7 @@ not by the catalog).
 
 | `kind` | Required | Optional | Notes |
 |---|---|---|---|
-| `callSystem` | `system`, `operation`, `completionMode` (`sync`\|`callback`\|`poll`) | `pollInterval` (required iff `poll`), `mappingId` (opaque), `parameters` (≤ 20 literals) | `system` must be a known system id |
+| `callSystem` | **exactly one target form**: system-target `system`, `operation`, `completionMode` (`sync`\|`callback`\|`poll`) **or** capability-target `capability` (`^[a-z][A-Za-z0-9]{0,63}$`) | `mappingId` (opaque), `parameters` (≤ 20 literals); `pollInterval` only on the system form (required iff `poll`) | `system` must be a known system id; `capability` is not checked against any registry here |
 | `waitForEvent` | `eventType` | — | |
 | `fanOut` | `repeats[]` (≥ 1 step ids) | — | group declaration + join barrier; members expand per site |
 | `manualTask` | `assigneeRole`, `taskType` | — | |
@@ -62,10 +65,10 @@ service-catalog maps them to `400 InvalidPattern` with `errors[]`.
 
 | # | Phase | Error `code`s |
 |---|---|---|
-| 1 | envelope | `UnsupportedDslVersion`, `LimitExceeded` (> 200 steps, > 256 KB), `InvalidStep` (non-object, unknown `kind`, unknown property, bad id pattern) |
+| 1 | envelope | `UnsupportedDslVersion`, `LimitExceeded` (> 200 steps, > 256 KB), `InvalidStep` (non-object, unknown `kind`, unknown property, bad id pattern, invalid `capability` name syntax) |
 | 2 | uniqueness | `DuplicateStepId` |
-| 3 | per-step completeness | `MissingRetryPolicy`, `MissingTimeout`, `MissingField` (kind fields; `field` names it), `InvalidDuration`, `InvalidRetryPolicy`, `JeopardyNotBeforeTimeout`, `SecretShapedValue` |
-| 4 | references | `UnknownDependency`, `UnknownSystem` (via the `known_systems` callable), `UnknownStep` (a `repeats`/`compensates` target that does not exist) |
+| 3 | per-step completeness | `MissingRetryPolicy`, `MissingTimeout`, `MissingField` (kind fields and the neither-target-form `system`/`operation`/`completionMode`; `field` names it), `ConflictingTarget` (a `capability` alongside a system-target field — `system`, `operation`, `completionMode` or `pollInterval`), `InvalidDuration`, `InvalidRetryPolicy`, `JeopardyNotBeforeTimeout`, `SecretShapedValue` |
+| 4 | references | `UnknownDependency`, `UnknownSystem` (via the `known_systems` callable, system-target steps only), `UnknownStep` (a `repeats`/`compensates` target that does not exist) |
 | 5 | graph | `CyclicDependency` (names the cycle path `a -> b -> a`) over the **effective graph** |
 | 6 | semantics | `InvalidFanOut`, `CompensationTargetNotAncestor`, `CompensationOnPonr` (incl. PONR ancestors), `DuplicateCompensation`, `DependsOnCompensation` |
 
@@ -122,6 +125,85 @@ Example (the Act-1 demo pattern, 3 sites) yields 12 items: `design`,
 `unsecure-site@A/B/C` (compensate), join `secure-sites`, `go-live` (PONR),
 `notify`.
 
+## Capability-target call steps (`add-capability-registry`)
+
+Additive (ADR-0034): the delivered `callSystem` step gains a **capability
+target form** — `capability` (lowerCamelCase, `^[a-z][A-Za-z0-9]{0,63}$`) with
+optional `mappingId` and `parameters`, and **no** `system`, `operation`,
+`completionMode` or `pollInterval` (the target system, operation and
+completion mode come from the adapter resolved at plan-item creation). The
+delivered system-target form is unchanged; `dslVersion` stays `1.0`; the
+delivered system-targeted documents, their canonical shape and the golden
+`fixtures/act1.json` content hash are unchanged.
+
+- **Exactly one target form.** A `callSystem` step must declare either the
+  system form or the capability form. Declaring a `capability` alongside any
+  system-target field yields one `ConflictingTarget` issue per conflicting
+  field (`stepId`, `field`, message naming the step and `capability`).
+  Declaring neither form yields `MissingField` issues naming `system`,
+  `operation` and `completionMode`; a system-target step missing a required
+  field still reports `MissingField` for that field, and `poll` without
+  `pollInterval` still reports `MissingField` for `pollInterval`. The
+  capability form has no `pollInterval` requirement.
+- **Syntax only at save/publish.** Validation checks the capability-name
+  syntax (invalid names such as `ActivateService` or `activate_service` fail
+  the field pattern in phase 1 → `InvalidStep`, `field: capability`) and the
+  target exclusivity only. **Capability-registry membership is NOT checked at
+  pattern save, dry run or publish** — a capability name is not passed to
+  `known_systems`, and the capability form is accepted even when every system
+  predicate returns false. Registry membership is validated at routing
+  resolution at plan-item creation (an unregistered capability is rejected
+  then, outside this library).
+- **Dry-run preview stays unresolved.** `expand` adds `capability` to the
+  previewed item's attributes and performs **no integration-hub call**: a
+  capability-target preview item carries `capability` only — no adapter id,
+  routing-rule id, system, operation, completion mode or `pollInterval`. The
+  expander remains pure (no I/O, no clock), and system-target preview items
+  keep the delivered shape without `capability`.
+- **Secret scan** covers `capability` and `parameters` like every other step
+  field (a secret-shaped value or key → `SecretShapedValue`, never echoed).
+
+Example (validates with any `known_systems` predicate; `expand` with sample
+site `site-a` previews `provision-device` carrying only
+`{"capability": "provisionDevice"}` and `activate` carrying only
+`{"capability": "activateService"}`, with `activate` depending on
+`provision-device`):
+
+```json
+{
+  "dslVersion": "1.0",
+  "steps": [
+    {
+      "id": "provision-device",
+      "kind": "callSystem",
+      "capability": "provisionDevice",
+      "retryPolicy": {"maxAttempts": 3, "initialInterval": "PT5S", "backoffCoefficient": 2, "maxInterval": "PT1M"},
+      "timeout": "P1D",
+      "jeopardyAfter": "PT12H",
+      "ponr": false
+    },
+    {
+      "id": "activate",
+      "kind": "callSystem",
+      "capability": "activateService",
+      "mappingId": "acme-activate-req",
+      "parameters": {"region": "US"},
+      "dependsOn": ["provision-device"],
+      "retryPolicy": {"maxAttempts": 1, "initialInterval": "PT1S", "backoffCoefficient": 1, "maxInterval": "PT1S"},
+      "timeout": "P1D",
+      "ponr": true
+    }
+  ]
+}
+```
+
+A capability step that also declares `system`/`operation`/`completionMode`
+(or `pollInterval`) is rejected with `ConflictingTarget`; a `callSystem` step
+with neither `capability` nor the three system-target fields is rejected with
+`MissingField` for `system`, `operation` and `completionMode`. `services/service-catalog`
+consumes this same validation for pattern save/publish/dry run (syntax and
+exclusivity only — see `services/service-catalog/README.md`).
+
 ## Decomposition evaluation (ADR-0007)
 
 `evaluate(rule, item)` applies the rule's condition — a list of
@@ -150,21 +232,30 @@ characteristics with names `^[A-Za-z][A-Za-z0-9._-]{0,63}$`, string values
 From this directory (the workspace is discovered automatically):
 
 ```bash
-uv run pytest -q                          # unit tests (166 passing — pure, no AWS)
+uv run pytest -q                          # unit tests (185 passing — pure, no AWS)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
 
 Tests include one fixture per validation code, golden-file expander tests
 (1 and 3 sites), golden-table evaluator tests, and Hypothesis properties
-(hash determinism under shuffling; evaluation determinism).
+(hash determinism under shuffling; evaluation determinism). For
+`add-capability-registry` they also cover the capability-target form,
+`ConflictingTarget`/`MissingField` cases, the unchanged delivered golden hash,
+capability canonical shape/shuffle invariance, the unresolved capability
+preview and dry-run purity.
 
 ## Links
 
 - Contract (normative DSL schema): `contracts/openapi/service-catalog.yaml`
-  (`Step` / `FulfillmentPattern` component schemas)
+  (`Step` / `FulfillmentPattern` component schemas; 1.2.0 documents both
+  `callSystem` target forms and the unresolved `PlanPreviewItem.capability`)
 - ADRs: `docs/adr/0006-fulfillment-pattern-dsl-versioned-data-contract.md`,
-  `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`
+  `docs/adr/0007-decomposition-rule-conditions-restricted-predicates.md`,
+  `docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md`
 - Change: `openspec/changes/add-service-catalog/` (design D3, › The
-  fulfillment-pattern DSL 1.0)
-- Consumer: `services/service-catalog` (validation, dry run, evaluation)
+  fulfillment-pattern DSL 1.0),
+  `openspec/changes/add-capability-registry/` (spec delta
+  `specs/fulfillment-patterns/spec.md`)
+- Consumers: `services/service-catalog` (validation, dry run, evaluation) and
+  `services/orchestration` (plan build/execution expander)

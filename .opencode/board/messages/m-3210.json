@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T23:54:11.795Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [advisory] completion body size pre-check and assert_no_secrets exemption note (minor)",
+  "body": "Threat-model F-4 (minor, advisory): design.md §8.1 runs the 64 KiB / 100-key / non-empty completionData checks after the body is parsed; bounded by the HTTP API payload limit and stage throttle (100 r/s, burst 50), but an early raw-body/Content-Length precheck fails faster. Also §8.2 item 3 intentionally does not run assert_no_secrets on completion_data: coherent because the value is stored only in DSQL and never enters logs/events/audit/callback, but the LLD should state this as an accepted data-at-rest decision so a later change does not add a fail-closed guard that rejects legitimate business data. Fix: early length precheck + one explanatory sentence in §8.4. Verification V-7/V-8.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3210"
+}

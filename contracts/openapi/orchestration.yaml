@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Galaxy Orchestration — TMF701 process flows (orchestration plans) and Galaxy-extension commands
-  version: 1.1.0
+  version: 1.2.0
   description: |
     The `orchestration` component's REST surface: orchestration **plans** exposed
     as TMF701 v4 `processFlow` resources and **plan items** exposed as `job`
@@ -37,6 +37,20 @@ info:
     - `orderStatus` — Galaxy-extension read model: the order-level roll-up
       projection (`orchestration_order_status`), served from event-fed
       projections only — never by querying durable executions.
+    - `manualTask` — Galaxy-extension resource (add-capability-registry,
+      ADR-0036): the human task created when a plan item's capability call
+      resolves to the built-in generic manual adapter. It carries the
+      capability, plan-item, order and site references and the order item's
+      characteristics snapshot, and is completed with a non-empty
+      `completionData` object through its synchronous completion command.
+      Completion data is stored on the plan item only and never appears in
+      logs, events, audit values or callback payloads.
+    - **Resolved capability routing on `job`** (add-capability-registry):
+      a plan item created from a capability-target call step reports its
+      pinned routing — `capability`, `adapterKind` (`automated` | `manual`),
+      `adapterId`, `routingRuleId`, `systemId`, `operation` (automated) or
+      `manualTaskId` (manual) — and `completionData` once a manual task
+      recorded it. Fixed-system call steps report none of these.
 
     **State enums (design › "For detailed design" Q1).**
 
@@ -57,13 +71,30 @@ info:
     **Authorization (design › D14; board decision m-1129).** Every operation
     requires a valid Cognito JWT (401 TMF-shaped when missing/invalid).
     **Commands** (plan-building trigger, amendment, cancellation, hold/unhold,
-    fallout actions) additionally require the `orchestrationCommand` Cedar
-    action (fail closed: policy service unavailable → 503, never access;
-    unauthorized → 403 TMF-shaped, no state change). **Reads** (plans, jobs,
-    fallout tasks, order status) require the distinct `viewOrchestrationData`
-    Cedar read action — granted to order-operations/admin/internal and NOT to
+    fallout actions, manual-task completion) additionally require the
+    `orchestrationCommand` Cedar action (fail closed: policy service
+    unavailable → 503, never access; unauthorized → 403 TMF-shaped, no state
+    change). **Reads** (plans, jobs, fallout tasks, manual tasks, order
+    status) require the distinct `viewOrchestrationData` Cedar read action —
+    granted to order-operations/admin/internal and NOT to
     customerProjectManager; fail closed exactly like commands (VP outage →
-    503, never access; unauthorized → 403 TMF-shaped, no data).
+    503, never access; unauthorized → 403 TMF-shaped, no data). Manual-task
+    reads authorize against the `ManualTask` resource type; completion
+    authorizes `orchestrationCommand` against the task's id.
+
+    **Capability routing and manual tasks (add-capability-registry).** A
+    fulfillment-pattern call step may invoke a capability instead of a fixed
+    system operation; the plan builder resolves the capability for the order
+    context and the plan creation instant through the integration hub and pins
+    the resolved routing on the plan item for its lifetime (in-flight items
+    keep their routing; amendment-added items resolve when added). An
+    unregistered capability is rejected at plan building with a TMF-shaped
+    `400` naming the capability on the sync trigger, and logged + acknowledged
+    with no plan and no event on the async build (no HTTP response). When the
+    resolution is the built-in generic manual adapter, the item runs as a
+    `manualTask` and calls no external system; its completion command owns the
+    atomic task + item completion and publishes exactly one
+    `PlanItemStateChangeEvent`.
 
     **Idempotency (AGENTS.md §8.2).** Every command requires an
     `Idempotency-Key` header (400 `MissingIdempotencyKey` when absent); a
@@ -115,6 +146,11 @@ tags:
       updated or deleted through this API — no write operation exists; a write
       method is refused with a TMF-shaped `405`. Reads require the
       `viewOrchestrationData` authorization (Cedar, fail closed).
+  - name: manualTask
+    description: >
+      Human tasks for plan items resolved to the generic manual adapter
+      (add-capability-registry): reads for order operations and the synchronous
+      manual-task completion command (orchestrationCommand authorization).
   - name: errors
     description: TMF Error responses (shared)
 
@@ -344,7 +380,12 @@ paths:
         views need cross-plan item retrieval): filterable by `planId`,
         `orderId`, `state` and `siteId`, paginated with TMF630 conventions.
         Served from the event-fed projections. Reads require the
-        `viewOrchestrationData` Cedar action (D14, m-1129).
+        `viewOrchestrationData` Cedar action (D14, m-1129). Each job reports
+        its pinned capability routing when it was created from a capability
+        call step (`capability`, `adapterKind`, `adapterId`, `routingRuleId`,
+        `systemId`, `operation`, `manualTaskId`) and its `completionData` once
+        a manual task recorded it; fixed-system items report none of these.
+        `fields=` selection accepts the extended attribute set.
       tags: [job]
       parameters:
         - $ref: "#/components/parameters/Fields"
@@ -404,8 +445,14 @@ paths:
       description: >
         Returns the job with its service-order-item ref, pattern version,
         attempt, execution refs, external refs, jeopardy flag and last error.
-        Unknown id → TMF-shaped 404. Reads require the `viewOrchestrationData`
-        Cedar action (D14, m-1129).
+        A capability call item additionally reports its pinned resolved target
+        (`capability`, `adapterKind`, and for an automated adapter `adapterId`,
+        `routingRuleId`, `systemId`, `operation`; or `manualTaskId` for a manual
+        adapter) and `completionData` once a manual task recorded it; fixed-
+        system items report none of these and complete within the delivered
+        shape. Unknown id → TMF-shaped 404. Reads require the
+        `viewOrchestrationData` Cedar action (D14, m-1129); completion data is
+        returned only under that authorization.
       tags: [job]
       parameters:
         - $ref: "#/components/parameters/JobId"
@@ -876,6 +923,240 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /manualTask:
+    get:
+      operationId: listManualTask
+      summary: (Galaxy extension) List or find manual tasks
+      description: |
+        **Galaxy extension** (add-capability-registry, ADR-0036). The manual
+        tasks created for plan items resolved to the generic manual adapter,
+        served from the plan tables (`orchestration_manual_task`) — the read
+        model; never by querying durable executions. Filterable by `state`,
+        `orderId` and `capability`, paginated with TMF630 conventions
+        (`offset`/`limit`, `X-Total-Count`/`X-Result-Count`, `fields=`
+        attribute selection). Reads require the `viewOrchestrationData` Cedar
+        action against the `ManualTask` resource type (fail closed;
+        `customerProjectManager` is not granted it).
+      tags: [manualTask]
+      parameters:
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: state
+          in: query
+          required: false
+          description: Filter by manual-task state.
+          schema:
+            type: string
+            enum: [open, completed, cancelled]
+        - name: orderId
+          in: query
+          required: false
+          description: Filter by the product order id.
+          schema: { type: string, maxLength: 128 }
+        - name: capability
+          in: query
+          required: false
+          description: Filter by capability name (exact match).
+          schema: { type: string, pattern: "^[a-z][A-Za-z0-9]{0,63}$" }
+      responses:
+        "200":
+          description: A page of manual tasks.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ManualTask"
+              examples:
+                page:
+                  summary: One open manual task for a provisionDevice capability
+                  value:
+                    - id: "7d8e9f10-0000-4000-8000-000000000007"
+                      href: "/tmf-api/processFlowManagement/v4/manualTask/7d8e9f10-0000-4000-8000-000000000007"
+                      "@type": "ManualTask"
+                      state: "open"
+                      planItemId: "9a8b7c6d-0000-4000-8000-00000000000a"
+                      planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                      productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                      serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                      serviceOrderItemId: "soi-1"
+                      siteId: "site-hq"
+                      capability: "provisionDevice"
+                      characteristics:
+                        - name: "model"
+                          value: "X100"
+                      createdAt: "2026-12-20T09:00:00Z"
+                      updatedAt: "2026-12-20T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /manualTask/{id}:
+    get:
+      operationId: retrieveManualTask
+      summary: (Galaxy extension) Retrieve a manual task by id
+      description: >
+        Returns one manual task with its capability, plan-item, order and site
+        references and the order item's characteristics snapshot. Unknown id
+        → TMF-shaped `404` with a non-empty `code` and `reason`. Reads require
+        the `viewOrchestrationData` Cedar action against the `ManualTask`
+        resource type (fail closed; `customerProjectManager` is not granted
+        it). Completion data is not part of this resource — it is stored on
+        the plan item and returned only by authorized job reads.
+      tags: [manualTask]
+      parameters:
+        - $ref: "#/components/parameters/ManualTaskId"
+        - $ref: "#/components/parameters/Fields"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The manual task.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualTask"
+              examples:
+                one:
+                  summary: An open manual task
+                  value:
+                    id: "7d8e9f10-0000-4000-8000-000000000007"
+                    href: "/tmf-api/processFlowManagement/v4/manualTask/7d8e9f10-0000-4000-8000-000000000007"
+                    "@type": "ManualTask"
+                    state: "open"
+                    planItemId: "9a8b7c6d-0000-4000-8000-00000000000a"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    serviceOrderItemId: "soi-1"
+                    siteId: "site-hq"
+                    capability: "provisionDevice"
+                    characteristics:
+                      - name: "model"
+                        value: "X100"
+                    createdAt: "2026-12-20T09:00:00Z"
+                    updatedAt: "2026-12-20T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /manualTask/{id}/completion:
+    post:
+      operationId: completeManualTask
+      summary: (Galaxy extension) Complete an open manual task
+      description: |
+        **Galaxy extension — not a published TMF701 operation** (ADR-0036).
+        The synchronous completion command for an open manual task. Requires
+        `orchestrationCommand`: a missing or invalid token is `401`, a caller
+        holding only `customerProjectManager` is `403`, both TMF-shaped with no
+        state change; a policy-store outage is `503`.
+
+        The body must carry a non-empty `completionData` JSON object bounded to
+        64 KiB — missing, empty, non-object or oversized data is `400`. An
+        unknown task id is `404`; a task that is not `open` (already completed
+        or cancelled) is `409`. The command owns the atomic transition: it
+        completes the task and its waiting plan item, stores `completionData`
+        on the plan item only (never in logs, published events, audit values,
+        callback payloads or durable step results), writes the audit entries
+        (state changes only) and exactly one `PlanItemStateChangeEvent`
+        (`completed`, no completion data) outbox row, publishes post-commit,
+        returns `200` and signals the waiting execution with a data-free result
+        callback. Requires `Idempotency-Key`: a resubmission with the same key
+        returns the original `200` result without a second completion or
+        event; rejections publish nothing.
+      tags: [manualTask]
+      parameters:
+        - $ref: "#/components/parameters/ManualTaskId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManualTaskCompletion"
+            examples:
+              serialize:
+                summary: Record the device serial number
+                value:
+                  completionData:
+                    serialNumber: "SN-12345"
+      responses:
+        "200":
+          description: >
+            The manual task after completion (state `completed`, with
+            completion metadata), or the original result on a resubmission.
+          headers:
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManualTask"
+              examples:
+                completed:
+                  summary: The task was completed
+                  value:
+                    id: "7d8e9f10-0000-4000-8000-000000000007"
+                    href: "/tmf-api/processFlowManagement/v4/manualTask/7d8e9f10-0000-4000-8000-000000000007"
+                    "@type": "ManualTask"
+                    state: "completed"
+                    planItemId: "9a8b7c6d-0000-4000-8000-00000000000a"
+                    planId: "f1e2d3c4-0000-4000-8000-000000000001"
+                    productOrderId: "a1b2c3d4-0000-4000-8000-000000000001"
+                    serviceOrderId: "b1c2d3e4-0000-4000-8000-000000000001"
+                    serviceOrderItemId: "soi-1"
+                    siteId: "site-hq"
+                    capability: "provisionDevice"
+                    characteristics:
+                      - name: "model"
+                        value: "X100"
+                    createdAt: "2026-12-20T09:00:00Z"
+                    updatedAt: "2026-12-21T11:00:00Z"
+                    completedAt: "2026-12-21T11:00:00Z"
+                    completedBy: "db5f1c3e-0000-4000-8000-0000000000aa"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /orderStatus/{orderId}:
     get:
       operationId: retrieveOrderStatus
@@ -1054,6 +1335,12 @@ components:
       required: true
       description: The fallout task id.
       schema: { type: string, format: uuid }
+    ManualTaskId:
+      name: id
+      in: path
+      required: true
+      description: The manual task id (server-generated UUID; an unknown or malformed id is a TMF-shaped 404).
+      schema: { type: string, format: uuid }
     OrderId:
       name: orderId
       in: path
@@ -1176,7 +1463,12 @@ components:
 
   responses:
     BadRequest:
-      description: Malformed request (validation failure, missing Idempotency-Key).
+      description: >
+        Malformed request (validation failure, missing Idempotency-Key), an
+        unregistered capability on the synchronous plan-building trigger
+        (`reason: UnknownCapability`, naming the capability), or missing,
+        empty, non-object or oversized `completionData` on manual-task
+        completion (`reason: InvalidInput`).
       content:
         application/json:
           schema:
@@ -1188,6 +1480,20 @@ components:
                 code: "400"
                 reason: "MissingIdempotencyKey"
                 message: "The Idempotency-Key header is required on this command."
+                status: "400"
+            unknownCapability:
+              summary: Unregistered capability at plan building
+              value:
+                code: "400"
+                reason: "UnknownCapability"
+                message: "capability 'teleportCustomer' is not registered in the integration hub"
+                status: "400"
+            invalidCompletionData:
+              summary: Empty completion data
+              value:
+                code: "400"
+                reason: "InvalidInput"
+                message: "completionData must be a non-empty JSON object"
                 status: "400"
     Unauthorized:
       description: Missing or invalid access token (TMF-shaped; no state change).
@@ -1234,7 +1540,10 @@ components:
                 message: "No processFlow with id 00000000-0000-4000-8000-0000000000ff."
                 status: "404"
     Conflict:
-      description: State conflict (TMF-shaped 409) — e.g. an amendment rejected past PONR, or a transition the state machine does not allow.
+      description: >
+        State conflict (TMF-shaped 409) — e.g. an amendment rejected past PONR,
+        a transition the state machine does not allow, or completing a manual
+        task that is not open (already completed or cancelled).
       content:
         application/json:
           schema:
@@ -1312,10 +1621,14 @@ components:
 
     AuditEntityType:
       type: string
-      description: The audited entity type (orchestration vocabulary).
+      description: >
+        The audited entity type (orchestration vocabulary). `manualTask` is the
+        manual-task entity (add-capability-registry — its state changes are
+        audited with the existing `stateChange` action).
       enum:
         - plan
         - planItem
+        - manualTask
     AuditAction:
       type: string
       description: >
@@ -1390,7 +1703,9 @@ components:
           $ref: "#/components/schemas/AuditEntityType"
         entityId:
           type: string
-          description: The audited entity's id — a plan (`processFlow`) id or a plan item (`job`) id.
+          description: >
+            The audited entity's id — a plan (`processFlow`) id, a plan item
+            (`job`) id or a manual task id (`manualTask`).
         orderId:
           type:
             - string
@@ -1636,6 +1951,44 @@ components:
         stateChangedAt:
           type: ["string", "null"]
           format: date-time
+        # ---- resolved capability routing (add-capability-registry) ----
+        capability:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: >
+            The capability name this item resolves for (present only when the
+            pattern step invoked a capability; fixed-system steps report none).
+            Pinned at plan-item creation and never recomputed.
+        adapterKind:
+          type: string
+          enum: [automated, manual]
+          description: The resolved adapter kind — automated target or the built-in generic manual adapter.
+        adapterId:
+          type: string
+          format: uuid
+          description: The resolved capability adapter (automated items only).
+        routingRuleId:
+          type: string
+          format: uuid
+          description: The winning routing rule at the resolution instant (automated items only).
+        systemId:
+          type: string
+          description: The resolved adapter's registered system (automated items only).
+        operation:
+          type: string
+          description: The resolved adapter's registered operation (automated items only).
+        manualTaskId:
+          type: string
+          format: uuid
+          description: The manual task created for a manual-adapter item (manual items only).
+        completionData:
+          type: object
+          description: >
+            The completion data recorded by the manual-task completion command
+            (present only when recorded). Business-confidential: returned only
+            by authorized job reads, and never present in logs, published
+            events, audit values, callback payloads or durable step results.
+          additionalProperties: true
 
     FalloutTask:
       title: Fallout task (Galaxy extension)
@@ -1700,6 +2053,103 @@ components:
         updatedAt:
           type: string
           format: date-time
+
+    ManualTask:
+      title: Manual task (Galaxy extension)
+      description: >
+        A human task for a plan item resolved to the built-in generic manual
+        adapter (add-capability-registry, ADR-0036). It carries the capability,
+        the plan-item, order and site references and the order item's
+        characteristics snapshot; the plan item waits until the task is
+        completed (or cancelled on timeout/cancellation before PONR). It
+        calls no external system. Completion data is stored on the plan item
+        and is not part of this resource.
+      type: object
+      required:
+        - id
+        - href
+        - "@type"
+        - state
+        - planItemId
+        - planId
+        - productOrderId
+        - serviceOrderId
+        - serviceOrderItemId
+        - capability
+        - characteristics
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        href:
+          type: string
+        "@type":
+          type: string
+          const: ManualTask
+        state:
+          type: string
+          enum: [open, completed, cancelled]
+        planItemId:
+          type: string
+          format: uuid
+          description: The job (plan item) this task is for; one task exists per item at a time.
+        planId:
+          type: string
+          format: uuid
+        productOrderId:
+          type: string
+        serviceOrderId:
+          type: string
+        serviceOrderItemId:
+          type: string
+        siteId:
+          type: ["string", "null"]
+        capability:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The capability that resolved to the manual adapter.
+        characteristics:
+          type: array
+          description: Snapshot of the order item's service characteristics (opaque).
+          items:
+            $ref: "#/components/schemas/Characteristic"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: ["string", "null"]
+          format: date-time
+          description: When the task was completed (absent/null while open or cancelled).
+        completedBy:
+          type: ["string", "null"]
+          description: The acting operator's identity (Cognito `sub`) that completed the task.
+
+    ManualTaskCompletion:
+      title: Manual-task completion command
+      description: >
+        The completion body for `POST /manualTask/{id}/completion`. The
+        `completionData` value is a non-empty JSON object (bounded to 64 KiB);
+        it is recorded on the plan item and never included in logs, events,
+        audit values or callback payloads.
+      type: object
+      required:
+        - completionData
+      additionalProperties: false
+      properties:
+        completionData:
+          type: object
+          minProperties: 1
+          maxProperties: 100
+          additionalProperties: true
+          description: >
+            Business data captured by the operator (e.g. a serial number or a
+            circuit id). Non-empty object; schema-based required-output
+            validation is deferred.
 
     OrderStatus:
       title: Order status roll-up projection (Galaxy extension)

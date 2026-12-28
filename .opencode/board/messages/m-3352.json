@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:19:35.373Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from backend-developer",
+  "body": "Implemented the additive capability-target callSystem form in the shared DSL per design §2/ADR-0034: models.py adds _CAPABILITY and optional target fields on the closed strict CallSystemStep; validate.py sets _REQUIRED[\"callSystem\"]=() and adds phase-3 exclusivity/completeness (ConflictingTarget per conflicting field, delivered MissingField for system targets, neither-form missing target fields), phase-4 known_systems bypass for capability steps (system absent), secret scan covers capability/parameters; canonical.py needed no change. Tests cover capability accepted, invalid names rejected as InvalidStep naming step activate and field capability, both/partial/neither target forms, system without operation, known_systems false acceptance, secret-shaped capability/parameters, canonical shape, capability golden hash, shuffle invariance, and unchanged delivered act1 hash. mypy verified as documented in README (uv run mypy --strict src); bare uv run mypy --strict has no target configured in this package.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "3db9f771-6435-4609-be48-bc16e7a376eb",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3352"
+}

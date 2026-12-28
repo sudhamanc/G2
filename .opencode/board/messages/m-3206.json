@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:53:56.607Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: [advisory] create-manual-task replay guard ordering (minor)",
+  "body": "Threat-model F-1 (minor, advisory): design.md §7.2 step 1 lists the 'state not running/rollover-resumed -> skipped' guard before the reuse branch. Durable steps are at-least-once: if the DSQL tx commits and the process dies before the step result is checkpointed, replay re-runs create-manual-task with the item already waiting and an open task, and the running-only guard returns skipped (execution ends, jeopardy/timeout timers lost; task remains completable and the event still advances dependents). Fix: evaluate the reuse branch whenever manual_task_id points to an open task (state running or waiting) before the running-only skip, return created=False; skipped only when there is no open task and state is not running/rollover-resumed. Add a durable test that re-invokes create-manual-task against an already-waiting item with the same open task and asserts reuse/no second task/no second event. Evidence: design.md §7.2 lines 2127-2133; delivered load-context transitions rolled_over->running at item_execution.py lines 319-339; galaxy-durable-functions skill (steps default at-least-once). Verification V-9.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "services/orchestration/src/orchestration/item_execution.py"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3206"
+}

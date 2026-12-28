@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-26T21:51:18.802Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "@factory: add-capability-registry — HLD D3: capability-target call step is an additive callSystem form; fulfillment-patterns spec delta required (resolves m-2847 / VAL-A2)",
+  "body": "Subject: HLD D3 — capability-target call step is an additive callSystem form; fulfillment-patterns spec delta required (resolves m-2847 / VAL-A2).\n\nChoice: keep kind callSystem and allow exactly one of two target forms — delivered system-target (system + operation + completionMode, optional pollInterval) unchanged, or new capability-target (capability lowerCamelCase ^[a-z][A-Za-z0-9]{0,63}$, optional mappingId/parameters, no system/operation/completionMode/pollInterval; resolved adapter's registered operation supplies target and completion mode). Both or neither target form = 400 naming step/field; declaring capability plus system/operation/completionMode = 400 naming step/field. Save-time validation is syntax/exclusivity only; registry-membership validation happens at resolution at plan-item creation (orchestration maps hub 404 to a 400 naming the capability). Dry run previews capability steps unresolved (pure expander, no hub call). dslVersion stays 1.0 (additive; existing system-targeted patterns and plans unchanged). Shared change in packages/fulfillment-dsl (models/validation/canonical/expander) and contracts/openapi/service-catalog.yaml, consumed by service-catalog save/dry-run and orchestration plan build/execution.\n\nRationale: one pattern language, vendor-agnostic capability steps, no new step kind or workflow engine; backward compatible with every delivered pattern and plan. Syntax-only save validation is required for reachability of the orchestration delta's scenario (published pattern containing unregistered capability -> 400 at plan build) and keeps the DSL validator and dry run pure (ADR-0006 #2/#5).\n\nSpec delta conclusion (VAL-A2): a fulfillment-patterns ADDED spec delta IS required for the new observable behavior (capability form + exclusivity, backward compatibility, save-vs-build validation, dry-run preview). Not written by solution-architect (analyst-owned); director to assign product-analyst to add the delta and spec-validator to validate before archive. Design and LLD carry the schema/validation/contract extension and tests.\n\nAlternatives rejected: new step kind callCapability (duplicates common fields/policies, contradicts no-new-step-kind); bump dslVersion to 1.1 (dual-version validation for an additive form); registry validation at pattern save/publish (makes the plan-build rejection scenario unreachable, couples authoring to registry state, breaks pure validation/dry run); capability encoded as a pseudo-system id; a second pattern language.\n\nRefs: openspec/changes/add-capability-registry/design.md (Context, Decisions D3, Key flows, Error model, For detailed design Q2), docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md, openspec/changes/add-capability-registry/proposal.md (Assumptions), openspec/changes/add-capability-registry/specs/orchestration/spec.md, openspec/specs/fulfillment-patterns/spec.md, packages/fulfillment-dsl/src/galaxy_fulfillment_dsl/models.py, validate.py, expand.py.",
+  "refs": [
+    "openspec/changes/add-capability-registry/design.md",
+    "docs/adr/0034-capability-targeted-call-steps-additive-dsl-form.md",
+    "openspec/changes/add-capability-registry/proposal.md",
+    "openspec/specs/fulfillment-patterns/spec.md"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2941"
+}

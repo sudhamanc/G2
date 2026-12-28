@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:23:42.569Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3515",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified: infra/test/capability-routing-stack.test.ts and integration-hub-stack.test.ts pass (4 affected Jest suites, 120 tests); name/orchestrationCapabilityResolution is emitted only with orchestrationM2mClientId, pinned to that Client, no new IAM/secret/stack and no CFN import cycle. No finding.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3910"
+}

@@ -43,6 +43,7 @@ _ATTRIBUTES = (
     "system",
     "operation",
     "completionMode",
+    "capability",
     "pollInterval",
     "eventType",
     "assigneeRole",

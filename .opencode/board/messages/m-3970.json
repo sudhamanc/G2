@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:52:36.018Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3921",
+  "change": "add-capability-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified disposition: DEF-1 is accepted as a pre-existing minor advisory out of scope for add-capability-registry (no code change in this change). Reproduced still: GET /auditRecord?actorId= -> 200 [] while AuditActorId declares minLength 1. Recorded in factory/test-report.md as DEF-1 minor advisory and as CR-A6 in review-code.md; recommended for a separate bug-fix change. Closing thread for hygiene.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3970"
+}

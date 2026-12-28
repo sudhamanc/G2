@@ -12,12 +12,17 @@ table are all fakes: no AWS anywhere.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
-from orchestration import coordinator
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
+from orchestration import coordinator, deps, plan_builder, repository, sweeper
+from orchestration.hub_client import ResolutionOutcome
 
 from .conftest import (
     ITEM_ID,
@@ -1114,3 +1119,527 @@ def test_each_source_accepted_on_its_registration() -> None:
         )
         with pytest.raises(coordinator.PermanentReject):
             coordinator._validate_envelope(body, wrong)
+
+
+# ==========================================================================
+# 3.9 — asynchronous plan-build capability path: permanent vs transient
+# classification, duplicate trigger and the no-resolution invariant
+# ==========================================================================
+
+CAPABILITY = "activateService"
+UNREGISTERED_CAPABILITY = "teleportCustomer"
+ADAPTER_ID = "2b3c4d5e-0000-4000-8000-000000000002"
+RULE_ID = "3c4d5e6f-0000-4000-8000-000000000003"
+SYSTEM_ID = "acme-fulfillment"
+_CAPABILITY_RETRY = {
+    "maxAttempts": 3,
+    "initialInterval": "PT30S",
+    "backoffCoefficient": 2.0,
+    "maxInterval": "PT15M",
+}
+_PINNED_KEYS = (
+    "capability_name",
+    "adapter_kind",
+    "adapter_id",
+    "routing_rule_id",
+    "resolved_system_id",
+    "resolved_operation",
+    "resolved_completion_mode",
+    "resolved_at",
+)
+
+
+def _instant_text(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _capability_step(step_id: str, capability: str = CAPABILITY) -> dict[str, Any]:
+    return {
+        "id": step_id,
+        "kind": "callSystem",
+        "capability": capability,
+        "dependsOn": [],
+        "retryPolicy": _CAPABILITY_RETRY,
+        "timeout": "P10D",
+        "ponr": False,
+    }
+
+
+def _capability_order() -> tuple[dict[str, Any], dict[str, Any]]:
+    """A service order + product order pair carrying the order context
+    attributes (design §5.1): customer relatedParty, item characteristics
+    country/vendor and the matching product order item's specification id."""
+    item = service_order_item(
+        item_id=SERVICE_ORDER_ITEM_ID,
+        spec_id=SPEC_ID,
+        characteristics={"vendor": "ACME", "country": "US"},
+        sites=["site-a"],
+    )
+    item["productOrderItemId"] = "poi-1"
+    order = service_order(
+        items=[item],
+        relatedParty=[{"role": "customer", "id": "cust-1"}],
+    )
+    product_order = {
+        "id": PRODUCT_ORDER_ID,
+        "productOrderItem": [
+            {
+                "id": "poi-1",
+                "product": {"productSpecification": {"id": "ps-sdwan-100"}},
+            }
+        ],
+    }
+    return order, product_order
+
+
+def _seed_capability_env(
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    *,
+    capability: str = CAPABILITY,
+) -> None:
+    catalog.spec_refs[SPEC_ID] = PATTERN_ID
+    catalog.patterns[PATTERN_ID] = resolved_pattern(
+        version=1, steps=[_capability_step("activate", capability)]
+    )
+    order, product_order = _capability_order()
+    upstream.orders[SERVICE_ORDER_ID] = order
+    product_ordering.orders[PRODUCT_ORDER_ID] = product_order
+
+
+OutcomeFactory = Callable[[dict[str, str], str], ResolutionOutcome]
+
+
+def _automated_outcome(capability: str, instant: str) -> ResolutionOutcome:
+    return ResolutionOutcome(
+        capability=capability,
+        instant=instant,
+        resolved_at=instant,
+        adapter_kind="automated",
+        adapter_id=ADAPTER_ID,
+        routing_rule_id=RULE_ID,
+        routing_rule_version=1,
+        system_id=SYSTEM_ID,
+        operation="activateService",
+        completion_mode="callback",
+    )
+
+
+class FakeHubClient:
+    """The resolution seam fake (design §13): records calls and returns a
+    scripted outcome per capability (a ``ResolutionOutcome`` or a factory
+    ``(context, instant) -> ResolutionOutcome``); an unlisted capability falls
+    back to manual; ``raises`` injects the mapped error on every call."""
+
+    def __init__(
+        self,
+        *,
+        outcomes: dict[str, ResolutionOutcome | OutcomeFactory] | None = None,
+        raises: Exception | None = None,
+    ) -> None:
+        self.outcomes = outcomes or {}
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def resolve_capability(
+        self, *, capability: str, context: dict[str, str], instant: str
+    ) -> ResolutionOutcome:
+        self.calls.append(
+            {"capability": capability, "context": dict(context), "instant": instant}
+        )
+        if self.raises is not None:
+            raise self.raises
+        scripted = self.outcomes.get(capability)
+        if scripted is None:
+            return ResolutionOutcome(
+                capability=capability,
+                instant=instant,
+                resolved_at=instant,
+                adapter_kind="manual",
+            )
+        if isinstance(scripted, ResolutionOutcome):
+            return scripted
+        return scripted(context, instant)
+
+
+@pytest.fixture
+def install_hub() -> Callable[..., FakeHubClient]:
+    def _install(
+        *,
+        outcomes: dict[str, ResolutionOutcome | OutcomeFactory] | None = None,
+        raises: Exception | None = None,
+    ) -> FakeHubClient:
+        client = FakeHubClient(outcomes=outcomes, raises=raises)
+        deps.set_hub_client(client)
+        return client
+
+    return _install
+
+
+class RecordingInsertItem:
+    """Emulates the task 3.4 extended ``repository.insert_item`` (the pinned
+    routing columns) and records the pinned kwargs per inserted item; delegates
+    the row write to the delivered ``insert_item`` (the shared adapter used by
+    ``test_plan_builder`` while task 3.4 is in flight)."""
+
+    def __init__(self, original: Callable[..., str]) -> None:
+        self._original = original
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, conn: Any, **kwargs: Any) -> str:
+        pinned = {key: kwargs.pop(key, None) for key in _PINNED_KEYS}
+        self.calls.append(
+            {
+                "step_id": kwargs.get("step_id"),
+                "site_id": kwargs.get("site_id"),
+                "pinned": pinned,
+            }
+        )
+        return self._original(conn, **kwargs)
+
+
+@pytest.fixture
+def insert_item_spy(monkeypatch: pytest.MonkeyPatch) -> RecordingInsertItem:
+    spy = RecordingInsertItem(repository.insert_item)
+    monkeypatch.setattr(repository, "insert_item", spy)
+    return spy
+
+
+def test_async_unregistered_capability_logs_tmf_rejection_and_acks(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    dedupe: Any,
+    install_hub: Callable[..., FakeHubClient],
+    insert_item_spy: RecordingInsertItem,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Spec scenario "The asynchronous plan build logs an unregistered
+    capability and acknowledges the event" (threat-model D-3/R-4): the
+    permanent 400 ``UnknownCapability`` is logged as a TMF-shaped rejection
+    naming ``teleportCustomer``, the event is acknowledged with no redelivery
+    (the dedupe claim is kept), no plan is stored and no
+    ``OrchestrationPlanCreateEvent`` is published."""
+    _seed_capability_env(
+        upstream, catalog, product_ordering, capability=UNREGISTERED_CAPABILITY
+    )
+    hub = install_hub(
+        raises=TmfApiError(
+            TmfErrorKind.VALIDATION,
+            reason="UnknownCapability",
+            message=(
+                f"capability '{UNREGISTERED_CAPABILITY}' is not registered in "
+                "the integration hub"
+            ),
+        )
+    )
+    detail = _service_order_create()
+    with caplog.at_level(logging.WARNING):
+        result = _run({"Records": [_record(detail, message_id="msg-unregistered")]})
+
+    assert result == {"batchItemFailures": []}  # acked — no redelivery
+    assert dsql.tables.get("orchestration_plan", []) == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    assert insert_item_spy.calls == []
+    assert len(hub.calls) == 1
+    assert hub.calls[0]["capability"] == UNREGISTERED_CAPABILITY
+    event_id = detail["data"]["eventId"]
+    assert f"orchestration-coordinator#{event_id}" in dedupe.items  # claim kept
+
+    rejected = [
+        record
+        for record in caplog.records
+        if getattr(record, "outcome", None) == "rejected-permanent"
+    ]
+    assert rejected, "expected a rejected-permanent outcome log"
+    tmf_error = getattr(rejected[0], "tmf_error", None)
+    assert tmf_error is not None, "permanent rejection must log a TMF-shaped error"
+    assert tmf_error["code"] == "400"
+    assert tmf_error["reason"] == "UnknownCapability"
+    assert tmf_error["status"] == "400"
+    assert UNREGISTERED_CAPABILITY in tmf_error["message"]
+    assert not any(
+        getattr(record, "outcome", None) == "failed-transient"
+        for record in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(
+            TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="DependencyUnavailable",
+                message="Integration hub resolution is unavailable; retry the trigger",
+            ),
+            id="hub-503",
+        ),
+        pytest.param(TimeoutError("hub resolution timed out"), id="timeout"),
+    ],
+)
+def test_async_plan_build_transient_hub_failure_releases_claim_and_redelivers(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    dedupe: Any,
+    install_hub: Callable[..., FakeHubClient],
+    insert_item_spy: RecordingInsertItem,
+    caplog: pytest.LogCaptureFixture,
+    failure: Exception,
+) -> None:
+    """Threat-model D-2: a hub outage/timeout (503 ``DependencyUnavailable`` or
+    an unmapped transient error) during the async plan build is transient — the
+    dedupe claim is released, the batch item is reported for redelivery, and no
+    partial plan, outbox row or event exists."""
+    _seed_capability_env(upstream, catalog, product_ordering)
+    hub = install_hub(raises=failure)
+    detail = _service_order_create()
+    with caplog.at_level(logging.WARNING):
+        result = _run({"Records": [_record(detail, message_id="msg-transient")]})
+
+    assert result == {"batchItemFailures": [{"itemIdentifier": "msg-transient"}]}
+    event_id = detail["data"]["eventId"]
+    assert f"orchestration-coordinator#{event_id}" not in dedupe.items
+    assert dsql.tables.get("orchestration_plan", []) == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    assert insert_item_spy.calls == []
+    assert len(hub.calls) == 1
+    transient = [
+        record
+        for record in caplog.records
+        if getattr(record, "outcome", None) == "failed-transient"
+    ]
+    assert transient
+    assert getattr(transient[0], "error_type", None) == type(failure).__name__
+    assert not any(
+        getattr(record, "outcome", None) == "rejected-permanent"
+        for record in caplog.records
+    )
+
+
+def test_async_plan_build_occ_conflict_releases_claim_and_redelivers(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    dedupe: Any,
+    install_hub: Callable[..., FakeHubClient],
+    insert_item_spy: RecordingInsertItem,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Threat-model D-2: an OCC conflict that exhausts the bounded retries is
+    transient (the 503-class ``OccExhaustedError``) — the dedupe claim is
+    released, the batch item is reported for redelivery, and the rolled-back
+    plan build stores no plan, outbox row or event."""
+    _seed_capability_env(upstream, catalog, product_ordering)
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+    dsql.fail_with_conflict("INSERT INTO orchestration_plan", times=None)
+    # Keep the bounded OCC backoff instant.
+    monkeypatch.setenv("GALAXY_OCC_BASE_DELAY_MS", "0")
+    monkeypatch.setenv("GALAXY_OCC_MAX_DELAY_MS", "0")
+    detail = _service_order_create()
+    result = _run({"Records": [_record(detail, message_id="msg-occ")]})
+
+    assert result == {"batchItemFailures": [{"itemIdentifier": "msg-occ"}]}
+    event_id = detail["data"]["eventId"]
+    assert f"orchestration-coordinator#{event_id}" not in dedupe.items
+    assert dsql.tables.get("orchestration_plan", []) == []
+    assert dsql.tables.get("orchestration_outbox", []) == []
+    assert publisher.published == []
+    assert insert_item_spy.calls == []
+    assert len(hub.calls) == 1
+
+
+def test_duplicate_async_trigger_returns_original_plan_with_zero_hub_calls(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    dedupe: Any,
+    lambda_client: Any,
+    install_hub: Callable[..., FakeHubClient],
+    insert_item_spy: RecordingInsertItem,
+) -> None:
+    """Spec scenario "Duplicate creation event creates no duplicate plan" and
+    design §5.2 pre-check: the same event id is skipped by the dedupe claim and
+    a distinct trigger for the same service order returns the original plan —
+    in both cases with zero additional hub calls, no second plan and no second
+    ``OrchestrationPlanCreateEvent``."""
+    _seed_capability_env(upstream, catalog, product_ordering)
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+    detail = _service_order_create()
+    first = _run({"Records": [_record(detail)]})
+    assert first == {"batchItemFailures": []}
+    plans = dsql.tables.get("orchestration_plan", [])
+    assert len(plans) == 1
+    original_plan_id = plans[0]["id"]
+    assert len(hub.calls) == 1
+    assert len(insert_item_spy.calls) == 1
+    create_events = [
+        row
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == "galaxy.orchestration.OrchestrationPlanCreateEvent"
+    ]
+    assert len(create_events) == 1
+
+    # The SAME event id redelivered → the dedupe claim exists → skipped.
+    second = _run({"Records": [_record(detail)]})
+    assert second == {"batchItemFailures": []}
+    assert len(hub.calls) == 1
+    assert len(dsql.tables.get("orchestration_plan", [])) == 1
+    assert len(insert_item_spy.calls) == 1
+
+    # A DISTINCT event id for the same service order (a duplicate trigger) →
+    # the plan builder pre-check returns the original plan with zero hub calls.
+    duplicate_detail = _service_order_create()
+    assert duplicate_detail["data"]["eventId"] != detail["data"]["eventId"]
+    third = _run({"Records": [_record(duplicate_detail)]})
+    assert third == {"batchItemFailures": []}
+    assert len(hub.calls) == 1
+    assert len(insert_item_spy.calls) == 1
+    assert len(dsql.tables.get("orchestration_plan", [])) == 1
+    assert dsql.tables["orchestration_plan"][0]["id"] == original_plan_id
+    create_events_after = [
+        row
+        for row in dsql.tables.get("orchestration_outbox", [])
+        if row["payload"]["type"] == "galaxy.orchestration.OrchestrationPlanCreateEvent"
+    ]
+    assert len(create_events_after) == 1
+    assert create_events_after[0]["payload"]["subject"] == original_plan_id
+
+
+def test_sync_and_async_entries_resolve_same_pinned_target_with_zero_extra_hub_call(
+    dsql: Any,
+    upstream: Any,
+    catalog: Any,
+    product_ordering: Any,
+    publisher: Any,
+    dedupe: Any,
+    lambda_client: Any,
+    install_hub: Callable[..., FakeHubClient],
+    insert_item_spy: RecordingInsertItem,
+) -> None:
+    """Spec scenario "Synchronous and asynchronous plan building resolve to the
+    same adapter": the coordinator's async build resolves and pins the target;
+    the synchronous entry (the same shared builder) returns the original plan
+    with zero extra hub calls and the identical pinned target."""
+    _seed_capability_env(upstream, catalog, product_ordering)
+    hub = install_hub(
+        outcomes={
+            CAPABILITY: lambda ctx, instant: _automated_outcome(CAPABILITY, instant)
+        }
+    )
+    result = _run({"Records": [_record(_service_order_create())]})
+    assert result == {"batchItemFailures": []}
+    assert len(hub.calls) == 1
+    assert len(insert_item_spy.calls) == 1
+    async_pinned = insert_item_spy.calls[0]["pinned"]
+    assert async_pinned["capability_name"] == CAPABILITY
+    assert async_pinned["adapter_kind"] == "automated"
+    assert async_pinned["adapter_id"] == ADAPTER_ID
+    assert async_pinned["routing_rule_id"] == RULE_ID
+    assert async_pinned["resolved_system_id"] == SYSTEM_ID
+    assert async_pinned["resolved_operation"] == "activateService"
+    assert async_pinned["resolved_completion_mode"] == "callback"
+    assert async_pinned["resolved_at"] is not None
+    assert _instant_text(async_pinned["resolved_at"]) == hub.calls[0]["instant"]
+
+    plans = dsql.tables.get("orchestration_plan", [])
+    assert len(plans) == 1
+    async_plan_id = plans[0]["id"]
+
+    # The synchronous entry (the shared plan builder) returns the original plan.
+    sync_result = plan_builder.build_plan_for_service_order(
+        SERVICE_ORDER_ID, correlation_id="corr-sync"
+    )
+    assert sync_result.created is False
+    assert sync_result.plan["id"] == async_plan_id
+    assert len(hub.calls) == 1  # zero extra hub calls
+    assert len(insert_item_spy.calls) == 1  # no second item insert
+    assert len(dsql.tables.get("orchestration_plan", [])) == 1
+
+
+def test_advance_branch_makes_zero_resolution_calls(
+    dsql: Any,
+    lambda_client: Any,
+    upstream: Any,
+    product_ordering: Any,
+    dedupe: Any,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Threat-model V-6 / T-5: resolution happens only at plan-item creation —
+    an own item-completion event advances the plan with zero resolution
+    calls."""
+    hub = install_hub()
+    ids = _seed_three_step_plan(
+        dsql,
+        states={
+            "design-connectivity": "completed",
+            "activate-security": "pending",
+            "start-billing": "pending",
+        },
+    )
+    result = _run(
+        {
+            "Records": [
+                _record(_item_state_change(ids["design-connectivity"], "completed"))
+            ]
+        }
+    )
+    assert result == {"batchItemFailures": []}
+    assert hub.calls == []
+
+
+def test_cancellation_branch_makes_zero_resolution_calls(
+    dsql: Any,
+    upstream: Any,
+    product_ordering: Any,
+    publisher: Any,
+    lambda_client: Any,
+    dedupe: Any,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Threat-model V-6 / T-5: cancellation is a control-callback path — it
+    never resolves capability routing."""
+    hub = install_hub()
+    seed_plan(dsql)
+    seed_item(dsql, item_id=ITEM_ID, state="pending", step_id="design-connectivity")
+    detail = _cancel_service_order_create(
+        SERVICE_ORDER_ID, cancel_id="cancel-no-resolve"
+    )
+    result = _run({"Records": [_record(detail)]})
+    assert result == {"batchItemFailures": []}
+    assert hub.calls == []
+
+
+def test_sweeper_makes_zero_resolution_calls(
+    dsql: Any,
+    lambda_client: Any,
+    install_hub: Callable[..., FakeHubClient],
+) -> None:
+    """Threat-model V-6 / T-5: the scheduled sweeper reads pinned state only —
+    it performs zero resolution calls."""
+    hub = install_hub()
+    seed_plan(dsql)
+    seed_item(dsql, item_id=ITEM_ID, state="running", step_id="design-connectivity")
+    result = sweeper.handler({}, None)
+    assert result["reinvoked"] == [ITEM_ID]  # a real pass ran
+    assert hub.calls == []

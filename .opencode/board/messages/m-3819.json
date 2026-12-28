@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:33:51.501Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: dispatched test to test-engineer",
+  "body": "Assigned: 5.1,5.2,5.3,5.4",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "6b3a8ab6-3d36-4dea-8160-7a63a6e83fe5",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3819"
+}

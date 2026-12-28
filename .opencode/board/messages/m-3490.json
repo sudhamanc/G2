@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:41:57.121Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: build PASS from devops-engineer",
+  "body": "Task 4.1 complete on amended scope: test_migrations.py expectation constants updated to EXPECTED_MIGRATION_COUNT=29, EXPECTED_DDL_COUNT=22, EXPECTED_ASYNC_INDEX_COUNT=11 (validate jobs stay 2, 13 waits) with stale count comments corrected; all 12 tests pass including the byte-identity parity test, and 0024-0029 remain byte-identical to services/integration-hub/migrations/. Remaining risk: none.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "0f0d268f-413e-44cb-a901-d4b0d6c24678",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3490"
+}

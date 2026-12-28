@@ -362,6 +362,10 @@ export class OrchestrationStack extends cdk.Stack {
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): the only write path to the bus.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        // The hub management seam (design §5.3/§11): capability resolution at
+        // plan-item creation (sync plan build + amendment-add) reuses the
+        // plan-item function's GALAXY_HUB_URL contract.
+        GALAXY_HUB_URL: props.hubUrl,
         // The upstream reads the sync plan-building trigger + commands make
         // (plan_builder re-reads the service order; commands resolve the
         // published pattern — the event is a trigger, not a data source;
@@ -532,6 +536,10 @@ export class OrchestrationStack extends cdk.Stack {
         IDEMPOTENCY_TABLE_NAME: props.idempotencyTableName,
         // The hub publish boundary (ADR-0001): post-commit publish.
         GALAXY_HUB_PUBLISH_URL: props.hubPublishUrl,
+        // The hub management seam (design §5.3/§11): the async plan build
+        // resolves capabilities at plan-item creation through the same
+        // GALAXY_HUB_URL contract as the router and plan-item function.
+        GALAXY_HUB_URL: props.hubUrl,
         // The upstream API base URLs (fixed — no SSRF surface): the
         // fulfillmentStatusReport receiver + the service-order read.
         GALAXY_SERVICE_ORDERING_API_URL: `${props.serviceOrderingApiUrl}${SERVICE_ORDERING_API_BASE}`,

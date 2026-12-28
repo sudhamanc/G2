@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-25T21:40:50.506Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: requirements PASS from product-analyst",
+  "body": "Wrote proposal.md and additive (ADDED-only) spec deltas for integration-hub and orchestration covering OM-FUL-01/02/03 and OM-TTM-09/11/13: capability vocabulary registry, capability adapters, effective-dated context routing rules, deterministic resolution with side-effect-free query, per-capability generic manual fallback, plan-item resolution pinned at creation (in-flight orders keep routing), manual-task fallback with completion-data capture and unchanged workflow, validation/authorization/idempotency, and existing orchestration events. Independent source of user intent: docs/requirements/order-manager-requirements.md (human-confirmed, digest 9c1750dbd85f7c85b63fe9030b0c159ee837dfa2c64d9653ab8edaff7782a676). Board decisions m-2844..m-2846 posted; red-flag m-2847 (major, owner solution-architect) must be forwarded: capability-targeted call steps are an additive extension to the delivered fulfillment-pattern DSL; design/LLD must carry the pattern schema/validation/contract update since roadmap row 6 scopes spec deltas to integration-hub and orchestration only. Vendor codes reference in-progress add-reference-data-management (#22) without assuming its API shape; active-only validation deferred. All openspec checks pass.",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "0fbadf2a-bc71-4aa4-ac24-ef106f2eef65",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2848"
+}

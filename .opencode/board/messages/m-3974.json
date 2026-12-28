@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:53:12.939Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-capability-registry: test PASS from test-engineer",
+  "body": "Re-test after CR-M1 (null callSystem target fields rejected) complete. Refreshed factory/test-report.md with new implementation digest 1e3ae44bd22be091c2a27d340e5c5db66f05871cf75d098e34309f054d5af6ce (verified identical before and after the final full run), unchanged validation receipt e08c5d04-ac9b-4b14-9acf-b3899aec3f55:1, CR-M1 fix/tests in traceability and Suites, updated coverage (integration-hub 85%, orchestration 92%, fulfillment-dsl 98% incl. models.py 100%/validate.py 97%, service-catalog 95%, py-common 94%), and CR-A7 warning counts. All suites green: py-common 439, fulfillment-dsl 199 (+14 CR-M1), service-catalog 730 (+12 CR-M1), integration-hub 605, orchestration 781, contract 240 (+1 CR-M1 contract pin), integration 32, migration bundles 12+11, infra stacks 120, api-clients typecheck, Redocly/AsyncAPI lint, openspec validate --strict, npm audit and pip-audit clean. Added contract-level null-target pin tests/contract/test_service_catalog_dsl_contract.py::test_explicit_null_target_fields_are_rejected_by_the_dsl_validator. DEF-1 remains a pre-existing minor out-of-scope advisory (m-3921 verified/closed); no new defects. Review-request threads addressed to test-engineer remain answered; fresh review requests posted to code-reviewer and security-reviewer. Remaining risk: operator-gated dev deploy, live smoke, live API e2e and p50/p95/p99 performance were not executed (automatic deployment OFF; e2e 2 skipped with explicit reason).",
+  "refs": [],
+  "to": [],
+  "change": "add-capability-registry",
+  "run": "dc0f21a0-9124-4366-8df8-37df69e7b9d6",
+  "assignment": null,
+  "stage": "test",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3974"
+}
