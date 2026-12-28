@@ -23,14 +23,20 @@ On top of that it exposes the two knobs the design names for the tests:
 * ``always_conflict`` raises ``40001`` on every commit (CT-6).
 
 The fake interprets the **fixed SQL literals** of
-:mod:`service_catalog.repository` (matched exactly, or by prefix for the
-parameterised list/count queries), so the real work functions — and therefore
-the real guard-write order — run against it.
+:mod:`service_catalog.repository` and :mod:`service_catalog.registry_repository`
+(matched exactly, or by prefix for the parameterised list/count queries), so the
+real work functions — and therefore the real guard-write order — run against it.
+
+The registry vocabulary (add-archetype-registry task 5.10) adds the three
+registry definition tables plus ``service_catalog_registry_guard`` (PK
+``guard_key``; the F-1 write-skew serializer) and their unique constraints
+(``code`` on archetype/modifier, ``(archetype_id, position)`` on variants).
 """
 
 from __future__ import annotations
 
 import copy
+import json
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
@@ -39,6 +45,7 @@ from typing import Any
 
 import psycopg.errors
 
+from service_catalog import registry_repository as reg_repo
 from service_catalog import repository as repo
 
 __all__ = ["ConcurrentDB", "ConcurrentProvider", "SerializationError"]
@@ -68,6 +75,9 @@ _UNIQUE: dict[str, tuple[tuple[str, ...], ...]] = {
     "service_catalog_rule": (("product_spec_id", "version_number", "environment"),),
     "service_catalog_rule_head": (("product_spec_id", "environment"),),
     "service_catalog_dry_run": (("pattern_id", "content_sha256"),),
+    "service_catalog_archetype": (("code",),),
+    "service_catalog_archetype_variant": (("archetype_id", "position"),),
+    "service_catalog_modifier": (("code",),),
 }
 
 #: Primary keys (the write-set key per table). A tuple value means a composite
@@ -82,6 +92,10 @@ _PK: dict[str, str | tuple[str, ...]] = {
     "service_catalog_rule_head": ("product_spec_id", "environment"),
     "service_catalog_audit_record": "id",
     "service_catalog_outbox": "id",
+    "service_catalog_archetype": "id",
+    "service_catalog_archetype_variant": "id",
+    "service_catalog_modifier": "id",
+    "service_catalog_registry_guard": "guard_key",
 }
 
 
@@ -239,6 +253,48 @@ class ConcurrentDB:
                 repo._RULE_CONDITION_ORDER,
                 count=False,
             )
+        # -- registry definition collection reads (list + filtered COUNT) ----
+        if sql.startswith("SELECT COUNT(*) FROM service_catalog_archetype"):
+            return self._list(
+                p,
+                "service_catalog_archetype",
+                _ARCHETYPE_COLUMNS,
+                _REGISTRY_CONDITIONS,
+                _REGISTRY_CONDITION_ORDER,
+                count=True,
+            )
+        if sql.startswith(_ARCHETYPE_LIST_PREFIX):
+            return self._list(
+                p,
+                "service_catalog_archetype",
+                _ARCHETYPE_COLUMNS,
+                _REGISTRY_CONDITIONS,
+                _REGISTRY_CONDITION_ORDER,
+                count=False,
+            )
+        if sql.startswith("SELECT COUNT(*) FROM service_catalog_modifier"):
+            return self._list(
+                p,
+                "service_catalog_modifier",
+                _MODIFIER_COLUMNS,
+                _REGISTRY_CONDITIONS,
+                _REGISTRY_CONDITION_ORDER,
+                count=True,
+            )
+        if sql.startswith(_MODIFIER_LIST_PREFIX):
+            return self._list(
+                p,
+                "service_catalog_modifier",
+                _MODIFIER_COLUMNS,
+                _REGISTRY_CONDITIONS,
+                _REGISTRY_CONDITION_ORDER,
+                count=False,
+            )
+        # -- policy helper (identity assignment lookup / deny audit) --------
+        if "identity_customer_assignment" in sql:
+            return Result()
+        if sql.lower().startswith("insert into identity_audit_entry"):
+            return Result(rowcount=1)
         if sql.startswith("INSERT INTO service_catalog_outbox"):
             return _insert_outbox(self, p)
         if sql.startswith("INSERT INTO service_catalog_audit_record"):
@@ -324,6 +380,48 @@ _RULE_COLUMNS = (
     "updated_at",
     "environment",
 )
+_ARCHETYPE_COLUMNS = (
+    "id",
+    "code",
+    "name",
+    "description",
+    "status",
+    "pattern_id",
+    "ponr_milestone",
+    "applicable_modifiers",
+    "created_by",
+    "created_at",
+    "updated_at",
+)
+_MODIFIER_COLUMNS = (
+    "id",
+    "code",
+    "name",
+    "description",
+    "effect",
+    "value_type",
+    "minimum",
+    "maximum",
+    "allowed_values",
+    "status",
+    "created_by",
+    "created_at",
+    "updated_at",
+)
+_VARIANT_COLUMNS = (
+    "id",
+    "archetype_id",
+    "position",
+    "pattern_id",
+    "ponr_milestone_override",
+    "condition",
+)
+#: Registry collection filters are exactly ``status`` and ``code`` (bound
+#: parameters); ``fields=`` never reaches SQL (post-query in the handler).
+_REGISTRY_CONDITIONS = {"status": "status = %s", "code": "code = %s"}
+_REGISTRY_CONDITION_ORDER = ("status", "code")
+_ARCHETYPE_LIST_PREFIX = reg_repo._ARCHETYPE_LIST.split(" ORDER BY")[0].rstrip()
+_MODIFIER_LIST_PREFIX = reg_repo._MODIFIER_LIST.split(" ORDER BY")[0].rstrip()
 
 
 class ConcurrentConnection:
@@ -392,11 +490,17 @@ def _commit(self: ConcurrentDB, tx: _Tx) -> None:
             raise SerializationError(f"write-write conflict on {table}/{key}")
     # 2. Unique constraints on the inserts (a concurrent commit of the same
     #    business key conflicts at commit — the loser retries, design CT-4).
+    #    A row deleted by this same transaction (archetype variant replacement:
+    #    DELETE by archetype_id then insert positions 0..n-1) no longer blocks
+    #    the replacement insert.
     for table, _key, row in tx.inserts:
         row_key = _row_key(table, row)
         for columns in _UNIQUE.get(table, ()):
-            for other in self.tables[table].values():
+            for other_key, other in self.tables[table].items():
                 if _row_key(table, other) == row_key:
+                    continue
+                entry = tx.writes.get((table, other_key))
+                if entry is not None and entry[0] == "delete":
                     continue
                 if all(other.get(c) == row.get(c) for c in columns):
                     self.conflicts += 1
@@ -1148,6 +1252,378 @@ def _insert_audit(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
     return Result(rowcount=1)
 
 
+# ===========================================================================
+# Registry vocabulary (archetype / modifier definitions + shared guard row)
+# ===========================================================================
+
+
+def _decode_json(value: Any) -> Any:
+    """jsonb columns are stored decoded (Python objects) and parsed on write."""
+    if isinstance(value, str):
+        return json.loads(value)
+    return value
+
+
+def _upsert_registry_guard(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    """The shared write-skew serializer row (migration 0066, guard F-1).
+
+    First write inserts ``(guard_key, 1)``; subsequent writes increment
+    ``row_version``. A concurrent transaction commits over a snapshot without
+    this row (or an older version), so its commit collides (``40001``) and the
+    whole transaction body retries against the winner's committed rows.
+    """
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    key = str(p[0])
+    row = tx.visible_row("service_catalog_registry_guard", key)
+    if row is None:
+        tx.buffer(
+            "service_catalog_registry_guard",
+            key,
+            "insert",
+            {"guard_key": key, "row_version": 1, "updated_at": _now()},
+        )
+    else:
+        out = dict(row)
+        out["row_version"] = int(row.get("row_version", 0)) + 1
+        out["updated_at"] = _now()
+        tx.buffer("service_catalog_registry_guard", key, "update", out)
+    return Result(rowcount=1)
+
+
+def _select_archetype_by_id(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = tx.visible_row("service_catalog_archetype", str(p[0]))
+    if row is None:
+        return Result()
+    return Result([tuple(row[c] for c in _ARCHETYPE_COLUMNS)])
+
+
+def _select_archetype_by_code(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    code = str(p[0])
+    rows = [
+        row
+        for row in tx.visible_table("service_catalog_archetype").values()
+        if str(row.get("code")) == code
+    ]
+    rows.sort(key=lambda row: (row.get("created_at"), str(row.get("id"))))
+    if not rows:
+        return Result()
+    row = rows[0]
+    return Result([tuple(row[c] for c in _ARCHETYPE_COLUMNS)])
+
+
+def _select_variants(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    archetype_id = str(p[0])
+    rows = [
+        row
+        for row in tx.visible_table("service_catalog_archetype_variant").values()
+        if str(row.get("archetype_id")) == archetype_id
+    ]
+    rows.sort(key=lambda row: int(row.get("position", 0)))
+    return Result([tuple(row[c] for c in _VARIANT_COLUMNS) for row in rows])
+
+
+def _insert_archetype(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = {
+        "id": str(p[0]),
+        "code": p[1],
+        "name": p[2],
+        "description": p[3],
+        "status": "active",
+        "pattern_id": str(p[4]),
+        "ponr_milestone": p[5],
+        "applicable_modifiers": _decode_json(p[6]) or [],
+        "created_by": p[7],
+        "created_at": _now(),
+        "updated_at": _now(),
+    }
+    _insert_check(db, tx, "service_catalog_archetype", row)
+    tx.buffer("service_catalog_archetype", row["id"], "insert", row)
+    return Result(rowcount=1)
+
+
+def _insert_variant(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = {
+        "id": str(p[0]),
+        "archetype_id": str(p[1]),
+        "position": int(p[2]),
+        "pattern_id": str(p[3]),
+        "ponr_milestone_override": p[4],
+        "condition": _decode_json(p[5]) or [],
+    }
+    _insert_check(db, tx, "service_catalog_archetype_variant", row)
+    tx.buffer("service_catalog_archetype_variant", row["id"], "insert", row)
+    return Result(rowcount=1)
+
+
+def _update_archetype_content(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    name, description, pattern_id, milestone, modifiers_json, archetype_id = p
+    row = tx.visible_row("service_catalog_archetype", str(archetype_id))
+    if row is None:
+        return Result(rowcount=0)
+    out = dict(row)
+    out["name"] = name
+    out["description"] = description
+    out["pattern_id"] = str(pattern_id)
+    out["ponr_milestone"] = milestone
+    out["applicable_modifiers"] = _decode_json(modifiers_json) or []
+    out["updated_at"] = _now()
+    tx.buffer("service_catalog_archetype", str(archetype_id), "update", out)
+    return Result(rowcount=1)
+
+
+def _retire_archetype(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    archetype_id = str(p[0])
+    row = tx.visible_row("service_catalog_archetype", archetype_id)
+    if row is None or row.get("status") != "active":
+        return Result(rowcount=0)
+    out = dict(row)
+    out["status"] = "retired"
+    out["updated_at"] = _now()
+    tx.buffer("service_catalog_archetype", archetype_id, "update", out)
+    return Result(rowcount=1)
+
+
+def _delete_archetype_variants(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    archetype_id = str(p[0])
+    count = 0
+    for key, row in list(tx.visible_table("service_catalog_archetype_variant").items()):
+        if str(row.get("archetype_id")) == archetype_id:
+            tx.buffer("service_catalog_archetype_variant", key, "delete", None)
+            count += 1
+    return Result(rowcount=count)
+
+
+def _select_modifier_by_id(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = tx.visible_row("service_catalog_modifier", str(p[0]))
+    if row is None:
+        return Result()
+    return Result([tuple(row[c] for c in _MODIFIER_COLUMNS)])
+
+
+def _select_modifier_by_code(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    code = str(p[0])
+    rows = [
+        row
+        for row in tx.visible_table("service_catalog_modifier").values()
+        if str(row.get("code")) == code
+    ]
+    rows.sort(key=lambda row: (row.get("created_at"), str(row.get("id"))))
+    if not rows:
+        return Result()
+    row = rows[0]
+    return Result([tuple(row[c] for c in _MODIFIER_COLUMNS)])
+
+
+def _insert_modifier(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row = {
+        "id": str(p[0]),
+        "code": p[1],
+        "name": p[2],
+        "description": p[3],
+        "effect": p[4],
+        "value_type": p[5],
+        "minimum": p[6],
+        "maximum": p[7],
+        "allowed_values": _decode_json(p[8]) or [],
+        "status": "active",
+        "created_by": p[9],
+        "created_at": _now(),
+        "updated_at": _now(),
+    }
+    _insert_check(db, tx, "service_catalog_modifier", row)
+    tx.buffer("service_catalog_modifier", row["id"], "insert", row)
+    return Result(rowcount=1)
+
+
+def _update_modifier_content(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    name, description, effect, minimum, maximum, allowed_json, modifier_id = p
+    row = tx.visible_row("service_catalog_modifier", str(modifier_id))
+    if row is None:
+        return Result(rowcount=0)
+    out = dict(row)
+    out["name"] = name
+    out["description"] = description
+    out["effect"] = effect
+    out["minimum"] = minimum
+    out["maximum"] = maximum
+    out["allowed_values"] = _decode_json(allowed_json) or []
+    out["updated_at"] = _now()
+    tx.buffer("service_catalog_modifier", str(modifier_id), "update", out)
+    return Result(rowcount=1)
+
+
+def _retire_modifier(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    modifier_id = str(p[0])
+    row = tx.visible_row("service_catalog_modifier", modifier_id)
+    if row is None or row.get("status") != "active":
+        return Result(rowcount=0)
+    out = dict(row)
+    out["status"] = "retired"
+    out["updated_at"] = _now()
+    tx.buffer("service_catalog_modifier", modifier_id, "update", out)
+    return Result(rowcount=1)
+
+
+def _select_archetype_referrer_base(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    pattern_id = str(p[0])
+    rows = [
+        row
+        for row in tx.visible_table("service_catalog_archetype").values()
+        if str(row.get("pattern_id")) == pattern_id
+    ]
+    rows.sort(key=lambda row: (row.get("created_at"), str(row.get("id"))))
+    if not rows:
+        return Result()
+    first = rows[0]
+    return Result([(first["id"], first["code"], first["status"])])
+
+
+def _select_archetype_referrer_variant(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    pattern_id = str(p[0])
+    archetypes = tx.visible_table("service_catalog_archetype")
+    matched: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for variant in tx.visible_table("service_catalog_archetype_variant").values():
+        if str(variant.get("pattern_id")) != pattern_id:
+            continue
+        archetype = archetypes.get(str(variant.get("archetype_id")))
+        if archetype is not None:
+            matched.append((archetype, variant))
+    matched.sort(
+        key=lambda pair: (
+            pair[0].get("created_at"),
+            str(pair[0].get("id")),
+            int(pair[1].get("position", 0)),
+        )
+    )
+    if not matched:
+        return Result()
+    archetype, _variant = matched[0]
+    return Result([(archetype["id"], archetype["code"], archetype["status"])])
+
+
+def _select_active_archetype_base_refs(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    rows = [
+        row
+        for row in tx.visible_table("service_catalog_archetype").values()
+        if row.get("status") == "active"
+    ]
+    rows.sort(key=lambda row: (row.get("created_at"), str(row.get("id"))))
+    return Result([(row["id"], row["code"], row["pattern_id"]) for row in rows])
+
+
+def _select_active_archetype_variant_refs(
+    db: ConcurrentDB, p: tuple[Any, ...]
+) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    archetypes = tx.visible_table("service_catalog_archetype")
+    linked: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for variant in tx.visible_table("service_catalog_archetype_variant").values():
+        archetype = archetypes.get(str(variant.get("archetype_id")))
+        if archetype is not None and archetype.get("status") == "active":
+            linked.append((archetype, variant))
+    linked.sort(
+        key=lambda pair: (
+            pair[0].get("created_at"),
+            str(pair[0].get("id")),
+            int(pair[1].get("position", 0)),
+        )
+    )
+    return Result(
+        [
+            (archetype["id"], archetype["code"], variant["pattern_id"])
+            for archetype, variant in linked
+        ]
+    )
+
+
+def _select_active_archetype_modifiers(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    rows = [
+        row
+        for row in tx.visible_table("service_catalog_archetype").values()
+        if row.get("status") == "active"
+    ]
+    rows.sort(key=lambda row: (row.get("created_at"), str(row.get("id"))))
+    return Result(
+        [
+            (row["id"], row["code"], row.get("applicable_modifiers") or [])
+            for row in rows
+        ]
+    )
+
+
+def _select_active_archetype_conditions(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    archetypes = tx.visible_table("service_catalog_archetype")
+    linked: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for variant in tx.visible_table("service_catalog_archetype_variant").values():
+        archetype = archetypes.get(str(variant.get("archetype_id")))
+        if archetype is not None and archetype.get("status") == "active":
+            linked.append((archetype, variant))
+    linked.sort(
+        key=lambda pair: (
+            pair[0].get("created_at"),
+            str(pair[0].get("id")),
+            int(pair[1].get("position", 0)),
+        )
+    )
+    return Result(
+        [
+            (archetype["id"], archetype["code"], variant.get("condition") or [])
+            for archetype, variant in linked
+        ]
+    )
+
+
+def _mark_outbox_published(db: ConcurrentDB, p: tuple[Any, ...]) -> Result:
+    tx = _CURRENT_TX[0]
+    assert tx is not None
+    row_id = str(p[0])
+    row = tx.visible_row("service_catalog_outbox", row_id)
+    if row is None or row.get("published_at") is not None:
+        return Result(rowcount=0)
+    out = dict(row)
+    out["published_at"] = _now()
+    tx.buffer("service_catalog_outbox", row_id, "update", out)
+    return Result(rowcount=1)
+
+
 _EXACT: dict[str, Callable[[ConcurrentDB, tuple[Any, ...]], Result]] = {
     repo._SELECT_SPEC: _select_spec,
     repo._SELECT_SPEC_MAX_VERSION: _select_spec_max_version,
@@ -1193,4 +1669,26 @@ _EXACT: dict[str, Callable[[ConcurrentDB, tuple[Any, ...]], Result]] = {
     repo._SET_HEAD: _set_head,
     repo._ACTIVE_RULE_FOR: _active_rule_for,
     repo._RULE_REFERRER: _rule_referrer,
+    repo._MARK_OUTBOX_PUBLISHED: _mark_outbox_published,
+    # -- registry vocabulary (archetype / modifier / shared guard row) ------
+    reg_repo._UPSERT_REGISTRY_GUARD: _upsert_registry_guard,
+    reg_repo._SELECT_ARCHETYPE_BY_ID: _select_archetype_by_id,
+    reg_repo._SELECT_ARCHETYPE_BY_CODE: _select_archetype_by_code,
+    reg_repo._SELECT_VARIANTS: _select_variants,
+    reg_repo._INSERT_ARCHETYPE: _insert_archetype,
+    reg_repo._INSERT_VARIANT: _insert_variant,
+    reg_repo._UPDATE_ARCHETYPE_CONTENT: _update_archetype_content,
+    reg_repo._RETIRE_ARCHETYPE: _retire_archetype,
+    reg_repo._DELETE_ARCHETYPE_VARIANTS: _delete_archetype_variants,
+    reg_repo._SELECT_MODIFIER_BY_ID: _select_modifier_by_id,
+    reg_repo._SELECT_MODIFIER_BY_CODE: _select_modifier_by_code,
+    reg_repo._INSERT_MODIFIER: _insert_modifier,
+    reg_repo._UPDATE_MODIFIER_CONTENT: _update_modifier_content,
+    reg_repo._RETIRE_MODIFIER: _retire_modifier,
+    reg_repo._SELECT_ARCHETYPE_REFERRER_BASE: _select_archetype_referrer_base,
+    reg_repo._SELECT_ARCHETYPE_REFERRER_VARIANT: _select_archetype_referrer_variant,
+    reg_repo._SELECT_ACTIVE_ARCHETYPE_BASE_REFS: _select_active_archetype_base_refs,
+    reg_repo._SELECT_ACTIVE_ARCHETYPE_VARIANT_REFS: _select_active_archetype_variant_refs,
+    reg_repo._SELECT_ACTIVE_ARCHETYPE_MODIFIERS: _select_active_archetype_modifiers,
+    reg_repo._SELECT_ACTIVE_ARCHETYPE_CONDITIONS: _select_active_archetype_conditions,
 }

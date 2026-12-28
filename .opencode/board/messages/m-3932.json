@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:27:47.473Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): unreachable UniqueViolation catch in create_archetype",
+  "body": "Code review of add-archetype-registry (review-code PASS; RC-3). archetypes.create_archetype catches psycopg.errors.UniqueViolation around db.transaction, but registry_repository.insert_archetype already maps that violation to a TMF 409 StateConflict, so the outer catch is unreachable dead code (and its message omits the existing id). Remove it or keep it explicitly as a documented backstop. Not required for PASS.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/archetypes.py",
+    "services/service-catalog/src/service_catalog/registry_repository.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3932"
+}

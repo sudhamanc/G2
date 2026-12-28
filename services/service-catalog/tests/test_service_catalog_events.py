@@ -11,12 +11,12 @@ import psycopg.errors
 import pytest
 from galaxy_common.events import HubPublishError
 from galaxy_common.observability import use_correlation
-from galaxy_common.tmf import TmfApiError
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from memstore import MemStore, install
 from service_catalog_fakedb import Provider, ScriptedDB
 from test_rules import FakeCatalog
 
-from service_catalog import events
+from service_catalog import deps, events
 from service_catalog.events import OutboxSink
 from service_catalog.known_systems import ConfigKnownSystems
 from service_catalog.patterns import DryRunService, PatternService
@@ -440,3 +440,379 @@ def test_deps_wire_the_real_outbox_sink_and_publisher_end_to_end(api: Any) -> No
         "PATCH", f"serviceSpecification/{spec['id']}", {"lifecycleStatus": "active"}
     )
     assert status == 200  # publish failure never changes the response
+
+
+# -- registry events (add-archetype-registry task 5.2) -----------------------------------------
+
+ARCHETYPE_ID = "a1c2d3e4-0000-4000-8000-000000000003"
+MODIFIER_ID = "8d4e5f6a-0000-4000-8000-000000000009"
+
+
+def test_registry_event_builders_emit_the_contract_envelope_and_payload() -> None:
+    archetype = events.archetype_event(
+        {
+            "id": ARCHETYPE_ID,
+            "code": "ship-and-bill",
+            "name": "Ship & Bill",
+            "status": "active",
+            "description": "not in the event payload",
+            "pattern_id": "p1",
+        }
+    )
+    assert archetype.component == "service-catalog"
+    assert archetype.event_type == "ArchetypeStateChangeEvent"
+    assert archetype.subject == ARCHETYPE_ID
+    assert archetype.order_id is None
+    assert archetype.event == {
+        "archetype": {
+            "id": ARCHETYPE_ID,
+            "code": "ship-and-bill",
+            "name": "Ship & Bill",
+            "status": "active",
+        }
+    }
+    assert events.ARCHETYPE_EVENT_TYPE == "ArchetypeStateChangeEvent"
+
+    modifier = events.modifier_event(
+        {
+            "id": MODIFIER_ID,
+            "code": "warrantyCoverage",
+            "name": "Warranty coverage",
+            "status": "retired",
+            "effect": "not in the event payload",
+            "allowed_values": ["none"],
+        }
+    )
+    assert modifier.component == "service-catalog"
+    assert modifier.event_type == "ModifierStateChangeEvent"
+    assert modifier.subject == MODIFIER_ID
+    assert modifier.order_id is None
+    assert modifier.event == {
+        "modifier": {
+            "id": MODIFIER_ID,
+            "code": "warrantyCoverage",
+            "name": "Warranty coverage",
+            "status": "retired",
+        }
+    }
+    assert events.MODIFIER_EVENT_TYPE == "ModifierStateChangeEvent"
+
+
+def test_registry_event_builders_omit_an_absent_optional_name() -> None:
+    archetype = events.archetype_event(
+        {"id": ARCHETYPE_ID, "code": "pure-service", "status": "retired"}
+    )
+    assert archetype.event == {
+        "archetype": {"id": ARCHETYPE_ID, "code": "pure-service", "status": "retired"}
+    }
+    modifier = events.modifier_event(
+        {"id": MODIFIER_ID, "code": "install", "name": None, "status": "active"}
+    )
+    assert modifier.event == {
+        "modifier": {"id": MODIFIER_ID, "code": "install", "status": "active"}
+    }
+
+
+def _outbox_inserts(db: ScriptedDB) -> list[tuple[str, tuple[Any, ...]]]:
+    return [
+        (s, p)
+        for s, p in db.executed
+        if s.startswith("INSERT INTO service_catalog_outbox")
+    ]
+
+
+def test_archetype_create_and_retirement_write_exactly_one_outbox_row_each() -> None:
+    db = ScriptedDB()
+    active = events.write_archetype_state_change_event(
+        db,
+        archetype_id=ARCHETYPE_ID,
+        code="ship-and-bill",
+        name="Ship & Bill",
+        status="active",
+        correlation_id="corr-1",
+    )
+    env = active.envelope
+    assert env["specversion"] == "1.0" and env["datacontenttype"] == "application/json"
+    assert env["type"] == "galaxy.service-catalog.ArchetypeStateChangeEvent"
+    assert env["source"] == "urn:galaxy:service-catalog"
+    assert env["subject"] == ARCHETYPE_ID
+    assert env["correlationid"] == "corr-1" and "orderid" not in env
+    assert env["id"] == env["data"]["eventId"] == active.id
+    assert env["data"]["eventType"] == "ArchetypeStateChangeEvent"
+    assert env["data"]["correlationId"] == "corr-1"
+    assert env["data"]["event"] == {
+        "archetype": {
+            "id": ARCHETYPE_ID,
+            "code": "ship-and-bill",
+            "name": "Ship & Bill",
+            "status": "active",
+        }
+    }
+    inserts = _outbox_inserts(db)
+    assert len(inserts) == 1
+    assert inserts[0][1][0] == active.id
+    assert inserts[0][1][1] == ARCHETYPE_ID
+    assert inserts[0][1][2] == "ArchetypeStateChangeEvent"
+    assert json.loads(inserts[0][1][3]) == env
+
+    retired = events.write_archetype_state_change_event(
+        db,
+        archetype_id=ARCHETYPE_ID,
+        code="ship-and-bill",
+        name="Ship & Bill",
+        status="retired",
+        correlation_id="corr-2",
+    )
+    inserts = _outbox_inserts(db)
+    assert len(inserts) == 2  # one row per create or retirement
+    assert retired.envelope["data"]["event"]["archetype"]["status"] == "retired"
+    assert retired.envelope["correlationid"] == "corr-2"
+    assert retired.envelope["id"] != active.envelope["id"]
+
+
+def test_modifier_create_and_retirement_write_exactly_one_outbox_row_each() -> None:
+    db = ScriptedDB()
+    active = events.write_modifier_state_change_event(
+        db,
+        modifier_id=MODIFIER_ID,
+        code="warrantyCoverage",
+        name="Warranty coverage",
+        status="active",
+        correlation_id="corr-1",
+    )
+    env = active.envelope
+    assert env["type"] == "galaxy.service-catalog.ModifierStateChangeEvent"
+    assert env["source"] == "urn:galaxy:service-catalog"
+    assert env["subject"] == MODIFIER_ID
+    assert env["correlationid"] == "corr-1" and "orderid" not in env
+    assert env["id"] == env["data"]["eventId"] == active.id
+    assert env["data"]["eventType"] == "ModifierStateChangeEvent"
+    assert env["data"]["event"] == {
+        "modifier": {
+            "id": MODIFIER_ID,
+            "code": "warrantyCoverage",
+            "name": "Warranty coverage",
+            "status": "active",
+        }
+    }
+    inserts = _outbox_inserts(db)
+    assert len(inserts) == 1
+    assert inserts[0][1][1] == MODIFIER_ID
+    assert inserts[0][1][2] == "ModifierStateChangeEvent"
+    assert json.loads(inserts[0][1][3]) == env
+
+    retired = events.write_modifier_state_change_event(
+        db,
+        modifier_id=MODIFIER_ID,
+        code="warrantyCoverage",
+        status="retired",
+        correlation_id="corr-2",
+    )
+    inserts = _outbox_inserts(db)
+    assert len(inserts) == 2
+    assert retired.envelope["data"]["event"]["modifier"] == {
+        "id": MODIFIER_ID,
+        "code": "warrantyCoverage",
+        "status": "retired",
+    }
+    assert retired.envelope["correlationid"] == "corr-2"
+
+
+def test_registry_event_writer_runs_assert_no_secrets_over_the_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import galaxy_common.events as common_events
+    from galaxy_common import secrets as common_secrets
+
+    seen: list[dict[str, Any]] = []
+    real = common_secrets.assert_no_secrets
+
+    def spy(value: Any, **kwargs: Any) -> None:
+        seen.append(value)
+        real(value, **kwargs)
+
+    monkeypatch.setattr(common_events, "assert_no_secrets", spy)
+    db = ScriptedDB()
+    archetype_row = events.write_archetype_state_change_event(
+        db,
+        archetype_id=ARCHETYPE_ID,
+        code="ship-and-bill",
+        status="active",
+        correlation_id="corr-1",
+    )
+    modifier_row = events.write_modifier_state_change_event(
+        db,
+        modifier_id=MODIFIER_ID,
+        code="warrantyCoverage",
+        status="active",
+        correlation_id="corr-1",
+    )
+    assert seen == [archetype_row.envelope, modifier_row.envelope]
+
+
+def test_secret_shaped_registry_event_is_refused_before_any_row_is_written() -> None:
+    from galaxy_common.secrets import SecretLeakError
+
+    db = ScriptedDB()
+    with pytest.raises(SecretLeakError):
+        events.write_archetype_state_change_event(
+            db,
+            archetype_id=ARCHETYPE_ID,
+            code="ship-and-bill",
+            name="AKIA" + "ABCDEFGHIJKLMNOP",
+            status="active",
+            correlation_id="corr-1",
+        )
+    with pytest.raises(SecretLeakError):
+        events.write_modifier_state_change_event(
+            db,
+            modifier_id=MODIFIER_ID,
+            code="warrantyCoverage",
+            name="AKIA" + "ABCDEFGHIJKLMNOP",
+            status="active",
+            correlation_id="corr-1",
+        )
+    assert _outbox_inserts(db) == []
+
+
+def test_registry_event_row_commits_in_the_callers_transaction_and_is_discarded_on_rollback() -> (
+    None
+):
+    from galaxy_common import db as common_db
+
+    db = ScriptedDB()
+    common_db.transaction(
+        lambda conn: events.write_archetype_state_change_event(
+            conn,
+            archetype_id=ARCHETYPE_ID,
+            code="ship-and-bill",
+            status="active",
+            correlation_id="corr-1",
+        ),
+        provider=Provider(db),
+    )
+    committed = db.committed
+    assert len(committed) == 1
+    assert committed[0][0].startswith("INSERT INTO service_catalog_outbox")
+    assert committed[0] == _outbox_inserts(db)[0]
+
+    rolled = ScriptedDB()
+
+    def rejected(conn: Any) -> None:
+        events.write_archetype_state_change_event(
+            conn,
+            archetype_id=ARCHETYPE_ID,
+            code="ship-and-bill",
+            status="active",
+            correlation_id="corr-1",
+        )
+        raise TmfApiError(
+            TmfErrorKind.VALIDATION, reason="InvalidInput", message="rejected"
+        )
+
+    with pytest.raises(TmfApiError):
+        common_db.transaction(rejected, provider=Provider(rolled))
+    assert rolled.committed == []
+    assert len(rolled.rolled_back) == 1
+    assert rolled.rolled_back[0][0].startswith("INSERT INTO service_catalog_outbox")
+
+
+def test_registry_publish_helpers_publish_and_mark_the_row_as_published() -> None:
+    db = ScriptedDB()
+    deps.set_provider(Provider(db))
+    publisher = FakePublisher()
+    deps.set_publisher(publisher)
+    archetype_row = events.write_archetype_state_change_event(
+        db,
+        archetype_id=ARCHETYPE_ID,
+        code="ship-and-bill",
+        status="active",
+        correlation_id="corr-1",
+    )
+    events.publish_archetype_state_change_event(archetype_row)
+    modifier_row = events.write_modifier_state_change_event(
+        db,
+        modifier_id=MODIFIER_ID,
+        code="warrantyCoverage",
+        status="retired",
+        correlation_id="corr-2",
+    )
+    events.publish_modifier_state_change_event(modifier_row)
+    assert publisher.published == [archetype_row.envelope, modifier_row.envelope]
+    marked = [
+        p[0] for s, p in db.executed if s.startswith("UPDATE service_catalog_outbox")
+    ]
+    assert marked == [archetype_row.id, modifier_row.id]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        HubPublishError(503, "hub down"),
+        RuntimeError("token exchange failed"),
+        TimeoutError(),
+    ],
+)
+def test_registry_publish_failure_is_absorbed_and_the_row_stays_unpublished(
+    failure: Exception,
+) -> None:
+    db = ScriptedDB()
+    deps.set_provider(Provider(db))
+    deps.set_publisher(FakePublisher(raises=failure))
+    archetype_row = events.write_archetype_state_change_event(
+        db,
+        archetype_id=ARCHETYPE_ID,
+        code="ship-and-bill",
+        status="active",
+        correlation_id="corr-1",
+    )
+    modifier_row = events.write_modifier_state_change_event(
+        db,
+        modifier_id=MODIFIER_ID,
+        code="warrantyCoverage",
+        status="active",
+        correlation_id="corr-1",
+    )
+    events.publish_archetype_state_change_event(archetype_row)  # never raises
+    events.publish_modifier_state_change_event(modifier_row)  # never raises
+    assert not any(
+        s.startswith("UPDATE service_catalog_outbox") for s, _ in db.executed
+    )
+    assert len(_outbox_inserts(db)) == 2
+
+
+def test_registry_publish_marking_failure_is_absorbed() -> None:
+    db = ScriptedDB()
+    db.on("UPDATE service_catalog_outbox", RuntimeError("db hiccup"))
+    deps.set_provider(Provider(db))
+    publisher = FakePublisher()
+    deps.set_publisher(publisher)
+    row = events.write_modifier_state_change_event(
+        db,
+        modifier_id=MODIFIER_ID,
+        code="warrantyCoverage",
+        status="retired",
+        correlation_id="corr-1",
+    )
+    events.publish_modifier_state_change_event(row)  # marking failure absorbed
+    assert publisher.published == [row.envelope]
+
+
+def test_registry_publish_without_a_configured_publisher_is_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GALAXY_HUB_PUBLISH_URL", raising=False)
+    db = ScriptedDB()
+    deps.set_provider(Provider(db))
+    deps.set_publisher(None)
+    row = events.write_archetype_state_change_event(
+        db,
+        archetype_id=ARCHETYPE_ID,
+        code="ship-and-bill",
+        status="active",
+        correlation_id="corr-1",
+    )
+    events.publish_archetype_state_change_event(row)  # no publisher: not an error
+    assert not any(
+        s.startswith("UPDATE service_catalog_outbox") for s, _ in db.executed
+    )

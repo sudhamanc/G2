@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:40:48.935Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Implemented registry_repository.py (4.4): fixed parameterized SQL literals (no f-strings/concatenation), shared guard upsert first in OCC-retried transactions, archetype/modifier insert/load/list/update/guarded retirement, wholesale variant replacement, 23505->409 naming the code, local guard queries with jsonb evaluated in memory; no DELETE of definition rows. 24 new tests; ruff/format/mypy(src + new files) clean; full package suite 769 passed. Pre-existing mypy test-tree errors remain in untouched modules; none in new files.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "d2435af0-385d-4e98-a5c9-53bb6d9b5438",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3487"
+}

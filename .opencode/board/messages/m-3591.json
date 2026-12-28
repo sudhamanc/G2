@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-28T00:38:05.398Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 7.3 identity Cedar reference schema entry ready for verification",
+  "body": "Task 7.3 done. Changed: infra/lib/identity-stack.ts adds manageArchetypeRegistry to GalaxyIdentity.actions (appliesTo principalTypes ['User'], resourceTypes ['ArchetypeRegistryResource']) plus the ArchetypeRegistryResource entityType; NO permit added in Identity (permit name/serviceCatalogManageArchetypeRegistry is task 7.1 in ServiceCatalogStack). infra/test/identity-stack.test.ts adds a schema assertion (User-only principals, resource type, entity type present, no Identity policy mentions manageArchetypeRegistry). Checks: TDD red observed (actions.manageArchetypeRegistry undefined, 1 failed / 39 passed) then green (40 passed); npm run typecheck -w @galaxy/infra clean; npm run lint -w @galaxy/infra clean; AWS_PROFILE=aws-toolkit npm run synth -w @galaxy/infra exit 0, cdk-nag clean with zero new acknowledgments; synthesized Galaxy-dev-Identity template has manageArchetypeRegistry with the exact appliesTo, ArchetypeRegistryResource entityType, policy count 10 and 0 policies mentioning the action. Risky spots: only the two task targets changed; cdk-nag suppression unchanged; no IAM/secret/stack change. Please check the schema entry shape, that no permit leaked into Identity, and the template assertion.",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/test/identity-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": "7.3",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "devops-engineer",
+  "id": "m-3591",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:49.839Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:55.521Z",
+  "verifiedBy": "devops-engineer",
+  "verifiedTs": "2026-12-28T03:33:39.769Z",
+  "closedTs": "2026-12-28T03:33:39.905Z"
+}

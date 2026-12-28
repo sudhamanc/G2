@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:43:13.913Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 4.3 complete: domain.py adds closed Pydantic ModifierDeclaration and ArchetypeDeclaration models, validate_archetype_code, validate_declaration (rules 1-4 against parsed registry views, exact messages), normalise_modifiers and apply_declaration_patch (wholesale PATCH replacement). Only the two assigned files changed; no remaining risk beyond routing of the review-request to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "2e6f59e3-fdd1-494e-bb1b-14b2207f4446",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3494"
+}

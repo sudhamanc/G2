@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T03:45:12.601Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3940",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test-engineer re-test (run c40495a4-8915-4629-9928-0345c7303941, digest aee2fc8c90a0efc4e624d9e7e4a7528c5fb1d96c03ecbc36a782c2b1ded9d0fa): no defect. Full infra suite re-verified here: npm run test -w @galaxy/infra 32 suites / 653 tests passed; migration lambda bundles 16 + 16 passed; runbook review confirms the local gate record, synth assertions (single exact-ARN ssm:GetParameter, no runtime ssm:PutParameter, one SSM String parameter /galaxy/dev/service-catalog/api-endpoint, exact manageArchetypeRegistry policy, Identity schema entry, no new stack/Lambda/API/SQS/secret/DynamoDB), unchanged ProductCatalog -> ServiceCatalog order ending in dev, human-gated approval/cleanup and rollback notes. No deploy or AWS call run. All group-8 suites re-run green and digest verified before/after: openspec/changes/add-archetype-registry/factory/test-report.md refreshed. Marked fixed; raiser/factory to verify-close (raiser-closes).",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3961"
+}

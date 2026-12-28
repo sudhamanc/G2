@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:03:53.911Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": "m-3298",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Detailed key choices (challenge before build): 1) Contracts were applied at LLD (service-catalog OpenAPI 1.2.0, product-catalog 1.2.0, asyncapi 1.1.0); contracts/** is technical-designer-only, so group 1 is frontend api-clients regeneration plus lint verification, not contract authoring. 2) Infra migration bundles duplicate service and product-catalog migrations and their tests assert byte-identical parity plus literal file/DDL/job counts, so task 7.4 copies 0055-0066 and 0030-0033 byte-identically into infra/lambda/*-migrations and updates the counts. 3) service-catalog gets registry_repository.py, registry_validation.py (pure rules 4a-4g + declaration rules 1-4 + candidate-vs-active-declaration evaluation with product-catalog message parity), archetypes.py, modifiers.py, resolution.py and events.py writers; shared fakes in 5.1; concurrency harness in 5.10 covering V-1 including the mutation check. 4) product-catalog: seed_declarations.py with migrations 0030-0033 and the 0032 parity test; repository 6.1, specifications 6.2, promotions rollback 6.3 (approval stays verbatim, no registry read), seed 6.4, existing unit-test payloads 6.5. 5) Automatic release is disabled (stages.deploy=false): no group heading starts with the release word and there is no executable release-stage task; group 10 is release readiness - final infra synth/nag gate recorded in docs/runbooks/archetype-registry-release.md plus the human-run operator smoke script scripts/smoke_archetype_registry.py. 6) Review focus items pinned: invalid filter/paging input (5.4, 5.5, 8.1), PATCH unknown/null/immutable keys (5.4, 5.5), missing/malformed resolution id (5.6, 8.2), malformed archetype code (4.3, 6.2), legacy active row without declaration (8.4, 4.1). 7) Parallelism: groups 1-3 marked parallel (disjoint api-clients, service-catalog+py-common, product-catalog); [after:] tasks bypass the group barrier (5.1, 5.4-5.10, 6.1-6.5, 7.4); longest chain is 8 tasks (3.1 to 4.3 to 5.3 to 5.4 to 5.10 to 8.2 to 9.1 to 10.1). Alternatives rejected: developer-owned contract authoring task (no role scope, contracts already applied); separate events group (tiny writers land in 5.2 before handlers); release-stage tasks (dispatch validator rejects them while stages.deploy=false). Validation: strict spec validation valid; infisical? no - dispatch build check exits 0.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3304"
+}

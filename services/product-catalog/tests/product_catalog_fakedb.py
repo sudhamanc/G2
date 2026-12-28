@@ -26,7 +26,7 @@ __all__ = ["FakeDSQL", "FakeDSQLProvider"]
 #: The jsonb columns of this schema. psycopg deserializes jsonb to Python
 #: objects on read, so the fake parses the JSON string on write — a SELECT then
 #: returns a dict, exactly as the real DSQL connector does.
-_JSONB_COLUMNS = frozenset({"value_constraints", "payload", "attributes"})
+_JSONB_COLUMNS = frozenset({"value_constraints", "payload", "attributes", "modifiers"})
 
 #: The UNIQUE constraints the DDL declares (table → column tuple). The fake
 #: enforces them on INSERT with a real ``psycopg.errors.UniqueViolation``
@@ -148,6 +148,7 @@ def _apply_where(
             literal = match.group("lit")
             rows = [row for row in rows if _compare(row.get(col), op, literal)]
             continue
+        value: Any
         if match.group("now") is not None:
             # The database clock (the activation gate's valid_from > now()) —
             # consumes no parameter.
@@ -294,9 +295,9 @@ class FakeDSQL:
         if table == "product_promotion_family_guard":
             guard_rows = self.tables.setdefault(table, [])
             family_key = str(row.get("family_key"))
-            for existing in guard_rows:
-                if str(existing.get("family_key")) == family_key:
-                    existing["row_version"] = int(existing.get("row_version", 0)) + 1
+            for guard_row in guard_rows:
+                if str(guard_row.get("family_key")) == family_key:
+                    guard_row["row_version"] = int(guard_row.get("row_version", 0)) + 1
                     return _Result([])
             guard_rows.append(row)
             return _Result([])

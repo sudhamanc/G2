@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T00:30:09.530Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 5.3 — registry_validation.py pure rules 4a–4g, declaration 1–4 and candidate guards",
+  "body": "Task 5.3 complete. Files: services/service-catalog/src/service_catalog/registry_validation.py (pure, no I/O) and services/service-catalog/tests/test_registry_validation.py. Implements archetype rules 4a–4g (published patterns, single named PONR step, default/variant milestone match, active applicable modifiers, variant condition applicability/enumerated/unique/allowed, pairwise-disjoint truth table, active-pattern reservation), declaration rules 1–4 with product-catalog task 4.3 exact message strings, validate_active_declarations plus archetype/modifier candidate wrappers (409 naming the specification version, legacy declaration-less row ignored), validate_modifier_retirement and F-3 validate_modifier_allowed_values_edit, and evaluate_status_change (active->retired True, same-status/omitted no-op False, retired->active 409). Checks: uv run pytest tests/test_registry_validation.py -q -> 93 passed, registry_validation coverage 94%; ruff check . + ruff format --check . clean; mypy --strict src clean; full service-catalog suite 890 passed. Risky spots to check: candidate input shape is the internal snake_case row shape (pattern_id, ponr_milestone, applicable_modifiers, variants with pattern_id/ponr_milestone_override/condition) documented in the module docstring; 4g expects other_active_pattern_refs from registry_repository.active_archetype_pattern_refs(exclude_archetype_id=...) and only runs for status active; Module 'does not exist' messages match rule 1 style rather than stating an unknown state; validate_active_declarations requires callers to supply archetype definitions for every archetype referenced by the fetched active specs.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/registry_validation.py",
+    "services/service-catalog/tests/test_registry_validation.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": "68f6e103-6364-47e7-9bc2-dde7e8123755",
+  "assignment": "5.3",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "backend-developer",
+  "id": "m-3576",
+  "closedTs": "2026-12-28T00:32:00.434Z"
+}

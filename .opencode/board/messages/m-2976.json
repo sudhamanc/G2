@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:11:11.344Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched hld to solution-architect",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "b3769e70-b917-427c-9555-0f12e302ad9f",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2976"
+}

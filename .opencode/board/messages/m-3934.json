@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:28:42.750Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: review-code PASS from code-reviewer",
+  "body": "Add-archetype-registry is implemented as designed: service-catalog owns the archetype/modifier registry (retire-never-delete, Cedar manageArchetypeRegistry, fail-closed all-environment guards, shared guard-row serialization, guard-ordered pattern retirement), resolution and the six/eight seed catalogue; product-catalog enforces the required archetype+modifiers declaration (create/patch/transitions/rollback revalidation, verbatim approval copy, archetype filter/fields, legacy row handling) via a bounded allowlist-validated SSM-resolved client. Contracts are additive only and generated clients are byte-identical to fresh codegen; 27 migrations obey DSQL rules; no new stack/resource/secret/dependency. Verified fresh: 1228 service-catalog + 572 product-catalog + 439 py-common passed (coverage 96/93/94), contract 358 with Schemathesis, integration 71, security 51, infra 112, api-clients 3, ruff/format/mypy/openspec/Redocly/AsyncAPI clean, traceability 119 scenarios + 5 review-focus rows PASS. Residual risk: accepted residuals R-1..R-10 and human-gated tasks 10.1-10.2 (deploy not run). Observation: combining product-catalog + py-common in one pytest process fails the unchanged py-common test_correlation_inherited_and_echoed due to logger/capsys binding (RC-4 advisory).",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "ff9d87b7-4734-4125-b136-3320a8c2e270",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3934"
+}

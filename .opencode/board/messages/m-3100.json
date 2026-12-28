@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-26T23:08:19.823Z",
+  "author": "technical-designer",
+  "kind": "decision",
+  "thread": null,
+  "subject": "LLD: DSQL normalized registry tables, audit CHECK extension, seed-row-only backfill",
+  "body": "service-catalog migrations 0055-0065 create service_catalog_archetype, _archetype_variant and _modifier with UNIQUE(code), text+CHECK enums, no FK constraints, async indexes on status/pattern_id/archetype_id and jsonb applicable_modifiers/condition/allowed_values never indexed; the audit entity_type CHECK is dropped and re-added with archetype/modifier (NOT VALID + ASYNC VALIDATE) and registry audit rows record environment=dev (definitions are environment-less; audit column stays NOT NULL). product-catalog migrations 0030-0033 add nullable archetype_code and modifiers columns, backfill only the deterministic seed ids (no general migration; VS-ADV-1), and create an async archetype_code index. Alternatives rejected: NOT NULL/VALIDATE on product_specification (would fail on arbitrary legacy rows the proposal excludes); inline variants jsonb (reservation/retirement guards need indexed pattern_id lookups).",
+  "refs": [
+    "contracts/openapi/service-catalog.yaml"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3100"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:20:06.923Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched requirements to product-analyst",
+  "body": "Assigned: VS-1,VS-2,VS-3",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "b73948d4-caba-4e6d-9f23-e139ce2bb64d",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2888"
+}

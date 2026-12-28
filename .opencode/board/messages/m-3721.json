@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:49:12.817Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Extended concurrentdb.py with the archetype/variant/modifier/registry_guard tables, PK/unique constraints, full registry SQL vocabulary, identity lookups and outbox mark; added test_registry_concurrency.py covering V-1 (F-1) cases a-f with post-scenario invariant reads. Full service-catalog suite 1228 passed including CT-3; ruff check/format and mypy --strict src clean. concurrentdb is a test-only harness.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "9f933f0c-c390-4afc-bd7d-a2a82d3ad1a6",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3721"
+}

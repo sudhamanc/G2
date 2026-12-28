@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:45:35.209Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched hld to solution-architect",
+  "body": "Assigned: threat-model-1",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "2bef1581-6391-49e2-801f-5bb2e3ed1ca7",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3182"
+}

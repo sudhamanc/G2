@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T23:41:39.002Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 4.4 registry_repository.py",
+  "body": "Task 4.4 (backend-developer) complete; please review/verify. Changed files: services/service-catalog/src/service_catalog/registry_repository.py and services/service-catalog/tests/test_registry_repository.py. Implementation: fixed parameterized SQL literals with %s bound parameters and no f-string/concatenated SQL (status/code filters and offset/limit bound, filter values never interpolated; jsonb columns applicable_modifiers/condition/allowed_values decoded and evaluated in memory only); shared guard upsert (guard_key archetype-registry, fixed design literal) first inside the caller's OCC-retried transaction; archetype/modifier insert, load/list with variants, content update, guarded retirement (UPDATE ... WHERE id = %s AND status = 'active', returns rowcount); 23505 UniqueViolation mapped to 409 StateConflict naming the duplicate code; wholesale variant replacement in the same transaction (DELETE FROM service_catalog_archetype_variant WHERE archetype_id = %s then insert positions 0..n-1); no DELETE statement for archetype/modifier/guard definition rows (only child variant rows); local guard queries: archetype referrer for a pattern (base then variant join, any status), active archetype base+variant pattern refs for reservation, active archetypes applying a modifier, active archetype condition pairs naming a modifier. Checks run: uv run pytest services/service-catalog/tests/test_registry_repository.py -q (24 passed); cd services/service-catalog && uv run pytest -q (769 passed); ruff check . and ruff format --check . clean; mypy --strict src and mypy --strict on both new files clean; source/AST test proves no f-string or concatenated SQL and no definition-row DELETE. Risky spots to check: guard-first/retry rollback semantics, 23505 message, jsonb never filtered in SQL, variant replacement ordering, content update binds effective values. Note pre-existing mypy errors exist in untouched test modules (concurrentdb.py, test_concurrency.py, conftest.py, test_sc_promotion_concurrency.py, test_product_catalog_client.py), not from this task.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/registry_repository.py",
+    "services/service-catalog/tests/test_registry_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3489",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:48.922Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:52.589Z"
+}

@@ -7,7 +7,11 @@ service-specification links and transactional-outbox state-change events —
 plus effective dates, environments, approved promotions with rollback and an
 immutable configuration-audit trail (change
 `add-catalog-effective-dates-and-promotion`, see
-[Effective dates, environments and promotions](#effective-dates-environments-and-promotions-add-catalog-effective-dates-and-promotion)).
+[Effective dates, environments and promotions](#effective-dates-environments-and-promotions-add-catalog-effective-dates-and-promotion)),
+and the required product-specification **archetype and modifier declaration**
+validated against the service-catalog registry (change `add-archetype-registry`,
+see
+[Archetype and modifier declaration](#archetype-and-modifier-declaration-add-archetype-registry)).
 The catalog is the anchor of the ordering chain — change 2 (service-catalog)
 links service specs **from** product spec versions, and change 4
 (product-ordering) validates orders **against** published versions (a
@@ -16,15 +20,19 @@ links service specs **from** product spec versions, and change 4
 constraints.
 
 Contracts: [`contracts/openapi/product-catalog.yaml`](../../contracts/openapi/product-catalog.yaml)
-(the API) and [`contracts/asyncapi/product-catalog.yaml`](../../contracts/asyncapi/product-catalog.yaml)
+(the API, 1.2.0) and [`contracts/asyncapi/product-catalog.yaml`](../../contracts/asyncapi/product-catalog.yaml)
 (the `ProductSpecificationStateChangeEvent` and the
-`ReferenceDataStateChangeEvent`). Spec:
+`ReferenceDataStateChangeEvent`; unchanged by `add-archetype-registry`). Spec:
 [`openspec/changes/add-product-catalog/specs/product-catalog/spec.md`](../../openspec/changes/add-product-catalog/specs/product-catalog/spec.md)
-(8 requirements / 28 scenarios) plus the reference-data delta
+(8 requirements / 28 scenarios), plus the reference-data delta
 [`openspec/changes/add-reference-data-management/specs/product-catalog/spec.md`](../../openspec/changes/add-reference-data-management/specs/product-catalog/spec.md)
-(10 requirements / 27 scenarios). Design:
-[`openspec/changes/add-product-catalog/design.md`](../../openspec/changes/add-product-catalog/design.md)
-and [`openspec/changes/add-reference-data-management/design.md`](../../openspec/changes/add-reference-data-management/design.md).
+(10 requirements / 27 scenarios) and the archetype-declaration delta
+[`openspec/changes/add-archetype-registry/specs/product-catalog/spec.md`](../../openspec/changes/add-archetype-registry/specs/product-catalog/spec.md).
+Design:
+[`openspec/changes/add-product-catalog/design.md`](../../openspec/changes/add-product-catalog/design.md),
+[`openspec/changes/add-reference-data-management/design.md`](../../openspec/changes/add-reference-data-management/design.md)
+and
+[`openspec/changes/add-archetype-registry/design.md`](../../openspec/changes/add-archetype-registry/design.md).
 
 ## Resources
 
@@ -35,7 +43,7 @@ carrying the request's correlation id):
 
 | Resource | Operations | Shape | Access |
 |---|---|---|---|
-| `productSpecification` | list / create / get / patch / delete | TMF620 v5 | reads auth-only; mutations need `catalogManager` |
+| `productSpecification` | list / create / get / patch / delete — every version declares a required `archetype` + `modifiers` declaration (`add-archetype-registry`) | TMF620 v5 | reads auth-only; mutations need `catalogManager` |
 | `productSpecification/{id}/serviceLink` | add | Galaxy extension (link is a child of the version) | `catalogManager` |
 | `referenceData` | list / create / get / patch (incl. retirement) — **no DELETE** | Galaxy extension, TMF630 style (`add-reference-data-management`) | reads auth-only; mutations need `order-operations` or `admin` (`manageReferenceData`) |
 | `promotionRequest` | list / create / get + `POST .../{id}/approve` / `reject` / `cancel` / `rollback` | Galaxy extension, TMF630 style (`add-catalog-effective-dates-and-promotion`) | reads auth-only; create/cancel need `catalogManager` (`manageProductSpecification`, dev context); approve/reject admin-only (`approveCatalogPromotion` — **no permit policy**, admin rides the `adminFullAccess` blanket); rollback needs `catalogManager` (`rollbackCatalogPromotion`) |
@@ -44,11 +52,14 @@ carrying the request's correlation id):
 TMF630 conventions throughout: `id`/`href`/`@type` identity fields,
 `offset`/`limit` paging with `X-Total-Count`/`X-Result-Count`, `fields=`
 selection (a post-query projection allow-list — it never reaches the SQL
-text; an unknown attribute → 400), `PATCH` with
-`application/merge-patch+json`, the TMF `Error` schema on every failure,
-`Idempotency-Key` **required** on create and serviceLink (optional on
-PATCH/DELETE — the state machine is idempotent by design), `X-Correlation-Id`
-(bounded at 128 characters, TM-03) on every request and response.
+text; an unknown attribute → 400; `archetype` and `modifiers` are in the
+allow-list and the required-field set so a `fields=` selection always returns
+them), `PATCH` with `application/merge-patch+json`, the TMF `Error` schema on
+every failure, `Idempotency-Key` **required** on create and serviceLink
+(optional on PATCH/DELETE — the state machine is idempotent by design),
+`X-Correlation-Id` (bounded at 128 characters, TM-03) on every request and
+response. `GET /productSpecification` filters by `lifecycleStatus`, `name`,
+`environment` and `archetype` (all exact match, combinable).
 
 ## Domain model
 
@@ -267,6 +278,103 @@ Demo script:
   effective-date columns and constraint swaps, the three new tables and their
   async indexes).
 
+## Archetype and modifier declaration (`add-archetype-registry`)
+
+Every product specification version declares the fulfillment **archetype** it
+maps to and one modifier declaration per modifier that archetype applies
+(OM-CAT-02). The registry (archetypes, modifier definitions, resolution) is
+owned by `service-catalog`; this component stores and validates the
+declaration. ADRs
+[`0034`](../../docs/adr/0034-archetype-and-modifier-registry-service-catalog.md)
+and
+[`0035`](../../docs/adr/0035-catalog-registry-validation-edges-forwarded-token.md);
+runbook
+[`docs/runbooks/archetype-registry-operations.md`](../../docs/runbooks/archetype-registry-operations.md);
+demo script
+[`docs/demo/add-archetype-registry.md`](../../docs/demo/add-archetype-registry.md).
+
+- **Shape (closed):** `archetype` (a code matching
+  `^[a-z][a-z0-9-]{0,63}$`) and `modifiers` (1..20 entries, each a closed
+  `ModifierDeclaration` — `{modifier, value}` for an enumerated modifier or
+  `{modifier, minimum, maximum}` for the integer modifier; unknown keys and
+  `null` values are rejected). Declarations are **normalised** (sorted by
+  modifier code) before storage and audit; a PATCH replaces the array
+  wholesale.
+- **Required (BREAKING):** `createProductSpecification` requires `archetype`
+  and `modifiers`; payloads without them are a `400 InvalidInput`. The
+  `ProductSpecification` resource schema and every read response carry them;
+  `GET /productSpecification` exposes the `archetype` filter
+  (`?archetype=managed-hardware-service`).
+- **Validation against the registry (rules 1–4; every failure a `400`
+  naming the offending item, nothing stored, no audit):**
+  1. the `archetype` resolves to an `active` registry definition — unknown
+     `Archetype '<code>' does not exist`, retired `Archetype '<code>' is in
+     state 'retired'`;
+  2. exactly one declaration for each code in the archetype's
+     `applicableModifiers` — missing `modifier '<code>' is required by
+     archetype '<archetype>'`, extra or non-applicable `modifier '<code>' is
+     not applicable to archetype '<archetype>'`, duplicate `modifier '<code>'
+     is declared more than once`;
+  3. each declared modifier resolves to an `active` definition (`Modifier
+     '<code>' does not exist` / `Modifier '<code>' is in state '<state>'`);
+  4. an enumerated `value` is in the definition's `allowedValues` (`Modifier
+     '<code>' value '<value>' is not allowed; allowed: …`); integer
+     declarations carry both bounds, `minimum <= maximum`, within the
+     definition's bounds; a domain-shape mismatch names the modifier.
+  A malformed `archetype` is caught **before** any registry call (`400` naming
+  `archetype`).
+- **Inbound peer read:** validation reads the registry with the caller's own
+  forwarded bearer token plus `X-Correlation-Id`/`traceparent` — at most two
+  bounded GETs (`GET /archetype?code=<code>&limit=1` and
+  `GET /modifier?status=active&limit=1000`), 1 s connect / 3 s total, 1 MiB
+  cap, no redirects, no retries, token never logged. An unreachable or
+  invalid registry is **fail closed**: `503 UpstreamUnavailable` naming the
+  archetype and modifier registry, nothing stored/changed/audited, no event.
+- **Lifecycle:** the declaration is content — editable while `draft`/`test`
+  via `PATCH` (`archetype`/`modifiers` are on the merge-patch allow-list), a
+  `409 StateConflict` ("Active versions are immutable; create a new draft
+  version") on an `active`/`retired` version, carried verbatim through
+  promotions, and filterable by `archetype`. A patch touching `archetype` or
+  `modifiers` is validated against the effective declaration (stored + patch,
+  array replaced wholesale) via a registry read immediately before the write
+  (`400` invalid with the stored version unchanged; `503` registry
+  unavailable).
+- **Transition and rollback revalidation:** transitions to `test` or `active`
+  revalidate the stored declaration against the current registry before
+  committing — a stale declaration (retired or unknown archetype/modifier,
+  missing applicable modifier, disallowed value, invalid bounds) is `409
+  StaleDeclaration` naming the item, state unchanged, no event; an
+  unreachable registry is `503 UpstreamUnavailable` naming the registry, state
+  unchanged, no event. A successful transition publishes exactly one
+  `ProductSpecificationStateChangeEvent` as delivered; a rejected one
+  publishes nothing. `rollbackPromotionRequest` revalidates the rollback
+  point's stored declaration the same way before the rollback transaction
+  (stale → `409 StaleDeclaration`, peer failure → `503`, both with
+  promotion/versions unchanged and no event or audit).
+- **Promotion approval** copies the declaration verbatim into the new version
+  with **no registry read** (recorded residual VS-ADV-1: a version approved
+  before a registry change carries the declaration it was approved with).
+- **Legacy rows:** the columns are nullable; a pre-change row without a
+  declaration reads without the `archetype`/`modifiers` keys (no error) and
+  registry guards ignore declaration-less active rows. Every seeded row is
+  backfilled by migration `0032`; arbitrary pre-existing rows are not migrated
+  (accepted residual VS-ADV-1).
+- **Audit:** declaration changes are recorded with prior/new values in the
+  existing `updated`/`lifecycleTransition` audit records (entity type
+  `productSpecification`); no new entity type and no new event.
+- **Storage / migrations `0030`–`0033`:** `0030` adds the nullable
+  `archetype_code` text column, `0031` the nullable `modifiers` jsonb column,
+  `0032` an idempotent DML backfill of the deterministic seed rows only (seed
+  ids embedded as UUIDv5 literals kept in parity with
+  `product_catalog.seed.seed_ids()`), `0033` adds
+  `CREATE INDEX ASYNC idx_product_spec_archetype ON product_specification (archetype_code)`.
+  `modifiers` is jsonb and is never filtered or sorted in SQL.
+- **Seed declarations** (inserted directly by the ContentSeed and mirrored by
+  the `0032` backfill — no registry call at deploy time): `OTT Security + DIA
+  Bundle` → `managed-hardware-service` with all eight modifiers; `Enterprise
+  DIA circuit (legacy)` → `dedicated-connectivity` with six; the `Effective
+  Dates Demo` versions (`dev` v1/v2, `test` v1) → `pure-service` with three.
+
 ## Authentication and authorization model
 
 **Authentication — handler-side JWT (Cognito).** Every handler is built with
@@ -285,7 +393,11 @@ permit lives in the existing `GalaxyIdentity` policy store
 stack): `principal is User` with the `catalogManager` role; the delivered
 `adminFullAccess` blanket permit covers admins. **Reads are auth-only**
 (design › D8 — the catalog is global with no scoping dimension, so a read
-decision could only ever be "allow").
+decision could only ever be "allow"). The declaration validation's registry
+read (`add-archetype-registry`, ADR-0035) forwards the caller's own bearer
+token and `X-Correlation-Id`/`traceparent`; service-catalog reads are
+authentication-only, so no new role, audience or credential is introduced, and
+the promotion approve/rollback permissions are unchanged.
 
 ## Events
 
@@ -313,6 +425,12 @@ rejected transitions publish nothing.
 patches publish nothing; every rejection path (400/403/409/503) publishes
 nothing — exactly one event per accepted create/retirement, zero otherwise.
 
+**`add-archetype-registry` adds no event type and no payload field**: a
+declaration change is an ordinary content edit (audited with prior/new
+values), a transition still publishes one
+`ProductSpecificationStateChangeEvent` and a rejected declaration validation
+publishes nothing.
+
 The outbox row (`product_catalog_outbox`) is written in the **same DSQL
 transaction** as the state change (`OutboxWriter`, with `assert_no_secrets`
 before the row; row `id` == envelope `eventId`), then published after commit
@@ -333,7 +451,7 @@ Six tables in the shared DSQL cluster (Foundation stack), all owned by
 
 | Table | Contents |
 |---|---|
-| `product_specification` | one row per version; `UNIQUE(family_key, version_number)`; `lifecycle_status` text + CHECK enum (DSQL has no `CREATE TYPE`) |
+| `product_specification` | one row per version; `UNIQUE(family_key, version_number)`; `lifecycle_status` text + CHECK enum (DSQL has no `CREATE TYPE`); nullable `archetype_code` text + `modifiers` jsonb declaration (`add-archetype-registry`, never filtered/sorted in SQL) |
 | `product_characteristic` | typed definition columns; `value_constraints` jsonb (never filtered on — DSQL's "jsonb is not indexable" rule) |
 | `product_service_link` | TMF633 references; role CHECK (`CFS`/`RFS`); non-empty-reference CHECK |
 | `product_spec_usage` | the order-reference registry (change-4 seam; **no writer yet** — the delete guard reads it) |
@@ -345,13 +463,15 @@ Six tables in the shared DSQL cluster (Foundation stack), all owned by
 
 Foreign keys are plain `REFERENCES` without cascade — the delete path removes
 child rows explicitly in the same transaction. `CREATE INDEX ASYNC` files
-cover the collection filter, child loads and the reference-data `type`/
-`status` filters.
+cover the collection filter (`lifecycleStatus`, `name`, `environment`,
+`archetype`), child loads and the reference-data `type`/`status` filters.
 
-`migrations/0001..0029` (six tables + async indexes; `0008`–`0010` are the
+`migrations/0001..0033` (six tables + async indexes; `0008`–`0010` are the
 reference-data table and its two indexes; `0011`–`0029` are the environment/
 effective-date columns, the `(family, environment, version)` uniqueness
-re-key, the expiry index and the promotion/audit tables) and
+re-key, the expiry index and the promotion/audit tables; `0030`–`0033` are
+the `add-archetype-registry` declaration: `archetype_code` column, `modifiers`
+column, the seed-row-only DML backfill and `idx_product_spec_archetype`) and
 `outbox/0001..0002` hold
 one DDL statement per file, applied by the `Galaxy-dev-ProductCatalog` stack's
 `Custom::GalaxyProductCatalogMigrations` custom resource (byte-identical
@@ -370,6 +490,17 @@ demo product specifications at deploy time — deterministic UUIDv5 ids,
 |---|---|---|---|
 | Agreement Demo Bundle (`product-spec:agreement-demo-bundle`) | `2649e528-4c24-5fdf-a6b7-995c8d204650` | `active` v1; `bandwidthMbps` (integer, required, 10–1000) + `ottSecurity` (boolean) | the catalog-validation seed the agreement-path templates reference (`add-intake-routing-and-agreement`) |
 | **Lifecycle Demo DIA** (`product-spec:lifecycle-demo-connectivity`) — *Enterprise DIA circuit (legacy)* | `ee2ff0aa-fe4d-5c52-a316-25bac14436df` | `active` v1; one required characteristic `bandwidthMbps` (integer, 10–1000) | the dedicated spec the CPQ simulator's `retired-*` templates cite (`allow-retired-versions-for-lifecycle-orders`) |
+
+Each seeded version also carries a valid **archetype + modifiers declaration**
+(`add-archetype-registry`; inserted directly by the seed, no registry call,
+and mirrored by migration `0032`’s seed-row backfill): the Agreement Demo
+Bundle declares `managed-hardware-service` with all eight modifiers, the
+Lifecycle Demo DIA spec declares `dedicated-connectivity` with six, and the
+`Effective Dates Demo` seed versions (`dev` v1/v2, `test` v1) declare
+`pure-service` with three. The constants live in
+`product_catalog/seed_declarations.py` and are kept in parity with the
+backfill literals and `seed_ids()` by
+`tests/test_product_catalog_migrations.py`.
 
 The lifecycle-demo spec is the retired-version demo fixture:
 
@@ -400,13 +531,15 @@ The lifecycle-demo spec is the retired-version demo fixture:
 | Cedar deny on a mutation (product spec: no `catalogManager`; reference data: no `order-operations`/`admin`) | 403 | `Forbidden` (+ `denied` audit) |
 | VP unavailable on a mutation | 503 | `PolicyServiceUnavailable` (+ `failed` audit — fail closed) |
 | Unknown specification or reference-data id (also malformed/non-UUID reference-data ids) | 404 | `NotFound` |
-| Invalid payload (missing `name`, bad `valueType`, contradictory range, numeric bound on a non-numeric type, duplicate characteristic name, empty link reference, bad role, **any key outside the merge-patch allowlist**, `X-Correlation-Id` > 128 chars, `null` in a merge-patch, unknown `fields=` attribute) | 400 | `InvalidInput` — `message` names the offending field/key |
+| Invalid payload (missing `name`, bad `valueType`, contradictory range, numeric bound on a non-numeric type, duplicate characteristic name, empty link reference, bad role, **any key outside the merge-patch allowlist**, `X-Correlation-Id` > 128 chars, `null` in a merge-patch, unknown `fields=` attribute, invalid `archetype` filter) | 400 | `InvalidInput` — `message` names the offending field/key |
 | Reference-data: unknown/missing `type`, reserved catch-all `code`/`name` (case-insensitive, create or patch), empty/oversized `code`/`name`, `description` > 2000, serialized `attributes` > 16 KB, `code` outside `^[A-Za-z0-9._-]{1,128}$`, create carrying `status`, immutable `type`/`code` on patch | 400 | `InvalidInput` — `message` names the offending value/key (OM-CAT-19) |
-| Command without `Idempotency-Key` (create, serviceLink, reference-data create) | 400 | `MissingIdempotencyKey` |
+| Archetype/modifier declaration failure at create or patch (missing `archetype` or `modifiers`, malformed archetype code, unknown/retired archetype or modifier, missing/duplicate/non-applicable modifier, disallowed value, missing/out-of-range/inverted quantity bounds, declaration shape mismatch) | 400 | `InvalidInput` — `message` names the archetype, modifier, value or bounds (e.g. `modifier 'install' is required by archetype 'managed-hardware-service'`, `Modifier 'install' value 'sneaky' is not allowed; allowed: self, pro, takeover, none`) |
+| Command without `Idempotency-Key` (create, serviceLink, reference-data create, promotion create) | 400 | `MissingIdempotencyKey` |
 | Invalid lifecycle transition (backwards, no-op, retired→*) | 409 | `StateConflict` — state unchanged, no event |
-| Content edit / link on an `active` or `retired` version | 409 | `StateConflict` — "Active versions are immutable; create a new draft version" |
+| Content edit / link / declaration change on an `active` or `retired` version | 409 | `StateConflict` — "Active versions are immutable; create a new draft version" |
 | Delete of an `active` or referenced version | 409 | `StateConflict` — still readable |
 | Reference-data: duplicate `(type, code)` on create (irrespective of status) / reactivation of a retired entry | 409 | `StateConflict` — the duplicate names the existing entry; state unchanged, no event |
+| Stale declaration on a transition to `test`/`active` or on promotion rollback | 409 | **`StaleDeclaration`** — names the archetype/modifier/value; state/promotion unchanged, no event or audit |
 | Activation before `validFrom` / promotion approval before `validFrom` | 409 | **`NotYetEffective`** — names the date; state/request unchanged, no event |
 | Promotion approval whose source `validTo` has passed | 409 | **`SourceExpired`** — names the date; request stays `pendingApproval`, no event (TM-04) |
 | Self-approval / self-rejection of a promotion | 409 | **`SelfApprovalDisallowed`** — request stays `pendingApproval` |
@@ -422,6 +555,7 @@ The lifecycle-demo spec is the retired-version demo fixture:
 | Explicit `version` conflict / concurrent version collision | 409 | `AlreadyProcessed` |
 | OCC retries exhausted | 503 | `ServiceUnavailable` |
 | Concurrent duplicate command in progress | 503 | `CommandInProgress` |
+| Archetype and modifier registry unavailable or invalid: SSM endpoint parameter missing/empty, malformed or outside the pinned host/path allowlist, timeout, non-200, malformed or oversize response — declaration validation at create/patch, transition revalidation and promotion rollback | 503 | `UpstreamUnavailable` — names the archetype and modifier registry; nothing stored/changed/audited, no event |
 | Any unexpected failure | 500 | `InternalServerError` — contained, no internal detail |
 
 A hub publish failure is **not** an API error — it is absorbed post-commit and
@@ -444,9 +578,26 @@ recovered by the sweeper.
   M2M confidential client `galaxy-dev-product-catalog-m2m` is provisioned by
   the delivered `m2m-provisioner` asset with its secret written straight to
   Secrets Manager.
+- **service-catalog registry** (`add-archetype-registry`, ADR-0035): the
+  standalone `ServiceCatalogClient` reads archetypes and active modifier
+  definitions with the caller's forwarded bearer token (`Authorization`,
+  `X-Correlation-Id`, `traceparent`) — at most two bounded GETs per
+  validation, 1 s connect / 3 s total, 1 MiB cap, no redirects, no retries,
+  token never logged. The base URL is fixed configuration resolved at runtime
+  from the SSM parameter named by `GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER`
+  (`/galaxy/<env>/service-catalog/api-endpoint`), read once per execution
+  environment with `ssm:GetParameter` (`WithDecryption=False`) and cached only
+  after it passes the pinned allowlist (`https`, no userinfo/query/fragment,
+  port absent or 443, host `^[a-z0-9]+\.execute-api\.us-east-2\.amazonaws\.com$`,
+  path exactly `/tmf-api/serviceCatalogManagement/v5`). A missing/malformed
+  parameter or an out-of-allowlist URL fails closed as `503 UpstreamUnavailable`
+  naming the archetype and modifier registry **before** any outbound request;
+  a rejected URL is never cached. All failures map to the fixed 503 with no
+  upstream body/headers. The seam is injectable (`deps.get_service_catalog_client()`
+  / `set_service_catalog_client()`).
 - **No external-system integration** — no simulator dependency, no callbacks,
-  no SSRF surface (the only outbound call is the fixed hub publish URL from
-  stack config).
+  no SSRF surface (the only outbound calls are the fixed hub publish URL and
+  the allowlisted service-catalog registry base from stack config).
 
 ## Seams for later changes (not built here)
 
@@ -468,8 +619,8 @@ recovered by the sweeper.
 
 ## Configuration
 
-Environment variables (set by the `Galaxy-dev-ProductCatalog` stack; no SSM
-parameters, no secret values in config):
+Environment variables (set by the `Galaxy-dev-ProductCatalog` stack; no secret
+values in config; one non-secret SSM parameter name, see below):
 
 | Variable | Purpose |
 |---|---|
@@ -480,26 +631,43 @@ parameters, no secret values in config):
 | `GALAXY_HUB_PUBLISH_URL` | hub-boundary publish endpoint |
 | `GALAXY_M2M_CLIENT_ID` | the dedicated publisher client |
 | `GALAXY_AUTH_TOKEN_ENDPOINT` | client-credentials token exchange |
+| `GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER` | **name** of the SSM parameter holding the service-catalog API base URL — `/galaxy/<env>/service-catalog/api-endpoint` (the value is the parameter name, not the URL; `<env>` from stack context `env`, default `dev`) |
 | `GALAXY_REFERENCE_DATA_RESERVED_TOKENS` | **optional** comma-separated override of the reserved catch-all list (read on every validation call; unset/empty → the py-common default constant). Tuning it is a config change, never a code release — see the [runbook](../../docs/runbooks/reference-data-operations.md) |
 | `GALAXY_POLICY_FORCE_FAIL` | **test-only** fail-closed toggle — never set by the stack |
+
+**SSM endpoint parameter (`add-archetype-registry`, ADR-0035).** The
+`Galaxy-dev-ServiceCatalog` stack owns the standard `String` parameter
+`/galaxy/<env>/service-catalog/api-endpoint` (for the dev environment,
+`/galaxy/dev/service-catalog/api-endpoint`; the API base URL, written only by
+CloudFormation — no runtime role holds `ssm:PutParameter`). The
+`ProductCatalogApiFunction` resolves it at first use (`GetParameter`,
+`WithDecryption=False`), validates the URL against the pinned API Gateway
+allowlist before using or caching it, and caches only a validated URL per
+execution environment (`reset_endpoint_cache()` in tests). The function's only
+new IAM grant is `ssm:GetParameter` on the exact parameter ARN
+(`arn:aws:ssm:us-east-2:<account>:parameter/galaxy/<env>/service-catalog/api-endpoint`,
+no wildcard, no `ssm:*`). A missing/malformed parameter or an out-of-allowlist
+URL is a fail-closed `503 UpstreamUnavailable` naming the archetype and
+modifier registry.
 
 The **sweep Lambda** (`product_catalog.sweep.handler`) runs with a reduced
 environment — `GALAXY_DSQL_HOST`/`REGION`/`USER`, `GALAXY_HUB_PUBLISH_URL`,
 `GALAXY_M2M_CLIENT_ID`, `GALAXY_AUTH_TOKEN_ENDPOINT` only: **no** JWT
 issuer/JWKS/audience (no inbound tokens), no `IDEMPOTENCY_TABLE_NAME`, no VP
-store id. Its schedule rate comes from the stack context
-`expirySweepIntervalMinutes` (default `15`;
+store id, no `GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER`. Its schedule rate
+comes from the stack context `expirySweepIntervalMinutes` (default `15`;
 `cdk deploy Galaxy-dev-ProductCatalog -c expirySweepIntervalMinutes=30`).
 
 Secrets: `galaxy/dev/product-catalog/m2m-client-secret` (Secrets Manager
-only; the value is never logged, cached or returned).
+only; the value is never logged, cached or returned). No new secret is
+introduced by `add-archetype-registry`.
 
 ## Run and test locally
 
 From this directory (the workspace is discovered automatically):
 
 ```bash
-uv run pytest -q                          # unit tests (347 passing — no AWS: fakes + moto)
+uv run pytest -q                          # unit tests (572 passing — no AWS: fakes + moto)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy --strict src
 ```
@@ -509,7 +677,9 @@ workspaces). Contract tests (Schemathesis against the OpenAPI contract,
 `tests/contract/test_product_catalog_contract.py`) and the real-AWS
 integration suite (`GALAXY_RUN_CLOUD_TESTS=1`, run after the deploy) are
 delivered — see
-`openspec/changes/add-reference-data-management/factory/test-report.md`.
+`openspec/changes/add-reference-data-management/factory/test-report.md`. The
+declaration contract/integration suites for `add-archetype-registry` (task
+8.1+) land with the change's test stage.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3e, §5).
 Demo notes: `docs/demo/add-product-catalog.md`.
@@ -522,19 +692,27 @@ Demo notes: `docs/demo/add-product-catalog.md`.
   reference-data delta:
   `openspec/changes/add-reference-data-management/specs/product-catalog/spec.md`;
   effective-dates/promotion/audit delta:
-  `openspec/changes/add-catalog-effective-dates-and-promotion/specs/product-catalog/spec.md`
+  `openspec/changes/add-catalog-effective-dates-and-promotion/specs/product-catalog/spec.md`;
+  archetype-declaration delta:
+  `openspec/changes/add-archetype-registry/specs/product-catalog/spec.md`
 - Change: `openspec/changes/add-product-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
-  lifecycle-demo seed spec + the per-state reference rule, spec text only)
+  lifecycle-demo seed spec + the per-state reference rule, spec text only);
+  `openspec/changes/add-archetype-registry/` (the archetype + modifier
+  declaration, proposal/design/tasks/threat model)
 - ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
   registry lives per component, TMF630-style),
   `docs/adr/0026-catalog-environments-and-approved-promotion.md` (environments
   and approved promotion),
   `docs/adr/0027-catalog-expiry-sweep-scheduled-retirement.md` (scheduled
   expiry retirement),
+  `docs/adr/0034-archetype-and-modifier-registry-service-catalog.md`
+  (the registry and guard rules),
+  `docs/adr/0035-catalog-registry-validation-edges-forwarded-token.md`
+  (synchronous fail-closed validation edges, SSM endpoint parameter),
   `docs/adr/0003-per-component-m2m-publisher-identity.md` (the dedicated
   publisher identity), `docs/adr/0001-hub-boundary-publish-api.md` (the
   publish boundary this component calls)
@@ -543,8 +721,11 @@ Demo notes: `docs/demo/add-product-catalog.md`.
   reference-data operations runbook:
   `docs/runbooks/reference-data-operations.md`;
   promotion and expiry runbook:
-  `docs/runbooks/catalog-promotion-and-expiry.md`
+  `docs/runbooks/catalog-promotion-and-expiry.md`;
+  archetype-registry operations runbook:
+  `docs/runbooks/archetype-registry-operations.md`
 - Demo notes: `docs/demo/add-product-catalog.md`,
   `docs/demo/allow-retired-versions-for-lifecycle-orders.md`,
   `docs/demo/add-reference-data-management.md`,
-  `docs/demo/add-catalog-effective-dates-and-promotion.md`
+  `docs/demo/add-catalog-effective-dates-and-promotion.md`,
+  `docs/demo/add-archetype-registry.md`

@@ -91,6 +91,23 @@ HUB_API_BASE = "/tmf-api/event/v4"
 #: The product-catalog M2M client secret (read at run time; never hard-coded).
 CATALOG_M2M_SECRET = "galaxy/dev/product-catalog/m2m-client-secret"
 
+#: The required archetype + modifier declaration (BREAKING create requirement,
+#: add-archetype-registry): ``managed-hardware-service`` applies all eight
+#: seeded modifier definitions; defaults valid against the deployed registry.
+_MANAGED_HARDWARE_DECLARATION: dict[str, Any] = {
+    "archetype": "managed-hardware-service",
+    "modifiers": [
+        {"modifier": "siteBound", "value": "yes"},
+        {"modifier": "equipmentOwnership", "value": "rental"},
+        {"modifier": "delivery", "value": "onNet"},
+        {"modifier": "buildRequired", "value": "no"},
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "install", "value": "self"},
+        {"modifier": "highAvailability", "value": "no"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+    ],
+}
+
 #: TM-03 URL guard (same policy as scripts/smoke-test.mjs and the demo script).
 ALLOWED_HOST_SUFFIX = "execute-api.us-east-2.amazonaws.com"
 
@@ -488,7 +505,11 @@ def test_full_lifecycle_with_real_tokens_and_pm_403(
         "POST",
         f"{API_BASE}/productSpecification",
         token=admin_token,
-        body={"name": name, "description": "task 7.2 lifecycle check"},
+        body={
+            "name": name,
+            "description": "task 7.2 lifecycle check",
+            **_MANAGED_HARDWARE_DECLARATION,
+        },
         idempotency_key=str(uuid.uuid4()),
     )
     assert status == 201, f"create returned HTTP {status}: {tmf_error_detail(parsed)}"
@@ -524,7 +545,10 @@ def test_full_lifecycle_with_real_tokens_and_pm_403(
         "POST",
         f"{API_BASE}/productSpecification",
         token=pm_token,
-        body={"name": f"PM Denied IT Spec {run}"},
+        body={
+            "name": f"PM Denied IT Spec {run}",
+            **_MANAGED_HARDWARE_DECLARATION,
+        },
         idempotency_key=str(uuid.uuid4()),
     )
     assert status == 403, (
@@ -549,7 +573,11 @@ def test_create_with_idempotency_key_duplicate_returns_original(
     run = uuid.uuid4().hex[:8]
     name = f"Idempotency IT Spec {run}"
     idem_key = str(uuid.uuid4())
-    body = {"name": name, "description": "task 7.2 idempotency check"}
+    body = {
+        "name": name,
+        "description": "task 7.2 idempotency check",
+        **_MANAGED_HARDWARE_DECLARATION,
+    }
 
     status, parsed, _ = catalog_call(
         cfg,
@@ -618,7 +646,11 @@ def test_delete_referenced_spec_fails_409_still_readable(
         "POST",
         f"{API_BASE}/productSpecification",
         token=admin_token,
-        body={"name": name, "description": "task 7.2 usage-guard check"},
+        body={
+            "name": name,
+            "description": "task 7.2 usage-guard check",
+            **_MANAGED_HARDWARE_DECLARATION,
+        },
         idempotency_key=str(uuid.uuid4()),
     )
     assert status == 201, (
@@ -691,7 +723,10 @@ def test_event_leg_listener_receives_activation_event(
         "POST",
         f"{API_BASE}/productSpecification",
         token=admin_token,
-        body={"name": f"Event Leg IT Spec {run}"},
+        body={
+            "name": f"Event Leg IT Spec {run}",
+            **_MANAGED_HARDWARE_DECLARATION,
+        },
         idempotency_key=str(uuid.uuid4()),
     )
     assert status == 201, (
@@ -834,3 +869,184 @@ def test_unauthenticated_catalog_call_is_tmf_401(
     assert isinstance(body, dict) and body.get("code") and body.get("reason"), (
         f"401 body is not TMF-shaped (non-empty code/reason): {body!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Check 6 — add-archetype-registry declaration surface on the deployed stack
+# ---------------------------------------------------------------------------
+
+
+def test_declaration_surface__create_read_filter_fields_and_immutable(
+    catalog_config: dict[str, str], admin_token: str
+) -> None:
+    """The BREAKING declaration is stored/readable, filterable by archetype,
+    exposed by ``fields=`` and immutable once active. Spec: *Product
+    specifications declare an archetype and modifiers*; *The declaration is
+    editable while draft and immutable once active*."""
+    cfg = catalog_config
+    run = uuid.uuid4().hex[:8]
+    name = f"Declaration IT Spec {run}"
+    status, parsed, _ = catalog_call(
+        cfg,
+        "POST",
+        f"{API_BASE}/productSpecification",
+        token=admin_token,
+        body={"name": name, **_MANAGED_HARDWARE_DECLARATION},
+        idempotency_key=str(uuid.uuid4()),
+    )
+    assert status == 201, f"create returned HTTP {status}: {tmf_error_detail(parsed)}"
+    spec_id = str(parsed["id"])
+    assert parsed.get("archetype") == "managed-hardware-service"
+    assert len(parsed.get("modifiers") or []) == 8
+
+    # Readable, filterable by archetype and exposed by fields=.
+    status, read_back, _ = catalog_call(
+        cfg, "GET", f"{API_BASE}/productSpecification/{spec_id}", token=admin_token
+    )
+    assert status == 200 and read_back.get("archetype") == "managed-hardware-service"
+    status, filtered, _ = catalog_call(
+        cfg,
+        "GET",
+        f"{API_BASE}/productSpecification?archetype=managed-hardware-service&limit=1000",
+        token=admin_token,
+    )
+    assert status == 200 and any(str(item["id"]) == spec_id for item in filtered)
+    status, projected, _ = catalog_call(
+        cfg,
+        "GET",
+        f"{API_BASE}/productSpecification/{spec_id}?fields=name,archetype,modifiers",
+        token=admin_token,
+    )
+    assert status == 200
+    assert {"id", "href", "name", "archetype", "modifiers"} <= set(projected)
+    assert "description" not in projected
+
+    # Walk draft → test → active (revalidates against the deployed registry),
+    # then the declaration is immutable (409).
+    for target in ("test", "active"):
+        status, step, _ = catalog_call(
+            cfg,
+            "PATCH",
+            f"{API_BASE}/productSpecification/{spec_id}",
+            token=admin_token,
+            body={"lifecycleStatus": target},
+            content_type="application/merge-patch+json",
+        )
+        assert status == 200, (
+            f"draft→{target} returned HTTP {status}: {tmf_error_detail(step)}"
+        )
+    status, refused, _ = catalog_call(
+        cfg,
+        "PATCH",
+        f"{API_BASE}/productSpecification/{spec_id}",
+        token=admin_token,
+        body={
+            "modifiers": [
+                {"modifier": "install", "value": "pro"}
+                if item["modifier"] == "install"
+                else item
+                for item in _MANAGED_HARDWARE_DECLARATION["modifiers"]
+            ]
+        },
+        content_type="application/merge-patch+json",
+    )
+    assert status == 409, (
+        f"active declaration change returned HTTP {status}: {tmf_error_detail(refused)}"
+    )
+    assert isinstance(refused, dict) and refused.get("reason") == "StateConflict"
+
+
+def test_declaration_validation__invalid_declarations_rejected_400_naming_item(
+    catalog_config: dict[str, str], admin_token: str
+) -> None:
+    """Invalid declarations are rejected with a TMF 400 naming the offending
+    item and store nothing (missing/unknown archetype, non-applicable/
+    disallowed modifier value, invalid quantity bounds). Spec: *Product
+    specifications declare an archetype and modifiers*."""
+    cfg = catalog_config
+    run = uuid.uuid4().hex[:8]
+
+    def _modifiers_with(code: str, **replacement: Any) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for item in _MANAGED_HARDWARE_DECLARATION["modifiers"]:
+            if item["modifier"] == code:
+                out.append({"modifier": code, **replacement})
+            else:
+                out.append(dict(item))
+        return out
+
+    cases: list[tuple[str, dict[str, Any], tuple[str, ...]]] = [
+        (
+            "no-archetype",
+            {"name": f"Decl IT no archetype {run}", "modifiers": _MANAGED_HARDWARE_DECLARATION["modifiers"]},
+            ("archetype",),
+        ),
+        (
+            "unknown-archetype",
+            {
+                "name": f"Decl IT unknown archetype {run}",
+                "archetype": "smart-toaster",
+                "modifiers": [{"modifier": "billingModel", "value": "usage"}],
+            },
+            ("smart-toaster",),
+        ),
+        (
+            "disallowed-value",
+            {
+                "name": f"Decl IT disallowed {run}",
+                "archetype": "managed-hardware-service",
+                "modifiers": _modifiers_with("install", value="sneaky"),
+            },
+            ("install", "sneaky"),
+        ),
+        (
+            "quantity-bounds",
+            {
+                "name": f"Decl IT bounds {run}",
+                "archetype": "managed-hardware-service",
+                "modifiers": _modifiers_with("quantitySeat", minimum=1, maximum=10001),
+            },
+            ("quantitySeat",),
+        ),
+        (
+            "non-applicable-modifier",
+            {
+                "name": f"Decl IT non-applicable {run}",
+                "archetype": "pure-service",
+                "modifiers": [
+                    {"modifier": "billingModel", "value": "usage"},
+                    {"modifier": "equipmentOwnership", "value": "rental"},
+                    {"modifier": "quantitySeat", "minimum": 1, "maximum": 10},
+                    {"modifier": "highAvailability", "value": "no"},
+                ],
+            },
+            ("equipmentOwnership",),
+        ),
+    ]
+    for label, body, expected in cases:
+        status, parsed, _ = catalog_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/productSpecification",
+            token=admin_token,
+            body=body,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        assert status == 400, (
+            f"{label}: expected 400, got HTTP {status}: {tmf_error_detail(parsed)}"
+        )
+        assert isinstance(parsed, dict) and parsed.get("reason") == "InvalidInput"
+        message = str(parsed.get("message", ""))
+        for fragment in expected:
+            assert fragment in message, f"{label}: message does not name {fragment}: {message}"
+        # Nothing stored under that name.
+        lookup = urllib.parse.quote(str(body["name"]))
+        status_list, listed, _ = catalog_call(
+            cfg,
+            "GET",
+            f"{API_BASE}/productSpecification?name={lookup}&limit=1000",
+            token=admin_token,
+        )
+        assert status_list == 200 and listed == [], (
+            f"{label}: a rejected declaration stored a specification"
+        )

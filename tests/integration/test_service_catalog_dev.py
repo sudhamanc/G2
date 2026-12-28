@@ -114,6 +114,22 @@ HUB_API_BASE = "/tmf-api/event/v4"
 #: The service-catalog M2M client secret (read at run time; never hard-coded).
 SERVICE_CATALOG_M2M_SECRET = "galaxy/dev/service-catalog/m2m-client-secret"
 
+#: The required archetype/modifier declaration (add-archetype-registry): the
+#: product-catalog create payload now requires ``archetype`` + ``modifiers``.
+_MANAGED_HARDWARE_DECLARATION: dict[str, Any] = {
+    "archetype": "managed-hardware-service",
+    "modifiers": [
+        {"modifier": "siteBound", "value": "yes"},
+        {"modifier": "equipmentOwnership", "value": "rental"},
+        {"modifier": "delivery", "value": "onNet"},
+        {"modifier": "buildRequired", "value": "no"},
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "install", "value": "self"},
+        {"modifier": "highAvailability", "value": "no"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+    ],
+}
+
 #: TM-03 URL guard (same policy as scripts/smoke-test.mjs and the demo script).
 ALLOWED_HOST_SUFFIX = "execute-api.us-east-2.amazonaws.com"
 
@@ -736,6 +752,7 @@ def _create_product_spec(cfg: dict[str, str], token: str, name: str) -> str:
             "name": name,
             "description": "task 7.7 rule-check upstream",
             "characteristics": [_BANDWIDTH_CHARACTERISTIC],
+            **_MANAGED_HARDWARE_DECLARATION,
         },
         idempotency_key=str(uuid.uuid4()),
     )
@@ -1682,3 +1699,197 @@ def test_publish_binding_service_catalog_client_claiming_other_source_is_403(
         f"{status2} — expected 202 (the 403 above must be the binding, not a "
         f"general rejection): {tmf_error_detail(body2)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Check 6 — add-archetype-registry surface on the deployed stack
+# ---------------------------------------------------------------------------
+
+
+def test_archetype_registry_surface__seeded_lists_resolution_roles_and_routes(
+    sc_config: dict[str, str],
+    sd_token: str,
+    cm_token: str,
+    pm_token: str,
+    admin_token: str,
+    sc_m2m_token: str,
+) -> None:
+    """The deployed registry surface: six archetypes/eight modifiers seeded and
+    readable by any valid token; resolution of a declared product specification
+    version; the mutation role matrix (serviceDesigner authorized, every other
+    caller 403, unauthenticated 401); no DELETE/PUT route (404). Specs:
+    *The registry is seeded with the six fulfillment archetypes*; *…eight
+    modifier definitions*; *Archetype resolution is a read-only query*;
+    *Archetype and modifier mutations require the service-designer role*."""
+    cfg = sc_config
+    run = uuid.uuid4().hex[:8]
+
+    # --- reads (any valid token) -----------------------------------------
+    status, archetypes, _ = sc_call(
+        cfg,
+        "GET",
+        f"{API_BASE}/archetype?status=active&limit=100",
+        token=sd_token,
+    )
+    assert status == 200, f"list archetypes returned HTTP {status}: {tmf_error_detail(archetypes)}"
+    codes = {str(item["code"]): item for item in archetypes}
+    assert set(codes) == {
+        "shared-connectivity",
+        "dedicated-connectivity",
+        "managed-hardware-service",
+        "unified-communications",
+        "pure-service",
+        "professional-services",
+    }
+    managed = codes["managed-hardware-service"]
+    assert len(managed.get("applicableModifiers") or []) == 8
+    variants = managed.get("patternVariants") or []
+    assert len(variants) == 1
+    assert variants[0]["condition"] == [{"modifier": "buildRequired", "value": "yes"}]
+    assert variants[0].get("ponrMilestone") == "Construction complete"
+
+    status, modifiers, _ = sc_call(
+        cfg, "GET", f"{API_BASE}/modifier?status=active&limit=100", token=sd_token
+    )
+    assert status == 200, f"list modifiers returned HTTP {status}: {tmf_error_detail(modifiers)}"
+    mods = {str(item["code"]): item for item in modifiers}
+    assert set(mods) == {
+        "siteBound",
+        "equipmentOwnership",
+        "delivery",
+        "buildRequired",
+        "billingModel",
+        "install",
+        "highAvailability",
+        "quantitySeat",
+    }
+    assert mods["delivery"]["allowedValues"] == ["onNet", "offNet", "partner", "external"]
+    assert mods["quantitySeat"]["valueType"] == "integer"
+    assert mods["quantitySeat"]["minimum"] == 1
+    assert mods["quantitySeat"]["maximum"] == 10000
+    assert "allowedValues" not in mods["quantitySeat"]
+
+    for label, token in (("pm", pm_token), ("m2m", sc_m2m_token)):
+        status, _body, _ = sc_call(
+            cfg, "GET", f"{API_BASE}/archetype?status=active&limit=100", token=token
+        )
+        assert status == 200, f"{label} read of archetypes returned HTTP {status} — expected 200"
+
+    # --- unauthenticated 401 ---------------------------------------------
+    status, body, _ = sc_call(cfg, "GET", f"{API_BASE}/archetype")
+    _assert_tmf_error(status, body, 401, "unauthenticated GET /archetype")
+    status, body, _ = sc_call(
+        cfg,
+        "POST",
+        f"{API_BASE}/archetype",
+        body={
+            "code": f"it-unauth-{run}",
+            "name": "Unauth",
+            "pattern": {"id": codes["managed-hardware-service"]["pattern"]["id"]},
+            "ponrMilestone": "Service activated",
+            "applicableModifiers": ["billingModel"],
+        },
+        idempotency_key=str(uuid.uuid4()),
+    )
+    _assert_tmf_error(status, body, 401, "unauthenticated POST /archetype")
+
+    # --- mutation role matrix ---------------------------------------------
+    # The seeded managed pattern is reserved: a serviceDesigner is authorized
+    # and reaches the 400 reservation check (never 403); every other caller is
+    # rejected 403 before any work.
+    attempt_body = {
+        "code": f"it-role-check-{run}",
+        "name": "Role check",
+        "pattern": {"id": codes["managed-hardware-service"]["pattern"]["id"]},
+        "ponrMilestone": "Service activated",
+        "applicableModifiers": ["billingModel"],
+    }
+    status, body, _ = sc_call(
+        cfg,
+        "POST",
+        f"{API_BASE}/archetype",
+        token=sd_token,
+        body=attempt_body,
+        idempotency_key=str(uuid.uuid4()),
+    )
+    assert status == 400, (
+        f"serviceDesigner archetype create returned HTTP {status} — expected "
+        f"the authorized 400 reservation check: {tmf_error_detail(body)}"
+    )
+    assert isinstance(body, dict) and body.get("reason") == "InvalidInput"
+    for label, token in (
+        ("catalogManager", cm_token),
+        ("customer-project-manager", pm_token),
+        ("M2M client", sc_m2m_token),
+    ):
+        status, body, _ = sc_call(
+            cfg,
+            "POST",
+            f"{API_BASE}/archetype",
+            token=token,
+            body=attempt_body,
+            idempotency_key=str(uuid.uuid4()),
+        )
+        _assert_tmf_error(status, body, 403, f"{label} POST /archetype")
+
+    # --- no DELETE/PUT route (404) ----------------------------------------
+    pure_id = str(codes["pure-service"]["id"])
+    for method, path in (
+        ("DELETE", f"{API_BASE}/archetype/{pure_id}"),
+        ("PUT", f"{API_BASE}/archetype/{pure_id}"),
+        ("DELETE", f"{API_BASE}/modifier/{mods['install']['id']}"),
+        ("PUT", f"{API_BASE}/modifier/{mods['install']['id']}"),
+    ):
+        status, body, _ = sc_call(cfg, method, path, token=sd_token)
+        _assert_tmf_error(status, body, 404, f"{method} {path}")
+
+    # --- resolution of a declared product specification version -----------
+    spec_name = f"Registry Resolution IT Spec {run}"
+    status, spec, _ = product_call(
+        cfg,
+        "POST",
+        f"{PRODUCT_API_BASE}/productSpecification",
+        token=admin_token,
+        body={
+            "name": spec_name,
+            "description": "task 8.3 registry resolution check",
+            **_MANAGED_HARDWARE_DECLARATION,
+        },
+        idempotency_key=str(uuid.uuid4()),
+    )
+    assert status == 201, (
+        f"declared product-spec create returned HTTP {status}: {tmf_error_detail(spec)}"
+    )
+    spec_id = str(spec["id"])
+    assert spec.get("archetype") == "managed-hardware-service"
+    assert len(spec.get("modifiers") or []) == 8
+
+    try:
+        status, resolved, _ = sc_call(
+            cfg,
+            "GET",
+            f"{API_BASE}/archetypeResolution?productSpecificationVersionId={spec_id}",
+            token=sd_token,
+        )
+        assert status == 200, (
+            f"resolution returned HTTP {status}: {tmf_error_detail(resolved)}"
+        )
+        assert (resolved.get("archetype") or {}).get("code") == "managed-hardware-service"
+        assert resolved.get("matchedVariant") is None
+        resolved_pattern = resolved.get("resolvedPattern") or {}
+        assert resolved_pattern.get("lifecycleStatus") == "published"
+        assert resolved_pattern.get("id")
+        assert resolved.get("ponrMilestone") == {
+            "name": "Service activated",
+            "stepId": "service-activated",
+        }
+        assert len(resolved.get("modifiers") or []) == 8
+    finally:
+        # Cleanup: the draft specification is unreferenced and deletable.
+        status_del, _, _ = product_call(
+            cfg,
+            "DELETE",
+            f"{PRODUCT_API_BASE}/productSpecification/{spec_id}",
+            token=admin_token,
+        )
+        assert status_del == 204, f"cleanup delete returned HTTP {status_del}"

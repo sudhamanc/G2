@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:38:11.892Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from devops-engineer",
+  "body": "Mirrored 12 service-catalog (0055-0066) and 4 product-catalog (0030-0033) migrations byte-identically into both migration Lambda bundles and updated the two test_migrations.py expectation sets (SC: 68 files, 48 CREATE, 35 async jobs, validate list adds 0065, handler applied 68; PC: 35 files, 23 CREATE, 16 async jobs, handler applied 35). Both lambda suites passed 16/16; synth exit 0 nag-clean with the new SQL in both assets; only the 18 task targets changed. Risk: hard-coded test counts must track future source migrations.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "f5506c89-3427-458e-a1b7-7027c6aada8a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3480"
+}

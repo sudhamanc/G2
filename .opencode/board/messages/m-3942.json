@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:39:35.564Z",
+  "author": "devops-engineer",
+  "kind": "message",
+  "thread": null,
+  "subject": "test",
+  "body": "test",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3942"
+}

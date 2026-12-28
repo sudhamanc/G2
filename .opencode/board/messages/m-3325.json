@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:09:48.387Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: plan PASS from delivery-planner",
+  "body": "tasks.md written with 35 owner-tagged, file-scoped, verifiable tasks in 10 dependency-ordered groups (backend-developer 22, frontend-developer 1, devops-engineer 6, test-engineer 4, tech-writer 2), Global constraints and Review focus sections, threat-model V-1..V-8/F-1..F-4 folded in, and no executable deployment task (stages.deploy=false; human-gated release runbook + smoke script only). Parallel groups 1-3 and 5-7 with [after:] annotations; longest chain 8 tasks (3.1 to 4.3 to 5.3 to 5.4 to 5.10 to 8.2 to 9.1 to 10.1). All 119 scenarios covered by developer unit-test verifies plus test-engineer contract/integration/security/traceability tasks. Remaining risk: implementation task sizing, accepted residuals R-1..R-10 recorded in Workflow follow-up. Strict spec validation passes; factory dispatch build check exits 0 with ready 1.1/2.1/2.2/3.1.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "6abff7a8-ac9f-4c8b-9b73-c68ec3e8fb83",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3325"
+}

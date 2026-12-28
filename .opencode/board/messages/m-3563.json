@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:12:48.105Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 5.1 done: new sc_registry_fakedb.py read-your-write fake (jsonb decode for applicable_modifiers/condition/allowed_values, 23505 duplicate code, transactional rollback, outbox/audit rows); sc_fakedb.py extended with registry jsonb column, guard upsert, guard/variant JOIN queries and multi-column ORDER BY/literal LIMIT parsing; memstore.py extended with archetype/variant/modifier store, guard upsert, referrer/active-guard queries and install() patching of registry_repository; 15 new fixture self-tests. Full service-catalog suite 797 passed; ruff check/format and mypy --strict src clean. Review request thread m-3558 posted for test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "e6d6e27f-71e0-4339-8208-3df391dae425",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3563"
+}

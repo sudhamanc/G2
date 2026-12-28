@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:02:27.761Z",
+  "author": "delivery-planner",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-archetype-registry plan decision",
+  "body": "tasks.md written; 35 tasks; see handoff.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3298"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:09:09.664Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: requirements PASS from product-analyst",
+  "body": "Proposal and spec deltas for the archetype registry: six seeded fulfillment archetypes expressed on published patterns, eight modifier definitions, modifier-keyed pattern variants with deterministic resolution, configurable soft-PONR milestone per archetype+modifier (OM-LIF-01), distinct-pattern governance (OM-ARC-01) and the product-specification archetype+modifier declaration (OM-CAT-02). 27 requirements / 100 scenarios across product-catalog (1 MODIFIED scenario + 5 ADDED), service-catalog (12 ADDED) and fulfillment-patterns (9 ADDED); no new capabilities. Independent source: docs/requirements/order-manager-requirements.md (roadmap row 1 of docs/roadmap/consolidate-requirements-and-close-stakeholder-gaps.md). Key choices are recorded in proposal Assumptions: declaration required at creation (BREAKING), active-specification guard, reference-data-style active/retired governance, pattern PONR named-milestone consistency, sync-REST-only commands. Remaining risk: the designer must settle exact seed applicable-modifier sets and arbiter RPC between product-catalog and service-catalog; no board threads were raised or pending.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "7cf748b9-f180-47d5-b16e-2f215eed3555",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2871"
+}

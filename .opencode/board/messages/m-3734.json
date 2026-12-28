@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:14:31.760Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: docs PASS from tech-writer",
+  "body": "Tasks 9.1 and 9.2 delivered: service-catalog and product-catalog READMEs updated with the new registry/declaration surfaces, rules, events, migrations, auth, config and error rows; docs/runbooks/archetype-registry-operations.md and docs/demo/add-archetype-registry.md created. Verified: service-catalog unit suite 1228 passed; product-catalog unit suite 572 passed; documented demo/runbook payloads exercised through the real router handlers over in-memory fakes (21/21, 15/15, 10/10 assertions); automated token cross-check of routes, error reasons (all design Error-model reasons covered in the runbook table), event types, env vars and migration numbers against design.md/contracts/migrations found no mismatches; new relative links resolve and tables are pipe-safe. Release note: catalogs extend with the archetype and modifier registry (six archetypes, eight modifiers, seven seeded patterns), read-only archetypeResolution with configurable soft-PONR milestone, new ArchetypeStateChangeEvent/ModifierStateChangeEvent events, and the required (BREAKING create) archetype/modifiers declaration on product specifications; migrations 0055-0066 and 0030-0033; Cedar manageArchetypeRegistry; SSM /galaxy/<env>/service-catalog/api-endpoint. Remaining risk: registry contract/integration suites (tasks 8.1-8.4) and human-gated dev deploy/smoke (10.1-10.2) are later stages; no deployment was executed.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "77008da1-fcf2-4548-8761-399421a16412",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3734"
+}

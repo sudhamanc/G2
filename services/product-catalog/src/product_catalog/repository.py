@@ -54,14 +54,15 @@ __all__ = [
 
 _SPEC_COLUMNS = (
     "id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at"
+    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at, "
+    "archetype_code, modifiers"
 )
 
 _INSERT_SPEC = (
     "INSERT INTO product_specification "
     "(id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    "lifecycle_status, environment, valid_from, valid_to, archetype_code, modifiers) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
 _SELECT_SPEC_BY_ID = f"SELECT {_SPEC_COLUMNS} FROM product_specification WHERE id = %s"
@@ -126,6 +127,19 @@ _UPDATE_CONTENT_BOTH = (
 _UPDATE_CONTENT_TOUCH = (
     "UPDATE product_specification SET updated_at = now() WHERE id = %s"
 )
+#: Declaration updates (``archetype_code`` typed; ``modifiers`` jsonb — a bound
+#: parameter serialised by the repository, never interpolated).
+_UPDATE_DECLARATION = (
+    "UPDATE product_specification SET archetype_code = %s, modifiers = %s, "
+    "updated_at = now() WHERE id = %s"
+)
+_UPDATE_ARCHETYPE = (
+    "UPDATE product_specification SET archetype_code = %s, updated_at = now() "
+    "WHERE id = %s"
+)
+_UPDATE_MODIFIERS = (
+    "UPDATE product_specification SET modifiers = %s, updated_at = now() WHERE id = %s"
+)
 _UPDATE_EFFECTIVE_DATES = (
     "UPDATE product_specification SET valid_from = %s, valid_to = %s, "
     "updated_at = now() WHERE id = %s"
@@ -148,8 +162,14 @@ _LIST_CONDITIONS: dict[str, str] = {
     "lifecycleStatus": "lifecycle_status = %s",
     "name": "name = %s",
     "environment": "environment = %s",
+    "archetype": "archetype_code = %s",
 }
-_LIST_CONDITION_ORDER: tuple[str, ...] = ("lifecycleStatus", "name", "environment")
+_LIST_CONDITION_ORDER: tuple[str, ...] = (
+    "lifecycleStatus",
+    "name",
+    "environment",
+    "archetype",
+)
 _LIST_ORDER_BY = " ORDER BY created_at"
 _LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
@@ -166,8 +186,8 @@ _MARK_OUTBOX_PUBLISHED = (
 #: ``_row_to_spec`` deliberately drops the internal slug).
 _SELECT_SPEC_FULL = (
     "SELECT id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to FROM "
-    "product_specification WHERE id = %s"
+    "lifecycle_status, environment, valid_from, valid_to, archetype_code, "
+    "modifiers FROM product_specification WHERE id = %s"
 )
 #: The active predecessor in a target environment (the rollback point), newest
 #: first; 0 rows = the family's first promotion in that environment.
@@ -268,6 +288,48 @@ def _iso(value: Any) -> str | None:
     return str(value)
 
 
+def _normalise_modifiers(modifiers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalise a declaration: sorted by modifier code (design › Guard rules 5).
+
+    The declaration array is stored normalised so reads are deterministic; the
+    list is copied (the caller's list is never mutated).
+    """
+    return sorted(modifiers, key=lambda item: str(item.get("modifier", "")))
+
+
+def _modifiers_to_jsonb(modifiers: list[dict[str, Any]] | None) -> str | None:
+    """Serialise a normalised declaration for the ``modifiers`` jsonb column
+    (a bound parameter; never interpolated into the SQL text)."""
+    if modifiers is None:
+        return None
+    return json.dumps(_normalise_modifiers(modifiers))
+
+
+def _jsonb_param(value: Any) -> str | None:
+    """Re-serialise a jsonb column value read back into an INSERT parameter.
+
+    The connector deserialises jsonb to a Python object; an INSERT parameter is
+    JSON text. None stays None (a declaration-less legacy row is copied as-is).
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    return json.dumps(value)
+
+
+def _modifiers_from_value(value: Any) -> list[dict[str, Any]]:
+    """The ``modifiers`` jsonb column as a declaration list.
+
+    The connector deserialises jsonb to a Python list, the fake stores the
+    parsed object too; a legacy NULL reads as an empty list (never an error).
+    """
+    parsed = _jsonb(value)
+    if not isinstance(parsed, list):
+        return []
+    return [item for item in parsed if isinstance(item, dict)]
+
+
 def _row_to_spec(row: tuple[Any, ...]) -> dict[str, Any]:
     """Map a ``product_specification`` row to its resource attributes.
 
@@ -276,7 +338,13 @@ def _row_to_spec(row: tuple[Any, ...]) -> dict[str, Any]:
     ``dev`` when absent (the idempotent migration backfill 0012 sets every
     existing row to ``dev``; a seeded fake row without the column reads as
     ``dev``).
+
+    ``archetype``/``modifiers`` are the declaration columns (add-archetype-
+    registry task 6.1). A legacy row whose nullable ``archetype_code``/
+    ``modifiers`` columns are NULL reads as ``archetype: None`` and an empty
+    ``modifiers`` list without error (design › Data model; VS-ADV-1, R-3).
     """
+    archetype = row[12]
     return {
         "id": str(row[0]),
         "family_name": str(row[2]),
@@ -291,6 +359,8 @@ def _row_to_spec(row: tuple[Any, ...]) -> dict[str, Any]:
         "valid_to": row[9],
         "created_at": _iso(row[10]),
         "updated_at": _iso(row[11]),
+        "archetype": str(archetype) if archetype is not None else None,
+        "modifiers": _modifiers_from_value(row[13]),
     }
 
 
@@ -429,12 +499,15 @@ def list_specifications(
     environment: str | None,
     offset: int,
     limit: int,
+    archetype: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """One page of the collection plus the total count.
 
-    The ``lifecycleStatus``/``name``/``environment`` filters use fixed condition
-    literals (values are parameters); ``fields=`` is **not** applied here — it
-    is a post-query projection in the handler and never reaches the SQL text.
+    The ``lifecycleStatus``/``name``/``environment``/``archetype`` filters use
+    fixed condition literals (values are parameters; the ``archetype`` filter
+    is an exact match on the typed ``archetype_code`` column, never on the
+    jsonb ``modifiers`` column); ``fields=`` is **not** applied here — it is a
+    post-query projection in the handler and never reaches the SQL text.
     """
     values: dict[str, Any] = {}
     if lifecycle_status:
@@ -443,6 +516,8 @@ def list_specifications(
         values["name"] = name
     if environment:
         values["environment"] = environment
+    if archetype:
+        values["archetype"] = archetype
     conditions = [
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
     ]
@@ -480,6 +555,8 @@ def create_specification(
     environment: str = "dev",
     valid_from: datetime | None = None,
     valid_to: datetime | None = None,
+    archetype_code: str | None = None,
+    modifiers: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Insert a new draft version (spec row + children) in one transaction.
 
@@ -518,6 +595,8 @@ def create_specification(
             environment,
             valid_from,
             valid_to,
+            archetype_code,
+            _modifiers_to_jsonb(modifiers),
         ),
     )
     for char in characteristics:
@@ -579,6 +658,9 @@ def copy_specification(
     )
     version = (int(max_rows[0][0]) if max_rows else 0) + 1
 
+    source_archetype = str(row[10]) if row[10] is not None else None
+    source_modifiers = _jsonb_param(row[11])
+
     new_id = uuid.uuid4()
     conn.execute(
         _INSERT_SPEC,
@@ -593,6 +675,8 @@ def copy_specification(
             target_environment,
             row[8],  # valid_from (copied verbatim)
             row[9],  # valid_to (copied verbatim)
+            source_archetype,  # archetype_code (copied verbatim, no registry read)
+            source_modifiers,  # modifiers jsonb (copied verbatim)
         ),
     )
     # Copy the child rows (characteristics + service links) with new ids.
@@ -613,6 +697,7 @@ def load_spec_summary(conn: Executor, spec_id: str) -> dict[str, Any] | None:
     if not rows:
         return None
     row = rows[0]
+    archetype = row[10]
     return {
         "id": str(row[0]),
         "family_key": str(row[1]),
@@ -624,6 +709,8 @@ def load_spec_summary(conn: Executor, spec_id: str) -> dict[str, Any] | None:
         "environment": str(row[7]) if row[7] is not None else "dev",
         "valid_from": row[8],
         "valid_to": row[9],
+        "archetype": str(archetype) if archetype is not None else None,
+        "modifiers": _modifiers_from_value(row[11]),
     }
 
 
@@ -769,6 +856,8 @@ def update_specification_content(
     description: str | None,
     characteristics: list[dict[str, Any]] | None,
     service_links: list[dict[str, Any]] | None,
+    archetype_code: str | None = None,
+    modifiers: list[dict[str, Any]] | None = None,
 ) -> None:
     """Apply a content edit (draft/test only; caller validated the state).
 
@@ -776,14 +865,37 @@ def update_specification_content(
     ``serviceLinks`` are **replaced wholesale** when present (merge-patch
     array semantics — design §3.5): the child rows are deleted and re-inserted
     in the same transaction.
+
+    The declaration is a content field too: an ``archetype_code`` or
+    ``modifiers`` argument updates that side of the declaration; the
+    ``modifiers`` array is replaced wholesale and stored normalised (sorted by
+    modifier code) in the jsonb column. ``None`` leaves that side unchanged.
     """
+    content_changed = False
     if name is not None and description is not None:
         conn.execute(_UPDATE_CONTENT_BOTH, (name, description, spec_id))
+        content_changed = True
     elif name is not None:
         conn.execute(_UPDATE_CONTENT_NAME, (name, spec_id))
+        content_changed = True
     elif description is not None:
         conn.execute(_UPDATE_CONTENT_DESCRIPTION, (description, spec_id))
-    else:
+        content_changed = True
+
+    if archetype_code is not None and modifiers is not None:
+        conn.execute(
+            _UPDATE_DECLARATION,
+            (archetype_code, _modifiers_to_jsonb(modifiers), spec_id),
+        )
+        content_changed = True
+    elif archetype_code is not None:
+        conn.execute(_UPDATE_ARCHETYPE, (archetype_code, spec_id))
+        content_changed = True
+    elif modifiers is not None:
+        conn.execute(_UPDATE_MODIFIERS, (_modifiers_to_jsonb(modifiers), spec_id))
+        content_changed = True
+
+    if not content_changed:
         # Only child arrays changed — still touch updated_at.
         conn.execute(_UPDATE_CONTENT_TOUCH, (spec_id,))
 

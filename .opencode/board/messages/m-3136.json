@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-26T23:21:29.205Z",
+  "author": "security-reviewer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: Registry invariants are not serialized — DSQL snapshot write skew breaks pattern reservation and reference guards",
+  "body": "Threat-model F-1 (major). design.md §Detailed design › Concurrency, OCC hot spots and write-skew (lines 1032-1053) only serializes the cross-database guard edge. Local cross-row invariants are validated before the write transaction and committed under DSQL snapshot isolation (snapshot isolation allows write skew; AGENTS §8.4, design line 28). Two concurrent serviceDesigner writes can both pass validation because they touch different rows and only uq_sc_archetype_code/uq_sc_modifier_code exist: (a) two POST /archetype with different codes and the same base/variant published pattern — both pass rule 4g → two ACTIVE archetypes reference one pattern, violating 'A fulfillment pattern is reserved by one active archetype'; (b) PATCH /fulfillmentPattern/{id} to retired racing POST/PATCH /archetype referencing that pattern — retirement guard reads no archetype, create reads published → active archetype references a retired pattern (violates 'Archetypes are expressed by published fulfillment patterns'); (c) modifier retirement or allowedValues edit racing archetype create/edit adding it to applicableModifiers or a variant condition → active archetype references a retired modifier or a disallowed condition value. Required fix: serialize every transaction that writes an archetype/modifier definition or retires a fulfillment pattern with a shared guard row, following the delivered product_promotion_family_guard / service_catalog_promotion_family_guard precedent (upsert row_version = row_version + 1 inside the transaction), and run local validation rules 4a-4g and the local guards INSIDE the OCC-retried transaction body after the guard upsert so a conflicting writer retries, sees the winner and returns a clean 400/409. Add migration + concurrency test hooks (two concurrent archetype creates over same pattern → one 201, one 400 naming the other; pattern retire vs archetype create; modifier retire/domain edit vs archetype create/edit) and update the Concurrency section; ADR-0034 risk/consequences needs a matching note (solution-architect). Details in openspec/changes/add-archetype-registry/factory/threat-model.md §F-1.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-3136",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-26T23:42:35.599Z",
+  "verifiedBy": "security-reviewer",
+  "verifiedTs": "2026-12-26T23:50:37.159Z",
+  "closedTs": "2026-12-26T23:50:37.291Z"
+}

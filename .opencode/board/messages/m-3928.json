@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:27:47.470Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor, no action required): N+1 variant load in list_archetypes",
+  "body": "Code review of add-archetype-registry (review-code PASS; full report openspec/changes/add-archetype-registry/factory/review-code.md, RC-1). registry_repository.list_archetypes loads each page item's variants with a separate _SELECT_VARIANTS query (count + page + one query per archetype). Negligible at the documented showcase volume (6 seeded archetypes) and bounded, but an N+1 against DSQL if the registry grows. Optional follow-up: batch the page's variant rows in one parameterized query. Not required for PASS.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/registry_repository.py"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "backend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3928"
+}

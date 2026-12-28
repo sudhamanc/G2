@@ -1,0 +1,23 @@
+{
+  "ts": "2026-12-28T03:55:52.819Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (minor, no action required): release gate 'npm run build' leaves 132 untracked .js/.d.ts files; lint fails on re-run",
+  "body": "Code review of add-archetype-registry re-test on digest aee2fc8c (review-code PASS; full report openspec/changes/add-archetype-registry/factory/review-code.md, RC-6). docs/runbooks/archetype-registry-release.md section 2 tells the operator to run npm run build -w @galaxy/infra. tsconfig has no outDir/noEmit, so that emitted 132 untracked .js/.d.ts files into infra/bin, infra/lib and infra/test (not gitignored). Verified: immediately after the build, npm run lint -w @galaxy/infra fails on the emitted JS (@typescript-eslint/no-require-imports), so a second run of the documented gate or npm run infra:check fails at lint; the untracked files also change the factory implementation digest if the gate runs in this checkout. Suggest replacing build with typecheck (tsc --noEmit) in the gate, or passing --noEmit/--outDir, or documenting cleanup/gitignore. I removed the 132 emitted files to restore the checkout (digest unchanged). Advisory only.",
+  "refs": [
+    "docs/runbooks/archetype-registry-release.md",
+    "infra/tsconfig.json"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3980"
+}

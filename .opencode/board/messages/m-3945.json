@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T03:40:53.275Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from devops-engineer",
+  "body": "Task 10.2 done: scripts/smoke_archetype_registry.py implements the operator deploy smoke gate with 12 PASS/FAIL checks (C01-C12), reading endpoints/ids from infra/cdk-outputs.dev.json and credentials from Secrets Manager; py_compile and --list-checks (exit 0, all task rows) pass; no hard-coded endpoints or secret values; not invoked by automated tests; only the target file written. Residual risk: live run is the human-gated post-deploy step and was not executed here.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "257dbcf8-302b-4224-8f90-c54458f080ca",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3945"
+}

@@ -614,7 +614,13 @@ def test_catalog_vocabularies_match_the_ddl_checks() -> None:
         {"productSpecification", "promotionRequest"}
     )
     assert SERVICE_CATALOG_ENTITY_TYPES == frozenset(
-        {"serviceSpecification", "decompositionRule", "promotionRequest"}
+        {
+            "serviceSpecification",
+            "decompositionRule",
+            "promotionRequest",
+            "archetype",
+            "modifier",
+        }
     )
     assert CATALOG_ENVIRONMENTS == frozenset({"dev", "test", "prod"})
 
@@ -750,3 +756,70 @@ def test_catalog_write_if_absent_uses_environment_shape() -> None:
         "ps-1001",
         "promotionCancelled",
     )
+
+
+# --------------------------------------------------------------------------
+# Registry vocabulary extension (add-archetype-registry task 2.2): the
+# service-catalog audit vocabulary gains archetype and modifier additively.
+# --------------------------------------------------------------------------
+
+
+def test_service_catalog_entity_types_include_archetype_and_modifier() -> None:
+    """The service-catalog entity-type vocabulary gains archetype and modifier;
+    the existing three types stay and the catalog action/environment
+    vocabularies are unchanged."""
+    assert SERVICE_CATALOG_ENTITY_TYPES == frozenset(
+        {
+            "serviceSpecification",
+            "decompositionRule",
+            "promotionRequest",
+            "archetype",
+            "modifier",
+        }
+    )
+    # Registry definitions reuse the delivered catalog actions (no new action).
+    assert {"created", "updated", "lifecycleTransition"} <= CATALOG_ACTIONS
+    # ... and carry the catalog environment vocabulary ('dev').
+    assert "dev" in CATALOG_ENVIRONMENTS
+
+
+def test_service_catalog_writer_accepts_archetype_and_modifier_entries() -> None:
+    """The shared writer validates against the extended vocabulary: archetype
+    and modifier entries for created/updated/lifecycleTransition in environment
+    'dev' insert; an unknown entity type still raises before any SQL."""
+    writer = AuditWriter(
+        "service_catalog_audit_record",
+        entity_types=SERVICE_CATALOG_ENTITY_TYPES,
+        actions=CATALOG_ACTIONS,
+        environments=CATALOG_ENVIRONMENTS,
+    )
+    for entity_type, action in (
+        ("archetype", "created"),
+        ("archetype", "updated"),
+        ("archetype", "lifecycleTransition"),
+        ("modifier", "created"),
+        ("modifier", "updated"),
+        ("modifier", "lifecycleTransition"),
+    ):
+        conn = FakeExecutor()
+        writer.write(
+            conn,
+            _catalog_entry(
+                entity_type=entity_type,
+                entity_id="def-1",
+                action=action,
+            ),
+        )
+        assert len(conn.executed) == 1
+        sql, params = conn.executed[0]
+        assert sql.startswith("INSERT INTO service_catalog_audit_record (")
+        assert params is not None
+        assert params[0] == entity_type
+        assert params[2] == "dev"
+        assert params[3] == action
+        assert "def-1" not in sql
+
+    conn = FakeExecutor()
+    with pytest.raises(ValueError):
+        writer.write(conn, _catalog_entry(entity_type="archetypeVariant"))
+    assert conn.executed == []

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:50:57.718Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-3135",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified F-4 in the re-run threat model: design.md Integration ServiceCatalogClient (L1430-1437) pins the deployment-fixed allowlist (https, no userinfo/query/fragment, port absent/443, host ^[a-z0-9]+[.]execute-api[.]us-east-2[.]amazonaws[.]com$, path exactly /tmf-api/serviceCatalogManagement/v5), fails closed 503 before any outbound request, and never caches a rejected URL; Security and IAM (L1497-1504) and Configuration (L1584-1590) state no runtime role holds ssm:PutParameter and require build verification; test hooks (L1675-1681) cover out-of-allowlist URLs and the IAM assertion. Closed. Threat model updated: factory/threat-model.md §F-4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3203"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T01:33:52.213Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: router registration of archetype/modifier/archetypeResolution routes (task 5.7)",
+  "body": "Task 5.7 registers the nine registry routes in router._ROUTES: archetype GET/POST collection and GET/PATCH item -> archetypes.*; modifier same -> modifiers.*; archetypeResolution GET only -> resolution.resolve_handler (docstring table updated). No DELETE/PUT or other method on /archetype[/{id}] or /modifier[/{id}] is routed, archetypeResolution is GET only, and all fall through to the delivered TMF 404. _body_limit is unchanged (registry create/patch stay at the 64 KB bound) and existing routes are untouched. tests/test_api_router.py: added the nine routes to ROUTES (dispatch + unauthenticated 401 coverage), added the five V-2 negative routes to the unknown-route 404/correlation-id list, and added two V-2 tests proving the negative methods reach no handler and write nothing (store snapshot unchanged, no audit/outbox/event/VP call). Checks: uv run pytest services/service-catalog/tests/test_api_router.py -q (124 passed), ruff check/format --check and mypy --strict src clean in services/service-catalog. Risky spots to check: segment matching for archetypeResolution vs archetype; path-depth/method tuples match the contract operations exactly and never expose DELETE/PUT (V-2/T-3); negative routes write nothing.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/router.py",
+    "services/service-catalog/tests/test_api_router.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3693",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:51.273Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:58.736Z"
+}

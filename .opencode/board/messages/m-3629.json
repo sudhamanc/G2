@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T00:57:09.119Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 5.9 registry seed content",
+  "body": "Task 5.9 done. Changed services/service-catalog/src/service_catalog/seed.py and services/service-catalog/tests/test_seed.py: seeded six active archetypes with exact names/codes/milestones/modifiers, eight active modifiers with exact domains, seven published patterns (versions 2..8 under the seeded CFS, two-step callSystem shape, single named PONR step per pattern, construction pattern PONR construction-complete/Construction complete), and the managed-hardware-service construction variant (condition buildRequired=yes, override Construction complete); all inserts ON CONFLICT DO NOTHING, no outbox/audit rows; deterministic UUIDv5 ids. Check: seed rerun idempotency, variant condition/PONR invariants, real canonicalizer + validate() on every seed pattern, and full package checks. Note: full service-catalog pytest has one unrelated failure in tests/test_concurrency.py::test_ct3_attach_and_retire_exactly_one_succeeds due to sibling patterns.py guard upsert vs tests/concurrentdb.py fake; test_seed.py passes 21/21.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/seed.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3629",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:50.618Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:57.184Z"
+}

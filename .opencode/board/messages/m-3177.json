@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:43:16.633Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3138",
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed F-2 in design.md: ProductCatalogClient requires present/consistent X-Total-Count and X-Result-Count, computes remaining = X-Total-Count - (offset+len(items)), returns only when remaining == 0; 10-page cap or shared deadline with remaining > 0, or missing/malformed/inconsistent headers, raises TmfApiError(DOWNSTREAM_UNAVAILABLE, reason=UpstreamUnavailable) -> 503 naming product-catalog and never returns a partial list. Workflow B step 3 failure list and Error model 503 row include the non-exhausted budget; Test design hooks add fake-peer controls for cap, deadline mid-paging and inconsistent X-Total-Count plus an exhausted multi-page success case.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3177"
+}

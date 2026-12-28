@@ -1035,6 +1035,20 @@ function buildCedarSchema(): Record<string, unknown> {
             resourceTypes: ['AdoptionBatch', 'AdoptionEntry'],
           },
         },
+        // add-archetype-registry (task 7.3; design › Security and IAM › Cedar
+        // reference schema): the archetype/modifier registry mutation action —
+        // gated for User principals only (a Client principal has no `roles`
+        // and fails closed). The ONLY permit is
+        // `name/serviceCatalogManageArchetypeRegistry` in Galaxy-dev-
+        // ServiceCatalog (task 7.1) for `admin` or `serviceDesigner`; NO permit
+        // is added here (the delivered adminFullAccess blanket also covers
+        // admins). Registry reads and `archetypeResolution` are
+        // authentication-only (no Cedar call). Reference-only (validation is
+        // OFF); resource type matches the service's `resource=`
+        // `ArchetypeRegistryResource`.
+        manageArchetypeRegistry: {
+          appliesTo: { principalTypes: ['User'], resourceTypes: ['ArchetypeRegistryResource'] },
+        },
       },
       entityTypes: {
         User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
@@ -1135,6 +1149,10 @@ function buildCedarSchema(): Record<string, unknown> {
         NotificationDelivery: entityType(),
         NotificationUnresolvedResolution: entityType(),
         DeadlineSweep: entityType(),
+        // add-archetype-registry (task 7.3): the archetype/modifier registry
+        // decision resource referenced by the `manageArchetypeRegistry`
+        // action's appliesTo.
+        ArchetypeRegistryResource: entityType(),
       },
     },
   };

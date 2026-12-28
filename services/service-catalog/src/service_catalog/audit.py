@@ -180,7 +180,14 @@ _AUDIT_ALLOWED_FIELDS = frozenset(
 )
 
 #: The audit entity-type vocabulary (matches the DDL CHECK + the writer).
-_AUDIT_ENTITY_TYPES = ("serviceSpecification", "decompositionRule", "promotionRequest")
+#: ``archetype`` and ``modifier`` are the add-archetype-registry additions.
+_AUDIT_ENTITY_TYPES = (
+    "serviceSpecification",
+    "decompositionRule",
+    "promotionRequest",
+    "archetype",
+    "modifier",
+)
 
 #: The audit environment vocabulary (matches the DDL CHECK).
 _AUDIT_ENVIRONMENTS = ("dev", "test", "prod")
@@ -205,8 +212,7 @@ def list_audit_records_handler(request: TmfRequest) -> TmfResponse:
     entity_type = request.query.get("entityType")
     if "entityType" in request.query and entity_type not in _AUDIT_ENTITY_TYPES:
         raise invalid_input(
-            "entityType filter must be one of serviceSpecification, "
-            "decompositionRule, promotionRequest"
+            f"entityType filter must be one of {', '.join(_AUDIT_ENTITY_TYPES)}"
         )
     action = request.query.get("action")
     if "action" in request.query and action not in CATALOG_ACTIONS:

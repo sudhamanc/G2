@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:58:08.465Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 5.9 registry seed implemented: six active archetypes (exact codes/names/milestones/modifiers), eight active modifiers with exact domains, seven published patterns v2..v8 under seeded CFS with dry-run rows and single named PONR steps, managed-hardware-service construction variant (buildRequired=yes, Construction complete override); ON CONFLICT DO NOTHING, no outbox/audit rows, deterministic UUIDv5 ids. Full service-catalog pytest has one unrelated failure in test_concurrency.py::test_ct3 (sibling 5.8 patterns.py guard upsert vs tests/concurrentdb.py fake); test_seed.py passes 21/21.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "d3823a10-25d2-4504-ac4f-22df3124d902",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3633"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:27:06.785Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 4.2 done: bounded ServiceCatalogClient with SSM-resolved endpoint, pinned host/path allowlist validated before use/cache, bounded reads, fail-closed 503 UpstreamUnavailable naming the archetype and modifier registry, token never logged; deps seam wired (get/set/reset). Verify clause green: 92 client tests, full product-catalog suite 457 passed, ruff/mypy clean, no PutParameter. Only the 3 task targets changed; pre-existing 3.1/6.1 changes were untouched.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "866f74d9-305d-4d82-a33e-9f7dba22f5da",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3462"
+}

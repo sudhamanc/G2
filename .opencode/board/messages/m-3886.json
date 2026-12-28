@@ -1,0 +1,39 @@
+{
+  "ts": "2026-12-28T03:09:09.376Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: add-archetype-registry test hardening (tasks 8.1–8.4)",
+  "body": "Test-stage artifacts ready for code review: tests/contract/service_catalog_wsgi.py, tests/contract/product_catalog_wsgi.py, tests/contract/test_service_catalog_contract.py, tests/contract/test_product_catalog_contract.py, tests/contract/test_service_catalog_dsl_contract.py, tests/integration/test_archetype_registry_local.py, tests/integration/test_archetype_registry_fail_closed_local.py, tests/security/test_archetype_registry_security.py, tests/security/test_service_catalog_security.py, tests/integration/test_service_catalog_dev.py, tests/integration/test_product_catalog_dev.py, openspec/changes/add-archetype-registry/factory/test-report.md. Risky spots: (1) harness shared galaxy_common.handler.authenticate fake — tests switch caller through the owning harness module so combined collection is order-independent; (2) idempotency gateway caches its DynamoDB table name, so the two new integration modules share table name galaxy-idempotency-ar-local when collected together; (3) fail-closed tests wrap db.execute or replace provider only inside the test and restore it; (4) test-report traceability claims 119/119 scenarios + 5 review-focus rows and 308 test-name references validated by script; (5) one combined root pytest invocation across all service trees cannot collect due to pre-existing duplicate basenames/conftest, so suites were run per package. What to check: test assertions prove spec observable behavior not implementation; no production/contract changes in diff; thread m-3358 etc. raiser-closes lifecycle; test-report evidence matches commands run.",
+  "refs": [
+    "tests/contract/service_catalog_wsgi.py",
+    "tests/contract/product_catalog_wsgi.py",
+    "tests/contract/test_service_catalog_contract.py",
+    "tests/contract/test_product_catalog_contract.py",
+    "tests/contract/test_service_catalog_dsl_contract.py",
+    "tests/integration/test_archetype_registry_local.py",
+    "tests/integration/test_archetype_registry_fail_closed_local.py",
+    "tests/security/test_archetype_registry_security.py",
+    "tests/security/test_service_catalog_security.py",
+    "tests/integration/test_service_catalog_dev.py",
+    "tests/integration/test_product_catalog_dev.py",
+    "openspec/changes/add-archetype-registry/factory/test-report.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3886",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T03:28:04.585Z",
+  "fixedBy": "code-reviewer",
+  "fixedTs": "2026-12-28T03:28:04.879Z"
+}

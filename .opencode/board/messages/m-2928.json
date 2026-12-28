@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:46:27.323Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "Independent re-validation of the revised proposal and three spec deltas (30 requirements / 113 scenarios, matching factory log) against confirmed source docs/requirements/order-manager-requirements.md (§4.1-4.3, §7.2; OM-ARC-01, OM-CAT-02, OM-LIF-01). Digests matched the assignment before and after review (spec 10ca10c1..., source 9c1750db...); intake check returned confirmed:true, stale:false. Prior findings VS-1 (activation revalidation), VS-2 (all-environment fail-closed guards), VS-3 (version-id resolution input) are resolved in the specs. Two new counterexamples succeed. VS-4 (major): the delivered pattern retirement guard only blocks retirement when a service specification references the pattern; a pattern referenced only by an active archetype can be retired, leaving an active archetype referencing a retired pattern and resolution returning it, violating 'Archetypes are expressed by published fulfillment patterns' — no requirement/scenario covers it. VS-5 (major): a promotion rollback point retired in test is outside the registry edit guard (which checks only active product specifications) and outside the new transition revalidation; a legal modifier-domain edit plus rollback yields an active product-specification version with a disallowed modifier value. Remaining non-blocking risk: pre-existing non-seed draft/test rows are unmigrated (proposal assumption); the delivered ACT1 seed pattern's PONR step (go-live) is unnamed, so six new named-PONR-step seed patterns are required.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "c5dcd87f-ac4b-47ae-a3b8-a2912798e363",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2928"
+}

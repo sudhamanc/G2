@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Galaxy Service Catalog Management API
-  summary: TMF633 v5 serviceSpecification plus decomposition rules and fulfillment patterns (TMF630-style custom resources)
-  version: 1.1.0
+  summary: TMF633 v5 serviceSpecification plus decomposition rules, fulfillment patterns, archetype/modifier registry and resolution (TMF630-style custom resources)
+  version: 1.2.0
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -32,6 +32,38 @@ info:
       deleted and never reactivated — creation is idempotent via `Idempotency-Key`,
       and mutations require the `order-operations` or `admin` role (Cedar
       `manageReferenceData`, fail closed) while reads are auth-only.
+    - **`archetype`** — Galaxy extension (TMF630-style custom resource family):
+      fulfillment archetype definitions referenced by product specifications
+      (OM-ARC-01), carrying a unique immutable `code` (lower-kebab; the six baseline
+      archetypes are seeded), a `published` base `pattern` reference, the default
+      soft-PONR `ponrMilestone` **name** (the referenced pattern owns the boundary and
+      its step id is derived at resolution), a non-empty `applicableModifiers` list
+      of active modifier codes and optional modifier-conditioned `patternVariants`.
+      Reference-data-style governance: `active → retired` only (never deleted, never
+      reactivated), content editable in place while the definition exists, creation
+      idempotent via `Idempotency-Key`, audited through the existing audit trail, and
+      mutations require the `serviceDesigner` role (Cedar `manageArchetypeRegistry`,
+      fail closed) while reads are auth-only. A duplicate `code` is a `409`; an
+      unpublished referenced pattern, a PONR/milestone mismatch, an inactive modifier,
+      a malformed or overlapping variant condition, or a pattern reserved by another
+      active archetype is a `400`; any edit or retirement that would invalidate an
+      active product specification declaration (any environment) or a modifier
+      referenced by an active archetype is a `409` naming the referrer. A pattern
+      referenced as base or variant by **any** archetype cannot be retired.
+    - **`modifier`** — Galaxy extension (TMF630-style custom resource family): the
+      governed modifier vocabulary (`siteBound`, `equipmentOwnership`, `delivery`,
+      `buildRequired`, `billingModel`, `install`, `highAvailability`, `quantitySeat`),
+      each carrying a unique immutable `code`, an `effect`, an immutable `valueType`
+      (`enumerated` with non-empty unique `allowedValues`, or `integer` with
+      `minimum` ≤ `maximum`), and the same active/retired governance, audit, role and
+      idempotency rules as `archetype`.
+    - **`archetypeResolution`** — read-only query (no state change, no event, no
+      outbox row): given a product specification **version** id it returns the
+      archetype, the modifier declaration, the matched variant (or none), the resolved
+      pattern version (variant or base) and the effective soft-PONR milestone name and
+      derived step id. Unknown version → `404`; a retired archetype or a stale
+      declaration → `409` naming the item; an unreachable product catalog → fail-closed
+      `503` naming product-catalog.
     - **Effective dates and environments (additive):** service specification
       versions carry optional `validFrom` / `validTo` effective dates (ISO 8601
       date-times; absent = unbounded) and belong to an `environment`
@@ -88,22 +120,33 @@ info:
     **Mutations** (create, PATCH, transition, DELETE, attach/detach pattern, **dry run**)
     additionally require the `serviceDesigner` role (Cedar action `manageServiceCatalog`,
     fail closed → `503 PolicyServiceUnavailable` if the policy service is unavailable;
-    `catalogManager` alone is **not** sufficient; `admin` inherits). **Reads and
-    `decompositionEvaluation`** require authentication only.
+    `catalogManager` alone is **not** sufficient; `admin` inherits). Mutations of
+    `/archetype` and `/modifier` require the same `serviceDesigner` role through the
+    dedicated Cedar action `manageArchetypeRegistry` (fail closed, `principal is User`
+    only; `admin` inherits). **Reads, `decompositionEvaluation` and
+    `archetypeResolution`** require authentication only.
 
     **Cross-component read.** Saving, editing or activating a decomposition rule reads
     `product-catalog` (`GET /productSpecification/{id}`, TMF620) with the **caller's own
     bearer token forwarded** (ADR-0005), ≤ 2 reads, 3 s timeout, no retry; a product-catalog
     `404` becomes `400 UnknownReference`; `5xx`/timeout/transport errors become
     `503 UpstreamUnavailable` (fail closed, nothing stored, nothing published).
+    Archetype/modifier retirement and edit guards and `archetypeResolution` read active
+    product specifications through the same bounded client (`GET /productSpecification`
+    with `lifecycleStatus=active` — all environments, optionally filtered by `archetype`),
+    forwarded bearer token, no cache; `5xx`/timeout/transport errors become
+    `503 UpstreamUnavailable` naming product-catalog (nothing changed, no event).
 
     **Events.** The state-change events, contracted in
     `contracts/asyncapi/service-catalog.yaml`, are written to the outbox in the same
     transaction as the change. The catalog events are lifecycle transitions
     only (creation, draft edits, dry runs and pattern attach/detach publish nothing);
     `ReferenceDataStateChangeEvent` fires per successful reference-data
-    create **and** retirement (content edits publish nothing); and
-    `PromotionStateChangeEvent` fires per promotion state change.
+    create **and** retirement (content edits publish nothing);
+    `ArchetypeStateChangeEvent` and `ModifierStateChangeEvent` fire per successful
+    archetype/modifier create **and** retirement (content edits, rejections, resolution
+    and seeding publish nothing); and `PromotionStateChangeEvent` fires per promotion
+    state change.
 servers:
   - url: /tmf-api/serviceCatalogManagement/v5
     description: >
@@ -123,6 +166,17 @@ tags:
       Galaxy operational reference-data registry (TMF630-style custom resource
       family): `milestoneCode` and `jeopardyCode` entries — pure data, maintainable
       by order operations without a code release.
+  - name: archetype
+    description: >
+      Galaxy fulfillment archetype registry (TMF630-style custom resource family):
+      named definitions with a published base pattern, applicable modifiers,
+      modifier-conditioned pattern variants, a default soft-PONR milestone name and
+      the read-only archetypeResolution query.
+  - name: modifier
+    description: >
+      Galaxy modifier definition registry (TMF630-style custom resource family):
+      the governed modifier vocabulary with enumerated allowed values or integer
+      bounds and each modifier's effect.
   - name: promotionRequest
     description: >
       Galaxy extension (TMF630-style): approval-gated promotion of a service
@@ -1216,8 +1270,10 @@ paths:
         `published→retired` only; others `409 StateConflict`. `test→published` requires
         a dry-run record whose hash equals the current content hash, else `409
         DryRunRequired` (state unchanged, no event). `published→retired` is `409
-        StateConflict` naming the service specification while it is referenced by one.
-        Each successful transition publishes exactly one `FulfillmentPatternStateChangeEvent`.
+        StateConflict` naming the referrer while the pattern is referenced by a
+        service specification **or** referenced as base or variant by any
+        archetype (active or retired) — the guard is global. Each successful
+        transition publishes exactly one `FulfillmentPatternStateChangeEvent`.
       tags: [fulfillmentPattern]
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -1702,6 +1758,890 @@ paths:
           $ref: "#/components/responses/ReferenceDataNotFound"
         "409":
           $ref: "#/components/responses/ReferenceDataConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /archetype:
+    get:
+      operationId: listArchetype
+      summary: List archetype definitions
+      description: >
+        Returns a paginated list of archetype definitions. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by `status`
+        and `code` (exact match; combinable). Authentication only — any caller
+        with a valid access token may read the registry. Retired definitions
+        remain readable and appear in unfiltered retrieval (history is a
+        feature); filter by `status=active` for the active-only view. The
+        `code` filter lets `product-catalog` resolve one archetype by code in a
+        single bounded read.
+      tags: [archetype]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ArchetypeFields"
+        - $ref: "#/components/parameters/RegistryStatusFilter"
+        - $ref: "#/components/parameters/RegistryCodeFilter"
+      responses:
+        "200":
+          description: >
+            A page of archetype definitions. `X-Total-Count` is the total
+            number of definitions **matching the active filters**, `X-Result-Count`
+            the number in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchetypeCollection"
+              examples:
+                list:
+                  summary: An active archetype with a variant and a retired archetype
+                  value:
+                    - id: "a1c2d3e4-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/archetype/a1c2d3e4-0000-4000-8000-000000000001"
+                      "@type": "Archetype"
+                      code: "managed-hardware-service"
+                      name: "Managed Hardware + Service"
+                      status: "active"
+                      pattern:
+                        id: "7f1c2d3e-0000-4000-8000-000000000001"
+                        href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                        "@type": "FulfillmentPatternRef"
+                      ponrMilestone: "Service activated"
+                      applicableModifiers:
+                        - "siteBound"
+                        - "equipmentOwnership"
+                        - "delivery"
+                        - "buildRequired"
+                        - "billingModel"
+                        - "install"
+                        - "highAvailability"
+                        - "quantitySeat"
+                      patternVariants:
+                        - condition:
+                            - modifier: "buildRequired"
+                              value: "yes"
+                          pattern:
+                            id: "7f1c2d3e-0000-4000-8000-000000000002"
+                            href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000002"
+                            "@type": "FulfillmentPatternRef"
+                          ponrMilestone: "Construction complete"
+                      createdAt: "2026-12-26T10:00:00Z"
+                      updatedAt: "2026-12-26T10:00:00Z"
+                    - id: "a1c2d3e4-0000-4000-8000-000000000002"
+                      href: "/tmf-api/serviceCatalogManagement/v5/archetype/a1c2d3e4-0000-4000-8000-000000000002"
+                      "@type": "Archetype"
+                      code: "legacy-dial-up"
+                      name: "Legacy Dial-up"
+                      status: "retired"
+                      pattern:
+                        id: "7f1c2d3e-0000-4000-8000-000000000009"
+                        "@type": "FulfillmentPatternRef"
+                      ponrMilestone: "Service activated"
+                      applicableModifiers:
+                        - "billingModel"
+                      createdAt: "2026-12-20T09:00:00Z"
+                      updatedAt: "2026-12-22T15:00:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createArchetype
+      summary: Create an archetype definition (always starts `active`)
+      description: >
+        Creates an archetype definition. The creation payload is **closed**
+        (`additionalProperties: false`) and does **not** accept `status` (every
+        definition starts `active`; retirement is reached only through `PATCH`).
+        `code` is unique (irrespective of status, matched exactly) and immutable;
+        a duplicate `code` is a TMF `409` (`StateConflict`) naming the existing
+        definition.
+
+        **Save-time validation (nothing is stored on failure):** the base
+        `pattern` and every variant `pattern` must be a `published` fulfillment
+        pattern version (unknown, `draft`, `test` or `retired` → `400` naming the
+        pattern and state); each referenced pattern must carry exactly one
+        PONR-flagged step, which must be a named milestone step (zero, several or
+        an unnamed PONR step → `400` naming the pattern and step); the default
+        `ponrMilestone` must equal the base pattern's PONR-flagged milestone step
+        name, and a variant's effective milestone (override if given, else the
+        default) must equal that variant pattern's PONR step name (a mismatch is
+        `400` naming the milestone, pattern and variant); every
+        `applicableModifiers` code must reference an `active` modifier definition
+        (`400` naming the code and state); every variant condition is non-empty,
+        names only applicable `enumerated` modifiers with allowed values, each
+        modifier appears at most once per condition, and the conditions within
+        the archetype are pairwise disjoint (`400` naming the modifier and/or
+        both conditions); no referenced pattern may be referenced as base or
+        variant by another `active` archetype (`400` naming the pattern and the
+        other archetype).
+
+        Requires an `Idempotency-Key`; a duplicate submission with the same key
+        returns the original result (same status and resource id) and creates
+        exactly one definition. Requires the `serviceDesigner` role (Cedar
+        `manageArchetypeRegistry`, fail closed → `503` when the policy service is
+        unavailable). Every successful create writes one immutable audit record
+        and exactly one `ArchetypeStateChangeEvent` (transactional outbox); a
+        rejected create publishes nothing and writes no audit record.
+      tags: [archetype]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArchetypeCreate"
+            examples:
+              minimal:
+                summary: A new archetype on a published pattern (from the spec scenario)
+                value:
+                  code: "ship-and-bill"
+                  name: "Ship & Bill"
+                  description: "Hardware-only sale fulfilled by shipment and billing."
+                  pattern:
+                    id: "7f1c2d3e-0000-4000-8000-00000000000a"
+                  ponrMilestone: "Delivery confirmed"
+                  applicableModifiers:
+                    - "billingModel"
+              withVariant:
+                summary: An archetype with one modifier-conditioned variant
+                value:
+                  code: "managed-hardware-service"
+                  name: "Managed Hardware + Service"
+                  pattern:
+                    id: "7f1c2d3e-0000-4000-8000-000000000001"
+                  ponrMilestone: "Service activated"
+                  applicableModifiers:
+                    - "buildRequired"
+                    - "delivery"
+                  patternVariants:
+                    - condition:
+                        - modifier: "buildRequired"
+                          value: "yes"
+                      pattern:
+                        id: "7f1c2d3e-0000-4000-8000-000000000002"
+                      ponrMilestone: "Construction complete"
+      responses:
+        "201":
+          description: >
+            The created archetype (`status` `active`). The `Location` header carries
+            the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Archetype"
+              examples:
+                created:
+                  summary: Created archetype (event written, no content edit)
+                  value:
+                    id: "a1c2d3e4-0000-4000-8000-000000000003"
+                    href: "/tmf-api/serviceCatalogManagement/v5/archetype/a1c2d3e4-0000-4000-8000-000000000003"
+                    "@type": "Archetype"
+                    code: "ship-and-bill"
+                    name: "Ship & Bill"
+                    description: "Hardware-only sale fulfilled by shipment and billing."
+                    status: "active"
+                    pattern:
+                      id: "7f1c2d3e-0000-4000-8000-00000000000a"
+                      href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-00000000000a"
+                      "@type": "FulfillmentPatternRef"
+                    ponrMilestone: "Delivery confirmed"
+                    applicableModifiers:
+                      - "billingModel"
+                    createdAt: "2026-12-26T10:10:00Z"
+                    updatedAt: "2026-12-26T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/RegistryConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /archetype/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ArchetypeId"
+    get:
+      operationId: getArchetype
+      summary: Read an archetype definition
+      description: >
+        Returns the archetype definition with the given id. Unknown (and
+        malformed) ids return a TMF-shaped `404`. Retired definitions remain
+        readable with their `status` exposed. Authentication only.
+      tags: [archetype]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ArchetypeFields"
+      responses:
+        "200":
+          description: The archetype definition.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Archetype"
+              examples:
+                item:
+                  summary: An active archetype with a construction variant
+                  value:
+                    id: "a1c2d3e4-0000-4000-8000-000000000001"
+                    href: "/tmf-api/serviceCatalogManagement/v5/archetype/a1c2d3e4-0000-4000-8000-000000000001"
+                    "@type": "Archetype"
+                    code: "managed-hardware-service"
+                    name: "Managed Hardware + Service"
+                    status: "active"
+                    pattern:
+                      id: "7f1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                      "@type": "FulfillmentPatternRef"
+                    ponrMilestone: "Service activated"
+                    applicableModifiers:
+                      - "siteBound"
+                      - "equipmentOwnership"
+                      - "delivery"
+                      - "buildRequired"
+                      - "billingModel"
+                      - "install"
+                      - "highAvailability"
+                      - "quantitySeat"
+                    patternVariants:
+                      - condition:
+                          - modifier: "buildRequired"
+                            value: "yes"
+                        pattern:
+                          id: "7f1c2d3e-0000-4000-8000-000000000002"
+                          href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000002"
+                          "@type": "FulfillmentPatternRef"
+                        ponrMilestone: "Construction complete"
+                    createdAt: "2026-12-26T10:00:00Z"
+                    updatedAt: "2026-12-26T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: patchArchetype
+      summary: Merge-patch an archetype definition (content edits and retirement)
+      description: >
+        Applies an `application/merge-patch+json` update. The payload is **closed**
+        against the mutable-field allow-list `{name, description, pattern,
+        ponrMilestone, applicableModifiers, patternVariants, status}`: any other
+        key — including the immutable `code` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key; `null` values are rejected;
+        keys are never silently ignored; arrays are replaced wholesale.
+
+        **`status` transitions:** `active → retired` (retirement): `200`, one
+        `ArchetypeStateChangeEvent` written in the same transaction, and
+        `status` `retired`; retirement is rejected with `409` when an active
+        product specification version (any environment) still declares the
+        archetype (`StateConflict` naming the version). `active → active` and
+        `retired → retired` are idempotent no-ops (`200`, no event);
+        `retired → active` (reactivation) is `409` (`StateConflict`), state
+        unchanged, no event — retirement is final. There is **no DELETE route**:
+        definitions are retired, never deleted.
+
+        **Content edits** (no event; one immutable audit record with prior and
+        new values per successful edit) are revalidated against every create
+        rule when they touch `pattern`, `ponrMilestone`, `applicableModifiers`
+        or `patternVariants`; an edit that would invalidate an active product
+        specification version's declaration is a `409` naming the version
+        (a pure `name`/`description` edit does not read product-catalog). A
+        candidate edit is re-read against product-catalog's active specification
+        collection (`lifecycleStatus=active`, all environments) immediately
+        before the OCC-retried write transaction; an unreachable product catalog
+        is a fail-closed `503` naming product-catalog with nothing changed and no
+        audit record or event. `Idempotency-Key` is optional (the command is
+        state-idempotent by design).
+      tags: [archetype]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ArchetypeUpdate"
+            examples:
+              rename:
+                summary: Content edit (no event)
+                value:
+                  description: "Hardware-only sale fulfilled by shipment and billing."
+              retire:
+                summary: Retirement (one event; refused 409 while an active specification declares it)
+                value:
+                  status: "retired"
+              addVariant:
+                summary: Add a modifier-conditioned variant (guarded edit)
+                value:
+                  patternVariants:
+                    - condition:
+                        - modifier: "buildRequired"
+                          value: "yes"
+                      pattern:
+                        id: "7f1c2d3e-0000-4000-8000-000000000002"
+                      ponrMilestone: "Construction complete"
+      responses:
+        "200":
+          description: >
+            The updated archetype. For a retirement, `status` is `retired` and one
+            `ArchetypeStateChangeEvent` was written to the outbox in the same
+            transaction; for a content edit or a no-op, no event.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Archetype"
+              examples:
+                retired:
+                  summary: Retired archetype
+                  value:
+                    id: "a1c2d3e4-0000-4000-8000-000000000003"
+                    href: "/tmf-api/serviceCatalogManagement/v5/archetype/a1c2d3e4-0000-4000-8000-000000000003"
+                    "@type": "Archetype"
+                    code: "ship-and-bill"
+                    name: "Ship & Bill"
+                    status: "retired"
+                    pattern:
+                      id: "7f1c2d3e-0000-4000-8000-00000000000a"
+                      "@type": "FulfillmentPatternRef"
+                    ponrMilestone: "Delivery confirmed"
+                    applicableModifiers:
+                      - "billingModel"
+                    createdAt: "2026-12-26T10:10:00Z"
+                    updatedAt: "2026-12-26T10:20:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RegistryConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modifier:
+    get:
+      operationId: listModifier
+      summary: List modifier definitions
+      description: >
+        Returns a paginated list of modifier definitions. Supports `offset` /
+        `limit` paging, `fields=` attribute selection and filtering by `status`
+        and `code` (exact match; combinable). Authentication only — any caller
+        with a valid access token may read the registry. Retired definitions
+        remain readable and appear in unfiltered retrieval.
+      tags: [modifier]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/ModifierFields"
+        - $ref: "#/components/parameters/RegistryStatusFilter"
+        - $ref: "#/components/parameters/RegistryCodeFilter"
+      responses:
+        "200":
+          description: >
+            A page of modifier definitions. `X-Total-Count` is the total number
+            of definitions matching the active filters, `X-Result-Count` the
+            number in this page.
+          headers:
+            X-Total-Count:
+              $ref: "#/components/headers/XTotalCount"
+            X-Result-Count:
+              $ref: "#/components/headers/XResultCount"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModifierCollection"
+              examples:
+                list:
+                  summary: One enumerated and one integer modifier definition
+                  value:
+                    - id: "8d4e5f6a-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000001"
+                      "@type": "Modifier"
+                      code: "delivery"
+                      name: "Delivery"
+                      effect: "Inserts partner ordering steps; External records the third-party circuit with no ordering step; affects lead time."
+                      valueType: "enumerated"
+                      allowedValues:
+                        - "onNet"
+                        - "offNet"
+                        - "partner"
+                        - "external"
+                      status: "active"
+                      createdAt: "2026-12-26T10:00:00Z"
+                      updatedAt: "2026-12-26T10:00:00Z"
+                    - id: "8d4e5f6a-0000-4000-8000-000000000008"
+                      href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000008"
+                      "@type": "Modifier"
+                      code: "quantitySeat"
+                      name: "Quantity / seat"
+                      effect: "Per-unit provisioning and billing."
+                      valueType: "integer"
+                      minimum: 1
+                      maximum: 10000
+                      status: "active"
+                      createdAt: "2026-12-26T10:00:00Z"
+                      updatedAt: "2026-12-26T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: createModifier
+      summary: Create a modifier definition (always starts `active`)
+      description: >
+        Creates a modifier definition. The creation payload is **closed**
+        (`additionalProperties: false`) and does **not** accept `status` (every
+        definition starts `active`; retirement is reached only through `PATCH`).
+        `code` is unique (irrespective of status, matched exactly) and immutable;
+        a duplicate `code` is a TMF `409` (`StateConflict`) naming the existing
+        definition. `valueType` is immutable after creation.
+
+        **Value-domain validation:** an `enumerated` definition must declare a
+        non-empty list of unique `allowedValues` and no `minimum`/`maximum`; an
+        `integer` definition must declare `minimum` and `maximum` with
+        `minimum` not above `maximum` and no `allowedValues` (a missing/empty/
+        duplicate list, missing bound, contradictory bound or mismatched field
+        is a TMF `400` naming the offending domain; nothing is stored).
+
+        Requires an `Idempotency-Key`; a duplicate submission with the same key
+        returns the original result and creates exactly one definition. Requires
+        the `serviceDesigner` role (Cedar `manageArchetypeRegistry`, fail closed).
+        Every successful create writes one immutable audit record and exactly one
+        `ModifierStateChangeEvent`; a rejected create publishes nothing and
+        writes no audit record.
+      tags: [modifier]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModifierCreate"
+            examples:
+              enumerated:
+                summary: An enumerated modifier (from the spec scenario)
+                value:
+                  code: "warrantyCoverage"
+                  name: "Warranty coverage"
+                  effect: "Adds warranty coverage"
+                  valueType: "enumerated"
+                  allowedValues:
+                    - "none"
+                    - "standard"
+                    - "extended"
+              integer:
+                summary: An integer modifier with a cardinality range (from the spec scenario)
+                value:
+                  code: "seatCount"
+                  name: "Seat count"
+                  effect: "Per-seat provisioning and billing."
+                  valueType: "integer"
+                  minimum: 1
+                  maximum: 500
+      responses:
+        "201":
+          description: >
+            The created modifier definition (`status` `active`). The `Location`
+            header carries the new resource's URI.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Modifier"
+              examples:
+                created:
+                  summary: Created enumerated modifier
+                  value:
+                    id: "8d4e5f6a-0000-4000-8000-000000000009"
+                    href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000009"
+                    "@type": "Modifier"
+                    code: "warrantyCoverage"
+                    name: "Warranty coverage"
+                    effect: "Adds warranty coverage"
+                    valueType: "enumerated"
+                    allowedValues:
+                      - "none"
+                      - "standard"
+                      - "extended"
+                    status: "active"
+                    createdAt: "2026-12-26T10:10:00Z"
+                    updatedAt: "2026-12-26T10:10:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/RegistryConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /modifier/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ModifierId"
+    get:
+      operationId: getModifier
+      summary: Read a modifier definition
+      description: >
+        Returns the modifier definition with the given id. Unknown (and
+        malformed) ids return a TMF-shaped `404`. Retired definitions remain
+        readable with their `status` exposed. Authentication only.
+      tags: [modifier]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ModifierFields"
+      responses:
+        "200":
+          description: The modifier definition.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Modifier"
+              examples:
+                enumerated:
+                  summary: An enumerated modifier
+                  value:
+                    id: "8d4e5f6a-0000-4000-8000-000000000006"
+                    href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000006"
+                    "@type": "Modifier"
+                    code: "install"
+                    name: "Install"
+                    effect: "Toggles tech dispatch."
+                    valueType: "enumerated"
+                    allowedValues:
+                      - "self"
+                      - "pro"
+                      - "takeover"
+                      - "none"
+                    status: "active"
+                    createdAt: "2026-12-26T10:00:00Z"
+                    updatedAt: "2026-12-26T10:00:00Z"
+                integer:
+                  summary: An integer modifier with bounds
+                  value:
+                    id: "8d4e5f6a-0000-4000-8000-000000000008"
+                    href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000008"
+                    "@type": "Modifier"
+                    code: "quantitySeat"
+                    name: "Quantity / seat"
+                    effect: "Per-unit provisioning and billing."
+                    valueType: "integer"
+                    minimum: 1
+                    maximum: 10000
+                    status: "active"
+                    createdAt: "2026-12-26T10:00:00Z"
+                    updatedAt: "2026-12-26T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    patch:
+      operationId: patchModifier
+      summary: Merge-patch a modifier definition (content, value domain and retirement)
+      description: >
+        Applies an `application/merge-patch+json` update. The payload is **closed**
+        against the mutable-field allow-list `{name, description, effect,
+        allowedValues, minimum, maximum, status}`: any other key — including the
+        immutable `code` and `valueType` — is rejected with a TMF `400`
+        (`InvalidInput`) naming the offending key; `null` values are rejected;
+        keys are never silently ignored.
+
+        **Value-domain edits:** `allowedValues` replaces the whole list (must be
+        non-empty and unique) and is only valid on an `enumerated` definition;
+        `minimum`/`maximum` form a pair with the stored other bound (the effective
+        pair must satisfy `minimum` ≤ `maximum`) and are only valid on an
+        `integer` definition; a mismatched domain field is a `400` naming it. Any
+        domain edit that would invalidate an active product specification
+        version's declaration in any environment is a `409` naming the version,
+        and the domain is unchanged.
+
+        **`status` transitions:** `active → retired`: `200`, one
+        `ModifierStateChangeEvent` written in the same transaction; rejected
+        with `409` naming the active archetype when the modifier is listed in an
+        active archetype's `applicableModifiers`. `active → active` and
+        `retired → retired` are no-ops (`200`, no event); `retired → active` is
+        `409` (`StateConflict`). There is **no DELETE route**.
+
+        Content edits write one immutable audit record (prior and new values) and
+        publish no event. Guarded edits and retirements re-read product-catalog's
+        active specification collection (`lifecycleStatus=active`, all
+        environments) immediately before the OCC-retried write transaction; an
+        unreachable product catalog is a fail-closed `503` naming product-catalog
+        with nothing changed, no audit record and no event. `Idempotency-Key` is
+        optional.
+      tags: [modifier]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKeyOptional"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/ModifierUpdate"
+            examples:
+              rename:
+                summary: Content edit (no event)
+                value:
+                  name: "Installation"
+                  effect: "Selects self-install, professional installation, takeover of existing equipment, or none."
+              retire:
+                summary: Retirement (one event; refused 409 while an active archetype lists it)
+                value:
+                  status: "retired"
+              editDomain:
+                summary: Remove an unused allowed value (guarded edit)
+                value:
+                  allowedValues:
+                    - "self"
+                    - "pro"
+                    - "takeover"
+      responses:
+        "200":
+          description: >
+            The updated modifier definition. For a retirement, `status` is
+            `retired` and one `ModifierStateChangeEvent` was written to the
+            outbox in the same transaction; for a content edit or a no-op, no
+            event.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Modifier"
+              examples:
+                retired:
+                  summary: Retired modifier
+                  value:
+                    id: "8d4e5f6a-0000-4000-8000-000000000009"
+                    href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000009"
+                    "@type": "Modifier"
+                    code: "warrantyCoverage"
+                    name: "Warranty coverage"
+                    effect: "Adds warranty coverage"
+                    valueType: "enumerated"
+                    allowedValues:
+                      - "none"
+                      - "standard"
+                      - "extended"
+                    status: "retired"
+                    createdAt: "2026-12-26T10:10:00Z"
+                    updatedAt: "2026-12-26T10:20:00Z"
+                domainChanged:
+                  summary: Allowed values after removing an unused value
+                  value:
+                    id: "8d4e5f6a-0000-4000-8000-000000000006"
+                    href: "/tmf-api/serviceCatalogManagement/v5/modifier/8d4e5f6a-0000-4000-8000-000000000006"
+                    "@type": "Modifier"
+                    code: "install"
+                    name: "Install"
+                    effect: "Toggles tech dispatch."
+                    valueType: "enumerated"
+                    allowedValues:
+                      - "self"
+                      - "pro"
+                      - "takeover"
+                    status: "active"
+                    createdAt: "2026-12-26T10:00:00Z"
+                    updatedAt: "2026-12-26T10:25:00Z"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RegistryConflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /archetypeResolution:
+    get:
+      operationId: resolveArchetype
+      summary: Resolve the archetype, pattern variant and soft-PONR milestone for a product specification version
+      description: >
+        Read-only query: **no state change, no outbox row, no event, no audit
+        record**. Given a product specification **version** id, reads that version
+        from product-catalog synchronously with the caller's forwarded bearer
+        token (bounded, no cache, fail-closed), loads the archetype, modifier
+        definitions and referenced pattern steps from this component's DSQL, and
+        returns the archetype, the stored modifier declaration, the matched
+        variant (or none), the resolved pattern version (variant or base) and the
+        effective soft-PONR milestone name and the step id derived from the
+        resolved pattern's single PONR-flagged named milestone step.
+
+        Deterministic for the same declaration and registry state: variant
+        conditions within one archetype are pairwise disjoint, so at most one
+        matches; the base pattern is resolved when none matches. An unknown or
+        malformed `productSpecificationVersionId` is a TMF `404`; a retired
+        archetype is a `409` (`StateConflict`) naming it; a stale declaration (a
+        declaration that no longer matches the current registry) is a `409`
+        (`StaleDeclaration`) naming the archetype or modifier; an unreachable
+        product catalog is a fail-closed `503` naming product-catalog. Requires
+        authentication only (no Cedar decision, no `Idempotency-Key`).
+      tags: [archetype]
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/ResolutionProductSpecificationVersionId"
+      responses:
+        "200":
+          description: The resolution result.
+          headers:
+            X-CorrelationId:
+              $ref: "#/components/headers/XCorrelationId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchetypeResolution"
+              examples:
+                variantMatched:
+                  summary: Construction variant matched (buildRequired=yes)
+                  value:
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000010"
+                    archetype:
+                      id: "a1c2d3e4-0000-4000-8000-000000000001"
+                      code: "managed-hardware-service"
+                      name: "Managed Hardware + Service"
+                    modifiers:
+                      - modifier: "siteBound"
+                        value: "yes"
+                      - modifier: "equipmentOwnership"
+                        value: "rental"
+                      - modifier: "delivery"
+                        value: "offNet"
+                      - modifier: "buildRequired"
+                        value: "yes"
+                      - modifier: "billingModel"
+                        value: "flatRecurring"
+                      - modifier: "install"
+                        value: "self"
+                      - modifier: "highAvailability"
+                        value: "no"
+                      - modifier: "quantitySeat"
+                        minimum: 1
+                        maximum: 50
+                    matchedVariant:
+                      condition:
+                        - modifier: "buildRequired"
+                          value: "yes"
+                      pattern:
+                        id: "7f1c2d3e-0000-4000-8000-000000000002"
+                        href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000002"
+                        "@type": "FulfillmentPatternRef"
+                      ponrMilestone: "Construction complete"
+                    resolvedPattern:
+                      id: "7f1c2d3e-0000-4000-8000-000000000002"
+                      href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000002"
+                      version: 1
+                      lifecycleStatus: "published"
+                    ponrMilestone:
+                      name: "Construction complete"
+                      stepId: "construction-complete"
+                basePattern:
+                  summary: No variant matched — the base pattern is resolved
+                  value:
+                    productSpecificationVersionId: "6b1c2d3e-0000-4000-8000-000000000011"
+                    archetype:
+                      id: "a1c2d3e4-0000-4000-8000-000000000001"
+                      code: "managed-hardware-service"
+                      name: "Managed Hardware + Service"
+                    modifiers:
+                      - modifier: "siteBound"
+                        value: "yes"
+                      - modifier: "equipmentOwnership"
+                        value: "rental"
+                      - modifier: "delivery"
+                        value: "onNet"
+                      - modifier: "buildRequired"
+                        value: "no"
+                      - modifier: "billingModel"
+                        value: "flatRecurring"
+                      - modifier: "install"
+                        value: "self"
+                      - modifier: "highAvailability"
+                        value: "no"
+                      - modifier: "quantitySeat"
+                        minimum: 1
+                        maximum: 50
+                    matchedVariant: null
+                    resolvedPattern:
+                      id: "7f1c2d3e-0000-4000-8000-000000000001"
+                      href: "/tmf-api/serviceCatalogManagement/v5/fulfillmentPattern/7f1c2d3e-0000-4000-8000-000000000001"
+                      version: 1
+                      lifecycleStatus: "published"
+                    ponrMilestone:
+                      name: "Service activated"
+                      stepId: "service-activated"
+        "400":
+          $ref: "#/components/responses/RegistryBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ResolutionNotFound"
+        "409":
+          $ref: "#/components/responses/RegistryConflict"
         "500":
           $ref: "#/components/responses/InternalServerError"
         "503":
@@ -2571,9 +3511,10 @@ components:
       required: false
       description: >
         Filter the collection by target resource id (exact match) — a service
-        specification version id, a decomposition rule version id, or a
-        promotion request id. An unknown entity id yields an empty page (there
-        is no entity-existence 404 in this component's audit contract).
+        specification version id, a decomposition rule version id, an archetype
+        definition id, a modifier definition id, or a promotion request id. An
+        unknown entity id yields an empty page (there is no entity-existence 404
+        in this component's audit contract).
       schema:
         type: string
         minLength: 1
@@ -2584,7 +3525,7 @@ components:
       description: Filter the collection by target resource type (exact match).
       schema:
         type: string
-        enum: [serviceSpecification, decompositionRule, promotionRequest]
+        enum: [serviceSpecification, decompositionRule, promotionRequest, archetype, modifier]
     AuditActionFilter:
       name: action
       in: query
@@ -2661,6 +3602,92 @@ components:
       schema:
         type: string
         enum: [active, retired]
+    ArchetypeId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The archetype definition id. A malformed (non-UUID) id is answered as a
+        TMF `404` — there is no resource at that id.
+      schema:
+        type: string
+        minLength: 1
+    ModifierId:
+      name: id
+      in: path
+      required: true
+      description: >
+        The modifier definition id. A malformed (non-UUID) id is answered as a
+        TMF `404` — there is no resource at that id.
+      schema:
+        type: string
+        minLength: 1
+    ArchetypeFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated **top-level** attributes (TMF630). Allow-list: `id,
+        href, @type, code, name, description, status, pattern, ponrMilestone,
+        applicableModifiers, patternVariants, createdAt, updatedAt`. `id`,
+        `href`, `@type` and the contract-required fields `code`, `name`,
+        `status`, `pattern`, `ponrMilestone` and `applicableModifiers` are
+        always included (a selection can never produce a schema-violating body).
+        A nested path (`patternVariants.condition`) or unknown attribute is
+        `400 InvalidInput`.
+      schema:
+        type: string
+    ModifierFields:
+      name: fields
+      in: query
+      required: false
+      description: >
+        Comma-separated **top-level** attributes (TMF630). Allow-list: `id,
+        href, @type, code, name, description, effect, valueType, allowedValues,
+        minimum, maximum, status, createdAt, updatedAt`. `id`, `href`, `@type`
+        and the contract-required fields `code`, `name`, `effect`, `valueType`
+        and `status` are always included. A nested path or unknown attribute is
+        `400 InvalidInput`.
+      schema:
+        type: string
+    RegistryStatusFilter:
+      name: status
+      in: query
+      required: false
+      description: >
+        Filter the collection by definition status (exact match). `active` yields
+        the active-only view consumers enforce references against; omit the
+        filter to include retired definitions (history stays readable).
+      schema:
+        type: string
+        enum: [active, retired]
+    RegistryCodeFilter:
+      name: code
+      in: query
+      required: false
+      description: >
+        Filter the collection by definition code (exact, case-sensitive match;
+        combinable with `status`). An unknown code yields an empty page. Used
+        by the product-catalog declaration validation to read one archetype or
+        modifier definition by code in a single bounded read.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+    ResolutionProductSpecificationVersionId:
+      name: productSpecificationVersionId
+      in: query
+      required: true
+      description: >
+        The product specification **version** id to resolve. Must be present and
+        non-empty (missing or empty → `400 InvalidInput`); a malformed or unknown
+        id is a `404` (there is no version at that id). The service reads the
+        version from product-catalog synchronously with the caller's forwarded
+        bearer token (bounded, no cache); an unreachable product catalog is a
+        fail-closed `503` naming product-catalog.
+      schema:
+        type: string
+        minLength: 1
   headers:
     XTotalCount:
       description: Total number of items matching the query (TMF630 paging).
@@ -2757,7 +3784,9 @@ components:
     Forbidden:
       description: >
         Policy deny — the caller lacks the `serviceDesigner` role (a `catalogManager`
-        alone is denied). Audited; nothing is changed.
+        alone is denied); archetype and modifier mutations authorize through the
+        dedicated Cedar action `manageArchetypeRegistry` (`principal is User` only;
+        `admin` inherits). Audited; nothing is changed.
       content:
         application/json:
           schema:
@@ -2798,8 +3827,14 @@ components:
         names its id), `NotPendingApproval` (an approve/reject/cancel targets a
         non-pending request), `NotMostRecentPromotion` (the rollback targets a
         promotion that is not the family's most recent in the target environment —
-        the message names the newer request) or `AlreadyRolledBack` (a double
-        rollback).
+        the message names the newer request), `AlreadyRolledBack` (a double
+        rollback), `StaleDeclaration` (a resolution reports a declaration that no
+        longer matches the current registry — the message names the archetype or
+        modifier), or `StateConflict` for the registry guards: retiring a
+        `published` fulfillment pattern referenced as base or variant by any
+        archetype (the message names the archetype; the pattern stays `published`,
+        no event) and resolving against a retired archetype (the message names the
+        archetype).
       content:
         application/json:
           schema:
@@ -2865,6 +3900,13 @@ components:
                 reason: AlreadyRolledBack
                 message: "This promotion request has already been rolled back"
                 status: "409"
+            retirePatternReferencedByArchetype:
+              summary: Pattern referenced by an archetype cannot be retired
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Cannot retire: referenced by archetype 'managed-hardware-service'"
+                status: "409"
     InternalServerError:
       description: Contained unexpected failure; generic message, detail only in logs.
       content:
@@ -2882,8 +3924,10 @@ components:
       description: >
         A dependency is unavailable: policy service (`PolicyServiceUnavailable`, fail
         closed), database after OCC retries (`ServiceUnavailable`), product-catalog
-        (`UpstreamUnavailable`, rule save/edit/activate only) or a concurrent duplicate
-        command in progress (`CommandInProgress`). Nothing is stored or published.
+        (`UpstreamUnavailable` — rule save/edit/activate, archetype/modifier
+        retirement and edit guards and `archetypeResolution`, the message names
+        product-catalog) or a concurrent duplicate command in progress
+        (`CommandInProgress`). Nothing is stored, changed or published.
       content:
         application/json:
           schema:
@@ -2894,6 +3938,13 @@ components:
                 code: "503"
                 reason: UpstreamUnavailable
                 message: "product-catalog is unavailable; the rule was not saved"
+                status: "503"
+            upstreamGuard:
+              summary: Registry guard or resolution failed closed
+              value:
+                code: "503"
+                reason: UpstreamUnavailable
+                message: "product-catalog is unavailable; the archetype was not retired and no state was changed"
                 status: "503"
             policy:
               value:
@@ -3016,6 +4067,194 @@ components:
                 reason: StateConflict
                 message: "Reference data entry is retired and cannot be reactivated"
                 status: "409"
+    RegistryBadRequest:
+      description: >
+        Archetype or modifier validation failure, or an invalid resolution
+        query. TMF-shaped `400` with non-empty `code` and `reason` (`InvalidInput`,
+        or `MissingIdempotencyKey` for a create without its required
+        `Idempotency-Key` header); the `message` names the offending item.
+        Cases: a key outside a closed create allow-list (including `status` on
+        create) or outside a PATCH allow-list (including the immutable `code`;
+        `valueType` on a modifier); a `null` patch value; missing/empty `code`,
+        `name`, `effect` or `applicableModifiers`; an archetype `code` outside
+        `^[a-z][a-z0-9-]{0,63}$` or a modifier `code` outside
+        `^[a-z][A-Za-z0-9]{0,63}$`; an unpublished/unknown base or variant
+        `pattern` (names the pattern id and its state); a referenced pattern
+        without exactly one PONR-flagged step or whose PONR step is unnamed
+        (names the pattern and step); a default `ponrMilestone` or variant
+        override not naming the referenced pattern's PONR step (names the
+        milestone, pattern and variant); an unknown or `retired`
+        `applicableModifiers` code (names the code and state); an invalid
+        modifier value domain (empty/duplicate `allowedValues`, missing
+        `allowedValues` on enumerated, missing bounds, `minimum` > `maximum` or
+        a domain field mismatched with `valueType`); an empty condition, a
+        condition on a non-applicable or integer modifier, a duplicate condition
+        modifier, or a disallowed condition value; two variant conditions that
+        can both match (names both conditions and the shared modifier); a
+        pattern referenced by another active archetype (names the pattern and the
+        other archetype); a `fields=` attribute outside the allow-list or a
+        missing/empty `productSpecificationVersionId` query parameter. Nothing is
+        stored, nothing is changed and no event is published.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            missingCode:
+              summary: Missing required code
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Invalid value for 'code': Field required"
+                status: "400"
+            unpublishedPattern:
+              summary: Base pattern is not published
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "pattern '7f1c2d3e-0000-4000-8000-000000000001' is in state 'draft'; only 'published' patterns can be referenced"
+                status: "400"
+            milestoneMismatch:
+              summary: Default milestone does not name the base PONR step
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "ponrMilestone 'Install scheduled' does not match the PONR-flagged milestone step 'Service activated' of pattern '7f1c2d3e-0000-4000-8000-000000000001'"
+                status: "400"
+            unknownModifier:
+              summary: Unknown applicable modifier code
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "Unknown modifier 'magic' in applicableModifiers"
+                status: "400"
+            overlappingVariants:
+              summary: Overlapping variant conditions
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "variant conditions [{buildRequired=yes}] and [{delivery=offNet}] can both match (shared modifier: none - conditions are not disjoint)"
+                status: "400"
+            reservedPattern:
+              summary: Pattern already referenced by another active archetype
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "pattern '7f1c2d3e-0000-4000-8000-000000000001' is already referenced by active archetype 'pure-service'"
+                status: "400"
+            invalidDomain:
+              summary: Invalid modifier value domain
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "allowedValues must be a non-empty list of unique values"
+                status: "400"
+            missingResolutionTarget:
+              summary: Missing resolution query parameter
+              value:
+                code: "400"
+                reason: InvalidInput
+                message: "productSpecificationVersionId is required"
+                status: "400"
+    RegistryConflict:
+      description: >
+        The operation conflicts with the current state. TMF-shaped `409` with a
+        reason; nothing is stored, nothing is changed and no event is published
+        unless stated. Reasons produced by the registry:
+
+        - **Duplicate code** (`StateConflict`, create) — an archetype or modifier
+          with the same `code` already exists, irrespective of status; the
+          message names the existing definition.
+        - **Reactivation refused** (`StateConflict`, PATCH) — the definition is
+          `retired` and the patch requests `status: "active"`; retirement is
+          final.
+        - **Invalidating edit or retirement** (`StateConflict`) — an archetype
+          edit to `applicableModifiers`, `ponrMilestone`, `pattern` or
+          `patternVariants`, or a modifier value-domain edit or retirement, would
+          invalidate an active product specification declaration in any
+          environment; the message names the active specification version, state
+          unchanged.
+        - **Retiring a modifier referenced by an active archetype**
+          (`StateConflict`) — the message names the archetype; the modifier stays
+          `active`.
+        - **Retiring a pattern referenced by an archetype** (`StateConflict`, on
+          `/fulfillmentPattern/{id}`) — the message names the archetype (active or
+          retired); the pattern stays `published`.
+        - **Resolution of a retired archetype** (`StateConflict`) — the message
+          names the retired archetype.
+        - **Resolution of a stale declaration** (`StaleDeclaration`) — the
+          message names the archetype or modifier and the offending value.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            duplicateCode:
+              summary: Duplicate archetype code
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Archetype with code 'pure-service' already exists (id a1c2d3e4-0000-4000-8000-000000000005)"
+                status: "409"
+            reactivation:
+              summary: Reactivation refused
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Archetype is retired and cannot be reactivated"
+                status: "409"
+            invalidatingEdit:
+              summary: Edit invalidates an active specification declaration
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Archetype 'managed-hardware-service' edit would invalidate active product specification version '6b1c2d3e-0000-4000-8000-000000000010' (declares billingModel)"
+                status: "409"
+            retireReferencedModifier:
+              summary: Modifier is referenced by an active archetype
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Modifier 'install' is listed in applicableModifiers of active archetype 'managed-hardware-service'"
+                status: "409"
+            retireReferencedPattern:
+              summary: Pattern is referenced by an archetype
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Cannot retire: referenced by archetype 'managed-hardware-service'; a pattern referenced by an archetype is never retired"
+                status: "409"
+            retiredArchetypeResolution:
+              summary: Resolution against a retired archetype
+              value:
+                code: "409"
+                reason: StateConflict
+                message: "Archetype 'ship-and-bill' is retired and cannot be resolved"
+                status: "409"
+            staleResolution:
+              summary: Resolution of a stale declaration
+              value:
+                code: "409"
+                reason: StaleDeclaration
+                message: "Product specification version '6b1c2d3e-0000-4000-8000-000000000012' declares 'billingModel' which archetype 'managed-hardware-service' no longer applies"
+                status: "409"
+    ResolutionNotFound:
+      description: >
+        The product specification version id is unknown (or malformed) — there is
+        no version at that id. TMF-shaped `404` with non-empty `code` and `reason`;
+        no event is published.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unknownVersion:
+              summary: Unknown product specification version
+              value:
+                code: "404"
+                reason: NotFound
+                message: "Product specification version 'ps-does-not-exist' does not exist"
+                status: "404"
   schemas:
     Error:
       type: object
@@ -4153,6 +5392,660 @@ components:
             The target status. Only `retired` (on an `active` entry) changes
             state; re-application of the current status is a no-op;
             reactivation of a retired entry is a TMF `409`.
+    PatternRef:
+      type: object
+      description: >
+        A reference to a fulfillment pattern **version** (TMF633 extension
+        `fulfillmentPattern`). On read the `href` is derived from `id`. The
+        referenced version must be `published` and carry exactly one PONR-flagged
+        named milestone step; those invariants are validated by the registry on
+        create and on every edit that changes the reference.
+      required: [id]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The fulfillment pattern version id.
+        href:
+          type: string
+          readOnly: true
+          description: "Read-only: the pattern version URI."
+        "@type":
+          type: string
+          const: FulfillmentPatternRef
+    ModifierCondition:
+      type: object
+      description: >
+        One conjunctive pair of a variant condition. `modifier` must be listed
+        in the archetype's `applicableModifiers` and be an `enumerated`
+        definition; `value` must be one of that definition's current
+        `allowedValues`. The integer modifier cannot appear in a condition, and a
+        modifier appears at most once in one condition.
+      required: [modifier, value]
+      additionalProperties: false
+      properties:
+        modifier:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The modifier code.
+        value:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The allowed enumerated value the modifier must carry.
+    ArchetypeVariant:
+      type: object
+      description: >
+        A modifier-conditioned pattern variant: a non-empty conjunctive
+        condition plus the published pattern version to resolve when **every**
+        pair matches, with an optional soft-PONR milestone override. Variant
+        conditions within one archetype are pairwise disjoint (no modifier
+        combination can satisfy two rules). The effective milestone (override if
+        given, else the archetype default) must equal the PONR-flagged named
+        milestone step of the variant's pattern.
+      required: [condition, pattern]
+      additionalProperties: false
+      properties:
+        condition:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ModifierCondition"
+        pattern:
+          $ref: "#/components/schemas/PatternRef"
+        ponrMilestone:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >
+            Optional soft-PONR milestone **name** overriding the archetype default
+            for this combination; must equal the variant pattern's single
+            PONR-flagged named milestone step.
+    Archetype:
+      type: object
+      description: >
+        A fulfillment archetype definition (Galaxy extension, TMF630-style custom
+        resource). Reference-data governance: `active → retired` only — never
+        deleted, never reactivated; content editable in place; the referenced
+        published pattern owns the soft-PONR boundary (the registry stores the
+        milestone name only and resolution derives its step id). The six baseline
+        archetypes are seeded active.
+      required:
+        - id
+        - href
+        - "@type"
+        - code
+        - name
+        - status
+        - pattern
+        - ponrMilestone
+        - applicableModifiers
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the archetype definition (also the event `subject`).
+        href:
+          type: string
+          description: Unique URI used to access the archetype definition.
+        "@type":
+          type: string
+          description: The resource type, `Archetype`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9-]{0,63}$"
+          description: >
+            The stable lower-kebab archetype code, unique and immutable after
+            creation (matched exactly and case-sensitively).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The human-readable archetype name (editable).
+        description:
+          type: string
+          maxLength: 2000
+          description: Optional human-readable description (editable).
+        status:
+          type: string
+          enum: [active, retired]
+          description: >
+            The definition status. `active` on creation; `retired` via PATCH only.
+            Retirement is final (reactivation is a `409`) and definitions are
+            never deleted.
+        pattern:
+          $ref: "#/components/schemas/PatternRef"
+        ponrMilestone:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >
+            The default soft-PONR milestone **name**; must equal the single
+            PONR-flagged named milestone step of the base pattern.
+        applicableModifiers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: >
+            The active modifier codes the archetype applies; each must reference an
+            `active` modifier definition.
+        patternVariants:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ArchetypeVariant"
+          description: >
+            Modifier-conditioned pattern variants (pairwise disjoint); omitted
+            when the archetype has none.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    ArchetypeCollection:
+      type: array
+      description: A page of archetype definitions.
+      items:
+        $ref: "#/components/schemas/Archetype"
+    ArchetypeCreate:
+      type: object
+      description: >
+        Payload to create an archetype definition. The payload is **closed**
+        (`additionalProperties: false`): any key outside `{code, name,
+        description, pattern, ponrMilestone, applicableModifiers,
+        patternVariants}` — including `status`, `id`, `href`, `createdAt`,
+        `updatedAt` — is rejected with a TMF `400` (`InvalidInput`) naming the
+        offending key; keys are never silently ignored. Every definition starts
+        `active`. Save-time validation validates the referenced patterns'
+        lifecycle and PONR steps, the milestones, the applicable modifiers and
+        the variant conditions (see createArchetype).
+      required:
+        - code
+        - name
+        - pattern
+        - ponrMilestone
+        - applicableModifiers
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][a-z0-9-]{0,63}$"
+          description: The unique stable lower-kebab archetype code (immutable after creation).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The human-readable archetype name.
+        description:
+          type: string
+          maxLength: 2000
+          description: Optional human-readable description.
+        pattern:
+          $ref: "#/components/schemas/PatternRef"
+        ponrMilestone:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >
+            The default soft-PONR milestone name; must equal the base pattern's
+            single PONR-flagged named milestone step.
+        applicableModifiers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: Active modifier codes the archetype applies (non-empty).
+        patternVariants:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ArchetypeVariant"
+          description: Optional modifier-conditioned pattern variants (pairwise disjoint).
+    ArchetypeUpdate:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the mutable-field
+        allow-list `{name, description, pattern, ponrMilestone,
+        applicableModifiers, patternVariants, status}`: any other key — including
+        the immutable `code` — is rejected with a TMF `400` (`InvalidInput`)
+        naming the offending key; `null` values are rejected; arrays are replaced
+        wholesale when present. Content edits are revalidated against every
+        create rule and the active product-specification guard. `status` carries
+        the retirement transition: `active → retired` succeeds (`200`, one event);
+        `active → active` and `retired → retired` are idempotent no-ops (`200`, no
+        event); `retired → active` (reactivation) is a TMF `409`, state unchanged.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The new archetype name (content edit).
+        description:
+          type: string
+          maxLength: 2000
+          description: The new description (content edit).
+        pattern:
+          $ref: "#/components/schemas/PatternRef"
+          description: The new base pattern reference (guarded edit).
+        ponrMilestone:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The new default soft-PONR milestone name (guarded edit).
+        applicableModifiers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The full replacement set of applicable modifier codes (guarded edit).
+        patternVariants:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ArchetypeVariant"
+          description: The full replacement set of variant rules (guarded edit).
+        status:
+          type: string
+          enum: [active, retired]
+          description: >
+            The target status. Only `retired` (on an `active` definition) changes
+            state; re-application of the current status is a no-op; reactivation
+            of a retired definition is a TMF `409`.
+    ModifierBase:
+      type: object
+      description: Common attributes of a modifier definition (enumerated or integer domain).
+      required:
+        - id
+        - href
+        - "@type"
+        - code
+        - name
+        - effect
+        - valueType
+        - status
+      properties:
+        id:
+          type: string
+          description: Unique identifier of the modifier definition (also the event `subject`).
+        href:
+          type: string
+          description: Unique URI used to access the modifier definition.
+        "@type":
+          type: string
+          description: The resource type, `Modifier`.
+        "@baseType":
+          type: string
+          description: When sub-classing, the super-class.
+        "@schemaLocation":
+          type: string
+          description: A URI to a JSON-Schema file defining additional attributes.
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: >
+            The stable camelCase modifier code, unique and immutable after
+            creation (matched exactly and case-sensitively).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The human-readable modifier name (editable).
+        description:
+          type: string
+          maxLength: 2000
+          description: Optional human-readable description (editable).
+        effect:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: What the modifier changes in fulfillment (mandatory, editable).
+        valueType:
+          type: string
+          enum: [enumerated, integer]
+          description: The domain type; immutable after creation.
+        status:
+          type: string
+          enum: [active, retired]
+          description: >
+            The definition status. `active` on creation; `retired` via PATCH only.
+            Retirement is final and definitions are never deleted.
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last-update timestamp.
+    EnumeratedModifier:
+      allOf:
+        - $ref: "#/components/schemas/ModifierBase"
+        - type: object
+          description: A modifier whose value is one of a fixed set of allowed values.
+          required: [allowedValues]
+          properties:
+            valueType:
+              const: enumerated
+            allowedValues:
+              type: array
+              minItems: 1
+              maxItems: 50
+              uniqueItems: true
+              items:
+                type: string
+                minLength: 1
+                maxLength: 64
+              description: The non-empty set of unique allowed values.
+    IntegerModifier:
+      allOf:
+        - $ref: "#/components/schemas/ModifierBase"
+        - type: object
+          description: A modifier whose value is an integer cardinality with a bounded range.
+          required: [minimum, maximum]
+          properties:
+            valueType:
+              const: integer
+            minimum:
+              type: integer
+              description: The inclusive lower cardinality bound.
+            maximum:
+              type: integer
+              description: The inclusive upper cardinality bound (not below `minimum`).
+    Modifier:
+      description: A modifier definition whose `valueType` selects the enumerated or integer domain shape.
+      oneOf:
+        - $ref: "#/components/schemas/EnumeratedModifier"
+        - $ref: "#/components/schemas/IntegerModifier"
+      discriminator:
+        propertyName: valueType
+        mapping:
+          enumerated: "#/components/schemas/EnumeratedModifier"
+          integer: "#/components/schemas/IntegerModifier"
+    ModifierCollection:
+      type: array
+      description: A page of modifier definitions.
+      items:
+        $ref: "#/components/schemas/Modifier"
+    EnumeratedModifierCreate:
+      type: object
+      description: Payload to create an `enumerated` modifier definition (closed).
+      required: [code, name, effect, valueType, allowedValues]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The unique camelCase modifier code (immutable after creation).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The human-readable modifier name.
+        description:
+          type: string
+          maxLength: 2000
+          description: Optional human-readable description.
+        effect:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: What the modifier changes in fulfillment.
+        valueType:
+          type: string
+          const: enumerated
+          description: The domain type (immutable after creation).
+        allowedValues:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          description: The non-empty set of unique allowed values.
+    IntegerModifierCreate:
+      type: object
+      description: Payload to create an `integer` modifier definition (closed).
+      required: [code, name, effect, valueType, minimum, maximum]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The unique camelCase modifier code (immutable after creation).
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The human-readable modifier name.
+        description:
+          type: string
+          maxLength: 2000
+          description: Optional human-readable description.
+        effect:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: What the modifier changes in fulfillment.
+        valueType:
+          type: string
+          const: integer
+          description: The domain type (immutable after creation).
+        minimum:
+          type: integer
+          description: The inclusive lower cardinality bound.
+        maximum:
+          type: integer
+          description: The inclusive upper cardinality bound (not below `minimum`).
+    ModifierCreate:
+      description: Payload to create a modifier definition; `valueType` selects the enumerated or integer shape.
+      oneOf:
+        - $ref: "#/components/schemas/EnumeratedModifierCreate"
+        - $ref: "#/components/schemas/IntegerModifierCreate"
+      discriminator:
+        propertyName: valueType
+        mapping:
+          enumerated: "#/components/schemas/EnumeratedModifierCreate"
+          integer: "#/components/schemas/IntegerModifierCreate"
+    ModifierUpdate:
+      type: object
+      description: >
+        Merge-patch payload (`application/merge-patch+json`). The payload is
+        **closed** (`additionalProperties: false`) against the mutable-field
+        allow-list `{name, description, effect, allowedValues, minimum, maximum,
+        status}`: any other key — including the immutable `code` and `valueType`
+        — is rejected with a TMF `400` (`InvalidInput`) naming the offending key;
+        `null` values are rejected. `allowedValues` (enumerated only) replaces the
+        list wholesale; `minimum`/`maximum` (integer only) combine with the
+        stored other bound to validate the effective range. `status` carries the
+        retirement transition: `active → retired` succeeds (`200`, one event);
+        `active → active` and `retired → retired` are idempotent no-ops; `retired
+        → active` is a TMF `409`.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The new modifier name (content edit).
+        description:
+          type: string
+          maxLength: 2000
+          description: The new description (content edit).
+        effect:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: The new effect (content edit).
+        allowedValues:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+          description: The full replacement allowed-value list (`enumerated` definitions only).
+        minimum:
+          type: integer
+          description: The new lower cardinality bound (`integer` definitions only).
+        maximum:
+          type: integer
+          description: The new upper cardinality bound (`integer` definitions only).
+        status:
+          type: string
+          enum: [active, retired]
+          description: >
+            The target status. Only `retired` (on an `active` definition) changes
+            state; re-application is a no-op; reactivation is a TMF `409`.
+    EnumeratedModifierDeclaration:
+      type: object
+      description: A declaration of an enumerated modifier's single allowed value.
+      required: [modifier, value]
+      additionalProperties: false
+      properties:
+        modifier:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The modifier code.
+        value:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The declared value (must be one of the definition's allowed values).
+    IntegerModifierDeclaration:
+      type: object
+      description: A declaration of an integer modifier's cardinality bounds.
+      required: [modifier, minimum, maximum]
+      additionalProperties: false
+      properties:
+        modifier:
+          type: string
+          pattern: "^[a-z][A-Za-z0-9]{0,63}$"
+          description: The modifier code.
+        minimum:
+          type: integer
+          description: The declared lower bound (within the definition's bounds).
+        maximum:
+          type: integer
+          description: The declared upper bound (within the definition's bounds; not below `minimum`).
+    ModifierDeclaration:
+      description: One modifier declaration on a product specification version (value or bounds).
+      oneOf:
+        - $ref: "#/components/schemas/EnumeratedModifierDeclaration"
+        - $ref: "#/components/schemas/IntegerModifierDeclaration"
+    ResolvedPattern:
+      type: object
+      description: The published fulfillment pattern version resolved for a specification version.
+      required: [id, href, version, lifecycleStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The resolved pattern version id.
+        href:
+          type: string
+          description: The resolved pattern version URI.
+        version:
+          type: integer
+          minimum: 1
+          description: The resolved pattern's version number.
+        lifecycleStatus:
+          type: string
+          enum: [published]
+          description: The resolved pattern's lifecycle status (always `published`).
+    PonrMilestone:
+      type: object
+      description: The effective soft-PONR milestone for the resolved pattern.
+      required: [name, stepId]
+      properties:
+        name:
+          type: string
+          description: The effective soft-PONR milestone name.
+        stepId:
+          type: string
+          description: >
+            The id of the single PONR-flagged named milestone step in the
+            resolved pattern's steps (derived, never stored in the registry).
+    ArchetypeResolution:
+      type: object
+      description: >
+        The computed (never stored) resolution of a product specification version
+        against the registry. Read-only: no state change, no event.
+      required:
+        - productSpecificationVersionId
+        - archetype
+        - modifiers
+        - matchedVariant
+        - resolvedPattern
+        - ponrMilestone
+      properties:
+        productSpecificationVersionId:
+          type: string
+          description: The resolved product specification version id.
+        archetype:
+          type: object
+          required: [id, code, name]
+          properties:
+            id:
+              type: string
+              description: The archetype definition id.
+            code:
+              type: string
+              description: The archetype code.
+            name:
+              type: string
+              description: The archetype name.
+        modifiers:
+          type: array
+          description: The version's stored modifier declaration (one declaration per applicable modifier).
+          items:
+            $ref: "#/components/schemas/ModifierDeclaration"
+        matchedVariant:
+          description: >
+            The variant rule whose condition is satisfied by the declared
+            modifiers, or `null` when the base pattern is resolved.
+          oneOf:
+            - $ref: "#/components/schemas/ArchetypeVariant"
+            - type: "null"
+        resolvedPattern:
+          $ref: "#/components/schemas/ResolvedPattern"
+        ponrMilestone:
+          $ref: "#/components/schemas/PonrMilestone"
     PromotionRequest:
       type: object
       description: >
@@ -4352,11 +6245,11 @@ components:
           description: A URI to a JSON-Schema file defining additional attributes.
         entityType:
           type: string
-          enum: [serviceSpecification, decompositionRule, promotionRequest]
+          enum: [serviceSpecification, decompositionRule, promotionRequest, archetype, modifier]
           description: The type of the audited target resource.
         entityId:
           type: string
-          description: The id of the audited target resource (a version id or a promotion request id).
+          description: The id of the audited target resource (a version id, a registry definition id or a promotion request id).
         action:
           type: string
           enum: [created, updated, lifecycleTransition, deleted, expiryRetired,

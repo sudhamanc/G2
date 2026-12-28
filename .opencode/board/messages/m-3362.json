@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:35:24.371Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from frontend-developer",
+  "body": "Regenerated packages/api-clients with npm run codegen from contracts/openapi/service-catalog.yaml (1.2.0) and product-catalog.yaml (1.2.0); only the two assigned generated files change. service-catalog.ts exports all 9 operations (list/create/get/patch Archetype and Modifier, resolveArchetype) and the 7 required schemas; product-catalog.ts carries archetype + modifiers on ProductSpecification, ProductSpecificationCreate and ProductSpecificationUpdate plus the ArchetypeFilter query parameter. Codegen, typecheck, lint, test (3/3), Redocly lint (0 errors) and AsyncAPI validate (0 errors, 1 info) all pass. No contracts edited, no hand-written API types. Remaining risk: product-catalog declaration is now required on read/create (expected breaking request change).",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "6056a1f3-2789-40cd-9d03-008c971967d9",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3362"
+}

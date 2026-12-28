@@ -1,0 +1,33 @@
+{
+  "ts": "2026-12-27T22:39:56.020Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 3.1 product-catalog migrations 0030–0033 and seed declaration constants",
+  "body": "Task 3.1 complete. Files: services/product-catalog/migrations/0030_product_spec_archetype_column.sql, 0031_product_spec_modifiers_column.sql, 0032_product_spec_declaration_backfill.sql, 0033_idx_product_spec_archetype.sql, services/product-catalog/src/product_catalog/seed_declarations.py, services/product-catalog/tests/test_product_catalog_migrations.py. Checks: migration tests 32 passed; full services/product-catalog suite 355 passed; ruff check/format and mypy --strict src clean. Risky spots: 0032 backfill is DML-only guarded by archetype_code IS NULL with UUIDv5 literals kept in parity with product_catalog.seed.seed_ids() and seed_declarations constants; columns stay nullable with no NOT NULL/VALIDATE (VS-ADV-1 residual); jsonb modifiers never indexed. Check: parity test 0032 literals/declarations vs seed constants, exactly five seed rows backfilled, idempotent rerun, async index on archetype_code, DSQL subset. Note: infra/lambda/product-catalog-migrations bundle parity is task 7.4 (devops) and still reflects 0001–0029.",
+  "refs": [
+    "services/product-catalog/migrations/0030_product_spec_archetype_column.sql",
+    "services/product-catalog/migrations/0031_product_spec_modifiers_column.sql",
+    "services/product-catalog/migrations/0032_product_spec_declaration_backfill.sql",
+    "services/product-catalog/migrations/0033_idx_product_spec_archetype.sql",
+    "services/product-catalog/src/product_catalog/seed_declarations.py",
+    "services/product-catalog/tests/test_product_catalog_migrations.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3372",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:47.653Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:47.475Z"
+}

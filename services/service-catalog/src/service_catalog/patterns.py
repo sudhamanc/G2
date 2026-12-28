@@ -27,6 +27,7 @@ from galaxy_fulfillment_dsl.evaluate import (
 from galaxy_fulfillment_dsl.expand import InvalidSampleError, Sample, expand
 from galaxy_fulfillment_dsl.validate import ValidationIssue, validate
 
+from service_catalog import registry_repository as reg_repo
 from service_catalog import repository as repo
 from service_catalog.common import (
     Doc,
@@ -299,6 +300,10 @@ class PatternService:
         edits_meta = name is not None or description is not None
 
         def work(conn: Executor) -> Doc:
+            if target == "retired":
+                # Workflow E: serialize the retirement guard with every
+                # archetype/modifier write on the shared registry guard row.
+                reg_repo.upsert_registry_guard(conn, reg_repo.REGISTRY_GUARD_KEY)
             pattern = repo.load_pattern(conn, pid)
             if pattern is None:
                 raise not_found()
@@ -349,6 +354,11 @@ class PatternService:
             if referrer is not None:
                 raise state_conflict(
                     f"Cannot retire: referenced by service specification {referrer}; detach it first"
+                )
+            archetype = reg_repo.archetype_referrer_for_pattern(conn, pattern_id)
+            if archetype is not None:
+                raise state_conflict(
+                    f"Cannot retire: referenced by archetype '{archetype['code']}'"
                 )
 
     def delete(self, pattern_id: str) -> None:

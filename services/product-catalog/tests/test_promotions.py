@@ -15,9 +15,15 @@ import uuid
 from typing import Any
 
 from galaxy_common.testing import make_api_event
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from product_catalog_principals import ADMIN, CATALOG_MANAGER, PM
 
-from product_catalog import router
+from product_catalog import deps, router
+from product_catalog.service_catalog_client import (
+    ArchetypeView,
+    ModifierView,
+    ServiceCatalogClient,
+)
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 PROMOTIONS = f"{BASE}/promotionRequest"
@@ -48,6 +54,8 @@ def _seed_spec(
     lifecycle_status: str = "active",
     valid_from: str | None = None,
     valid_to: str | None = None,
+    archetype: str | None = None,
+    modifiers: list[dict[str, Any]] | None = None,
 ) -> str:
     spec_id = spec_id or str(uuid.uuid4())
     row: dict[str, Any] = {
@@ -61,6 +69,8 @@ def _seed_spec(
         "environment": environment,
         "created_at": "2026-12-05T10:00:00+00:00",
         "updated_at": "2026-12-05T10:00:00+00:00",
+        "archetype_code": archetype,
+        "modifiers": modifiers,
     }
     if valid_from is not None:
         row["valid_from"] = valid_from
@@ -665,6 +675,121 @@ def _seed_promoted(
     return request_id, applied_id, rollback_point
 
 
+# --------------------------------------------------------------------------
+# Task 6.3 — declaration on promotions (approval verbatim, rollback revalidated)
+# --------------------------------------------------------------------------
+
+#: A deployment-fixed endpoint that passes the client's allowlist (F-4).
+VALID_ENDPOINT = (
+    "https://a1b2c3d4.execute-api.us-east-2.amazonaws.com"
+    "/tmf-api/serviceCatalogManagement/v5"
+)
+ARCHETYPE_CODE = "managed-hardware-service"
+#: The declaration carried by the promoted versions (normalised: sorted by
+#: modifier code).
+DECLARATION: list[dict[str, Any]] = [
+    {"modifier": "delivery", "value": "onNet"},
+    {"modifier": "install", "value": "self"},
+]
+
+
+def _archetype_view(
+    *,
+    code: str = ARCHETYPE_CODE,
+    status: str = "active",
+    applicable_modifiers: tuple[str, ...] = ("delivery", "install"),
+) -> ArchetypeView:
+    return ArchetypeView(
+        code=code,
+        status=status,
+        applicable_modifiers=applicable_modifiers,
+        ponr_milestone="Service activated",
+    )
+
+
+def _modifier_views(
+    *,
+    install_allowed: tuple[str, ...] = ("self", "pro"),
+) -> tuple[ModifierView, ...]:
+    return (
+        ModifierView(
+            code="delivery",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("onNet", "offNet", "partner", "external"),
+        ),
+        ModifierView(
+            code="install",
+            status="active",
+            value_type="enumerated",
+            allowed_values=install_allowed,
+        ),
+    )
+
+
+class FakeRegistryClient:
+    """Scripted ``ServiceCatalogPort`` for the promotion declaration tests."""
+
+    def __init__(
+        self,
+        *,
+        archetype: ArchetypeView | None = None,
+        modifiers: tuple[ModifierView, ...] = (),
+        raises: TmfApiError | None = None,
+    ) -> None:
+        self.archetype = archetype
+        self.modifiers = modifiers
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    def get_archetype(
+        self,
+        code: str,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> ArchetypeView | None:
+        self.calls.append(
+            {
+                "method": "get_archetype",
+                "code": code,
+                "authorization": authorization,
+                "correlation_id": correlation_id,
+                "traceparent": traceparent,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        if self.archetype is not None and self.archetype.code == code:
+            return self.archetype
+        return None
+
+    def list_active_modifiers(
+        self,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ModifierView, ...]:
+        self.calls.append(
+            {
+                "method": "list_active_modifiers",
+                "authorization": authorization,
+                "correlation_id": correlation_id,
+                "traceparent": traceparent,
+            }
+        )
+        if self.raises is not None:
+            raise self.raises
+        return self.modifiers
+
+
+def _install_registry(client: FakeRegistryClient) -> FakeRegistryClient:
+    deps.set_service_catalog_client(client)
+    return client
+
+
 def test_rollback_succeeds_swaps_versions(
     as_caller: Any, dsql: Any, vp: Any, publisher: Any
 ) -> None:
@@ -677,6 +802,14 @@ def test_rollback_succeeds_swaps_versions(
         version_number=1,
         environment="test",
         lifecycle_status="retired",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    _install_registry(
+        FakeRegistryClient(
+            archetype=_archetype_view(),
+            modifiers=_modifier_views(),
+        )
     )
     request_id, applied_id, _ = _seed_promoted(dsql, rollback_point=rollback_point_id)
     result = router.handler(
@@ -706,8 +839,10 @@ def test_rollback_first_promotion_leaves_no_active(
     as_caller: Any, dsql: Any, vp: Any
 ) -> None:
     # No rollback point (the family's first promotion): the applied version is
-    # retired, leaving none active in the target environment.
+    # retired, leaving none active in the target environment, and the registry
+    # is not consulted (nothing to revalidate).
     as_caller(CATALOG_MANAGER)
+    registry = _install_registry(FakeRegistryClient())
     request_id, applied_id, _ = _seed_promoted(dsql, rollback_point=None)
     result = router.handler(
         make_api_event(
@@ -722,6 +857,8 @@ def test_rollback_first_promotion_leaves_no_active(
         r for r in dsql.tables["product_specification"] if r["id"] == applied_id
     )
     assert applied["lifecycle_status"] == "retired"
+    # No rollback point → no registry read.
+    assert registry.calls == []
 
 
 def test_rollback_already_rolled_back_returns_409(
@@ -817,3 +954,303 @@ def test_rollback_applied_version_not_active_returns_409(
     # The request stays promoted (nothing changed).
     row = next(r for r in _promotion_rows(dsql) if r["id"] == request_id)
     assert row["state"] == "promoted"
+
+
+def test_approve_copies_declaration_verbatim_with_no_registry_read(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # Spec scenario: approval copies the declaration into the target
+    # environment unchanged, with zero registry reads (VS-ADV-1 residual).
+    as_caller(ADMIN)
+    source_id = _seed_spec(
+        dsql,
+        environment="dev",
+        lifecycle_status="active",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    request_id = _seed_promotion(
+        dsql, source_version_id=source_id, target_environment="test"
+    )
+    registry = _install_registry(
+        FakeRegistryClient(
+            archetype=_archetype_view(),
+            modifiers=_modifier_views(),
+        )
+    )
+    result = router.handler(
+        make_api_event(method="POST", path=_action(request_id, "approve")), None
+    )
+    assert result["statusCode"] == 200
+    applied_id = _body(result)["appliedVersionId"]
+    applied = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == applied_id
+    )
+    assert applied["archetype_code"] == ARCHETYPE_CODE
+    assert applied["modifiers"] == DECLARATION
+    # Approval never consults the registry (VS-ADV-1).
+    assert registry.calls == []
+
+
+def test_rollback_restores_predecessor_declaration(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # Spec scenario: rollback succeeds when the rollback point declaration is
+    # valid — the registry is consulted first (forwarding the caller's token),
+    # the restored predecessor reports its original declaration, and exactly
+    # one PromotionStateChangeEvent is published.
+    as_caller(CATALOG_MANAGER)
+    rollback_point_id = _seed_spec(
+        dsql,
+        family_key="family-a",
+        version_number=1,
+        environment="test",
+        lifecycle_status="retired",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    request_id, applied_id, _ = _seed_promoted(dsql, rollback_point=rollback_point_id)
+    registry = _install_registry(
+        FakeRegistryClient(
+            archetype=_archetype_view(),
+            modifiers=_modifier_views(),
+        )
+    )
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=_action(request_id, "rollback"),
+            headers={
+                "Authorization": "Bearer token-rollback",
+                "X-Correlation-Id": "corr-rb",
+                "traceparent": (
+                    "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                ),
+            },
+            body={"reason": "wrong characteristic default"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 200
+    assert _body(result)["state"] == "rolledBack"
+    rollback_point = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == rollback_point_id
+    )
+    applied = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == applied_id
+    )
+    assert rollback_point["lifecycle_status"] == "active"
+    assert applied["lifecycle_status"] == "retired"
+    assert rollback_point["archetype_code"] == ARCHETYPE_CODE
+    assert rollback_point["modifiers"] == DECLARATION
+    # The registry was consulted with the caller's forwarded token.
+    assert registry.calls
+    assert registry.calls[0]["method"] == "get_archetype"
+    assert registry.calls[0]["code"] == ARCHETYPE_CODE
+    assert registry.calls[0]["authorization"] == "Bearer token-rollback"
+    assert registry.calls[0]["correlation_id"] == "corr-rb"
+    assert registry.calls[0]["traceparent"] == (
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    )
+    # Exactly one PromotionStateChangeEvent (rolledBack).
+    promo_events = [
+        envelope
+        for envelope in publisher.published
+        if "promotionRequest" in envelope["data"]["event"]
+    ]
+    assert len(promo_events) == 1
+    assert promo_events[0]["data"]["event"]["promotionRequest"]["state"] == "rolledBack"
+
+
+def test_rollback_refuses_stale_rollback_point(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # Spec scenario: rollback refuses a stale rollback point — `self` was
+    # removed from the allowed values of `install`: 409 StaleDeclaration
+    # naming `install` and `self`, promotion/versions unchanged, no event or
+    # audit.
+    as_caller(CATALOG_MANAGER)
+    rollback_point_id = _seed_spec(
+        dsql,
+        family_key="family-a",
+        version_number=1,
+        environment="test",
+        lifecycle_status="retired",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    request_id, applied_id, _ = _seed_promoted(dsql, rollback_point=rollback_point_id)
+    _install_registry(
+        FakeRegistryClient(
+            archetype=_archetype_view(),
+            modifiers=_modifier_views(install_allowed=("pro",)),
+        )
+    )
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=_action(request_id, "rollback"),
+            body={"reason": "restore previous"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 409
+    body = _body(result)
+    assert body["reason"] == "StaleDeclaration"
+    assert "install" in body["message"]
+    assert "self" in body["message"]
+    # Promotion, rollback point and promoted version are unchanged.
+    promotion = next(r for r in _promotion_rows(dsql) if r["id"] == request_id)
+    assert promotion["state"] == "promoted"
+    rollback_point = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == rollback_point_id
+    )
+    applied = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == applied_id
+    )
+    assert rollback_point["lifecycle_status"] == "retired"
+    assert applied["lifecycle_status"] == "active"
+    # No event and no audit record.
+    assert publisher.published == []
+    assert _audit_rows(dsql) == []
+
+
+def test_rollback_refuses_rollback_point_with_retired_archetype(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # The declaration revalidation also refuses a retired archetype: 409
+    # StaleDeclaration naming the archetype and its state, nothing changed.
+    as_caller(CATALOG_MANAGER)
+    rollback_point_id = _seed_spec(
+        dsql,
+        family_key="family-a",
+        version_number=1,
+        environment="test",
+        lifecycle_status="retired",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    request_id, applied_id, _ = _seed_promoted(dsql, rollback_point=rollback_point_id)
+    _install_registry(
+        FakeRegistryClient(
+            archetype=_archetype_view(status="retired"),
+            modifiers=_modifier_views(),
+        )
+    )
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=_action(request_id, "rollback"),
+            body={"reason": "restore previous"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 409
+    body = _body(result)
+    assert body["reason"] == "StaleDeclaration"
+    assert "managed-hardware-service" in body["message"]
+    assert "retired" in body["message"]
+    promotion = next(r for r in _promotion_rows(dsql) if r["id"] == request_id)
+    assert promotion["state"] == "promoted"
+    rollback_point = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == rollback_point_id
+    )
+    applied = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == applied_id
+    )
+    assert rollback_point["lifecycle_status"] == "retired"
+    assert applied["lifecycle_status"] == "active"
+    assert publisher.published == []
+    assert _audit_rows(dsql) == []
+
+
+def test_rollback_state_guard_precedes_registry_read(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # State guards run before the registry read: an already rolled-back
+    # request is a 409 AlreadyRolledBack even when the registry is down.
+    as_caller(CATALOG_MANAGER)
+    rollback_point_id = _seed_spec(
+        dsql,
+        family_key="family-a",
+        version_number=1,
+        environment="test",
+        lifecycle_status="retired",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    request_id, _applied_id, _ = _seed_promoted(dsql, rollback_point=rollback_point_id)
+    dsql.tables[PROMOTION_TABLE][0]["state"] = "rolledBack"
+    registry = _install_registry(
+        FakeRegistryClient(
+            raises=TmfApiError(
+                TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+                reason="UpstreamUnavailable",
+                message="the archetype and modifier registry is unavailable",
+            )
+        )
+    )
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=_action(request_id, "rollback"),
+            body={"reason": "again"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 409
+    assert _body(result)["reason"] == "AlreadyRolledBack"
+    assert registry.calls == []
+
+
+def test_rollback_peer_failure_fails_closed(
+    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+) -> None:
+    # Spec scenario: an unreachable registry fails the rollback closed — the
+    # real bounded client maps a transport timeout to 503 UpstreamUnavailable
+    # naming the registry; state unchanged, no event or audit.
+    as_caller(CATALOG_MANAGER)
+    rollback_point_id = _seed_spec(
+        dsql,
+        family_key="family-a",
+        version_number=1,
+        environment="test",
+        lifecycle_status="retired",
+        archetype=ARCHETYPE_CODE,
+        modifiers=list(DECLARATION),
+    )
+    request_id, applied_id, _ = _seed_promoted(dsql, rollback_point=rollback_point_id)
+
+    def failing_factory(host: str, port: int, timeout: float) -> Any:
+        raise TimeoutError("timed out")
+
+    deps.set_service_catalog_client(
+        ServiceCatalogClient(
+            parameter_resolver=lambda name: VALID_ENDPOINT,
+            connection_factory=failing_factory,
+        )
+    )
+    result = router.handler(
+        make_api_event(
+            method="POST",
+            path=_action(request_id, "rollback"),
+            body={"reason": "restore previous"},
+        ),
+        None,
+    )
+    assert result["statusCode"] == 503
+    body = _body(result)
+    assert body["reason"] == "UpstreamUnavailable"
+    assert "archetype and modifier registry" in body["message"]
+    promotion = next(r for r in _promotion_rows(dsql) if r["id"] == request_id)
+    assert promotion["state"] == "promoted"
+    rollback_point = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == rollback_point_id
+    )
+    applied = next(
+        r for r in dsql.tables["product_specification"] if r["id"] == applied_id
+    )
+    assert rollback_point["lifecycle_status"] == "retired"
+    assert applied["lifecycle_status"] == "active"
+    assert publisher.published == []
+    assert _audit_rows(dsql) == []

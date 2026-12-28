@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:48:38.157Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: hld PASS from solution-architect",
+  "body": "ADR-0034 Decision item 8 and Consequences now record the shared DSQL guard row `service_catalog_registry_guard(guard_key='archetype-registry', row_version)` upserted first in every archetype/modifier write and fulfillment-pattern retirement transaction (migration 0066; delivered `*_promotion_family_guard` precedent), with local validation rules 4a-4g and local guards run inside the OCC-retried transaction body so concurrent writers collide (40001), retry, see the winner's committed state and return a clean 400/409. Consequences note the single hot-row serialization trade-off and OCC retry exhaustion (503), while the cross-database guard-vs-activation residual remains recorded against ADR-0035. Remaining risk: only the previously accepted cross-database residual and the VS-ADV-1/VS-ADV-2 residuals.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "2bef1581-6391-49e2-801f-5bb2e3ed1ca7",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3193"
+}

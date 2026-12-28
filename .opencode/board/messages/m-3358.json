@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T22:33:49.357Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review: regenerated api-clients for add-archetype-registry (task 1.1)",
+  "body": "Regenerated packages/api-clients from contracts/openapi/service-catalog.yaml (1.2.0) and product-catalog.yaml (1.2.0); generated output only, no hand edits. Changed paths: packages/api-clients/src/generated/service-catalog.ts (adds listArchetype, createArchetype, getArchetype, patchArchetype, listModifier, createModifier, getModifier, patchModifier, resolveArchetype and schemas Archetype, ArchetypeCreate, ArchetypeUpdate, Modifier, ModifierCreate, ModifierUpdate, ArchetypeResolution) and packages/api-clients/src/generated/product-catalog.ts (ProductSpecification/ProductSpecificationCreate/ProductSpecificationUpdate carry archetype + modifiers; ArchetypeFilter query parameter and ModifierDeclaration schemas present). Risky spots: product-catalog declaration is required on read/create and optional on update (breaking request change expected per design); only those two files differ in git after codegen. Checks run in this checkout: npm run codegen -w @galaxy/api-clients PASS; npm run typecheck -w @galaxy/api-clients PASS; npm run lint -w @galaxy/api-clients PASS; npm run test -w @galaxy/api-clients PASS (3/3); npx --yes @redocly/cli lint both OpenAPI files PASS 0 errors; npx --yes @asyncapi/cli validate contracts/asyncapi/service-catalog.yaml PASS 0 errors (1 info: latest-version recommendation). What to check: generated symbols match task 1.1 list; no hand-written API types or contract edits.",
+  "refs": [
+    "packages/api-clients/src/generated/service-catalog.ts",
+    "packages/api-clients/src/generated/product-catalog.ts"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3358",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:47.504Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:35.773Z"
+}

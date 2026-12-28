@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-28T00:50:14.614Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 6.2: product-catalog declaration flows (Workflow D) ready for review",
+  "body": "Changed services/product-catalog/src/product_catalog/specifications.py and tests/test_specifications.py for task 6.2: required archetype/modifiers declaration on create/patch, bounded registry validation (<=2 GETs) forwarding Authorization/X-Correlation-Id/traceparent, 400/409/503 mapping incl. StaleDeclaration on test/active transitions, fields= exposure, archetype collection filter, audit old/new declaration values. Verify clause green: 91 passed in test_specifications.py; ruff, format, mypy --strict clean. Risk spots: validation order vs delivered content checks, legacy rows without declaration (read omits keys), stale conversion on transitions, filter parameter validation. Full package pytest has 11 failures only in task-6.5-owned legacy test modules awaiting required-declaration payload updates.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/specifications.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3617",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:50.300Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:56.581Z"
+}

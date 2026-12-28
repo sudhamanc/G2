@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-28T03:27:47.470Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "Advisory (nit, no action required): stale demo status note about tasks 8.1-8.4",
+  "body": "Code review of add-archetype-registry (review-code PASS; RC-5). docs/demo/add-archetype-registry.md lines 19-24 still say the contract/integration suites (tasks 8.1-8.4) land in later pipeline stages; they are present now (358 contract / 71 integration passed). Update the note when docs are refreshed. Not required for PASS.",
+  "refs": [
+    "docs/demo/add-archetype-registry.md"
+  ],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3931"
+}

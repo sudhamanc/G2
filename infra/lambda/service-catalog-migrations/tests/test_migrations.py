@@ -108,11 +108,12 @@ def test_applies_all_bundled_migrations_in_order() -> None:
     applied = run_migrations(conn, BUNDLED_SQL_DIR)
 
     expected = sorted(p.stem for p in BUNDLED_SQL_DIR.glob("*.sql"))
-    # 56 files = 54 service-catalog migrations (0001-0054, incl. the
-    # add-catalog-effective-dates-and-promotion 0025-0054 set: environment
-    # columns, effective-date windows, promotion request + family guard,
-    # audit records and their async indexes) + the 2 outbox files.
-    assert len(expected) == 56
+    # 68 files = 66 service-catalog migrations (0001-0066, incl. the
+    # add-catalog-effective-dates-and-promotion 0025-0054 set and the
+    # add-archetype-registry 0055-0066 set: archetype/variant/modifier/guard
+    # tables, async indexes and the audit vocabulary check re-add/validate)
+    # + the 2 outbox files.
+    assert len(expected) == 68
     assert applied == expected
 
     # The bookkeeping table is created first, then one DDL per migration, each
@@ -126,10 +127,10 @@ def test_applies_all_bundled_migrations_in_order() -> None:
         .upper()
         .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
     ]
-    # 39 CREATE statements: the original 26 + 13 new CREATEs in 0025-0054
-    # (0033/0035/0036/0041/0043/0051-0054 indexes + 0044/0048/0049/0050
-    # tables). ALTER/UPDATE/INSERT/DROP migrations run but are not CREATEs.
-    assert len(ddl_statements) == 39
+    # 48 CREATE statements: the 39 delivered + 9 new CREATEs in 0055-0066
+    # (0055/0056/0057/0066 tables + 0058-0062 async indexes).
+    # ALTER/UPDATE/INSERT/DROP migrations run but are not CREATEs.
+    assert len(ddl_statements) == 48
     assert conn.applied == set(expected)
     # Never nested: each statement commits in its own transaction.
     assert conn.max_transaction_depth == 1
@@ -276,14 +277,15 @@ def test_async_index_jobs_are_waited_on() -> None:
         if sql.startswith("CALL sys.wait_for_job")
     ]
     # Every async DDL migration (the catalog indexes, the outbox published_at
-    # index and the three VALIDATE-constraint jobs 0028/0032/0040 — task 1.2)
-    # returns a job id that is waited on before the version is recorded.
+    # index, the four VALIDATE-constraint jobs 0028/0032/0040/0065, and the
+    # five registry async indexes 0058-0062 — task 1.2) returns a job id that
+    # is waited on before the version is recorded.
     expected_jobs = sum(
         1
         for p in BUNDLED_SQL_DIR.glob("*.sql")
         if _is_async_ddl(_strip_sql_comments(p.read_text()))
     )
-    assert expected_jobs >= 15
+    assert expected_jobs == 35
     assert len(waits) == expected_jobs
     assert all(params == (f"job-{i + 1}",) for i, (_, params) in enumerate(waits))
 
@@ -310,6 +312,7 @@ def test_validate_constraint_jobs_are_waited_on() -> None:
         "0028_sc_spec_environment_validate.sql",
         "0032_sc_spec_valid_window_validate.sql",
         "0040_sc_rule_environment_validate.sql",
+        "0065_sc_audit_entity_type_check_validate.sql",
     ]
 
     # Walk the recorded statements: every async DDL statement is immediately
@@ -435,7 +438,7 @@ def test_handler_create_runs_migrations(monkeypatch: pytest.MonkeyPatch) -> None
     response = lambda_handler(event, None)
 
     assert response["PhysicalResourceId"] == "migrations"
-    assert response["Data"] == {"status": "migrated", "applied": 56}
+    assert response["Data"] == {"status": "migrated", "applied": 68}
     assert conn.applied == {p.stem for p in BUNDLED_SQL_DIR.glob("*.sql")}
 
 

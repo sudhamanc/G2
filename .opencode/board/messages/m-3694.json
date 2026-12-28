@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:34:56.005Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 5.7: registered archetype (GET/POST collection, GET/PATCH item), modifier (same) and archetypeResolution (GET only) routes in router._ROUTES with docstring update; tests cover dispatch, unauthenticated 401, and V-2 negative DELETE/PUT/POST routes returning TMF 404 with no store/audit/event/VP call. Router suite 124 passed; ruff/format/mypy clean. Remaining risk: full package pytest has one unrelated failure in tests/test_concurrency.py::test_ct3 owned by sibling 5.10 concurrentdb.py.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "90b00a7c-1129-42cc-8047-adfec3d70e92",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3694"
+}

@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-27T22:41:01.105Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 2.2 — audit vocabulary gains archetype and modifier",
+  "body": "Task 2.2 complete. Changed paths: packages/py-common/src/galaxy_common/audit.py (SERVICE_CATALOG_ENTITY_TYPES += archetype, modifier), packages/py-common/tests/test_audit.py (vocabulary exact-set + writer accept/reject tests), services/service-catalog/src/service_catalog/audit.py (_AUDIT_ENTITY_TYPES += archetype, modifier; entityType filter error names the full vocabulary via join), services/service-catalog/tests/test_audit_records.py (filters accept archetype/modifier, unknown still 400 naming vocabulary, writer accepts registry rows in environment dev with created/updated/lifecycleTransition, three-way parity with migration 0064 DDL CHECK). Risky spots to check: (1) parity test reads services/service-catalog/migrations/0064_sc_audit_entity_type_check_add.sql from test_audit_records.py — depends on sibling 2.1 migration content; (2) error message is now derived from _AUDIT_ENTITY_TYPES so wording order serviceSpecification, decompositionRule, promotionRequest, archetype, modifier must match contract enum order; (3) no new actions/environments added — registry rows reuse created/updated/lifecycleTransition and environment dev. Checks run: verify command 64 passed; py-common ruff/format/mypy --strict (src, 17 files)/pytest (439 passed); service-catalog ruff check+format/mypy --strict (src, 23 files)/pytest (702 passed).",
+  "refs": [
+    "packages/py-common/src/galaxy_common/audit.py",
+    "packages/py-common/tests/test_audit.py",
+    "services/service-catalog/src/service_catalog/audit.py",
+    "services/service-catalog/tests/test_audit_records.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": "2.2",
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3375",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:20:47.811Z",
+  "fixedBy": "test-engineer",
+  "fixedTs": "2026-12-28T03:08:48.314Z"
+}

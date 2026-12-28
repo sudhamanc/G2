@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:31:19.819Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Rollback revalidates the rollback point declaration against the registry before the transaction (stale 409 StaleDeclaration, peer failure 503 UpstreamUnavailable naming the registry, state/event/audit unchanged); approval keeps the verbatim copy with zero peer calls. Only the two task targets changed. test_promotions.py 36 passed, promotions.py coverage 88%; package-wide pytest has 1 out-of-scope failure in test_pc_promotion_hardening.py (declaration-less rollback fixture owned by task 6.5); ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "f4df6634-6ba5-49b3-ae41-f221a93bcc2e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3578"
+}

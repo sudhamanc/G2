@@ -60,18 +60,33 @@ schemathesis = pytest.importorskip(
     reason="contract tests need schemathesis: uv run --with schemathesis pytest tests/contract",
 )
 
+import sys
+from datetime import UTC, datetime
+
+from galaxy_common.auth import Caller
+from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from hypothesis import settings as _hypothesis_settings
+from product_catalog.service_catalog_client import ArchetypeView, ModifierView
 from product_catalog_wsgi import (
+    ADMIN_CALLER,
+    CATALOG_MANAGER_CALLER,
     SPEC_ACTIVE_ID,
     SPEC_DRAFT_ID,
+    SPEC_LEGACY_ID,
     SPEC_REFERENCED_ID,
     SPEC_TEST_ID,
     app,
     call,
     dsql,
     published_envelopes,
+    registry,
     reset_harness,
+    seed_legacy_spec,
+    set_archetype_view,
+    set_caller,
+    set_modifier_view,
     set_policy,
+    set_registry_error,
 )
 from schemathesis.pytest import parametrize
 from schemathesis.specs.openapi.checks import (
@@ -96,6 +111,100 @@ _hypothesis_settings.load_profile("galaxy-contract")
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 COLLECTION = f"{BASE}/productSpecification"
+
+# ---------------------------------------------------------------------------
+# Archetype + modifier declarations (add-archetype-registry, task 8.1).
+#
+# The product-catalog harness injects a fake service-catalog registry that
+# answers for ``managed-hardware-service`` (all eight modifiers),
+# ``pure-service`` (billingModel, quantitySeat, highAvailability) and
+# ``dedicated-connectivity`` (six). Every seeded specification carries a valid
+# declaration and the explicit tests below supply one; the declaration is
+# BREAKING-required on create (design › Migration Plan).
+# ---------------------------------------------------------------------------
+
+_ALL_DECLARATION_MODIFIERS = (
+    "siteBound",
+    "equipmentOwnership",
+    "delivery",
+    "buildRequired",
+    "billingModel",
+    "install",
+    "highAvailability",
+    "quantitySeat",
+)
+
+_PURE_DECLARATION: dict[str, Any] = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "usage"},
+        {"modifier": "highAvailability", "value": "no"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 10},
+    ],
+}
+
+_MANAGED_DECLARATION: dict[str, Any] = {
+    "archetype": "managed-hardware-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "buildRequired", "value": "no"},
+        {"modifier": "delivery", "value": "onNet"},
+        {"modifier": "equipmentOwnership", "value": "rental"},
+        {"modifier": "highAvailability", "value": "no"},
+        {"modifier": "install", "value": "self"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "siteBound", "value": "yes"},
+    ],
+}
+
+
+def _pure(**overrides: Any) -> dict[str, Any]:
+    """The ``pure-service`` declaration merged with per-test overrides."""
+    body = {key: (list(value) if isinstance(value, list) else value) for key, value in _PURE_DECLARATION.items()}
+    body.update(overrides)
+    return body
+
+
+def _managed(modifiers: list[dict[str, Any]] | None = None, **overrides: Any) -> dict[str, Any]:
+    """The ``managed-hardware-service`` declaration (all eight modifiers)."""
+    body: dict[str, Any] = {
+        "archetype": "managed-hardware-service",
+        "modifiers": [dict(item) for item in _MANAGED_DECLARATION["modifiers"]]
+        if modifiers is None
+        else modifiers,
+    }
+    body.update(overrides)
+    return body
+
+
+def _with_install(modifiers: list[dict[str, Any]], value: str | None = None, **bounds: int) -> list[dict[str, Any]]:
+    """Copy a declaration list replacing the ``install`` entry (or adding one)."""
+    out: list[dict[str, Any]] = []
+    replaced = False
+    for item in modifiers:
+        if item.get("modifier") == "install":
+            replaced = True
+            if value is not None:
+                out.append({"modifier": "install", "value": value})
+            continue
+        out.append(dict(item))
+    if not replaced and value is not None:
+        out.append({"modifier": "install", "value": value})
+    out.sort(key=lambda entry: entry["modifier"])
+    return out
+
+
+def _with_quantity(modifiers: list[dict[str, Any]], **bounds: Any) -> list[dict[str, Any]]:
+    """Copy a declaration list replacing the ``quantitySeat`` entry."""
+    out: list[dict[str, Any]] = []
+    for item in modifiers:
+        if item.get("modifier") == "quantitySeat":
+            entry = {"modifier": "quantitySeat"}
+            entry.update(bounds)
+            out.append(entry)
+        else:
+            out.append(dict(item))
+    return out
 
 
 def _item(id_: str) -> str:
@@ -295,7 +404,11 @@ def test_product_catalog__create_and_retrieve__returns_201_location_and_reads_ba
         "POST",
         COLLECTION,
         headers={"Idempotency-Key": "key-create-1"},
-        json_body={"name": "Broadband Pro", "description": "Residential broadband."},
+        json_body={
+            "name": "Broadband Pro",
+            "description": "Residential broadband.",
+            **_pure(),
+        },
     )
     assert created.status == 201
     assert created.headers.get("location"), "201 must carry a Location header"
@@ -303,10 +416,18 @@ def test_product_catalog__create_and_retrieve__returns_201_location_and_reads_ba
     assert body["id"] and body["href"] and body["@type"] == "ProductSpecification"
     assert body["lifecycleStatus"] == "draft", "creation always starts in draft"
     assert body["version"] == 1
+    assert body["archetype"] == "pure-service"
+    assert [m["modifier"] for m in body["modifiers"]] == [
+        "billingModel",
+        "highAvailability",
+        "quantitySeat",
+    ]
     read = call("GET", _item(body["id"]))
     assert read.status == 200
     assert read.body["id"] == body["id"]
     assert read.body["name"] == "Broadband Pro"
+    assert read.body["archetype"] == "pure-service"
+    assert read.body["modifiers"] == body["modifiers"]
 
 
 def test_product_catalog__collection_retrieval__paginated_with_totals() -> None:
@@ -400,6 +521,7 @@ def test_product_catalog__versioning__new_version_does_not_mutate_old() -> None:
             "name": "OTT Security + DIA Bundle",
             "familyName": "OTT Security + DIA Bundle",
             "description": "Version 2 — bandwidth ceiling raised to 2000 Mbps.",
+            **_managed(),
         },
     )
     assert created.status == 201
@@ -537,7 +659,7 @@ def test_product_catalog__lifecycle_progression__valid_transitions_succeed() -> 
         "POST",
         COLLECTION,
         headers={"Idempotency-Key": "key-progression"},
-        json_body={"name": "Progression Spec"},
+        json_body={"name": "Progression Spec", **_pure()},
     )
     assert created.status == 201
     spec_id = created.body["id"]
@@ -624,6 +746,7 @@ def test_product_catalog__characteristics__constrained_stored_readable() -> None
                     "constraints": {"minValue": 10, "maxValue": 1000},
                 }
             ],
+            **_managed(),
         },
     )
     assert created.status == 201
@@ -647,6 +770,7 @@ def test_product_catalog__characteristics__unsupported_value_type_400_naming() -
         json_body={
             "name": "Bad Type Spec",
             "characteristics": [{"name": "logoFile", "valueType": "image"}],
+            **_pure(),
         },
     )
     _assert_tmf_error(refused, 400)
@@ -671,6 +795,7 @@ def test_product_catalog__characteristics__contradictory_range_400_naming() -> N
                     "constraints": {"minValue": 100, "maxValue": 10},
                 }
             ],
+            **_pure(),
         },
     )
     _assert_tmf_error(refused, 400)
@@ -757,7 +882,7 @@ def test_product_catalog__authorization__caller_without_role_forbidden_403() -> 
             "POST",
             COLLECTION,
             headers={"Idempotency-Key": "key-denied"},
-            json_body={"name": "Denied Spec"},
+            json_body={"name": "Denied Spec", **_pure()},
         ),
         403,
     )
@@ -772,7 +897,7 @@ def test_product_catalog__authorization__missing_token_401() -> None:
             "POST",
             COLLECTION,
             headers={"Authorization": None, "Idempotency-Key": "key-no-token"},
-            json_body={"name": "No Token Spec"},
+            json_body={"name": "No Token Spec", **_pure()},
         ),
         401,
     )
@@ -787,10 +912,11 @@ def test_product_catalog__authorization__catalog_manager_authorized_201() -> Non
         "POST",
         COLLECTION,
         headers={"Idempotency-Key": "key-authorized"},
-        json_body={"name": "Authorized Spec"},
+        json_body={"name": "Authorized Spec", **_pure()},
     )
     assert created.status == 201
     assert created.body["name"] == "Authorized Spec"
+    assert created.body["archetype"] == "pure-service"
 
 
 def test_product_catalog__policy_unavailable__fails_closed_503() -> None:
@@ -802,7 +928,7 @@ def test_product_catalog__policy_unavailable__fails_closed_503() -> None:
             "POST",
             COLLECTION,
             headers={"Idempotency-Key": "key-vp-outage"},
-            json_body={"name": "Outage Spec"},
+            json_body={"name": "Outage Spec", **_pure()},
         ),
         503,
     )
@@ -816,7 +942,11 @@ def test_product_catalog__policy_unavailable__fails_closed_503() -> None:
 
 def test_product_catalog__idempotency__same_key_returns_original_result() -> None:
     """Scenario: Re-submission with the same key returns the original result."""
-    payload = {"name": "Idempotent Spec", "description": "First submission."}
+    payload = {
+        "name": "Idempotent Spec",
+        "description": "First submission.",
+        **_pure(),
+    }
     first = call(
         "POST", COLLECTION, headers={"Idempotency-Key": "key-1"}, json_body=payload
     )
@@ -838,7 +968,7 @@ def test_product_catalog__idempotency__same_key_returns_original_result() -> Non
 
 def test_product_catalog__idempotency__different_keys_create_separate() -> None:
     """Scenario: Different keys create separate specifications."""
-    payload = {"name": "Twin Spec"}
+    payload = {"name": "Twin Spec", **_pure()}
     first = call(
         "POST", COLLECTION, headers={"Idempotency-Key": "key-a"}, json_body=payload
     )
@@ -852,7 +982,7 @@ def test_product_catalog__idempotency__different_keys_create_separate() -> None:
 
 def test_product_catalog__idempotency__missing_key_on_create_400() -> None:
     """A creation command without its required Idempotency-Key is a 400."""
-    result = call("POST", COLLECTION, json_body={"name": "No Key Spec"})
+    result = call("POST", COLLECTION, json_body={"name": "No Key Spec", **_pure()})
     _assert_tmf_error(result, 400)
     assert result.body["reason"] == "MissingIdempotencyKey"
 
@@ -912,7 +1042,7 @@ def test_product_catalog__merge_patch_allowlist__unknown_key_400_draft_and_activ
         "POST",
         COLLECTION,
         headers={"Idempotency-Key": "key-create-lifecycle"},
-        json_body={"name": "Closed Payload", "lifecycleStatus": "draft"},
+        json_body={"name": "Closed Payload", "lifecycleStatus": "draft", **_pure()},
     )
     _assert_tmf_error(refused, 400)
     assert "lifecycleStatus" in refused.body["message"]
@@ -1786,7 +1916,7 @@ def test_product_catalog__audit_record__filters_paging_and_fields() -> None:
         "POST",
         COLLECTION,
         headers={"Idempotency-Key": "audit-src-1"},
-        json_body={"name": "Audit Source", "familyName": "audit-family"},
+        json_body={"name": "Audit Source", "familyName": "audit-family", **_pure()},
     )
     assert created.status == 201
     spec_id = created.body["id"]
@@ -1852,6 +1982,7 @@ def test_product_catalog__effective_window__contradictory_400() -> None:
             "familyName": "window-family",
             "validFrom": "2027-03-01T00:00:00Z",
             "validTo": "2027-02-01T00:00:00Z",
+            **_pure(),
         },
     )
     _assert_tmf_error(refused, 400)
@@ -1867,6 +1998,7 @@ def test_product_catalog__effective_window__contradictory_400() -> None:
             "familyName": "window-family",
             "validFrom": "2027-03-01T00:00:00Z",
             "validTo": "2027-03-01T00:00:00Z",
+            **_pure(),
         },
     )
     _assert_tmf_error(equal, 400)
@@ -1907,3 +2039,922 @@ def test_product_catalog__promotion_create__skip_environment_400() -> None:
     # No request was stored for the family.
     page = call("GET", PROMOTIONS)
     assert page.headers["x-total-count"] == "0"
+
+
+# ===========================================================================
+# add-archetype-registry (task 8.1): the product-specification archetype and
+# modifier declaration contract surface — the eight added requirements of the
+# product-catalog spec delta. Every scenario has an explicit deterministic
+# case here (the generated Schemathesis suite covers the shapes; these pin the
+# referential, immutable, transition and fail-closed semantics).
+# ===========================================================================
+
+
+def _create_body(
+    name: str = "Managed SD-WAN", declaration: dict[str, Any] | None = None, **extra: Any
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"name": name, **(declaration or _pure())}
+    body.update(extra)
+    return body
+
+
+def _create_spec(
+    name: str = "Managed SD-WAN",
+    declaration: dict[str, Any] | None = None,
+    key: str = "decl-key",
+    **extra: Any,
+):
+    return call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": key},
+        json_body=_create_body(name, declaration, **extra),
+    )
+
+
+def _modifiers_by_code(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {item["modifier"]: item for item in body.get("modifiers", [])}
+
+
+def _declaration_value(body: dict[str, Any], modifier: str) -> Any:
+    entry = _modifiers_by_code(body)[modifier]
+    if "value" in entry:
+        return entry["value"]
+    return (entry["minimum"], entry["maximum"])
+
+
+def _audit_total() -> int:
+    result = call("GET", f"{AUDIT_RECORDS}?limit=1000")
+    assert result.status == 200, result.body
+    return int(result.headers["x-total-count"])
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Product specifications declare an archetype and modifiers
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__declare_archetype_and_modifiers__valid_declaration_is_stored_and_readable() -> (
+    None
+):
+    """Scenario: A valid declaration is stored and readable."""
+    created = _create_spec(
+        name="Managed SD-WAN",
+        declaration=_managed(),
+        key="decl-valid",
+    )
+    assert created.status == 201, created.body
+    body = created.body
+    assert body["archetype"] == "managed-hardware-service"
+    by_modifier = _modifiers_by_code(body)
+    assert set(by_modifier) == {
+        "siteBound",
+        "equipmentOwnership",
+        "delivery",
+        "buildRequired",
+        "billingModel",
+        "install",
+        "highAvailability",
+        "quantitySeat",
+    }
+    assert by_modifier["siteBound"]["value"] == "yes"
+    assert by_modifier["equipmentOwnership"]["value"] == "rental"
+    assert by_modifier["delivery"]["value"] == "onNet"
+    assert by_modifier["buildRequired"]["value"] == "no"
+    assert by_modifier["billingModel"]["value"] == "flatRecurring"
+    assert by_modifier["install"]["value"] == "self"
+    assert by_modifier["highAvailability"]["value"] == "no"
+    assert by_modifier["quantitySeat"]["minimum"] == 1
+    assert by_modifier["quantitySeat"]["maximum"] == 50
+    assert "value" not in by_modifier["quantitySeat"]
+
+    read = call("GET", _item(body["id"]))
+    assert read.status == 200
+    assert read.body["archetype"] == "managed-hardware-service"
+    assert read.body["modifiers"] == body["modifiers"]
+
+
+def test_product_catalog__declare_archetype_and_modifiers__missing_archetype_is_rejected() -> (
+    None
+):
+    """Scenario: Missing archetype is rejected."""
+    before = _collection_count()
+    refused = call(
+        "POST",
+        COLLECTION,
+        headers={"Idempotency-Key": "decl-no-archetype"},
+        json_body={
+            "name": "No Archetype Declared",
+            "modifiers": _MANAGED_DECLARATION["modifiers"],
+        },
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "archetype" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__missing_applicable_modifier_is_rejected() -> (
+    None
+):
+    """Scenario: Missing applicable modifier is rejected."""
+    before = _collection_count()
+    modifiers = [
+        item
+        for item in _MANAGED_DECLARATION["modifiers"]
+        if item["modifier"] != "install"
+    ]
+    refused = _create_spec(
+        name="Missing Install",
+        declaration=_managed(modifiers=modifiers),
+        key="decl-no-install",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "install" in refused.body["message"]
+    assert "managed-hardware-service" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__unknown_archetype_is_rejected() -> (
+    None
+):
+    """Scenario: Unknown archetype is rejected."""
+    before = _collection_count()
+    refused = _create_spec(
+        name="Toaster Spec",
+        declaration={
+            "archetype": "smart-toaster",
+            "modifiers": [{"modifier": "billingModel", "value": "usage"}],
+        },
+        key="decl-unknown-archetype",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "smart-toaster" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__retired_archetype_is_rejected() -> (
+    None
+):
+    """Scenario: Retired archetype is rejected."""
+    set_archetype_view(
+        ArchetypeView(
+            code="pure-service",
+            status="retired",
+            applicable_modifiers=("billingModel", "quantitySeat", "highAvailability"),
+            ponr_milestone="Service activated",
+        )
+    )
+    before = _collection_count()
+    refused = _create_spec(
+        name="Retired Archetype Spec",
+        declaration=_pure(),
+        key="decl-retired-archetype",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "pure-service" in refused.body["message"]
+    assert "retired" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__non_applicable_modifier_is_rejected() -> (
+    None
+):
+    """Scenario: A modifier not applicable to the archetype is rejected."""
+    before = _collection_count()
+    modifiers = [
+        *[dict(item) for item in _PURE_DECLARATION["modifiers"]],
+        {"modifier": "equipmentOwnership", "value": "rental"},
+    ]
+    refused = _create_spec(
+        name="Non Applicable Modifier",
+        declaration=_pure(modifiers=modifiers),
+        key="decl-non-applicable",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "equipmentOwnership" in refused.body["message"]
+    assert "pure-service" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__disallowed_modifier_value_is_rejected() -> (
+    None
+):
+    """Scenario: A disallowed modifier value is rejected."""
+    before = _collection_count()
+    refused = _create_spec(
+        name="Sneaky Install",
+        declaration=_managed(
+            modifiers=_with_install(_MANAGED_DECLARATION["modifiers"], "sneaky")
+        ),
+        key="decl-disallowed-value",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "install" in refused.body["message"]
+    assert "sneaky" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__invalid_quantity_range_is_rejected() -> (
+    None
+):
+    """Scenario: An invalid quantity range is rejected (min > max; below the
+    definition's minimum)."""
+    before = _collection_count()
+    for bounds in ({"minimum": 100, "maximum": 10}, {"minimum": 0, "maximum": 50}):
+        refused = _create_spec(
+            name="Bad Quantity Range",
+            declaration=_managed(
+                modifiers=_with_quantity(_MANAGED_DECLARATION["modifiers"], **bounds)
+            ),
+            key=f"decl-bad-quantity-{bounds['minimum']}-{bounds['maximum']}",
+        )
+        _assert_tmf_error(refused, 400)
+        assert refused.body["reason"] == "InvalidInput"
+        assert "quantitySeat" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__declare_archetype_and_modifiers__registry_unavailability_fails_cleanly() -> (
+    None
+):
+    """Scenario: Registry unavailability fails cleanly (503 naming the registry)."""
+    set_registry_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="the archetype and modifier registry is unavailable (timed out)",
+        )
+    )
+    before = _collection_count()
+    refused = _create_spec(key="decl-registry-down")
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "registry" in refused.body["message"].lower()
+    assert _collection_count() == before, "a failed creation stores nothing"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: The numeric quantity modifier carries bounds
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__numeric_quantity_modifier_bounds__bounds_outside_definition_rejected() -> (
+    None
+):
+    """Scenario: Bounds outside the modifier definition are rejected."""
+    before = _collection_count()
+    refused = _create_spec(
+        name="Quantity Over Bound",
+        declaration=_managed(
+            modifiers=_with_quantity(
+                _MANAGED_DECLARATION["modifiers"], minimum=1, maximum=10001
+            )
+        ),
+        key="decl-quantity-over-bound",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "quantitySeat" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+def test_product_catalog__numeric_quantity_modifier_bounds__missing_bound_rejected() -> (
+    None
+):
+    """Scenario: Missing quantity bound is rejected."""
+    before = _collection_count()
+    refused = _create_spec(
+        name="Quantity Missing Maximum",
+        declaration=_managed(
+            modifiers=_with_quantity(_MANAGED_DECLARATION["modifiers"], minimum=1)
+        ),
+        key="decl-quantity-missing-bound",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "quantitySeat" in refused.body["message"]
+    assert _collection_count() == before, "a rejected creation stores nothing"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: The declaration is editable while draft and immutable once active
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__declaration_editable_while_draft__patch_revalidated_and_stored() -> (
+    None
+):
+    """Scenario: Patch while draft is revalidated and stored."""
+    draft = _create_spec(
+        name="Patchable Declaration",
+        declaration=_managed(),
+        key="decl-patch-draft",
+    )
+    assert draft.status == 201
+    spec_id = draft.body["id"]
+    patched = call(
+        "PATCH",
+        _item(spec_id),
+        json_body={
+            "modifiers": _with_install(_MANAGED_DECLARATION["modifiers"], "pro")
+        },
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200, patched.body
+    assert _declaration_value(patched.body, "install") == "pro"
+    read = call("GET", _item(spec_id)).body
+    assert _declaration_value(read, "install") == "pro"
+    assert _declaration_value(read, "billingModel") == "flatRecurring"
+    assert _declaration_value(read, "quantitySeat") == (1, 50)
+
+
+def test_product_catalog__declaration_editable_while_draft__patch_invalid_declaration_rejected() -> (
+    None
+):
+    """Scenario: Patch with an invalid declaration is rejected, stored unchanged."""
+    draft = _create_spec(
+        name="Invalid Patch Declaration",
+        declaration=_managed(),
+        key="decl-patch-invalid",
+    )
+    assert draft.status == 201
+    spec_id = draft.body["id"]
+    refused = call(
+        "PATCH",
+        _item(spec_id),
+        json_body={
+            "modifiers": _with_install(_MANAGED_DECLARATION["modifiers"], "sneaky")
+        },
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "install" in refused.body["message"]
+    assert "sneaky" in refused.body["message"]
+    stored = call("GET", _item(spec_id)).body
+    assert _declaration_value(stored, "install") == "self"
+
+
+def test_product_catalog__declaration_editable_while_draft__active_declaration_cannot_change() -> (
+    None
+):
+    """Scenario: An active version's declaration cannot change (409)."""
+    before = call("GET", _item(str(SPEC_ACTIVE_ID))).body
+    refused = call(
+        "PATCH",
+        _item(str(SPEC_ACTIVE_ID)),
+        json_body={
+            "modifiers": _with_install(_MANAGED_DECLARATION["modifiers"], "pro")
+        },
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StateConflict"
+    after = call("GET", _item(str(SPEC_ACTIVE_ID))).body
+    assert after["archetype"] == before["archetype"]
+    assert after["modifiers"] == before["modifiers"]
+
+
+def test_product_catalog__declaration_editable_while_draft__patch_fails_closed_when_registry_unavailable() -> (
+    None
+):
+    """Scenario: Patch fails closed when the registry is unavailable (503, unchanged)."""
+    draft = _create_spec(
+        name="Patch Registry Outage",
+        declaration=_managed(),
+        key="decl-patch-outage",
+    )
+    assert draft.status == 201
+    spec_id = draft.body["id"]
+    before = call("GET", _item(spec_id)).body
+    set_registry_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="the archetype and modifier registry is unavailable (timed out)",
+        )
+    )
+    refused = call(
+        "PATCH",
+        _item(spec_id),
+        json_body={
+            "modifiers": _with_install(_MANAGED_DECLARATION["modifiers"], "pro")
+        },
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "registry" in refused.body["message"].lower()
+    after = call("GET", _item(spec_id)).body
+    assert after["modifiers"] == before["modifiers"], "the stored declaration is unchanged"
+
+
+def test_product_catalog__declaration_editable_while_draft__collection_filterable_by_archetype() -> (
+    None
+):
+    """Scenario: Collection is filterable by archetype."""
+    pure_page = call("GET", f"{COLLECTION}?archetype=pure-service&limit=100")
+    assert pure_page.status == 200
+    assert pure_page.headers["x-total-count"] == "3"
+    assert pure_page.headers["x-result-count"] == "3"
+    assert all(item["archetype"] == "pure-service" for item in pure_page.body)
+    assert str(SPEC_ACTIVE_ID) not in [item["id"] for item in pure_page.body]
+
+    managed_page = call("GET", f"{COLLECTION}?archetype=managed-hardware-service")
+    assert managed_page.status == 200
+    assert managed_page.headers["x-total-count"] == "1"
+    assert managed_page.body[0]["id"] == str(SPEC_ACTIVE_ID)
+    assert all(
+        item["archetype"] == "managed-hardware-service" for item in managed_page.body
+    )
+
+    # Not a spec scenario but the review-focus pin: a malformed filter is a 400
+    # naming the parameter, never an empty 200.
+    refused = call("GET", f"{COLLECTION}?archetype=Bad_Code")
+    _assert_tmf_error(refused, 400)
+    assert refused.body["reason"] == "InvalidInput"
+    assert "archetype" in refused.body["message"]
+
+
+def test_product_catalog__declaration_editable_while_draft__fields_selection_exposes_declaration() -> (
+    None
+):
+    """Scenario: Fields selection exposes the declaration."""
+    result = call("GET", f"{_item(str(SPEC_ACTIVE_ID))}?fields=name,archetype,modifiers")
+    assert result.status == 200
+    body = result.body
+    assert {"id", "href", "name", "archetype", "modifiers"} <= set(body)
+    assert body["archetype"] == "managed-hardware-service"
+    assert len(body["modifiers"]) == 8
+    for omitted in ("description", "characteristics", "serviceLinks", "environment"):
+        assert omitted not in body, f"{omitted} must be omitted by fields= selection"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Lifecycle transitions revalidate the archetype and modifier declaration
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__transitions_revalidate_declaration__activation_retired_archetype_is_409() -> (
+    None
+):
+    """Scenario: Activation refuses a declaration whose archetype was retired."""
+    draft = _create_spec(
+        name="Retired Archetype Transition",
+        declaration=_managed(),
+        key="decl-transition-retired-archetype",
+    )
+    assert draft.status == 201
+    spec_id = draft.body["id"]
+    to_test = call(
+        "PATCH",
+        _item(spec_id),
+        json_body={"lifecycleStatus": "test"},
+        content_type="application/merge-patch+json",
+    )
+    assert to_test.status == 200
+    events_before = len(published_envelopes())
+    set_archetype_view(
+        ArchetypeView(
+            code="managed-hardware-service",
+            status="retired",
+            applicable_modifiers=_ALL_DECLARATION_MODIFIERS,
+            ponr_milestone="Service activated",
+        )
+    )
+    refused = call(
+        "PATCH",
+        _item(spec_id),
+        json_body={"lifecycleStatus": "active"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StaleDeclaration"
+    assert "managed-hardware-service" in refused.body["message"]
+    assert "retired" in refused.body["message"]
+    assert call("GET", _item(spec_id)).body["lifecycleStatus"] == "test"
+    assert len(published_envelopes()) == events_before, "no event on a refused activation"
+
+
+def test_product_catalog__transitions_revalidate_declaration__activation_removed_modifier_value_is_409() -> (
+    None
+):
+    """Scenario: Activation refuses a declaration whose modifier value was removed."""
+    events_before = len(published_envelopes())
+    set_modifier_view(
+        ModifierView(
+            code="highAvailability",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("yes",),
+        )
+    )
+    refused = call(
+        "PATCH",
+        _item(str(SPEC_TEST_ID)),
+        json_body={"lifecycleStatus": "active"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StaleDeclaration"
+    assert "highAvailability" in refused.body["message"]
+    assert "no" in refused.body["message"]
+    assert call("GET", _item(str(SPEC_TEST_ID))).body["lifecycleStatus"] == "test"
+    assert len(published_envelopes()) == events_before, "no event on a refused activation"
+
+
+def test_product_catalog__transitions_revalidate_declaration__stale_draft_cannot_move_to_test() -> (
+    None
+):
+    """Scenario: A stale draft version cannot move to test."""
+    draft = _create_spec(
+        name="Stale Draft Move",
+        declaration=_managed(),
+        key="decl-transition-stale-draft",
+    )
+    assert draft.status == 201
+    spec_id = draft.body["id"]
+    events_before = len(published_envelopes())
+    set_archetype_view(
+        ArchetypeView(
+            code="managed-hardware-service",
+            status="active",
+            applicable_modifiers=tuple(
+                code
+                for code in _ALL_DECLARATION_MODIFIERS
+                if code != "install"
+            ),
+            ponr_milestone="Service activated",
+        )
+    )
+    refused = call(
+        "PATCH",
+        _item(spec_id),
+        json_body={"lifecycleStatus": "test"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StaleDeclaration"
+    assert "install" in refused.body["message"]
+    assert call("GET", _item(spec_id)).body["lifecycleStatus"] == "draft"
+    assert len(published_envelopes()) == events_before, "no event on a refused transition"
+
+
+def test_product_catalog__transitions_revalidate_declaration__activation_succeeds_once_fixed() -> (
+    None
+):
+    """Scenario: Activation succeeds once the declaration is fixed (one event)."""
+    set_modifier_view(
+        ModifierView(
+            code="highAvailability",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("yes",),
+        )
+    )
+    refused = call(
+        "PATCH",
+        _item(str(SPEC_TEST_ID)),
+        json_body={"lifecycleStatus": "active"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 409)
+
+    stored = call("GET", _item(str(SPEC_TEST_ID))).body
+    fixed_modifiers = [
+        {"modifier": "highAvailability", "value": "yes"}
+        if item["modifier"] == "highAvailability"
+        else item
+        for item in stored["modifiers"]
+    ]
+    patched = call(
+        "PATCH",
+        _item(str(SPEC_TEST_ID)),
+        json_body={"modifiers": fixed_modifiers},
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200, patched.body
+    assert len(published_envelopes()) == 0, "a declaration patch publishes nothing"
+
+    activated = call(
+        "PATCH",
+        _item(str(SPEC_TEST_ID)),
+        json_body={"lifecycleStatus": "active"},
+        content_type="application/merge-patch+json",
+    )
+    assert activated.status == 200, activated.body
+    assert activated.body["lifecycleStatus"] == "active"
+    envelopes = published_envelopes()
+    assert len(envelopes) == 1
+    assert (
+        envelopes[0]["type"]
+        == "galaxy.product-catalog.ProductSpecificationStateChangeEvent"
+    )
+    assert envelopes[0]["subject"] == str(SPEC_TEST_ID)
+    assert (
+        envelopes[0]["data"]["event"]["productSpecification"]["lifecycleStatus"]
+        == "active"
+    )
+
+
+def test_product_catalog__transitions_revalidate_declaration__activation_fails_closed_unavailable() -> (
+    None
+):
+    """Scenario: Activation fails closed when the registry is unavailable."""
+    set_registry_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="the archetype and modifier registry is unavailable (timed out)",
+        )
+    )
+    events_before = len(published_envelopes())
+    refused = call(
+        "PATCH",
+        _item(str(SPEC_TEST_ID)),
+        json_body={"lifecycleStatus": "active"},
+        content_type="application/merge-patch+json",
+    )
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "registry" in refused.body["message"].lower()
+    assert call("GET", _item(str(SPEC_TEST_ID))).body["lifecycleStatus"] == "test"
+    assert len(published_envelopes()) == events_before, "no event on a failed activation"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Promotions carry the archetype and modifier declaration
+# Requirement: Promotion rollback revalidates the restored declaration
+# ---------------------------------------------------------------------------
+
+
+def _seed_test_predecessor(family_key: str, family_name: str, declaration: dict[str, Any]) -> str:
+    """Seed an active predecessor in ``test`` (the rollback point of a promotion)."""
+    predecessor_id = "6b1c2d3e-0000-4000-8000-0000000000aa"
+    dsql().seed(
+        "product_specification",
+        [
+            {
+                "id": predecessor_id,
+                "family_key": family_key,
+                "family_name": family_name,
+                "version_number": 1,
+                "name": family_name,
+                "description": "Test predecessor.",
+                "lifecycle_status": "active",
+                "environment": "test",
+                "archetype_code": declaration["archetype"],
+                "modifiers": declaration["modifiers"],
+                "created_at": datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC),
+                "updated_at": datetime(2026, 12, 5, 10, 0, 0, tzinfo=UTC),
+            }
+        ],
+    )
+    return predecessor_id
+
+
+def _override_active_caller(caller: Caller) -> tuple[str, Caller | None]:
+    """Switch the caller of the harness that currently owns the shared
+    ``galaxy_common.handler.authenticate`` fake.
+
+    When several contract/integration modules are collected in one pytest
+    process, the last harness imported owns the shared authenticate hook; a
+    ``set_caller`` on the other harness's module does not reach it. This
+    helper saves and restores that module's caller explicitly."""
+    handler_module = sys.modules["galaxy_common.handler"]
+    owner_name = str(getattr(handler_module.authenticate, "__module__", ""))
+    owner = sys.modules.get(owner_name)
+    previous: Caller | None = None
+    if owner is not None and hasattr(owner, "set_caller") and hasattr(owner, "_caller"):
+        previous = owner._caller
+        owner.set_caller(caller)
+    return owner_name, previous
+
+
+def _restore_active_caller(saved: tuple[str, Caller | None]) -> None:
+    owner_name, previous = saved
+    owner = sys.modules.get(owner_name)
+    if owner is not None and previous is not None:
+        owner.set_caller(previous)
+
+
+def _promote_active_source_to_test() -> dict[str, object]:
+    """Create and approve a promotion of the active dev bundle into test."""
+    created = call(
+        "POST",
+        PROMOTIONS,
+        headers={"Idempotency-Key": "promo-approve-1"},
+        json_body=_promotion_create_body(str(SPEC_ACTIVE_ID)),
+    )
+    assert created.status == 201, created.body
+    request_id = created.body["id"]
+    saved = _override_active_caller(ADMIN_CALLER)
+    try:
+        approved = call(
+            "POST",
+            f"{PROMOTIONS}/{request_id}/approve",
+            headers={"Idempotency-Key": "approve-1"},
+        )
+    finally:
+        _restore_active_caller(saved)
+    assert approved.status == 200, approved.body
+    return approved.body
+
+
+def test_product_catalog__promotions__approval_copies_declaration_to_target_environment() -> (
+    None
+):
+    """Scenario: Approval copies the declaration into the target environment."""
+    _seed_test_predecessor(
+        "ott-security-dia-bundle", "OTT Security + DIA Bundle", _pure()
+    )
+    approved = _promote_active_source_to_test()
+    assert approved["state"] == "promoted"
+    applied_id = str(approved["appliedVersionId"])
+    applied = call("GET", _item(applied_id)).body
+    assert applied["archetype"] == "managed-hardware-service"
+    assert _modifiers_by_code(applied) == _modifiers_by_code(
+        call("GET", _item(str(SPEC_ACTIVE_ID))).body
+    )
+
+
+def test_product_catalog__promotions__rollback_restores_predecessor_declaration() -> (
+    None
+):
+    """Scenario: Rollback restores the predecessor's declaration."""
+    _seed_test_predecessor(
+        "ott-security-dia-bundle", "OTT Security + DIA Bundle", _pure()
+    )
+    approved = _promote_active_source_to_test()
+    request_id = approved["id"]
+    rolled_back = call(
+        "POST",
+        f"{PROMOTIONS}/{request_id}/rollback",
+        headers={"Idempotency-Key": "rollback-1"},
+        json_body={"reason": "restore previous"},
+    )
+    assert rolled_back.status == 200, rolled_back.body
+    assert rolled_back.body["state"] == "rolledBack"
+    predecessor_id = str(rolled_back.body["rollbackPointVersionId"])
+    restored = call("GET", _item(predecessor_id)).body
+    assert restored["archetype"] == "pure-service"
+    assert _declaration_value(restored, "billingModel") == "usage"
+
+
+def test_product_catalog__promotion_rollback__stale_rollback_point_is_409_unchanged() -> (
+    None
+):
+    """Scenario: Rollback refuses a stale rollback point (409 naming install/self)."""
+    _seed_test_predecessor(
+        "ott-security-dia-bundle", "OTT Security + DIA Bundle", _managed()
+    )
+    approved = _promote_active_source_to_test()
+    request_id = approved["id"]
+    applied_id = str(approved["appliedVersionId"])
+    rollback_point_id = str(approved["rollbackPointVersionId"])
+    events_before = len(published_envelopes())
+
+    # ``self`` is no longer an allowed value of ``install``.
+    set_modifier_view(
+        ModifierView(
+            code="install",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("pro", "takeover", "none"),
+        )
+    )
+    refused = call(
+        "POST",
+        f"{PROMOTIONS}/{request_id}/rollback",
+        headers={"Idempotency-Key": "rollback-stale"},
+        json_body={"reason": "restore previous"},
+    )
+    _assert_tmf_error(refused, 409)
+    assert refused.body["reason"] == "StaleDeclaration"
+    assert "install" in refused.body["message"]
+    assert "self" in refused.body["message"]
+    promotion = call("GET", f"{PROMOTIONS}/{request_id}").body
+    assert promotion["state"] == "promoted"
+    assert promotion["rollbackPointVersionId"] == rollback_point_id
+    assert promotion["appliedVersionId"] == applied_id
+    assert call("GET", _item(rollback_point_id)).body["lifecycleStatus"] == "retired"
+    assert call("GET", _item(applied_id)).body["lifecycleStatus"] == "active"
+    assert len(published_envelopes()) == events_before, "no event on a refused rollback"
+
+
+def test_product_catalog__promotion_rollback__fails_closed_when_registry_unavailable() -> (
+    None
+):
+    """Scenario: Rollback fails closed when the registry is unavailable (503)."""
+    _seed_test_predecessor(
+        "ott-security-dia-bundle", "OTT Security + DIA Bundle", _pure()
+    )
+    approved = _promote_active_source_to_test()
+    request_id = approved["id"]
+    applied_id = str(approved["appliedVersionId"])
+    rollback_point_id = str(approved["rollbackPointVersionId"])
+    events_before = len(published_envelopes())
+    set_registry_error(
+        TmfApiError(
+            TmfErrorKind.DOWNSTREAM_UNAVAILABLE,
+            reason="UpstreamUnavailable",
+            message="the archetype and modifier registry is unavailable (timed out)",
+        )
+    )
+    refused = call(
+        "POST",
+        f"{PROMOTIONS}/{request_id}/rollback",
+        headers={"Idempotency-Key": "rollback-outage"},
+        json_body={"reason": "restore previous"},
+    )
+    _assert_tmf_error(refused, 503)
+    assert refused.body["reason"] == "UpstreamUnavailable"
+    assert "registry" in refused.body["message"].lower()
+    promotion = call("GET", f"{PROMOTIONS}/{request_id}").body
+    assert promotion["state"] == "promoted"
+    assert call("GET", _item(rollback_point_id)).body["lifecycleStatus"] == "retired"
+    assert call("GET", _item(applied_id)).body["lifecycleStatus"] == "active"
+    assert len(published_envelopes()) == events_before, "no event on a failed rollback"
+
+
+# ---------------------------------------------------------------------------
+# Requirement: Product specification declaration changes are audited
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__declaration_audit__modifier_change_audited_prior_new_and_correlation() -> (
+    None
+):
+    """Scenario: A modifier change is audited with prior and new values."""
+    draft = _create_spec(
+        name="Audited Declaration",
+        declaration=_managed(),
+        key="decl-audit-source",
+    )
+    assert draft.status == 201
+    spec_id = draft.body["id"]
+    patched = call(
+        "PATCH",
+        _item(spec_id),
+        headers={"X-Correlation-Id": "corr-9"},
+        json_body={
+            "modifiers": _with_install(_MANAGED_DECLARATION["modifiers"], "pro")
+        },
+        content_type="application/merge-patch+json",
+    )
+    assert patched.status == 200, patched.body
+
+    page = call("GET", f"{AUDIT_RECORDS}?entityId={spec_id}&limit=10")
+    assert page.status == 200
+    records = page.body
+    matching = [record for record in records if record.get("correlationId") == "corr-9"]
+    assert len(matching) == 1, f"expected exactly one corr-9 audit record: {records}"
+    record = matching[0]
+    assert record["entityType"] == "productSpecification"
+    assert record["action"] == "updated"
+
+    def _value_from(declaration: list[dict[str, Any]], modifier: str) -> Any:
+        entry = next(item for item in declaration if item["modifier"] == modifier)
+        return entry.get("value", (entry.get("minimum"), entry.get("maximum")))
+
+    assert _value_from(record["oldValues"]["modifiers"], "install") == "self"
+    assert _value_from(record["newValues"]["modifiers"], "install") == "pro"
+
+
+def test_product_catalog__declaration_audit__rejected_declaration_writes_no_audit_record() -> (
+    None
+):
+    """Scenario: A rejected declaration writes no audit record."""
+    before = _audit_total()
+    refused = _create_spec(
+        name="Rejected Audit Declaration",
+        declaration=_managed(
+            modifiers=_with_install(_MANAGED_DECLARATION["modifiers"], "sneaky")
+        ),
+        key="decl-audit-rejected",
+    )
+    _assert_tmf_error(refused, 400)
+    assert _audit_total() == before, "a rejected declaration writes no audit record"
+
+
+# ---------------------------------------------------------------------------
+# Review-focus pin (tasks.md › Review focus item 5): legacy active version
+# without a declaration reads without archetype/modifiers (VS-ADV-1/R-3).
+# ---------------------------------------------------------------------------
+
+
+def test_product_catalog__legacy_row__reads_without_declaration() -> None:
+    """An active legacy row (no declaration) reads with 200 and no
+    ``archetype``/``modifiers`` keys — the accepted VS-ADV-1/R-3 residual."""
+    legacy_id = seed_legacy_spec()
+    read = call("GET", _item(legacy_id))
+    assert read.status == 200, read.body
+    assert read.body["lifecycleStatus"] == "active"
+    assert "archetype" not in read.body
+    assert "modifiers" not in read.body

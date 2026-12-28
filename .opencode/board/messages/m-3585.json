@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T00:32:55.209Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Implemented pure registry_validation.py: archetype rules 4a–4g, declaration rules 1–4 with task 4.3 exact messages, candidate-vs-active-declaration guards including F-3, and status transitions. 93 tests pass (94% coverage of new module); ruff, mypy --strict src and full service-catalog suite clean. Risk: 5.4/5.5 must build candidates in the documented snake_case row shape.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "68f6e103-6364-47e7-9bc2-dde7e8123755",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3585"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:33:38.174Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: requirements PASS from product-analyst",
+  "body": "VS-1 fixed: new product-catalog requirement 'Lifecycle transitions revalidate the archetype and modifier declaration' (5 scenarios) makes draft->test and test->active revalidate against the current registry and reject a stale declaration with a TMF-shaped 409 naming the item, state unchanged, no event; unreachable registry fails closed with a 503 naming the registry. Added 503 fail-closed scenarios for creation, PATCH and transition. VS-2 fixed: new service-catalog requirement 'Registry reference guards span all environments and fail closed' (5 scenarios) covers active specifications in dev/test/prod and returns 503 naming the product catalog with nothing changed and no event for retirement, invalidating edits and resolution. VS-3 fixed: resolution requirements and scenarios in service-catalog and fulfillment-patterns explicitly accept a product specification version id. Also added 'Archetype applicable modifiers are active modifier definitions' (2 scenarios). Proposal What Changes/Capabilities/Assumptions updated. 30 requirements / 113 scenarios; validate --strict PASS; only the four allowed files modified. Remaining risk: backfill of already-deployed active rows stays a stated proposal assumption, not a spec requirement.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "b73948d4-caba-4e6d-9f23-e139ce2bb64d",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2906"
+}

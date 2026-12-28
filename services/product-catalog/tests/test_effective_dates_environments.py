@@ -26,10 +26,79 @@ from galaxy_common.policy import IsAuthorizedResult
 from galaxy_common.testing import make_api_event
 from product_catalog_principals import CATALOG_MANAGER, PM
 
-from product_catalog import router
+from product_catalog import deps, router
+from product_catalog.service_catalog_client import ArchetypeView, ModifierView
 
 BASE = "/tmf-api/productCatalogManagement/v5"
 COLLECTION = f"{BASE}/productSpecification"
+
+#: A valid declaration for the registry fake (add-archetype-registry task 6.5).
+ARCHETYPE_CODE = "managed-hardware-service"
+
+
+def _declaration() -> list[dict[str, Any]]:
+    return [
+        {"modifier": "delivery", "value": "onNet"},
+        {"modifier": "install", "value": "self"},
+    ]
+
+
+def _archetype_view() -> ArchetypeView:
+    return ArchetypeView(
+        code=ARCHETYPE_CODE,
+        status="active",
+        applicable_modifiers=("delivery", "install"),
+        ponr_milestone="Service activated",
+    )
+
+
+def _modifier_views() -> tuple[ModifierView, ...]:
+    return (
+        ModifierView(
+            code="delivery",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("onNet", "offNet", "partner", "external"),
+        ),
+        ModifierView(
+            code="install",
+            status="active",
+            value_type="enumerated",
+            allowed_values=("self", "pro", "takeover", "none"),
+        ),
+    )
+
+
+class FakeRegistryClient:
+    """Registry fake supplying the views the declaration validation reads."""
+
+    def get_archetype(
+        self,
+        code: str,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> ArchetypeView | None:
+        if code == ARCHETYPE_CODE:
+            return _archetype_view()
+        return None
+
+    def list_active_modifiers(
+        self,
+        *,
+        authorization: str,
+        correlation_id: str | None = None,
+        traceparent: str | None = None,
+    ) -> tuple[ModifierView, ...]:
+        return _modifier_views()
+
+
+@pytest.fixture
+def registry() -> FakeRegistryClient:
+    client = FakeRegistryClient()
+    deps.set_service_catalog_client(client)
+    return client
 
 
 def _item(id_: str) -> str:
@@ -66,6 +135,8 @@ def _seed(
                 "environment": environment,
                 "valid_from": valid_from,
                 "valid_to": valid_to,
+                "archetype_code": ARCHETYPE_CODE,
+                "modifiers": _declaration(),
                 "created_at": "2026-12-05T10:00:00+00:00",
                 "updated_at": "2026-12-05T10:00:00+00:00",
             }
@@ -105,8 +176,6 @@ class DevOnlyForbidPolicyClient:
 
 @pytest.fixture
 def forbid_vp(monkeypatch: pytest.MonkeyPatch) -> DevOnlyForbidPolicyClient:
-    from product_catalog import deps
-
     client = DevOnlyForbidPolicyClient()
     deps.set_vp_client(client)
     return client
@@ -118,7 +187,11 @@ def forbid_vp(monkeypatch: pytest.MonkeyPatch) -> DevOnlyForbidPolicyClient:
 
 
 def test_effective_dates_set_at_creation_and_readable(
-    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    moto_table: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     as_caller(CATALOG_MANAGER)
     future = datetime.now(UTC) + timedelta(days=7)
@@ -126,7 +199,12 @@ def test_effective_dates_set_at_creation_and_readable(
         method="POST",
         path=COLLECTION,
         headers={"Idempotency-Key": "key-1"},
-        body={"name": "Spec", "validFrom": future.isoformat()},
+        body={
+            "name": "Spec",
+            "validFrom": future.isoformat(),
+            "archetype": ARCHETYPE_CODE,
+            "modifiers": _declaration(),
+        },
     )
     result = router.handler(event, None)
     assert result["statusCode"] == 201
@@ -140,7 +218,11 @@ def test_effective_dates_set_at_creation_and_readable(
 
 
 def test_contradictory_effective_window_rejected_400(
-    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    moto_table: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     as_caller(CATALOG_MANAGER)
     event = make_api_event(
@@ -151,6 +233,8 @@ def test_contradictory_effective_window_rejected_400(
             "name": "Spec",
             "validFrom": "2027-03-01T00:00:00Z",
             "validTo": "2027-02-01T00:00:00Z",
+            "archetype": ARCHETYPE_CODE,
+            "modifiers": _declaration(),
         },
     )
     result = router.handler(event, None)
@@ -215,7 +299,11 @@ def test_effective_dates_editable_while_draft(
 
 
 def test_activation_before_valid_from_refused_409(
-    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    publisher: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     as_caller(CATALOG_MANAGER)
     future = datetime.now(UTC) + timedelta(days=7)
@@ -240,7 +328,11 @@ def test_activation_before_valid_from_refused_409(
 
 
 def test_activation_after_valid_from_succeeds(
-    as_caller: Any, dsql: Any, vp: Any, publisher: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    publisher: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     as_caller(CATALOG_MANAGER)
     past = datetime.now(UTC) - timedelta(hours=1)
@@ -266,7 +358,7 @@ def test_activation_after_valid_from_succeeds(
 
 
 def test_activation_without_valid_from_is_unbounded(
-    as_caller: Any, dsql: Any, vp: Any
+    as_caller: Any, dsql: Any, vp: Any, registry: FakeRegistryClient
 ) -> None:
     as_caller(CATALOG_MANAGER)
     spec_id = _seed(dsql, lifecycle_status="test", valid_from=None)
@@ -286,14 +378,22 @@ def test_activation_without_valid_from_is_unbounded(
 
 
 def test_created_version_defaults_to_dev(
-    as_caller: Any, dsql: Any, vp: Any, moto_table: Any
+    as_caller: Any,
+    dsql: Any,
+    vp: Any,
+    moto_table: Any,
+    registry: FakeRegistryClient,
 ) -> None:
     as_caller(CATALOG_MANAGER)
     event = make_api_event(
         method="POST",
         path=COLLECTION,
         headers={"Idempotency-Key": "key-1"},
-        body={"name": "Spec"},
+        body={
+            "name": "Spec",
+            "archetype": ARCHETYPE_CODE,
+            "modifiers": _declaration(),
+        },
     )
     result = router.handler(event, None)
     assert result["statusCode"] == 201
@@ -312,7 +412,12 @@ def test_direct_authoring_in_prod_is_forbidden_403(
         method="POST",
         path=COLLECTION,
         headers={"Idempotency-Key": "key-1"},
-        body={"name": "Spec", "environment": "prod"},
+        body={
+            "name": "Spec",
+            "environment": "prod",
+            "archetype": ARCHETYPE_CODE,
+            "modifiers": _declaration(),
+        },
     )
     result = router.handler(event, None)
     assert result["statusCode"] == 403
@@ -393,7 +498,12 @@ def test_create_rejects_non_enum_environment(
         method="POST",
         path=COLLECTION,
         headers={"Idempotency-Key": "key-1"},
-        body={"name": "Spec", "environment": "staging"},
+        body={
+            "name": "Spec",
+            "environment": "staging",
+            "archetype": ARCHETYPE_CODE,
+            "modifiers": _declaration(),
+        },
     )
     result = router.handler(event, None)
     assert result["statusCode"] == 400

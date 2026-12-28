@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:28:57.483Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: hld PASS from solution-architect",
+  "body": "High-level design recorded in design.md: archetype/modifier registry as TMF630 extension resource families in service-catalog plus read-only resolution, pattern-owned soft-PONR milestone names with derived step ids, product-catalog declaration and revalidation, synchronous forwarded-token cross-catalog reads failing closed with 503, and reference-data governance (retire-never-delete, no cache, sync-only commands). The reverse product-catalog to service-catalog edge resolves the endpoint from a runtime SSM parameter so the existing ProductCatalog -> ServiceCatalog deploy order keeps no CloudFormation cycle. Remaining risks: residual cross-component write skew at showcase volume, availability coupling on declaration mutations and registry guards, and the accepted VS-ADV-1/VS-ADV-2 residuals; contract shapes, DSQL DDL, guard/resolution algorithms, seed catalogue and IAM details are listed for detailed design.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "b3769e70-b917-427c-9555-0f12e302ad9f",
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3004"
+}

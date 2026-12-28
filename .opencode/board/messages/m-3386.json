@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:43:53.695Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 2.2 complete: audit vocabulary extended additively with archetype and modifier in py-common (SERVICE_CATALOG_ENTITY_TYPES) and service-catalog (_AUDIT_ENTITY_TYPES plus entityType filter error message derived from the vocabulary). AuditRecord filters accept entityType=archetype and entityType=modifier while an unknown type still returns 400; the shared writer accepts registry rows with environment 'dev' and actions created/updated/lifecycleTransition; three-way vocabulary parity (migration 0064 DDL CHECK = SERVICE_CATALOG_ENTITY_TYPES = _AUDIT_ENTITY_TYPES) is asserted. Remaining risk: the parity test reads migration 0064 written by sibling task 2.1; the file is present and the assertion passes at verification.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "4a70e071-282d-45b8-965b-16a7814fa4a6",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3386"
+}

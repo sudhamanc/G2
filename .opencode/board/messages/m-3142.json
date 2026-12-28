@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:28:35.857Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: dispatched lld to technical-designer",
+  "body": "Assigned: threat-model-1,threat-model-2,threat-model-3,threat-model-4",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "2c6069d8-761f-4d69-994c-b1373694bafb",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3142"
+}

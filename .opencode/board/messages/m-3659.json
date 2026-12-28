@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:08:45.803Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Task 6.5: updated 4 affected product-catalog test files for the required archetype/modifier declaration with valid payloads/seeds and local fake registry views; the other 3 assigned files (test_product_catalog_events.py, test_product_catalog_router.py, test_sweep.py) required no payload change and are untouched. No assertion weakened. Full product-catalog suite 572 passed; ruff check/format and mypy --strict src clean. Residual note: package-wide mypy --strict . has 12 pre-existing errors in 5 untouched test files; the four changed files have no mypy errors.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "2cfa40c1-c3fd-4f73-ab20-dd3ee0fa6835",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3659"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-26T23:21:29.204Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: Advisory F-3 — modifier domain edit can invalidate active archetype variant conditions",
+  "body": "Threat-model F-3 (minor, advisory). design.md Workflow B step 5/6 (lines 1123-1138) triggers the peer active-spec read for modifier value-domain edits but explicitly runs 'no local active-archetype reference check'; only modifier retirement checks local active archetypes. Removing a value from an enumerated modifier's allowedValues (while no active product spec declares it) can leave an active archetype's patternVariants[].condition referencing a value no longer allowed by the definition — breaking the save-time invariant in rule 4e (lines 1088-1093) and making the variant unreachable. Extend the local guard for modifier domain edits to evaluate active archetypes' variant conditions against the candidate definition (409 StateConflict naming the archetype) with a unit test, or record the residual explicitly. Details in factory/threat-model.md §F-3.",
+  "refs": [
+    "openspec/changes/add-archetype-registry/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-archetype-registry",
+  "run": null,
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "security-reviewer",
+  "id": "m-3137",
+  "closedTs": "2026-12-26T23:50:57.953Z"
+}

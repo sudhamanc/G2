@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:28:29.753Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: threat-model CHANGES_REQUESTED from security-reviewer",
+  "body": "STRIDE threat model written to openspec/changes/add-archetype-registry/factory/threat-model.md. Verified against the delivered tree: handler-side Cognito auth on every route, fail-closed Cedar manageArchetypeRegistry (User-only, serviceDesigner/admin), structural retire-never-delete (no DELETE route/SQL), closed Pydantic payloads, parameterized SQL, assert_no_secrets on audit/outbox writers, principal-scoped idempotency (build_effective_key), bounded stdlib client pattern, and web PKCE audience in both catalogs. One major design gap: local cross-row registry invariants (pattern reservation, pattern-retirement guard, modifier reference/domain guards) are validated outside the write transaction under DSQL snapshot isolation, so concurrent service-designer writes can violate the MUST invariants (F-1, board m-3136). Fix is a guard-row upsert like the delivered *_promotion_family_guard with local validation inside the OCC-retried transaction. Three minor advisories: guard collection page-cap truncation must fail closed (F-2, m-3138), modifier domain edit can invalidate active archetype variant conditions (F-3, m-3137), SSM-resolved registry URL should have a host allowlist pin and no runtime ssm:PutParameter (F-4, m-3135). Accepted residuals recorded: cross-database guard-vs-activation write skew, auth-only catalog reads, VS-ADV-1/VS-ADV-2, M2M resolution audience fail-closed. No source files changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "f3548bed-d47d-41bf-946a-f7fae807a37c",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3141"
+}

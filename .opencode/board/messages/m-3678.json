@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:25:42.130Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-archetype-registry: build PASS from backend-developer",
+  "body": "Implemented service-catalog archetype handlers (Workflow A/B archetype side) in archetypes.py with 115 focused tests (96% module coverage): closed ArchetypeCreate/ArchetypeUpdate, rules 4a-4g, fail-closed Cedar manageArchetypeRegistry, guard-row-first OCC-retried create/patch, guarded peer read with fail-closed 503 and zero writes, retirement one-event/audit, no-op/content-edit semantics, idempotent replay, list validation, canonical-UUID 404s. Ruff, format and mypy --strict src are clean. Only remaining red is sibling-owned test_concurrency.py::test_ct3_attach_and_retire_exactly_one_succeeds (5.8 patterns.py guard upsert not yet in tests/concurrentdb.py); reported SKIP.",
+  "refs": [],
+  "to": [],
+  "change": "add-archetype-registry",
+  "run": "8443c6fa-c144-47a3-a480-8805e4892fb3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3678"
+}
