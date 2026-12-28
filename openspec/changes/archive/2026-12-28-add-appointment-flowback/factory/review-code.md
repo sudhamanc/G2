@@ -4,18 +4,18 @@ Verdict: **PASS** (fresh full re-review at the post-merge digest; no blocker or
 major finding; the eight advisory minor/nit items RC-A1..RC-A8 remain accurate
 and are listed for follow-up)
 Reviewer: code-reviewer · 2026-12-28 · full re-review of the change on branch
-`change/add-appointment-flowback` at HEAD `af57156a` (merge of `main` into the
-change branch). This report supersedes the 2026-12-27 PASS at digest
-`4cb15f09…2d1b`; the implementation content is unchanged (see Scope
-verification) and every gate the verdict relies on was re-run fresh in this
-review.
+`change/add-appointment-flowback` at HEAD `03d4002e` (after merge `9ac002b8`
+brought `main`'s `3d768a93` perf + `04985684` roadmap-Writes into the branch).
+This report supersedes the 2026-12-28 PASS at digest `23fdcfb7…57d7`; the
+change's own artifacts are byte-identical (see Scope verification) and every
+gate the verdict relies on was re-run fresh in this review.
 
-Implementation digest: `23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7`
+Implementation digest: `18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd`
 (`evidence digest add-appointment-flowback` run before this review and again
 after this report was written — identical; no implementation change during
 verification)
-Test receipt: `9e1f4f35-b2c4-4e02-9467-ca87db128ecb:1` (factory/test-report.md
-PASS, refreshed this re-test; validation receipt
+Test receipt: `6f0eec3b-4f9e-4958-87e4-5d3cc72f3059:1` (factory/test-report.md
+PASS, refreshed this re-test at this digest; validation receipt
 `6167c3f4-fa15-4493-b743-5437509c601e:1`)
 
 Inputs: proposal.md, specs/integration-hub/spec.md (3 requirements / 8
@@ -24,8 +24,9 @@ including the landed "Native mutations of externally sourced appointments are
 refused" + 3 scenarios), design.md (HLD + LLD, D1–D12),
 contracts/openapi/{integration-hub,project-management}.yaml,
 contracts/asyncapi/integration-hub.yaml, tasks.md, factory/test-report.md
-(refreshed), factory/threat-model.md, and the code/tests. Board: m-4007
-(test-engineer review-request — acked + answered with this verdict); prior
+(refreshed at this digest), factory/threat-model.md, and the code/tests.
+Board: m-4287 (test-engineer review-request — answered with this verdict);
+m-4007 is the superseded earlier request (noted, no separate reply); prior
 findings m-2207/m-2204 (RC-1/RC-2) and m-2934/m-3124 verified closed; advisory
 threads m-3306..m-3313 (RC-A1..RC-A8) remain open as non-actionable messages.
 
@@ -33,28 +34,49 @@ threads m-3306..m-3313 (RC-A1..RC-A8) remain open as non-actionable messages.
 
 ## Scope verification (why this re-review is a re-verification, not a re-review of new code)
 
-The two `main` merges (`e90b93da`, `af57156a`) moved the implementation digest
-from `4cb15f09…2d1b` to `23fdcfb7…57d7` without touching this change:
+The merge `9ac002b8` moved the implementation digest from `23fdcfb7…57d7` to
+`18cbe000…f21cd`. Isolating what the merge brought from `main`
+(`git diff 9ac002b8^1 9ac002b8`) and what the change itself delivered
+(`git diff $(git merge-base HEAD main)..HEAD`):
 
-- `git diff --name-only 89bfe46b..HEAD` (last change-scope commit → HEAD) lists
-  only `.factory/*`, `.opencode/agents/*`, `.opencode/board/messages/*`,
-  `AGENTS.md`, `README.md`, `docs/factory.md`, `docs/roadmap/*`,
-  `docs/runbooks/factory-command-center.md` — factory upgrade, roadmap write
-  scopes and board records. **No file under `services/`, `packages/`, `apps/`,
-  `agents/`, `simulators/`, `infra/`, `tests/`, `contracts/` or
-  `openspec/changes/add-appointment-flowback/` changed.**
-- Working tree vs HEAD: only `.opencode/agents/*` (factory role files),
+- **The change's own artifacts are unchanged.** Every file the change
+  delivered — `contracts/{openapi,asyncapi}/integration-hub.yaml`,
+  `contracts/openapi/project-management.yaml`,
+  `services/integration-hub/src/integration_hub/{notifications,registry}.py`,
+  `services/integration-hub/tests/{test_notifications,test_registry}.py`,
+  `services/project-management/tests/test_appointment_flowback_guard.py`,
+  `tests/integration/test_appointment_flowback_dev.py`, the PM flowback
+  sources/migrations, `docs/demo|runbooks`, the change's specs/design/tasks and
+  the main-spec updates — is byte-identical between the prior review HEAD
+  (`af57156a`) and HEAD (`03d4002e`); `git diff af57156a..HEAD` over the
+  change's scope paths lists only factory records
+  (`factory/{log,test-report,review-code,review-security}.md`) plus the
+  merge's `main`-side files below.
+- **The merge brought `main`-side changes only**, from `3d768a93` (perf) and
+  `04985684` (roadmap Writes): factory/board/roadmap/docs files,
+  `apps/*/vitest.config.ts` + `project-portal/src/test/helpers.tsx`,
+  `packages/{fulfillment-core,ui-kit}` test config, `infra/*` build config,
+  `scripts/*`, and — inside the two service directories this change touches —
+  `main`'s own perf/test-infra edits: `integration_hub/health.py`
+  (parallel health checks via a bounded `ThreadPoolExecutor`, order-preserving
+  `zip(..., strict=True)`), session-scoped-moto refactors of the hub and PM
+  `conftest.py` / `test_correlation_ratelimit.py` / `test_document_storage.py`,
+  and other services' conftests. **None of these is a change artifact**; they
+  are `main`'s committed work, and the fresh gate runs below (383 hub + 790 PM
+  tests on the new conftests) cover their interaction with this change's tests.
+- Working tree vs HEAD: `.opencode/agents/*` (factory role files),
   `factory/log.md`, `factory/test-report.md` (the refreshed re-test report) and
-  new board messages. The refreshed test-report.md is the only in-scope file
-  that moved, exactly as the handoff states.
+  new board messages — outside the change's production scope. The refreshed
+  test-report.md is the only in-scope file that moved, exactly as the handoff
+  states.
 - Spot-checked against the prior review's claims in the current tree: RC-1
-  closed `Participant`/`Place` models with `extra="forbid"` and
-  `model_dump(exclude_none=True)` (`notifications.py:104-122,277-281`); RC-2
-  `require_prefix` on `_check_mapping_ref` with `require_prefix=True` for
-  `inbound.notification.mapping` (`registry.py:337-362,629`); the D8 external
-  guard (`appointments.py:473-492`, 409 `StateConflict` naming system +
-  reference); the delivered PM migration set `0115–0122` including
-  `0122_backfill_project_appointment_source.sql`.
+  closed `Participant`/`Place` models with `extra="forbid"`
+  (`notifications.py:111,122,148`); RC-2 `require_prefix` on
+  `_check_mapping_ref` with `require_prefix=True` for the inbound declaration
+  (`registry.py:337-362,629`); the D8 external guard 409 `StateConflict`
+  (`appointments.py` module docstring + guard, pinned by the guard suite in
+  the 790); the delivered PM migration set `0115–0122` including
+  `0122_backfill_project_appointment_source.sql` (directory listing).
 
 The prior full review's whole-change verification (hub ingress, PM flowback,
 D8 guard, migrations, infra, contracts/TMF/standards) therefore stands; this
@@ -62,31 +84,32 @@ review re-ran the gates below against the current digest to confirm.
 
 ---
 
-## Gates re-run during this review (all green, fresh at digest 23fdcfb7)
+## Gates re-run during this review (all green, fresh at digest 18cbe000)
 
 | Check | Command | Result |
 |---|---|---|
 | integration-hub lint | `uv run ruff check .` + `uv run ruff format --check .` | clean (45 files formatted) |
 | integration-hub types | `uv run mypy --strict src` | Success: 0 issues in 20 source files |
-| integration-hub tests | `uv run pytest -q --cov=integration_hub` | **383 passed**, 0 failed, 83% coverage |
+| integration-hub tests | `uv run pytest -q --cov=integration_hub` | **383 passed**, 0 failed, 83% coverage, 1 warning (pre-existing `galaxy_common.testing` TEST-ONLY import notice, not change-introduced) |
 | project-management lint | `uv run ruff check .` + `uv run ruff format --check .` | clean (79 files formatted) |
 | project-management types | `uv run mypy --strict src` | Success: 0 issues in 33 source files |
 | project-management tests | `uv run pytest -q --cov=project_management` | **790 passed**, 0 failed, 87% coverage, 162 warnings (RC-A8) |
-| py-common lint/types/tests | `uv run ruff check .`; `uv run ruff format --check .`; `uv run mypy --strict src`; `uv run pytest -q --cov=galaxy_common` | clean; 0 issues in 17 files; **437 passed**, 94% coverage |
+| py-common lint/types/tests | `uv run ruff check .`; `uv run ruff format --check .`; `uv run mypy --strict src`; `uv run pytest -q --cov=galaxy_common` | clean (39 files formatted); 0 issues in 17 files; **437 passed**, 94% coverage |
 | flowback contract | `uv run --with schemathesis pytest tests/contract/test_appointment_flowback_contract.py -q` | **11 passed** |
 | hub contract | `uv run --with schemathesis pytest tests/contract/test_integration_hub_contract.py -q` | **90 passed** |
 | PM contract | `uv run --with schemathesis pytest tests/contract/test_project_management_contract.py -q` | **193 passed / 9 xfailed / 3 xpassed / 0 failed** |
 | PM appointment legs | same, `-k "appointment or Appointment"` | **25 passed** |
+| dev suite collection | `uv run pytest tests/integration/test_appointment_flowback_dev.py -q` | **7 skipped** (deploy-gated `@pytest.mark.cloud`) |
 | OpenAPI lint | `npx --yes @redocly/cli lint contracts/openapi/{integration-hub,project-management}.yaml` | valid, exit 0 (2 pre-existing `projectAcceptance` patch/delete warnings — parallel cluster, not flowback) |
 | AsyncAPI lint | `npx --yes @asyncapi/cli validate contracts/asyncapi/integration-hub.yaml` | valid: 0 errors / 0 warnings / 1 info |
 | OpenSpec strict | `npx openspec validate add-appointment-flowback --strict` | valid |
-| Evidence digest | `evidence digest add-appointment-flowback` before/after | identical `23fdcfb7…57d7` |
+| Evidence digest | `evidence digest add-appointment-flowback` before/after | identical `18cbe000…f21cd` |
 
 Not re-executed here (unchanged since the prior PASS, reported by the test
-stage): the deploy-gated dev suite (7 legs, `@pytest.mark.cloud`, skipped by
-default) and the infra jest suites. The 162 PM warnings and the 2 redocly
-warnings are the pre-existing items recorded under RC-A8 and the test report's
-out-of-scope note respectively.
+stage): the deploy-gated dev legs themselves (7 legs run at task 11.1 after
+the human-approved deploy) and the infra jest suites. The 162 PM warnings and
+the 2 redocly warnings are the pre-existing items recorded under RC-A8 and the
+test report's out-of-scope note respectively.
 
 ---
 
@@ -177,24 +200,26 @@ review because they remain accurate and are already on the board.
 - **Migration discipline:** DSQL-compatible nullable ADD COLUMN + idempotent
   backfill, drop/recreate/async-validate CHECK widenings, byte-identical infra
   bundles, allocated-range numbering.
-- **Clean merge hygiene:** the two `main` merges left this change's scope
+- **Clean merge hygiene:** the `main` merges left this change's own artifacts
   untouched; the digest move is fully accounted for by factory/roadmap/board
-  files.
+  files and `main`-side perf/test-infra edits outside the change's scope.
 
 ---
 
 ## Verdict
 
 **PASS.** The change's production code, contracts, specs, design, tasks, docs
-and tests are exactly the content verified at `4cb15f09…2d1b`; the digest move
-to `23fdcfb7…57d7` comes solely from factory/roadmap/board files outside this
+and tests are exactly the content verified at `4cb15f09…2d1b` and re-verified
+at `23fdcfb7…57d7`; the digest move to `18cbe000…f21cd` comes solely from
+factory/roadmap/board files and `main`-side perf/test-infra edits outside this
 change's scope. Every gate the verdict relies on was re-run fresh at this
 digest and is green; the refreshed test receipt
-`9e1f4f35-b2c4-4e02-9467-ca87db128ecb:1` matches the observed suite counts.
-No blocker or major. The eight remaining findings are advisory minor/nit
-follow-ups with no behavioral impact. Remaining risk: deploy-gated live checks
-(dev smoke, concurrent re-delivery, `hub_outbox` quarantine alarm, latency, the
-7 dev-suite legs) await the human-approved operator gate; archive-time wording
+`6f0eec3b-4f9e-4958-87e4-5d3cc72f3059:1` matches the observed suite counts
+(383 / 790 / 437 / 11 / 90 / 193+9xf+3xp / 25 legs / 7 skipped). No blocker or
+major. The eight remaining findings are advisory minor/nit follow-ups with no
+behavioral impact. Remaining risk: deploy-gated live checks (dev smoke,
+concurrent re-delivery, `hub_outbox` quarantine alarm, latency, the 7
+dev-suite legs) await the human-approved operator gate; archive-time wording
 reconciliation (RC-A1..A4, A6, A7) remains with the listed owners.
 
 Handoff: `stage: review-code`, `next: factory`.

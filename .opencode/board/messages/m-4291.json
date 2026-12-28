@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T22:01:59.377Z",
+  "author": "security-reviewer",
+  "kind": "answer",
+  "thread": "m-4287",
+  "change": "add-appointment-flowback",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Security re-review of add-appointment-flowback at digest 18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd and test receipt 6f0eec3b-4f9e-4958-87e4-5d3cc72f3059:1: PASS. Scope verified: the main merge 9ac002b8 (3d768a93 perf + 04985684 roadmap Writes) and re-open 03d4002e touched no file this change delivered — git diff af57156a..HEAD scoped to hub notifications/receiver/registry/mappings/publish/ssrf, PM appointments/flowback_consumer/flowback, contracts/, tests/contract/, py-common and both lockfiles is empty; the only in-path edits (health.py parallel health checks, session-scoped moto conftests, test_correlation_ratelimit.py, test_document_storage.py) are main's perf/test-infra artifacts, each read and confirmed security-neutral. All security gates re-run fresh at this digest and green: integration-hub 383 passed (focused ingress+registry 75), project-management 790 passed (D8 guard suite 10), flowback contract 11 passed, npm audit 0 vuln, pip-audit none, secret grep clean, openspec validate --strict valid, evidence digest identical before/after. Threat-model mitigations re-verified in code (ingress authn, accept transaction, D8 409 guard after-Cedar/before-txn, mass-assignment, hub source binding, secrets, SSRF incl. guard-preserving health parallelization, DLQ replay, durable-wait isolation). No blocker or major. Advisory adv-rc2-1 (RC-2 forward-looking delivery-time ownership not re-asserted) re-verified still accurate, stands advisory. Report: openspec/changes/add-appointment-flowback/factory/review-security.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4291"
+}

@@ -8,22 +8,23 @@ main — see Suites).
 Validation receipt: `6167c3f4-fa15-4493-b743-5437509c601e:1` (specDigest
 `03b132ceb89f15340d976ad7baedaa167ff6f619cd0c81acd8872384a8fe7b39`; checked
 before preparing tests and again after the runs — unchanged)
-Implementation digest: `23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7`
+Implementation digest: `18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd`
 (checked with `evidence digest` immediately before and immediately after the
 suite runs — identical)
-Run: 2026-12-28T18:44:04Z · git sha: af57156a (base `change/add-appointment-flowback`;
+Run: 2026-12-28T22:00:04Z · git sha: 03d4002e (base `change/add-appointment-flowback`;
 working tree holds the landed tm-1 requirement, the RC-1/RC-2 backend fixes,
 the contract reconciliation and docs refresh, plus the test-only edits; this
 re-run adds no production change)
 
 **Reason for this re-run:** the base merge moved the implementation digest
-from `4cb15f09…2d1b` (the prior PASS) to `23fdcfb7…57d7` after two `main`
-merges (`e90b93da`, `af57156a`) landed on the branch. **No production change
-came from this stage** — the re-run re-verifies the same delivered code and
-tests at the current digest and refreshes this report. All suite counts,
-coverage figures and scenario mappings are unchanged from the prior PASS;
-every cited test name was re-confirmed present in the tree and every suite
-re-run green.
+from `23fdcfb7…57d7` (the prior PASS) to `18cbe000…f21cd` after `main`
+advanced with `3d768a93` (build/deploy/runtime perf) and `04985684`
+(roadmap Writes scoping), merged into the branch as `9ac002b8`. **No
+production change came from this stage** — the re-run re-verifies the same
+delivered code and tests at the current digest and refreshes this report.
+All suite counts, coverage figures and scenario mappings are unchanged from
+the prior PASS; every cited test name (68) was re-confirmed present in the
+tree and every suite re-run green.
 
 Scope: Stage 9 re-test at the current digest. Oracle:
 `specs/integration-hub/spec.md` (3 requirements, **8 scenarios**) +
@@ -137,14 +138,14 @@ Test-location shorthand: **notif** = `services/integration-hub/tests/test_notifi
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `services/integration-hub` (ruff + format + mypy clean; `pytest --cov=integration_hub`) | 383 | 0 | 0 | 20.8s |
-| `services/project-management` (ruff + format + mypy clean; `pytest --cov=project_management`) | 790 | 0 | 0 | 55.3s |
-| `packages/py-common` (ruff + format + mypy clean; `pytest --cov=galaxy_common`) | 437 | 0 | 0 | 8.8s |
-| `tests/contract/test_appointment_flowback_contract.py` | 11 | 0 | 0 | 0.58s |
-| `tests/contract/test_integration_hub_contract.py` (delivered, unmodified) | 90 | 0 | 0 | 27.1s |
-| `tests/contract/test_project_management_contract.py` (delivered, unmodified) | 193 | 0 | 0 (9 xfailed, 3 xpassed) | 70.5s |
+| `services/integration-hub` (ruff + format + mypy clean; `pytest --cov=integration_hub`) | 383 | 0 | 0 | 8.3s |
+| `services/project-management` (ruff + format + mypy clean; `pytest --cov=project_management`) | 790 | 0 | 0 | 9.7s |
+| `packages/py-common` (ruff + format + mypy clean; `pytest --cov=galaxy_common`) | 437 | 0 | 0 | 8.0s |
+| `tests/contract/test_appointment_flowback_contract.py` | 11 | 0 | 0 | 0.75s |
+| `tests/contract/test_integration_hub_contract.py` (delivered, unmodified) | 90 | 0 | 0 | 28.1s |
+| `tests/contract/test_project_management_contract.py` (delivered, unmodified) | 193 | 0 | 0 (9 xfailed, 3 xpassed) | 66.9s |
 | ↳ same, appointment legs only (`-k "appointment or Appointment"`) | 25 | 0 | 0 | 6.3s |
-| `tests/integration/test_appointment_flowback_dev.py` (deploy-gated, `@pytest.mark.cloud`) | 0 | 0 | 7 | 0.11s |
+| `tests/integration/test_appointment_flowback_dev.py` (deploy-gated, `@pytest.mark.cloud`) | 0 | 0 | 7 | 0.06s |
 
 Contract runs: `uv run --with schemathesis pytest …` (schemathesis ephemeral;
 lockfiles untouched). The dev suite skips by default without
@@ -337,6 +338,6 @@ MCP and agents) — **n/a**.
 - Dev suite collection: `uv run pytest tests/integration/test_appointment_flowback_dev.py -q`
   — **7 skipped** (default, `@pytest.mark.cloud`).
 - `evidence digest add-appointment-flowback` before and after the suites —
-  identical (`23fdcfb728ab6121023351bf4d805f98182c0328a2680ac5f4abf0008dd757d7`);
+  identical (`18cbe00044cad5ecd2964455880a9e26f1e4e2d7fe2dd278f7fdec874ebf21cd`);
   `validation check` before and after — same key
   (`6167c3f4-fa15-4493-b743-5437509c601e:1`).
