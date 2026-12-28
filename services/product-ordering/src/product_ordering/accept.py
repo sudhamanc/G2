@@ -36,6 +36,7 @@ second order, no second event.
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -515,15 +516,35 @@ def _accept_core(
         original_order_id = resolved_original
 
     # 5. Catalog validation — all items, BEFORE any write (all-or-nothing).
+    # Fetch the distinct referenced versions concurrently (independent catalog
+    # reads), then validate items in payload order so the first failing item
+    # still yields the same deterministic error.
     catalog = deps.get_catalog_client()
     raw_items = body_dict.get("productOrderItem") or []
+    distinct_versions = list(
+        dict.fromkeys(
+            item.product.productSpecification.id for item in body.productOrderItem
+        )
+    )
+
+    def fetch_version(version_id: str) -> tuple[str, Any]:
+        try:
+            return version_id, catalog.get_version(version_id)
+        except TmfApiError as exc:
+            return version_id, exc
+
+    if len(distinct_versions) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(distinct_versions))) as pool:
+            fetched_versions = dict(pool.map(fetch_version, distinct_versions))
+    else:
+        fetched_versions = dict(fetch_version(vid) for vid in distinct_versions)
+
     for index, item in enumerate(body.productOrderItem):
         label = f"productOrderItem[{index}]"
         spec_ref = item.product.productSpecification
-        try:
-            version = catalog.get_version(spec_ref.id)
-        except TmfApiError as exc:
-            if exc.kind is TmfErrorKind.VALIDATION:
+        version_result = fetched_versions[spec_ref.id]
+        if isinstance(version_result, TmfApiError):
+            if version_result.kind is TmfErrorKind.VALIDATION:
                 # The catalog 404: the version does not exist — name the item.
                 raise TmfApiError(
                     TmfErrorKind.VALIDATION,
@@ -534,7 +555,8 @@ def _accept_core(
                         "catalog"
                     ),
                 ) from None
-            raise
+            raise version_result
+        version = version_result
         domain.validate_item_version(
             item_label=label,
             spec_ref={"id": spec_ref.id, "version": spec_ref.version},

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -7,6 +8,160 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
+
+/** Target Python runtime version/platform for Lambda wheels. */
+const PYTHON_VERSION = '3.13';
+const PYTHON_PLATFORM = 'aarch64-unknown-linux-gnu';
+
+/** Optional override for the persistent dependency bundle cache directory. */
+const BUNDLE_CACHE_DIR_ENV = 'GALAXY_BUNDLE_CACHE_DIR';
+
+/** Directory names that are build artifacts/caches and never ship in an asset. */
+const EXCLUDED_SOURCE_DIRS = new Set([
+  '__pycache__',
+  '.venv',
+  'venv',
+  'node_modules',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.tox',
+  'dist',
+  'build',
+  '.git',
+]);
+
+/** File-name patterns that are build artifacts and never ship in an asset. */
+const EXCLUDED_SOURCE_FILE = /(\.pyc|\.pyo|\.DS_Store)$/;
+
+/** Memoized `uv --version` (one spawn per synth process instead of per asset). */
+let uvVersionCache: string | undefined;
+/** In-process memo of the exported requirements file per dependency key. */
+const requirementsCache = new Map<string, string>();
+/** In-process memo of dependency keys per entry (pyproject/lock are immutable during a synth). */
+const dependencyKeyCache = new Map<string, string>();
+
+function uvVersion(): string {
+  if (uvVersionCache !== undefined) return uvVersionCache;
+  const out = execFileSync('uv', ['--version'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+  uvVersionCache = out;
+  return out;
+}
+
+function bundleCacheRoot(): string {
+  const configured = process.env[BUNDLE_CACHE_DIR_ENV];
+  const root =
+    configured !== undefined && configured.trim() !== ''
+      ? configured
+      : path.join(os.tmpdir(), 'galaxy-uv-bundle-cache');
+  fs.mkdirSync(root, { recursive: true });
+  return root;
+}
+
+/**
+ * Stable key for the dependency inputs of a service: its `pyproject.toml`,
+ * the workspace `pyproject.toml`/`uv.lock` (or the entry's own `uv.lock`), and
+ * the `uv` version. A change to any of these invalidates the cached export.
+ */
+function dependencyExportKey(entry: string): string {
+  const cached = dependencyKeyCache.get(entry);
+  if (cached !== undefined) return cached;
+  const workspaceRoot = findWorkspaceRoot(entry);
+  const files: string[] = [path.join(entry, 'pyproject.toml')];
+  if (workspaceRoot !== undefined) {
+    files.push(path.join(workspaceRoot, 'pyproject.toml'), path.join(workspaceRoot, 'uv.lock'));
+  } else {
+    files.push(path.join(entry, 'uv.lock'));
+  }
+  const hash = createHash('sha256');
+  hash.update(uvVersion());
+  for (const file of files) {
+    hash.update(file);
+    hash.update('\0');
+    if (fs.existsSync(file)) hash.update(fs.readFileSync(file));
+    hash.update('\0');
+  }
+  const key = hash.digest('hex');
+  dependencyKeyCache.set(entry, key);
+  return key;
+}
+
+/**
+ * Export and filter the locked production requirements for `entry`, returning
+ * the path to a cached requirements file.
+ *
+ * The exported requirements are cached persistently (keyed by the dependency
+ * inputs) so repeated synths and parallel CDK test workers never re-run
+ * `uv export` for an unchanged service. The actual wheel install still goes
+ * through `uv pip install`, whose own content cache serves the target asset
+ * with hardlinks in milliseconds. Editable workspace references
+ * (`-e ./packages/...`) are dropped because workspace library sources are
+ * copied separately.
+ */
+function exportRequirementsFile(entry: string): string {
+  const exportKey = dependencyExportKey(entry);
+  const inMemory = requirementsCache.get(exportKey);
+  if (inMemory !== undefined && fs.existsSync(inMemory)) return inMemory;
+
+  const cacheRoot = bundleCacheRoot();
+  const requirementsFile = path.join(cacheRoot, `requirements-${exportKey}.txt`);
+  if (fs.existsSync(requirementsFile)) {
+    requirementsCache.set(exportKey, requirementsFile);
+    return requirementsFile;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-uv-export-'));
+  try {
+    const rawFile = path.join(tmpDir, 'requirements.txt');
+    execFileSync(
+      'uv',
+      [
+        'export',
+        '--project',
+        entry,
+        '--frozen',
+        '--no-emit-project',
+        '--no-hashes',
+        '--no-dev',
+        '-o',
+        rawFile,
+      ],
+      { stdio: 'ignore' },
+    );
+    const filtered = fs
+      .readFileSync(rawFile, 'utf8')
+      .split('\n')
+      .filter((line) => !/^-e\s/.test(line.trim()))
+      .join('\n');
+    const tmpCacheFile = `${requirementsFile}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    fs.writeFileSync(tmpCacheFile, filtered);
+    try {
+      fs.renameSync(tmpCacheFile, requirementsFile);
+    } catch {
+      fs.rmSync(tmpCacheFile, { force: true });
+    }
+    requirementsCache.set(exportKey, requirementsFile);
+    return requirementsFile;
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Copy service/library source into the asset, excluding build artifacts/caches. */
+function copySourceTree(srcDir: string, destDir: string): void {
+  fs.cpSync(srcDir, destDir, {
+    recursive: true,
+    filter: (src) => {
+      const base = path.basename(src);
+      if (EXCLUDED_SOURCE_DIRS.has(base)) return false;
+      if (EXCLUDED_SOURCE_FILE.test(base)) return false;
+      return true;
+    },
+  });
+}
 
 /**
  * Local (host) bundling for a Galaxy Python service using `uv`.
@@ -27,45 +182,13 @@ export class UvLocalBundling implements ILocalBundling {
 
   tryBundle(outputDir: string): boolean {
     try {
-      // 1. Require `uv` on PATH; otherwise fall back to Docker.
-      execFileSync('uv', ['--version'], { stdio: 'ignore' });
+      // 1. Require `uv` on PATH (memoized per process) and resolve the locked
+      // production requirements (cached persistently by dependency inputs).
+      const requirementsFile = exportRequirementsFile(this.entry);
 
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'galaxy-uv-'));
-      const requirements = path.join(tmpDir, 'requirements.txt');
-
-      // 2. Export the locked dependencies (project itself excluded; dev group
-      // excluded — dev tools like pytest must never ship in the Lambda asset).
-      execFileSync(
-        'uv',
-        [
-          'export',
-          '--project',
-          this.entry,
-          '--frozen',
-          '--no-emit-project',
-          '--no-hashes',
-          '--no-dev',
-          '-o',
-          requirements,
-        ],
-        { stdio: 'ignore' },
-      );
-
-      // 2b. Drop editable workspace references (`-e ./packages/...`) from the
-      // exported requirements. `uv export` emits uv workspace/path dependencies
-      // (e.g. `galaxy-common`) as editable installs; those are incompatible with
-      // `--only-binary :all:` and resolve relative to the wrong directory during
-      // bundling. The workspace library *sources* are copied explicitly in step 5
-      // (their third-party deps remain in `requirements.txt`), so these editable
-      // lines are removed here.
-      const filteredRequirements = fs
-        .readFileSync(requirements, 'utf8')
-        .split('\n')
-        .filter((line) => !/^-e\s/.test(line.trim()))
-        .join('\n');
-      fs.writeFileSync(requirements, filteredRequirements);
-
-      // 3. Install manylinux aarch64 wheels for the Lambda target.
+      // 2. Install manylinux aarch64 wheels for the Lambda target. `uv`'s own
+      // cache hardlinks the pinned wheels into the asset output (fast: no
+      // per-file JS copy loop over thousands of files).
       execFileSync(
         'uv',
         [
@@ -74,28 +197,29 @@ export class UvLocalBundling implements ILocalBundling {
           '--target',
           outputDir,
           '--python-version',
-          '3.13',
+          PYTHON_VERSION,
           '--python-platform',
-          'aarch64-unknown-linux-gnu',
+          PYTHON_PLATFORM,
           '--only-binary',
           ':all:',
           '-r',
-          requirements,
+          requirementsFile,
         ],
         { stdio: 'ignore' },
       );
 
-      // 4. Copy the service source tree into the asset output.
-      fs.cpSync(path.join(this.entry, 'src'), outputDir, { recursive: true });
+      // 3. Copy the service source tree into the asset output, excluding
+      // build artifacts/caches so test runs never bloat or invalidate assets.
+      copySourceTree(path.join(this.entry, 'src'), outputDir);
 
-      // 5. Copy uv workspace library sources (e.g. packages/py-common).
+      // 4. Copy uv workspace library sources (e.g. packages/py-common).
       // `uv export --no-emit-project` emits the locked *third-party* dependencies
       // but NOT the workspace/path-dependency sources themselves, so a service
       // that imports `galaxy_common` would otherwise ship without it. The
       // library's own third-party deps are already in `requirements.txt` (they
       // are transitive deps of the service), so copying the source is enough.
       for (const libSrc of findWorkspaceLibrarySrcs(this.entry)) {
-        fs.cpSync(libSrc, outputDir, { recursive: true });
+        copySourceTree(libSrc, outputDir);
       }
 
       return true;

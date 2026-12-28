@@ -337,7 +337,7 @@ def test_target_response_parses_json_and_text() -> None:
 
 
 @pytest.fixture
-def wired_api(monkeypatch: pytest.MonkeyPatch, m2m_env: Any) -> Any:
+def wired_api(_moto_aws: Any, monkeypatch: pytest.MonkeyPatch, m2m_env: Any) -> Any:
     """The full handler stack over the PRODUCTION target-client wiring.
 
     Unlike the ``api`` fixture, the target-client seam is left **empty** so
@@ -349,47 +349,51 @@ def wired_api(monkeypatch: pytest.MonkeyPatch, m2m_env: Any) -> Any:
     """
     import boto3
     from cpq_testkit import IDEMPOTENCY_TABLE, STATE_TABLE, Api
-    from moto import mock_aws
 
     from cpq_simulator import router as router_module
     from cpq_simulator.store import CpqSimulatorStore
 
     monkeypatch.setattr(router_module, "validate_target_url", lambda url, **kw: None)
     deps.set_sleep(lambda _seconds: None)
-    with mock_aws():
-        dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
-        dynamodb.create_table(
-            TableName=STATE_TABLE,
-            KeySchema=[
-                {"AttributeName": "pk", "KeyType": "HASH"},
-                {"AttributeName": "sk", "KeyType": "RANGE"},
-            ],
-            AttributeDefinitions=[
-                {"AttributeName": "pk", "AttributeType": "S"},
-                {"AttributeName": "sk", "AttributeType": "S"},
-                {"AttributeName": "entity", "AttributeType": "S"},
-                {"AttributeName": "created_at", "AttributeType": "N"},
-            ],
-            GlobalSecondaryIndexes=[
-                {
-                    "IndexName": "gsi1",
-                    "KeySchema": [
-                        {"AttributeName": "entity", "KeyType": "HASH"},
-                        {"AttributeName": "created_at", "KeyType": "RANGE"},
-                    ],
-                    "Projection": {"ProjectionType": "ALL"},
-                }
-            ],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        dynamodb.create_table(
-            TableName=IDEMPOTENCY_TABLE,
-            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        deps.set_store(CpqSimulatorStore(STATE_TABLE))
-        yield Api()
+    dynamodb = boto3.resource("dynamodb", region_name="us-east-2")
+    client = dynamodb.meta.client
+    for table_name in (STATE_TABLE, IDEMPOTENCY_TABLE):
+        try:
+            client.delete_table(TableName=table_name)
+        except client.exceptions.ResourceNotFoundException:
+            pass
+    dynamodb.create_table(
+        TableName=STATE_TABLE,
+        KeySchema=[
+            {"AttributeName": "pk", "KeyType": "HASH"},
+            {"AttributeName": "sk", "KeyType": "RANGE"},
+        ],
+        AttributeDefinitions=[
+            {"AttributeName": "pk", "AttributeType": "S"},
+            {"AttributeName": "sk", "AttributeType": "S"},
+            {"AttributeName": "entity", "AttributeType": "S"},
+            {"AttributeName": "created_at", "AttributeType": "N"},
+        ],
+        GlobalSecondaryIndexes=[
+            {
+                "IndexName": "gsi1",
+                "KeySchema": [
+                    {"AttributeName": "entity", "KeyType": "HASH"},
+                    {"AttributeName": "created_at", "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+        ],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    dynamodb.create_table(
+        TableName=IDEMPOTENCY_TABLE,
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    deps.set_store(CpqSimulatorStore(STATE_TABLE))
+    yield Api()
 
 
 def test_production_wiring_sends_the_m2m_token_string(

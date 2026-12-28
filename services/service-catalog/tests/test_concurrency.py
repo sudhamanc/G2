@@ -37,7 +37,6 @@ import pytest
 from concurrentdb import ConcurrentDB, ConcurrentProvider
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from galaxy_fulfillment_dsl.canonical import canonical_document
-from moto import mock_aws
 
 from service_catalog.events import OutboxSink
 from service_catalog.known_systems import ConfigKnownSystems
@@ -575,20 +574,24 @@ _IDEMPOTENCY_TABLE = "galaxy-idempotency-ct7"
 
 
 @pytest.fixture
-def moto_idempotency(monkeypatch: pytest.MonkeyPatch) -> None:
+def moto_idempotency(_moto_aws: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("IDEMPOTENCY_TABLE_NAME", _IDEMPOTENCY_TABLE)
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
     monkeypatch.setenv("GALAXY_IDEMPOTENCY_WAIT_SECONDS", "5")
-    with mock_aws():
-        boto3.client("dynamodb", region_name="us-east-2").create_table(
-            TableName=_IDEMPOTENCY_TABLE,
-            KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-        yield
+    client = boto3.client("dynamodb", region_name="us-east-2")
+    try:
+        client.delete_table(TableName=_IDEMPOTENCY_TABLE)
+    except client.exceptions.ResourceNotFoundException:
+        pass
+    client.create_table(
+        TableName=_IDEMPOTENCY_TABLE,
+        KeySchema=[{"AttributeName": "id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "id", "AttributeType": "S"}],
+        BillingMode="PAY_PER_REQUEST",
+    )
+    yield
 
 
 def _gateway(core: Any):

@@ -197,7 +197,9 @@ def _payload(**overrides: Any) -> str:
 
 
 def _run(handler_input: str, *, execution_name: str = "exec-1") -> Any:
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         return runner.run(
             input=handler_input, execution_name=execution_name, execution_timeout=15
@@ -207,7 +209,9 @@ def _run(handler_input: str, *, execution_name: str = "exec-1") -> Any:
 def _run_async(
     handler_input: str, *, execution_name: str = "exec-1"
 ) -> tuple[Any, str]:
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     runner.__enter__()
     arn = runner.run_async(
         input=handler_input, execution_name=execution_name, execution_timeout=15
@@ -333,7 +337,9 @@ def test_sentinel_secret_never_persisted_or_logged(
     )
     # The step fails (assert_no_secrets) and the SDK retries it; the execution
     # never completes. Run with a short budget and tolerate the failure.
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner, contextlib.suppress(Exception):
         arn = runner.run_async(input=_payload(), execution_timeout=4)
         runner.wait_for_result(arn, timeout=4)
@@ -379,7 +385,9 @@ _runner_send = None  # type: ignore[assignment]
 def test_callback_completes_the_wait(durable_env: FakeHub, dsql: Any) -> None:
     """Spec scenario "Callback completes the wait": the result callback
     completes the durable wait → ``complete-item`` → the item is completed."""
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         callback_id = runner.wait_for_callback(
@@ -415,7 +423,9 @@ def test_invalid_control_command_is_noop_and_item_keeps_waiting(
         [_single_step(completion_mode="callback", ponr=True)]
     )
     seed_item_at_ponr(dsql)
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         callback_id = runner.wait_for_callback(
@@ -551,7 +561,9 @@ def test_pre_ponr_cancellation_runs_compensations_in_reverse(
             )
         ]
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         callback_id = runner.wait_for_callback(
@@ -593,7 +605,9 @@ def test_operator_skips_a_fallout_item(durable_env: FakeHub, dsql: Any) -> None:
             error=HubError(retryable=False, code="VALIDATION_ERROR", message="bad"),
         )
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         # The item falls out; the operator wait opens.
@@ -683,7 +697,9 @@ def test_rollover_continuation_g1_resumes_without_duplicated_work(
         execution_generation=2,
         resume_state={"phase": "wait-for-completion", "stepId": "design-connectivity"},
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(
             input=_payload(executionGeneration=2),
@@ -737,7 +753,9 @@ def test_wait_timeout_raises_jeopardy_then_falls_out(
         ]
     )
     # The hub's poll always returns pending (never confirmed) → exhaustion.
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=30)
         # The wait times out → jeopardy → polling exhausts → fallout → the
@@ -784,7 +802,9 @@ def test_wait_timeout_raise_jeopardy_is_audited(
             )
         ]
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=30)
         # The wait times out → jeopardy → polling exhausts → the operator wait
@@ -830,7 +850,9 @@ def test_late_callback_falls_back_to_polling_and_completes(
     )
     # The first poll confirms (the late completion is visible via /poll).
     durable_env.queue_poll(HubPollResult(status="confirmed", data={}, error=None))
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=30)
         result = runner.wait_for_result(arn, timeout=30)
@@ -857,7 +879,9 @@ def test_exhausted_retries_create_fallout_task(durable_env: FakeHub, dsql: Any) 
             ),
         )
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=20)
         # The item falls out; the operator wait opens (no callback sent).
@@ -941,7 +965,9 @@ def test_amend_reruns_load_context_and_continues_with_amended_inputs(
     )
     original_fp = plan_builder.input_fingerprint(original_soi)
 
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         callback_id = runner.wait_for_callback(
@@ -1013,7 +1039,9 @@ def test_retry_resumes_from_failed_step_with_new_attempt(
         HubInvokeResult(status="accepted", external_ref="ext-2", data=None, error=None)
     )
 
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         # The item falls out; the operator wait opens.
@@ -1068,7 +1096,9 @@ def test_amend_then_retry_reentry_names_stay_deterministic(
         service_order_item_id=SERVICE_ORDER_ITEM_ID,
         input_fingerprint=plan_builder.input_fingerprint(soi),
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=15)
         cb1 = runner.wait_for_callback(arn, name="wait-for-completion", timeout=10)
@@ -1132,7 +1162,9 @@ def test_rc1_polling_fallback_carries_the_invoke_external_ref(
         ]
     )
     durable_env.queue_poll(HubPollResult(status="confirmed", data={}, error=None))
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=30)
         result = runner.wait_for_result(arn, timeout=30)
@@ -1163,7 +1195,9 @@ def test_rc2_invalid_control_during_operator_wait_reenters(
             error=HubError(retryable=False, code="VALIDATION_ERROR", message="bad"),
         )
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=20)
         op_cb = runner.wait_for_callback(arn, name="wait-for-operator", timeout=10)
@@ -1246,7 +1280,9 @@ def test_rc4_retryable_failure_retries_before_falling_out(
     durable_env.queue_invoke(
         HubInvokeResult(status="accepted", external_ref="ext-1", data=None, error=None)
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=30)
         callback_id = runner.wait_for_callback(
@@ -1277,7 +1313,9 @@ def test_rc4_non_retryable_failure_falls_out_immediately(
             error=HubError(retryable=False, code="VALIDATION_ERROR", message="bad"),
         )
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=20)
         runner.wait_for_callback(arn, name="wait-for-operator", timeout=10)
@@ -1302,7 +1340,9 @@ def test_rc5_saga_terminal_write_is_a_durable_step(
             )
         ]
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=20)
         callback_id = runner.wait_for_callback(
@@ -1339,7 +1379,9 @@ def test_rc7_invalid_command_reentry_applies_the_rollover_guard(
     deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
         [_single_step(completion_mode="callback", jeopardy_after=None)]
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=20)
         cb1 = runner.wait_for_callback(arn, name="wait-for-completion", timeout=10)
@@ -1365,7 +1407,9 @@ def test_rc8_skip_in_wait_for_completion_reports_actual_previous_state(
     deps.get_catalog_client().patterns[PATTERN_ID] = _pattern(
         [_single_step(completion_mode="callback", ponr=False)]
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=_payload(), execution_timeout=20)
         cb1 = runner.wait_for_callback(arn, name="wait-for-completion", timeout=10)

@@ -145,11 +145,14 @@ function authValue(user: ViewOptions['user']): AuthContextValue {
 }
 
 /** Render a component tree inside the full provider stack (no router). */
-export function renderProviders(ui: ReactNode, opts: ViewOptions = {}): RenderResult {
+export function renderProviders(
+  ui: ReactNode,
+  opts: ViewOptions = {},
+): RenderResult & { queryClient: QueryClient } {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const pm = opts.pm ?? fakePmClient({});
   const transport = opts.transport ?? fakeTransport();
-  return render(
+  const result = render(
     <AuthContext.Provider value={authValue(opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] })}>
       <QueryClientProvider client={queryClient}>
         <ClientsProvider clients={{ pm: pm.client, identity: opts.identity ?? fakeIdentityClient() } as GalaxyClients}>
@@ -165,6 +168,7 @@ export function renderProviders(ui: ReactNode, opts: ViewOptions = {}): RenderRe
       </QueryClientProvider>
     </AuthContext.Provider>,
   );
+  return Object.assign(result, { queryClient });
 }
 
 /** Render a route of the real route tree with a memory history. */
@@ -179,6 +183,22 @@ export async function renderRoute(
   await vi.waitFor(() => {
     if (router.state.isLoading) throw new Error('router still loading');
   });
+  // Flush effect-triggered queries, then wait until none are in flight and
+  // rendered content exists — immediate getByTestId assertions must not race
+  // the first data render (notably under parallel CPU load).
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await vi.waitFor(
+    () => {
+      if (result.queryClient.isFetching() > 0 || result.queryClient.isMutating() > 0) {
+        throw new Error('route queries still in flight');
+      }
+      if (document.querySelector('[data-testid]') === null) {
+        throw new Error('route content not rendered yet');
+      }
+    },
+    { timeout: 5000 },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
   return Object.assign(result, { router }) as RenderResult & { router: ReturnType<typeof createRouter> };
 }
 
