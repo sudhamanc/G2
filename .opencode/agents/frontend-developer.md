@@ -140,6 +140,12 @@ permissions:
     resource: "rm -rf *"
     effect: ask
   - action: "shell"
+    resource: "node scripts/release.mjs apply *"
+    effect: deny
+  - action: "shell"
+    resource: "node scripts/release.mjs teardown *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory log"
     effect: deny
   - action: "shell"

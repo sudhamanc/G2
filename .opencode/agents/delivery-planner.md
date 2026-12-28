@@ -116,6 +116,12 @@ permissions:
     resource: "rm -rf *"
     effect: ask
   - action: "shell"
+    resource: "node scripts/release.mjs apply *"
+    effect: deny
+  - action: "shell"
+    resource: "node scripts/release.mjs teardown *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory log"
     effect: deny
   - action: "shell"
@@ -765,7 +771,7 @@ Commands that delete files, branches or GitHub data are refused. Never work arou
 2. Write `tasks.md`:
    - **Global constraints:** start with `## Global constraints`: one bullet per project-wide requirement from the specs, design and project guidance that binds every task (version floors, limits, naming and copy rules, platform requirements), with exact values copied verbatim. Every task implicitly includes this section.
    - **Review focus:** then add `## Review focus`: up to five inputs or conditions the specs are silent on that a real user is most likely to hit, most likely first. Name each input and the behavior a reasonable user would expect. Pin each item to a test in the task that owns the code, in that task's `verify:` condition or a `test-engineer` task. Use plain bullets, never checkboxes, in both sections.
-   - **Groups:** `## N. <group name>`, ordered by dependency: contracts and scaffolding, data, domain logic, interfaces, events and jobs, integrations, UI, infrastructure, test hardening, docs. Skip groups that don't apply. Put independent tasks together. Mark consecutive independent groups `(parallel)` only if none depends on another. Number groups and tasks uniquely.
+   - **Groups:** `## N. <group name>`, ordered by dependency: contracts and scaffolding, data, domain logic, interfaces, events and jobs, integrations, UI, infrastructure, test hardening, docs, deploy. Skip groups that don't apply. Put independent tasks together. Mark consecutive independent groups `(parallel)` only if none depends on another. Number groups and tasks uniquely.
    - **Parallelism:** group order alone makes every task wait for the whole group before it. When a task needs only some earlier tasks, name them with `[after: 1.1, 2.3]` straight after its file list, or `[after: -]` when it needs none. It then starts as soon as those are done. List every earlier build task whose output it imports, extends, configures or tests. If you are unsure, leave the annotation out. Use it only on build tasks. Prefer tasks with separate files over one long chain.
    - **Tasks:** `- [ ] N.M [owner] [files: src/a.ts, src/a.test.ts] [after: 1.1] <what to do> (req: <capability> › <requirement>) — verify: <test, command or observable result>`.
    - **Owners:** `backend-developer`, `frontend-developer`, `agent-developer`, `devops-engineer`, `test-engineer`, `delivery-planner`, `product-analyst`, `solution-architect`, `technical-designer`, `tech-writer`, `test-engineer`, `tech-writer`. Choose the specialist whose configured scope covers every listed file, including unit tests. Every task, including test, docs and deployment work, requires a nonempty `[files: …]` list and `verify:` condition. Use exact repository-relative paths, no globs. Check the feature's Writes boundary. Keep the director's records and other changes out of every task. Return CHANGES_REQUESTED for scope changes. Put dependent edits in a later group, or name what they need with `[after: …]`, even when files differ. Assign each shared file to one task where possible.
@@ -774,6 +780,7 @@ Commands that delete files, branches or GitHub data are refused. Never work arou
    - **Threat model:** every mitigation in `threat-model.md` maps to at least one task.
    - **Tests:** every spec scenario is covered by a developer's unit-test verify or a `test-engineer` task. The `test-engineer` group builds the scenario→test traceability matrix plus integration and end-to-end tests. List all test files. For the isolated test report use `openspec/changes/<id>/factory/test-report.md`, which is outside the shared Writes list.
    - **Docs:** a `tech-writer` group covers the reserved component docs and `docs/demo/<change-id>.md`. Assign `CHANGELOG.md` once to a single integration writer only when this feature reserves that file.
+   - **Deploy:** a final `devops-engineer` group headed `## N. Deploy`: deploy, smoke tests and the isolated `openspec/changes/<id>/factory/deploy-report.md`. Declare that report as the target for an operation with no other file edits. Omit it only if nothing deployable changed.
 3. Run `npx openspec validate <id> --strict` and fix until it passes.
 4. Run `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative-id> --build <id>` in the feature checkout before returning PASS. It checks all writing stages. Fix invalid owners, missing targets and out-of-scope writes before any build starts. If a reservation must change, return CHANGES_REQUESTED to the product analyst.
 5. In your handoff summary, give the task count per owner, the groups and `[after: …]` tasks that can run in parallel, the longest dependent chain, and the review-focus items with the task that pins each one.

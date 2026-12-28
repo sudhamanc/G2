@@ -52,7 +52,7 @@ infra/
    - check bootstrap with `aws cloudformation describe-stacks --stack-name CDKToolkit --profile aws-toolkit --region us-east-2`. If it's missing, run `npx cdk bootstrap aws://<account>/us-east-2 --profile aws-toolkit`. That needs human approval.
 2. **Synth:** `cd infra && npx cdk synth`. It must be nag-clean.
 3. **Diff:** `npx cdk diff --profile aws-toolkit`. Report replacements and deletions, and list any resource with an hourly or idle cost (there should be none).
-4. **Deploy:** `npx cdk deploy <stacks> --profile aws-toolkit --require-approval never --outputs-file cdk-outputs.dev.json`. The opencode approval prompt is the human gate. Never route around it with scripts.
+4. **Deploy:** `npx cdk deploy <stacks> --profile aws-toolkit --require-approval never --outputs-file cdk-outputs.dev.json`. The factory never runs this directly. It uses `node scripts/release.mjs apply --target=dev`, which covers steps 1 to 4 and the shared smoke test (AGENTS.md §4.4).
 5. **Migrate:** DSQL migrations run through the custom resource or deploy step defined by the design.
 6. **Smoke:** `uv run pytest tests/smoke -q`, which reads the outputs file.
 7. **Report:** write `openspec/changes/<id>/factory/deploy-report.md` with:

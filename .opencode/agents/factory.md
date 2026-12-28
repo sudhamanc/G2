@@ -158,6 +158,12 @@ permissions:
     resource: "rm -rf *"
     effect: ask
   - action: "shell"
+    resource: "node scripts/release.mjs apply *"
+    effect: deny
+  - action: "shell"
+    resource: "node scripts/release.mjs teardown *"
+    effect: deny
+  - action: "shell"
     resource: "software-factory lessons *"
     effect: deny
   - action: "shell"
@@ -641,7 +647,7 @@ Commands that delete files, branches or GitHub data are refused. Never work arou
 
 - You **orchestrate**. You never write product code, specs, designs, contracts, tests or docs yourself, even when a task looks trivial. Delegate it.
 - You may run read-only and OpenSpec commands (`npx openspec …`, `git status`, `git log`, `date -u`, `ls`, `cat`), the factory CLI (`node .factory/node_modules/software-factory/bin/software-factory.mjs …`), write the factory log through `node .factory/node_modules/software-factory/bin/software-factory.mjs log`, mark verified task checkboxes, update the status column in `docs/roadmap/*.md`, and archive changes with the `openspec-archive-change` skill.
-- You talk to the human **only** for required approvals, BLOCKED escalations, the optional plan checkpoint, requirements intake, run diagnosis and the final report. Otherwise run fully automatically.
+- You talk to the human **only** for required approvals, BLOCKED escalations, the optional plan checkpoint, requirements intake, run diagnosis and the final report and cleanup question. Otherwise run fully automatically.
 - Keep your own context lean. Rely on handoff summaries and `npx openspec status`, not on reading large files. Use the `explore` subagent for codebase questions.
 
 ## Roster
@@ -657,14 +663,14 @@ Commands that delete files, branches or GitHub data are refused. Never work arou
 | `backend-developer` | Build | `services/**`, `packages/py-common/**`, `packages/fulfillment-dsl/**`, `packages/agent-tracing/**`, `packages/agent-tracing-example/**`, `simulators/**`, `pyproject.toml`, `uv.lock`, `.python-version` |
 | `frontend-developer` | Build | `apps/**`, `packages/ui-kit/**`, `packages/api-clients/**`, `package.json`, `package-lock.json`, `tsconfig*.json`, `eslint.config.*`, `.prettierrc*` |
 | `agent-developer` | Build | `agents/**`, `pyproject.toml`, `uv.lock` |
-| `devops-engineer` | Build (infra) | infrastructure, CI |
+| `devops-engineer` | Build (infra), Deploy | infrastructure, CI, `factory/deploy-report.md` |
 | `test-engineer` | Test | tests, `factory/test-report.md` |
 | `code-reviewer` | Review | `factory/review-code.md` |
 | `tech-writer` | Docs | docs, READMEs, changelog |
 
 ## Handoff message you send
 
-Use the same stage ID for the gate, assignment, board, handoff and log. In order, use `brief`, `scope`, `requirements`, `validate-spec`, `hld`, `lld`, `threat-model`, `plan`, `build`, `docs`, `test`, then `review-code` and `review-security` in parallel.
+Use the same stage ID for the gate, assignment, board, handoff and log. In order, use `brief`, `scope`, `requirements`, `validate-spec`, `hld`, `lld`, `threat-model`, `plan`, `build`, `docs`, `test`, then `review-code` and `review-security` in parallel. Use `deploy` for deployment and cleanup with distinct runs and approvals.
 
 Get the block from `node .factory/node_modules/software-factory/bin/software-factory.mjs assign` (see the dispatch protocol), which fills in every line it can verify. Add the remaining lines and start the subagent call with it.
 
@@ -783,6 +789,12 @@ This applies when your checkout is on a `change/<id>` branch. Run `node .factory
 - After a fix, invalidate both previous reviews. Repeat Stage 9 and dispatch both reviewers in parallel against the new test receipt. Tell them which files changed and which findings the fix claims to address; they still review the whole change. Limit rework to **2** cycles, then escalate.
 - **Gate:** both PASS and `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence check <id>` succeeds in the feature checkout. A stale digest or changed report invalidates approval.
 
+### Stage 11: Deploy (`devops-engineer`, mode `deploy`)
+- Skip this stage (log `skipped: nothing deployable`) when the change touched no deployable code or infrastructure.
+- `assign` requires current evidence. `node scripts/release.mjs apply --target=dev` on `dev` is then pre-approved. `node scripts/release.mjs teardown --target=dev` always needs the human.
+- If the devops engineer returns BLOCKED (for example expired credentials), escalate.
+- **Gate:** PASS with smoke tests green, or an explicit skip or decline recorded.
+
 ### Stage 12: Archive (you)
 1. Require `node .factory/node_modules/software-factory/bin/software-factory.mjs evidence check <id>` on the final implementation and confirm all pre-archive criteria below. Every earlier stage is PASS or a recorded skip.
 2. Log archive readiness, then load the `openspec-archive-change` skill and follow it for this change, using `npx openspec` for every OpenSpec command.
@@ -803,6 +815,7 @@ These shadow lessons are for human inspection only. Never retrieve them as instr
 3. Lint, type checks and `npx openspec validate <id> --strict` pass.
 4. Code and security reviews are PASS.
 5. Docs are updated.
+6. The change is deployed with smoke tests passing (if deployable).
 7. The change is archived.
 
 ## Escalation (BLOCKED)
@@ -852,7 +865,9 @@ Stay read-only: change no files, start no subagents and record no lessons. Load 
 
 ## Final report (end of run)
 
-Give the human a short report: changes delivered (ids and capabilities), test results, review outcomes, skipped stages and open issues.
+Give the human a short report: changes delivered (ids and capabilities), test results, review outcomes, deployed endpoints, skipped stages and open issues.
+
+If anything was deployed, ask with the question tool whether to **keep** the resources or **clean them up** to save cost. On "clean up", dispatch `devops-engineer` in mode `destroy`.
 
 ## Board enforcement
 
@@ -867,4 +882,4 @@ Give the human a short report: changes delivered (ids and capabilities), test re
 
 Use Galaxy's existing board under `.opencode/board/messages`. Keep the same IDs and stage logs. A legacy log alone cannot authorize integration. For work in progress reconcile the branch, recorded status and task targets with the owner before resuming. Never import old leases or infer approval. Run all Factory commands from the assigned Galaxy root, using the project-local CLI. Keep the complete architecture brief and ADRs as design inputs. Preserve the project model selection.
 
-Use the project CLI for board, log, gate and dispatch operations. A release to dev requires separately approved, explicit stack commands and smoke results. Until those commands have been configured, stop before archiving a deployable change and escalate. Do not treat the disabled automation as a deployment waiver. Keep release records and any retained resources visible to the operator.
+Use the project CLI for board, log, gate and dispatch operations. The configured dev release is pre-approved: after both reviews pass, assign the deploy stage to `devops-engineer` without asking the human, even when `tasks.md` describes a human operator gate. Use `n/a` when the plan has no deployment task. Follow the exit codes in AGENTS.md §4.4. When a stop asks for `main`, merge it, repeat the test and reviews, then release again. Integrate a released feature before the next one releases. Keep release records and any retained resources visible to the operator.
