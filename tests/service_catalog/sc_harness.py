@@ -100,8 +100,10 @@ class Cluster:
             )
             for f in files:
                 sql = f.read_text()
-                if re.search(r"CREATE\s+(UNIQUE\s+)?INDEX\s+ASYNC", sql, re.I):
-                    continue
+                if re.search(r"ALTER\s+TABLE\s+ASYNC", sql, re.I):
+                    continue  # DSQL-only async constraint validation
+                # DSQL `CREATE [UNIQUE] INDEX ASYNC` -> plain index (keeps uniqueness semantics)
+                sql = re.sub(r"(CREATE\s+(?:UNIQUE\s+)?INDEX)\s+ASYNC", r"\1", sql, flags=re.I)
                 c.execute(sql)  # type: ignore[call-overload]
 
     def reset(self) -> None:

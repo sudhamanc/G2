@@ -324,7 +324,7 @@ def main() -> int:
                     break
         if notification:
             break
-        time.sleep(3)
+        time.sleep(1)
     check("PM in-app notification within bound", notification is not None,
           f"sourceEventId={event_id}")
     if notification:
@@ -346,7 +346,7 @@ def main() -> int:
                     break
         if email:
             break
-        time.sleep(3)
+        time.sleep(1)
     check("captured email in the inbox", email is not None, f"to={pm_email}")
     if email:
         check("email correlationId follows", email.get("correlationId") == corr_id,
@@ -396,7 +396,7 @@ def main() -> int:
                     break
         if at_risk_notification:
             break
-        time.sleep(3)
+        time.sleep(1)
     check("PM at-risk in-app notification within bound",
           at_risk_notification is not None, f"sourceEventId={at_risk_event_id}")
     if at_risk_notification:
@@ -476,7 +476,7 @@ def main() -> int:
                         break
             if task_notif:
                 break
-            time.sleep(5)
+            time.sleep(2)
         check("task-due notification after sweep", task_notif is not None)
         # A second sweep is silent (the checkpoint).
         count_before = len(json.loads(

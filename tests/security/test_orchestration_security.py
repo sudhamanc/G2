@@ -720,7 +720,9 @@ def test_c_invalid_control_command_is_noop_and_item_keeps_waiting() -> None:
     payload = json.dumps(
         {"planItemId": ITEM_ID, "executionGeneration": 1, "attempt": 1}
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner:
         arn = runner.run_async(input=payload, execution_timeout=15)
         callback_id = runner.wait_for_callback(
@@ -869,7 +871,9 @@ def test_d_sentinel_in_external_ref_never_persisted_or_logged(
     payload = json.dumps(
         {"planItemId": ITEM_ID, "executionGeneration": 1, "attempt": 1}
     )
-    runner = DurableFunctionTestRunner(handler=item_execution.handler, skip_time=True)
+    runner = DurableFunctionTestRunner(
+        handler=item_execution.handler, poll_interval=0.01, skip_time=True
+    )
     with runner, contextlib.suppress(Exception):
         arn = runner.run_async(input=payload, execution_timeout=4)
         runner.wait_for_result(arn, timeout=4)

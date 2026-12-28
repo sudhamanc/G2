@@ -41,6 +41,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -357,7 +358,7 @@ def _resolve_role(
     user_roles = client.get_paged(
         "/userRole", params={"role": role_id}, correlation_id=correlation_id
     )
-    recipients: list[ResolvedRecipient] = []
+    user_ids: list[str] = []
     for user_role in user_roles:
         user_ref = user_role.get("user")
         user_id = (
@@ -365,9 +366,26 @@ def _resolve_role(
             if isinstance(user_ref, dict) and user_ref.get("id")
             else str(user_role.get("userId", ""))
         )
-        if not user_id:
-            continue
-        recipient = _user_recipient(client, user_id, correlation_id)
+        if user_id:
+            user_ids.append(user_id)
+    if user_ids:
+        # Fetch the holders' user resources concurrently (independent upstream
+        # reads); map() preserves the original holder order, so recipient
+        # ordering stays deterministic.
+        if len(user_ids) == 1:
+            fetched = [_user_recipient(client, user_ids[0], correlation_id)]
+        else:
+            with ThreadPoolExecutor(max_workers=min(8, len(user_ids))) as pool:
+                fetched = list(
+                    pool.map(
+                        lambda uid: _user_recipient(client, uid, correlation_id),
+                        user_ids,
+                    )
+                )
+    else:
+        fetched = []
+    recipients: list[ResolvedRecipient] = []
+    for recipient in fetched:
         # Active holders WITH an email on file (design › Integration — the
         # role chain's pinned filtering).
         if recipient is not None and recipient.email:
@@ -415,6 +433,37 @@ def _resolve_task_owner(
     return ResolvedRecipient(user_id=str(owner), email=None, name=str(owner)), None
 
 
+def _resolve_one(
+    specifier: dict[str, Any],
+    context: EventContext,
+    client_order: UpstreamClient | None,
+    client_identity: UpstreamClient | None,
+) -> tuple[list[ResolvedRecipient], list[UnresolvedRecord]]:
+    """Resolve one specifier into recipients + unresolved records."""
+    kind = str(specifier.get("kind", ""))
+    value = specifier.get("value")
+    if kind == "taskOwner":
+        recipient, unresolved = _resolve_task_owner(context)
+    elif kind == "projectPm":
+        recipient, unresolved = _resolve_project_pm(
+            client_order, client_identity, context, context.correlation_id
+        )
+    elif kind == "role":
+        recipients, unresolved = _resolve_role(
+            client_identity, str(value or ""), context.correlation_id
+        )
+        return recipients, ([unresolved] if unresolved is not None else [])
+    elif kind == "user":
+        recipient, unresolved = _resolve_user(
+            client_identity, str(value or ""), context.correlation_id
+        )
+    else:  # pragma: no cover — the validation layer rejects unknown kinds
+        return [], [UnresolvedRecord(kind, value, f"unknown specifier kind '{kind}'")]
+    recipients = [recipient] if recipient is not None else []
+    unresolved_records = [unresolved] if unresolved is not None else []
+    return recipients, unresolved_records
+
+
 def resolve_specifiers(
     specifiers: list[dict[str, Any]],
     context: EventContext,
@@ -429,46 +478,43 @@ def resolve_specifiers(
     and continues; a source that is **down** raises
     :class:`ResolutionSourceDownError` (the whole message fails — the queue
     owns the retry).
+
+    Independent specifier chains (for example a role plus a project PM) run
+    concurrently; ``map`` preserves input order, so recipient and unresolved
+    ordering stays deterministic.
     """
-    client_order = order_client  # lazy: resolved per specifier chain below
+    client_order = order_client  # lazy: resolved only when a chain needs it
     client_identity = identity_client
+    kinds = {str(specifier.get("kind", "")) for specifier in specifiers}
+    if client_order is None and "projectPm" in kinds:
+        client_order = deps.get_order_client()
+    if client_identity is None and kinds & {"projectPm", "role", "user"}:
+        client_identity = deps.get_identity_client()
+
+    if len(specifiers) <= 1:
+        results = [
+            _resolve_one(specifier, context, client_order, client_identity)
+            for specifier in specifiers
+        ]
+    else:
+        # Independent upstream reads: bound the pool and keep deterministic
+        # output order via map (mirrors the role-holder concurrent fetch).
+        with ThreadPoolExecutor(max_workers=min(8, len(specifiers))) as pool:
+            results = list(
+                pool.map(
+                    lambda specifier: _resolve_one(
+                        specifier, context, client_order, client_identity
+                    ),
+                    specifiers,
+                )
+            )
+
     result = ResolutionResult()
     seen: set[str] = set()
-
-    def add(recipient: ResolvedRecipient) -> None:
-        if recipient.user_id not in seen:
-            seen.add(recipient.user_id)
-            result.recipients.append(recipient)
-
-    for specifier in specifiers:
-        kind = str(specifier.get("kind", ""))
-        value = specifier.get("value")
-        if kind == "taskOwner":
-            recipient, unresolved = _resolve_task_owner(context)
-        elif kind == "projectPm":
-            recipient, unresolved = _resolve_project_pm(
-                client_order, client_identity, context, context.correlation_id
-            )
-        elif kind == "role":
-            recipients, unresolved = _resolve_role(
-                client_identity, str(value or ""), context.correlation_id
-            )
-            for item in recipients:
-                add(item)
-            if unresolved is not None:
-                result.unresolved.append(unresolved)
-            continue
-        elif kind == "user":
-            recipient, unresolved = _resolve_user(
-                client_identity, str(value or ""), context.correlation_id
-            )
-        else:  # pragma: no cover — the validation layer rejects unknown kinds
-            result.unresolved.append(
-                UnresolvedRecord(kind, value, f"unknown specifier kind '{kind}'")
-            )
-            continue
-        if recipient is not None:
-            add(recipient)
-        elif unresolved is not None:
-            result.unresolved.append(unresolved)
+    for recipients, unresolved in results:
+        for recipient in recipients:
+            if recipient.user_id not in seen:
+                seen.add(recipient.user_id)
+                result.recipients.append(recipient)
+        result.unresolved.extend(unresolved)
     return result
