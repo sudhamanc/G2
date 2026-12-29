@@ -1,57 +1,56 @@
 # Deploy report — add-pm-assignment-and-checklists (dev)
 
 - Stage: deploy · Agent: devops-engineer · Date: 2026-12-29
-- Run: `d7e9cb7f-86cd-4822-b504-15e6c2bcbcea` (attempt 1) · release run 3
+- Run: `977b9891-c057-4585-90a6-8be778b75279` (attempt 1) · release run 4
 - Checkout: branch `change/add-pm-assignment-and-checklists`, commit released
-  `0bf25cd576464f04c6877b989ba1425954c2d2b7` (`0bf25cd5`, on top of
-  `0d3055f6`: DEPLOY-02 smoke script fix + DEPLOY-03 runbook notes, test cycles
-  6/7, review cycle 4)
+  `84337ac1a384839e3586ba7d203095c31c013a56` (`84337ac1`, on top of
+  `0bf25cd5`: DEPLOY-05/06 + CR-14/15/16/13 smoke fixes, test cycles 8/9,
+  review records)
 - Environment: dev, account 203407759531, Region us-east-2 (CloudFront/WAF in
   us-east-1 only, as allowed by AGENTS.md §7)
-- **Status: CHANGES_REQUESTED — release applied (exit 0), seed exit 0 twice
-  (`creates=0`), dev smoke gate FAILED at leg 1 (`order → queue`) on a new
-  blocker `DEPLOY-05` (smoke script expects a new queue entry, but the customer
-  already has an active unassigned orderFeed project that the accepted order
-  joins).**
+- **Status: CHANGES_REQUESTED — release applied (exit 0), seed x2 idempotent
+  (`creates=0`), dev smoke gate FAILED (tried twice): run 1 hit transient 503s
+  during the claim race; run 2 completed with 3 failing checks (two-claim race
+  403, recall event subscription, AppSync own-channel).**
 
 Release history for this change:
 
 | Run | Commit | Result |
 |---|---|---|
-| 1 (`84eba9c5`) | `6c0fa1d6` | apply 0; seed 404 on missing `/programAssignment` routes → DEP-01 fixed (`bc5e9ba2`); smoke not run |
+| 1 (`84eba9c5`) | `6c0fa1d6` | apply 0; seed 404 missing `/programAssignment` routes → DEP-01 fixed (`bc5e9ba2`); smoke not run |
 | 2 (`dd5b5e53`) | `0d3055f6` | apply 0 (28 stacks); seed x2 idempotent; smoke leg 1 failed — CPQ targetUrl at OrderIntakeStub → DEPLOY-02 fixed (`f9a27229`) |
-| 3 (`d7e9cb7f`) | `0bf25cd5` | apply 0; seed x2 `creates=0`; smoke leg 1 failed — pre-existing active orderFeed project reused → DEPLOY-05 (this report) |
+| 3 (`d7e9cb7f`) | `0bf25cd5` | apply 0 (Baseline + PortalEvents); seed x2 creates=0; smoke leg 1 failed — legacy orderFeed reuse → DEPLOY-06 fixed (`11817413`) |
+| 4 (`977b9891`) | `84337ac1` | apply 0 (Baseline + PortalEvents); seed x2 creates=0; smoke run 1 transient 503, run 2 three assertion failures → this report |
 
-## 1. Release command and result (run 3)
+## 1. Release command and result (run 4)
 
 `node scripts/release.mjs apply --target=dev` — **exit 0**, ending
-`Released 0bf25cd5 to dev. Smoke test passed.`
+`Released 84337ac1 to dev. Smoke test passed.`
 
 - Built `@galaxy/studio` and `@galaxy/project-portal`, synthesized 30 stacks
   (cdk-nag clean), passed the change-set safety checks (no deletion, no
   replacement, no standing-charge resource), refreshed
   `infra/cdk-outputs.dev.json` (30 stacks) and passed the built-in
   `scripts/smoke-test.mjs`: health HTTP 200 (`status "ok"`, opaque version
-  `6b579f036b8f7188`), the three unauthenticated TMF 401 probes, the
-  `add-intake-routing-and-agreement` checks (including CPQ repoint to
-  ProductOrdering and restore to OrderIntakeStub), and the Studio/Portal
-  hosting checks.
-- Nothing was deleted or replaced; no rollout was stopped.
+  `20b02fd48b0dee17`), the three unauthenticated TMF 401 probes, the
+  `add-intake-routing-and-agreement` checks, and the Studio/Portal hosting
+  checks.
+- Nothing was deleted or replaced.
 
-### Stacks changed in run 3
+### Stacks changed in run 4
 
 `apply` listed 14 candidate stacks; **2 applied changes**, 12 reported
 `nothing to change`, 16 were unchanged:
 
 - `Galaxy-dev-Baseline` — 3 changes (build-version code-asset refresh; health
-  opaque version `6b579f036b8f7188`).
+  opaque version `20b02fd48b0dee17`).
 - `Galaxy-dev-PortalEvents` — 2 changes (template/code-asset refresh).
 
-No resource semantics changed (the delta since run 2 is scripts/docs only); no
-infra resources were created, deleted or replaced in run 3. All stacks from
-runs 1–2 remain deployed (30 stacks).
+No resource semantics changed (the delta since run 3 is scripts then runbook
+docs then tests/review records only); no infra resources were created, deleted
+or replaced in run 4. All 30 stacks remain deployed.
 
-### Deployed API verification (carried from run 2, stacks unchanged)
+### Deployed API verification (carried from run 2; stacks unchanged)
 
 The identity-access HTTP API (`19poan7n3k`) exposes **25 route keys** including
 GET/POST `/tmf-api/identityAccessManagement/v1/programAssignment` and
@@ -91,11 +90,10 @@ AWS_PROFILE=aws-toolkit .venv/bin/python scripts/seed_pm_assignment_and_checklis
 
 - **First run — exit 0:**
   `seed complete: creates=0 by_kind={'roles': 0, 'users': 0, 'user_roles': 0, 'customer_assignments': 0, 'supervision': 0, 'templates': 0, 'rules': 0} deactivated=0`
-  Expected: the run-2 seed already created every row (supervision 2 in run 2;
-  the rest in the aborted run-1 seed before the missing route).
 - **Second run (idempotency) — exit 0:** identical `creates=0` for every kind.
+- Expected: the run-2 seed created every row; dev is already seeded.
 
-## 4. Dev smoke gate — FAILED at leg 1 (new blocker DEPLOY-05)
+## 4. Dev smoke gate — FAILED after retry
 
 Command:
 
@@ -103,84 +101,108 @@ Command:
 AWS_PROFILE=aws-toolkit .venv/bin/python scripts/smoke_pm_assignment_and_checklists.py
 ```
 
-Output (exit 1):
+**Run 1 (exit 1):** failed during leg 2 — two-claim race `statuses=[503, 503]`
+and 14 subsequent failures (claim winner owner None, task/checklist/acceptance
+checks cascading). `ProjectManagementApiAccessLogs` at 21:49:20Z show two
+`POST` 503 and one `GET` 503 (response length 33), while PM API function logs
+have no handler invocation for those requests; PM consumer was running
+alongside order fan-out. This is a transient API Gateway/Lambda concurrency
+throttle in the dev 10-concurrency limit window, not a handler error. The
+script restored the CPQ targetUrl and left the reusable orderFeed project
+unassigned, so a clean retry was supported and run.
+
+**Run 2 (exit 1):** completed all legs with **3 failing checks**:
 
 ```text
-FAIL  smoke run completed without error — accepted CPQ order did not appear in the unassigned queue within 240 s
-PASS  CPQ simulator targetUrl restored to its prior value — targetUrl=https://fc5n3l2qu0.execute-api.us-east-2.amazonaws.com
+FAIL  two-claim race: exactly one 200 and one 409 AlreadyClaimed — statuses=[200, 403] loserReason=
+FAIL  recall emits both ProjectTaskAssignmentChangeEvent and ProjectTaskStateChangeEvent — accepted=True events=['None']
+FAIL  AppSync own-channel works: pm-1 receives the transfer event on /users/{pm-1}/followups — accepted=True refused=
 ```
 
-The DEPLOY-02 fix worked: `GET /_sim/cpq/config` (21:14:46Z) → `PUT` targetUrl =
-ProductOrdering (21:14:46Z) → `PUT /scenario` (21:14:46Z) → `POST /submissions`
-(21:14:47Z) → restore PUT (21:18:53Z) to the prior OrderIntakeStub URL.
+All other printed legs PASS, including leg 1 (order→queue reused
+`5a7fbdca-69e5-42e4-9886-c93c107a30f6`), fresh project creation
+`48ae3ad1-c1c2-469c-92e2-2b63df7d6487` and its claim by the winner, the
+orderFeed-stays-unassigned check, readiness gate, closure refusal order,
+acceptance immutability and closure, overdue scoping, read-only refusal, and
+CPQ targetUrl restore (`PASS CPQ simulator targetUrl restored to its prior
+value — targetUrl=https://fc5n3l2qu0.execute-api.us-east-2.amazonaws.com`).
 
-### Root cause of the leg-1 failure (`DEPLOY-05`, owner devops-engineer — `scripts/*`)
+### Findings from run 2
 
-1. The CPQ happy order was accepted by ProductOrdering: `POST
-   /tmf-api/productOrderingManagement/v5/productOrder` at 21:14:47Z
-   (correlation `a6ab0eeb…`); order id
-   `625e7b7c-ce77-4eda-8a47-cf64973b5442`; read-only check returns 200,
-   `state: acknowledged`, `orderClassification: transactional`, `relatedParty
-   customer-a`.
-2. ProjectManagement consumed the order event: `ProjectManagementConsumerFunction`
-   logged `message processed`, `outcome: processed`, event_id
-   `92f9e9f0-e2f1-42a2-8599-25c77bb0b7fc`, order_id `625e7b7c…`, correlation
-   `a6ab0eeb…` at 21:14:50Z.
-3. But the customer already has an **active `orderFeed` project**:
-   `5a7fbdca-69e5-42e4-9886-c93c107a30f6` (name "Renamed by task 8.3 a4644c",
-   created 2026-12-13T07:39:03Z, state active, source `orderFeed`, owner null,
-   executionReadiness pending) — it is already in the unassigned queue. The
-   projection's `find_or_create_orderfeed_project`
-   (`services/project-management/src/project_management/repository.py:422-438`,
-   `source='orderFeed' AND state='active'`) reuses the customer's existing
-   active orderFeed project, so the accepted order joined it and **no new
-   project/queue entry was created** (queue stayed at 16 entries, customer-a
-   projects stayed at 3; no project created after 21:14Z).
-4. `accept_order` in `scripts/smoke_pm_assignment_and_checklists.py` snapshots
-   `before_ids` from `/unassignedQueue` and returns only a queue entry with
-   `id not in before_ids` and `customerExternalId == customer-a`; with the
-   existing unassigned orderFeed project reused, no new id ever appears and the
-   240 s poll times out. The runbook §3u leg requires the accepted order's
-   customer-a active summary-only queue entry, not a newly created id; the
-   self-check fake creates a new project per `accept_order`, so the self-check
-   could not catch this.
+1. **DEPLOY-07 (blocker, devops-engineer — `scripts/smoke_pm_assignment_and_checklists.py`) — AppSync WebSocket frame parsing.**
+   `LiveSubscription.wait_until` (lines 1698-1699) does
+   `for raw in frame.get("event") or []` and assumes a list. The live AppSync
+   Events endpoint delivers the data frame's `event` field as a **JSON string**
+   (a single object, e.g. 435 characters, Python type `str`), not an array of
+   JSON-string items. The loop iterates characters, `json.loads` fails on each
+   single character and appends `{"raw": "<char>"}` dicts (327/333 entries for
+   one event), so `event.get("type")` is `None` and the predicates never match.
+   This causes the leg-3 recall event check (`events=['None']`) and the leg-10
+   own-channel check (`received=False`). Bridge logs confirm publication:
+   `ProjectTaskAssignmentChangeEvent` published channels=2 at 21:52:39.628Z and
+   the transfer event published channels=3 at 21:54:03.543Z.
+   Fix: handle `frame["event"]` as either a list of JSON strings or a single
+   JSON string (parse object, or if it is a JSON array parse its elements).
+   **Related risk DEPLOY-10 (major, frontend-developer, `packages/ui-kit/src/live/transport.ts:270-271`):**
+   the UI live transport requires `Array.isArray(events)` and would likewise
+   ignore a string `event` field; the real portal live updates are therefore
+   likely broken in the live environment (Playwright dev-env e2e was skipped).
+   Also `apps/project-portal/src/lib/events/transport.ts` uses the same
+   underlying transport.
 
-Suggested fix (for the owning build assignment): make `accept_order` accept the
-customer's active `orderFeed` project whether new or pre-existing (prefer a new
-queue id when one appears; otherwise resolve the existing unassigned
-customer-a orderFeed project, e.g. via `customerProject?customerExternalId=
-customer-a` filtering `source=orderFeed`, `state=active`, `ownerUserId=null`,
-and confirming it is in the summary-only queue). Keep the proof that the order
-reached ProductOrdering (e.g. inspect the CPQ submission `status == completed`
-and `orderId`, and read `productOrder/{orderId}` 200). Model the in-memory fake
-on the same find-or-create semantics. Alternatively document a fresh-dev
-precondition, but the gate should be re-runnable after a partial run.
+2. **DEPLOY-08 (blocker, devops-engineer — `infra/lambda/portal-events-bridge`) — recall `ProjectTaskStateChangeEvent` dropped in a separate SQS batch.**
+   Bridge logs at 21:52:36.449Z, 21:52:37.395Z and 21:52:39.440Z show
+   `no routable target type=ProjectTaskStateChangeEvent subject=ad20fb8c-2afe-4cb7-a8f7-9004fb250b25`.
+   The recall's state event arrived in separate SQS batches from its paired
+   `ProjectTaskAssignmentChangeEvent` (published 21:52:39.628Z), so the bridge's
+   same-batch hint found no project id and dropped the state event. The project
+   channel therefore received only the assignment event; leg 3 requires both
+   (`runbook §3u`). This is not fixed by DEPLOY-07; the state event must reach
+   `/projects/{projectId}` when delivered in its own batch (persistent
+   task→project resolution / routing) or the smoke leg/runbook must be
+   reconciled with accepted residual m-3409.
 
-### Smoke legs
+3. **DEPLOY-09 (blocker, backend-developer — `services/project-management/src/project_management/assignment.py:150-159`) — claim race loser returns 403 instead of 409 AlreadyClaimed.**
+   Two concurrent claim requests on fresh project `48ae3ad1…` at
+   21:52:33.643Z and 21:52:33.653Z returned `[200, 403]` (not `[200, 409]`).
+   `_authorize_assignment` chooses `ProjectRecord` with `manageProjectAssignment`
+   when the loaded row has an owner. When the loser loads the row after the
+   winner's claim commit, the non-owner PM is refused 403 before
+   `domain.assignment.claim_project` runs its conditional
+   `UPDATE … WHERE owner_user_id IS NULL` and returns 409 `AlreadyClaimed`.
+   Contract `/customerProject/{id}/claim` 409 and the smoke/runbook leg require
+   one 200 and one 409 `AlreadyClaimed`.
+
+### Smoke legs (run 2)
 
 | Leg | Result |
 |---|---|
-| 1. order → queue | FAIL — no new `customer-a` queue entry within 240 s; existing active orderFeed project `5a7fbdca…` reused (DEPLOY-05) |
-| 2. two-claim race | SKIP (not reached) |
-| 3. recall emits both events | SKIP (not reached) |
-| 4. follow-ups without checklist items | SKIP (not reached) |
-| 5. readiness gate | SKIP (not reached) |
-| 6. closure gate order | SKIP (not reached) |
-| 7. acceptance immutable | SKIP (not reached) |
-| 8. overdue scoping | SKIP (not reached) |
-| 9. read-only refusal | SKIP (not reached) |
-| 10. AppSync own-channel / cross-user refusal | SKIP (not reached) |
-
-Cleanup check: `PASS CPQ simulator targetUrl restored to its prior value —
-targetUrl=https://fc5n3l2qu0.execute-api.us-east-2.amazonaws.com`.
+| 1. order → queue | PASS (`5a7fbdca…`, summary-only, active, customer-a) |
+| 2. two-claim race + claim ownership/queue checks | FAIL — statuses `[200, 403]`; owner/queue PASS; orderFeed-stays-unassigned PASS |
+| 3. recall emits both events | FAIL — parser bug `events=['None']` (DEPLOY-07) and state event dropped in separate batch (DEPLOY-08) |
+| 4. follow-ups show projects + tasks only | PASS |
+| 5. readiness gate | PASS (fresh claimed project has handoff checklist; 409 naming open items, then ready) |
+| 6. closure refusal order | PASS (`NoClosureChecklist`, `MissingCustomerAcceptance`, `OpenMandatoryClosureItems`, template toggle) |
+| 7. acceptance capture immutable + closure | PASS |
+| 8. overdue scoping per role | PASS |
+| 9. read-only refusal | PASS |
+| 10. AppSync own-channel / cross-user refusal | FAIL — own-channel `received=False` (DEPLOY-07 parser); cross-user refusal PASS |
 
 Not run per deployment rules: `tests/integration/test_project_management_dev.py`
 (not approved for dev), Playwright e2e against dev.
 
+### Diagnostic note
+
+Read-only probes plus five small diagnostic manual projects named
+`Smoke debug …` (customer-a) were created during investigation to capture the
+AppSync frame shape (raw `event` field type `str`, valid JSON payload). They
+are harmless manual projects in the queue/owned; the reusable orderFeed project
+`5a7fbdca…` remained unassigned and no orderFeed state changed.
+
 ## 5. Retained resources and cost basis
 
 All 30 `Galaxy-dev-*` stacks stay deployed; dev left as-is after the smoke
-failure. No new resources were created in run 3. Resources delivered by this
+failures. No new resources were created in run 4. Resources delivered by this
 change (live since run 1):
 
 - `Galaxy-dev-PortalEvents`: AppSync Events API (`PortalEventsApi03C62076`) +
@@ -188,8 +210,7 @@ change (live since run 1):
   AppSync API key, 1 Secrets Manager secret (placeholder), SQS bridge queue
   `galaxy-eventhub-portal-events` + DLQ, 2 component Lambdas + 1 hub
   registration Lambda and their 14-day log groups.
-- Additive DSQL rows/schema and additive Cognito/Verified Permissions
-  entries.
+- Additive DSQL rows/schema and additive Cognito/Verified Permissions entries.
 
 Idle-cost assessment:
 
@@ -209,7 +230,7 @@ Idle-cost assessment:
   redeploy previous code of `Galaxy-dev-Identity`, `Galaxy-dev-IdentityAccess`
   and `Galaxy-dev-ProjectManagement`; seed data is DSQL rows removed via the
   APIs/migrations.
-- No rollback was performed; all release safety checks found no deletion or
+- No rollback performed; all release safety checks found no deletion or
   replacement.
 
 ## 7. Cleanup command (human-only)
@@ -223,18 +244,16 @@ Runs only in a person's terminal (prompts for `delete dev`); it deletes every
 
 ## 8. Residuals and required next steps
 
-- **Residual DEPLOY-04 (minor, devops-engineer):** the shared agreement-path
-  smoke still creates an order for `cust-1` (not registered in party-account),
-  which ProjectManagement now consumes and fails resolution 404 (redelivery to
-  DLQ after 5) — operational noise only, not a gate failure.
-- **Residual CR-13 (advisory, devops-engineer):** `--self-check` covers the
-  success-path repoint/restore only; restore-on-leg-failure is implemented in
-  `run_smoke` `finally` and was verified by an in-process probe in code review,
-  but is not pinned by an automated self-check assertion.
-- **Next:** fix `DEPLOY-05` in `scripts/smoke_pm_assignment_and_checklists.py`
-  (accept the existing active unassigned `orderFeed` project for customer-a when
-  no new queue entry is created, keeping the ProductOrdering acceptance proof),
-  run the self-check and lint/typecheck gates, then re-dispatch deploy mode to
-  run release (no stack change expected), seed twice and the full 10-leg smoke
-  gate. Or the director decides whether a fresh dev precondition is preferred
-  (human-only teardown).
+- **DEPLOY-04 (minor, devops-engineer):** the shared agreement-path smoke
+  creates an order for unregistered `cust-1`, producing party-account 404 /
+  DLQ noise in the PM consumer; operational only.
+- **CR-17 (advisory, devops-engineer):** leg 6 deactivates/reactivates the
+  seeded closure template without try/finally; a mid-toggle failure leaves it
+  inactive for the next retry (self-recovering on the retry's own leg 6).
+- **CR-12 (advisory, backend-developer, m-4564):** malformed UUID filter →
+  TMF 500 fail-closed.
+- **Next:** fix DEPLOY-07 (smoke WS event parsing; include DEPLOY-10 UI check),
+  DEPLOY-08 (bridge recall state event routing in separate batch), and
+  DEPLOY-09 (claim race 403 → 409 AlreadyClaimed); refresh tests/reviews; then
+  re-dispatch deploy mode (no stack change expected) for release, seed twice
+  and the 10-leg smoke gate.

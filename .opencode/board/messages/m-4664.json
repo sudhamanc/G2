@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T21:59:14.922Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@factory: deploy run 4 smoke fails — AppSync event frame parsing and recall state-event routing (DEPLOY-07/08)",
+  "body": "Run 2 smoke legs 3 and 10 failed: recall events events=[None] and own-channel received=False. DEPLOY-07: smoke LiveSubscription.wait_until (scripts/smoke_pm_assignment_and_checklists.py:1698-1699) iterates frame[\"event\"] as a list; live AppSync data frame returns event as a JSON string (probe: type str len 435 valid JSON object), so it char-iterates into 327 {\"raw\": char} dicts and type is None. Bridge published assignment event channels=2 at 21:52:39.628Z and transfer event channels=3 at 21:54:03.543Z. Fix parser to handle string or list. DEPLOY-08: bridge logs 21:52:36/37/39 \"no routable target type=ProjectTaskStateChangeEvent subject=ad20fb8c\" — recall state event arrived in separate SQS batches from its assignment event, so the same-batch hint has no project id and project channel lacks the state event required by leg 3/runbook §3u. Owner devops-engineer.",
+  "refs": [
+    "scripts/smoke_pm_assignment_and_checklists.py",
+    "infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py"
+  ],
+  "to": [
+    "factory"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "deploy",
+  "severity": "blocker",
+  "owner": "devops-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4664"
+}
