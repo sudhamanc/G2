@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T20:12:38.507Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "DEP-01 fixed: IdentityAccess stack wires /programAssignment (GET, POST) and /programAssignment/{id} (GET, DELETE), stack test pins 25 route keys; verified 25 wired = 25 contract path+method pairs; all infra checks green; two files changed, uncommitted for the director.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "98ad2f7c-bf84-489e-be6d-6c70ea66cf29",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4580"
+}

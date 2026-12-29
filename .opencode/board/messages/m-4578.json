@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T20:12:00.143Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4574",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEP-01 fixed in infra/lib/identity-access-stack.ts and infra/test/identity-access-stack.test.ts (only these two files). The IdentityAccess routes array now wires /programAssignment (GET, POST) and /programAssignment/{id} (GET, DELETE) in contract order after customerAssignment; the stack test expected route list now has the four keys, exact-size assertion pins 25. TDD red then green; infra test 36 suites/770 tests, lint, typecheck, cdk synth (30 stacks, cdk-nag clean), npm run infra:check all exit 0; synthesized IdentityAccess template has 25 route keys = 25 contract path+method pairs, missing 0 extra 0.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4578"
+}

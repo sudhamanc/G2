@@ -197,6 +197,8 @@ export class IdentityAccessStack extends cdk.Stack {
       { path: `${base}/user/{id}/deactivate`, methods: [HttpMethod.POST] },
       { path: `${base}/customerAssignment`, methods: [HttpMethod.GET, HttpMethod.POST] },
       { path: `${base}/customerAssignment/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
+      { path: `${base}/programAssignment`, methods: [HttpMethod.GET, HttpMethod.POST] },
+      { path: `${base}/programAssignment/{id}`, methods: [HttpMethod.GET, HttpMethod.DELETE] },
       { path: `${base}/auditEntry`, methods: [HttpMethod.GET] },
       { path: `${base}/auditEntry/{id}`, methods: [HttpMethod.GET] },
       { path: `${base}/demoCustomer`, methods: [HttpMethod.GET] },

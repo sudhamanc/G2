@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T20:12:22.813Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "DEP-01 fix for review",
+  "body": "Changed infra/lib/identity-access-stack.ts and infra/test/identity-access-stack.test.ts. IdentityAccess routes now include /programAssignment and /programAssignment/{id}; stack test pins 25 route keys. Checks green: route test red then green, infra 36 suites 770 tests, lint, typecheck, synth 30 stacks cdk-nag clean, infra:check exit 0. Contract comparison 25 wired keys match 25 contract path and method pairs, missing 0 extra 0.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4579"
+}
