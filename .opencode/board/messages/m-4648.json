@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:41:16.619Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4645",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test verification of CR-14/15/16/13 on HEAD f981468f (run 6f3830e7-5249-4d1d-84e7-e0cab0949f97): smoke --self-check exits 0 with smoke checks PASS (136 PASS lines; the single FAIL line is the deliberate injected order-leg failure in the restore-on-failure case, followed by its PASS restore assertion). New assertions green: two consecutive smoke runs both pass on the reused legacy orderFeed project (run1=0 run2=0, legacy=a3bc28dc-...); reusable orderFeed project stays unassigned across runs and fresh projects carry checklists (owner1=None owner2=None fresh=2); four negative acceptance-proof refusals (CPQ HTTP 400, rejected submission status, non-2xx responseStatus 503, missing orderId); manual new-entry refusal (manual project not accepted, source=orderFeed); CPQ targetUrl restored when the order leg fails (exit=1, restored targetUrl); per-run legs 2-7 setup fresh customer-a project status=201 and reusable orderFeed stays unassigned after the race. seed --self-check exit 0; ruff check/format and py_compile clean; infra 36 suites/770 tests unchanged. Only delta since cycle 8 is scripts/smoke_pm_assignment_and_checklists.py (+193/-87); no service/contract/test-code/doc change. Runbook notes remain consistent (optional wording touch noted: legs 2-7 fresh claimed project/orderFeed reuse). Report cycle 9 updated, digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5. Live smoke legs 2-10 and re-release remain the deploy-stage operator gate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4648"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T21:41:23.948Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security re-review: CR-14/15/16/13 smoke-tooling-only delta verified (self-check green), fresh digest",
+  "body": "Test cycle 9 refresh on HEAD f981468f (CR-14/15/16/13 on top of cycle-8 tree 207c6c50). Only delta: scripts/smoke_pm_assignment_and_checklists.py (+193/-87); no service, contract, handler, UI, client, infra, docs or test-code change. SECURITY: smoke tooling only — leg 1 keeps the reusable orderFeed project unclaimed; leg 2 creates a fresh customer-a project via admin POST /customerProject and races the pm1/pm2 claims on it; legs 3-7 run on that fresh claimed project; new queue entries verify detail source=orderFeed, state=active, owner null (manual project refused); self-check adds two-run repeatability/ownership, four negative acceptance-proof refusals, manual-new-entry refusal and CPQ restore-on-failure; no runtime, authorizer, policy, route or IAM change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 6f3830e7-5249-4d1d-84e7-e0cab0949f97:1. Re-run: smoke --self-check exit 0 smoke checks PASS (two-run run1=0 run2=0, owner null, fresh=2; negative proofs; restore-on-failure); seed --self-check exit 0; ruff/format/py_compile clean; infra 36 suites/770 unchanged; runbook notes consistent. Carried from cycle 8: real-Cedar SEC-01/03/CR-1 53 passed, contract 345 passed, route parity 25=25 (4 /programAssignment keys), DEP-01 verified, DEPLOY-05/06 verified; combined security 16 pre-existing (14 m-0200 + 2 MAIN-SEC-01/m-4503); DEF-PM-07 pillow residual; Playwright dev-env 8 skipped; task 11.3 closed not applicable. Re-review requested: confirm smoke-tooling-only delta and re-confirm at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4650"
+}
