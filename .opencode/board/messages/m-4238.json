@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:11:30.525Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: review-security PASS from security-reviewer",
+  "body": "Merged-tree re-review passed: the whole change still meets the threat model and project security standards. The main merge (perf 3d768a93, roadmap 04985684) touched no four-date-model file (sources, migrations, contracts, api-clients, identity/orchestration/project-management stacks, py-common scheduling unchanged; lockfiles unchanged) and introduced no new entry point, secret, dependency, IAM wildcard or outbound host; the shared changes it brought (bounded concurrent catalog reads, token-lock M2M caching, cached/excluded Lambda bundling) carry no security regression. Threat-model C-1..C-14 remain verified and re-pinned by fresh checks on digest fb0bd113: security suite and secret-scan gate 55 passed, synth clean under cdk-nag with template inspection (router exact-ARN read-only parameter grant, seed sole PutParameter, ProjectOrchQueuePolicy EventBridge/SourceAccount/TLS-only, evaluator minimal role, 11 Cedar policies incl. setProductOrderCommitmentDate), npm audit 0 vulns, pip-audit unchanged single moderate pre-existing pillow CVE, merge-diff secret grep clean. Digest matches assignment before and after. Three minor advisories re-confirmed unchanged.",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "73aa983b-fc43-41dd-89c1-d0cc98c5f74d",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4238"
+}

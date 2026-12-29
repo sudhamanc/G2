@@ -2,10 +2,10 @@
 
 Verdict: PASS
 Validation receipt: ce759496-784e-4eac-8b20-47a4fe518f76:1
-Implementation digest: 8ef800d30d00a9fc8aee2c790537ec231ac3d1789c2ff35cf1ab8167f8c4855d
-Run: 2026-12-28T03:10:30Z · a56c4409 (working tree on `change/add-four-date-model`; re-test after review fixes CR-1, CR-2, CR-3)
+Implementation digest: fb0bd1138c493c263101adf2f9e59939ed00a342467cdf003b59ae2400fc70b5
+Run: 2026-12-28T21:04:23Z · 77481982 (merged tree on `change/add-four-date-model`; main merged in: perf commit `3d768a93`, roadmap merge `04985684`; re-test on the new implementation digest)
 
-All 17 ADDED requirements and 87 scenarios of the three spec deltas map to at least one passing automated test; all relevant suites are green on the post-review tree; line coverage on every changed package is ≥ 80%; no blocker or major defect is open. This run re-verified the implementation after the code-review fixes **CR-1** (orchestration router env/SSM wiring), **CR-2** (revision-added plan items carry the order's four dates) and **CR-3** (one `PlanItemAtRiskRaisedEvent` for build-time At-Risk items), and added regression coverage for CR-2 and CR-3 in the integration suite. No production code was modified in this stage; the only changes are tests (`tests/**`) and this report. Advisory CR-6 (unreported test warnings) is addressed by recording the warning sources/counts in the Suites notes.
+All 17 ADDED requirements and 87 scenarios of the three spec deltas map to at least one passing automated test; all relevant suites are green on the merged tree; line coverage on every changed package is ≥ 80%; no blocker or major defect is open. This run re-ran the full test stage after merging main into the change branch (base merge changed shared code, moving the implementation digest to `fb0bd113…`), and re-confirmed the code-review fixes **CR-1** (orchestration router env/SSM wiring), **CR-2** (revision-added plan items carry the order's four dates) and **CR-3** (one `PlanItemAtRiskRaisedEvent` for build-time At-Risk items) with their regression coverage. No production code was modified in this stage; the only changes are tests (`tests/**`) and this report. Advisory CR-6 (unreported test warnings) remains addressed by recording the warning sources/counts in the Suites notes.
 
 ## Traceability
 
@@ -123,19 +123,19 @@ Every `#### Scenario:` in `specs/product-ordering/spec.md`, `specs/orchestration
 
 | Suite | Passed | Failed | Skipped | Duration |
 |---|---|---|---|---|
-| `uv run pytest packages/py-common/tests -q` (with scheduling coverage) | 573 | 0 | 0 | 10.05 s |
-| `uv run pytest services/product-ordering/tests -q` (with coverage) | 658 | 0 | 0 | 13.81 s |
-| `uv run pytest services/orchestration/tests -q` (with coverage) | 686 | 0 | 0 | 57.28 s |
-| `uv run pytest services/project-management/tests -q` (with coverage) | 932 | 0 | 0 | 61.22 s |
-| `uv run pytest tests/contract/test_four_date_model_contract.py -q` (base env; 2 Schemathesis availability stubs skip) | 37 | 0 | 2 | 2.57 s |
-| `uv run --with schemathesis pytest tests/contract/test_four_date_model_contract.py -q` | 42 | 0 | 0 | 9.22 s |
-| `uv run --with schemathesis pytest` three changed contract modules (four_date_model, orchestration_asyncapi, orchestration_contract) | 138 | 0 | 0 | 30.37 s |
-| `uv run pytest tests/integration/test_four_date_model_local.py -q` | 13 | 0 | 0 | 1.70 s |
-| `uv run pytest tests/integration/test_four_date_model_end_to_end_local.py -q` | 1 | 0 | 0 | 1.29 s |
-| `uv run pytest tests/security/test_four_date_model_security.py tests/security/test_secret_scan_gate.py -q` | 55 | 0 | 0 | 1.92 s |
-| `uv run pytest` new + affected delivered security suites (product-ordering, project-management, orchestration security) | 159 | 0 | 2 | 6.24 s |
-| `uv run pytest infra/lambda/*/tests` (product-ordering-migrations 12, orchestration-migrations 13, project-management-migrations 16, scheduling-defaults-seed 8) | 49 | 0 | 0 | < 0.2 s |
-| `npm test --workspace infra -- identity-stack orchestration-stack project-management-stack` (jest; includes CR-1 sync trigger wiring test) | 149 | 0 | 0 | 7.46 s |
+| `uv run pytest packages/py-common/tests -q` (with scheduling coverage; merged tree) | 573 | 0 | 0 | 18.70 s |
+| `uv run pytest services/product-ordering/tests -q` (with coverage; merged tree) | 658 | 0 | 0 | 6.54 s |
+| `uv run pytest services/orchestration/tests -q` (with coverage; merged tree) | 686 | 0 | 0 | 32.02 s |
+| `uv run pytest services/project-management/tests -q` (with coverage; merged tree) | 932 | 0 | 0 | 18.36 s |
+| `uv run pytest tests/contract/test_four_date_model_contract.py -q` (base env; 2 Schemathesis availability stubs skip; merged tree) | 37 | 0 | 2 | 1.84 s |
+| `uv run --with schemathesis pytest tests/contract/test_four_date_model_contract.py -q` (merged tree) | 42 | 0 | 0 | 14.61 s |
+| `uv run --with schemathesis pytest` three changed contract modules (four_date_model, orchestration_asyncapi, orchestration_contract; merged tree) | 138 | 0 | 0 | 26.47 s |
+| `uv run pytest tests/integration/test_four_date_model_local.py -q` (merged tree) | 13 | 0 | 0 | 1.40 s |
+| `uv run pytest tests/integration/test_four_date_model_end_to_end_local.py -q` (merged tree) | 1 | 0 | 0 | 1.01 s |
+| `uv run pytest tests/security/test_four_date_model_security.py tests/security/test_secret_scan_gate.py -q` (merged tree) | 55 | 0 | 0 | 1.21 s |
+| `uv run pytest` new + affected delivered security suites (product-ordering, project-management, orchestration security; merged tree) | 159 | 0 | 2 | 6.36 s |
+| `uv run pytest infra/lambda/*/tests` (product-ordering-migrations 12, orchestration-migrations 13, project-management-migrations 16, scheduling-defaults-seed 8; merged tree) | 49 | 0 | 0 | < 0.2 s |
+| `npm test --workspace infra -- identity-stack orchestration-stack project-management-stack` (jest; includes CR-1 sync trigger wiring test; merged tree) | 149 | 0 | 0 | 4.10 s |
 | `npm run test --workspace @galaxy/api-clients` + `npm run typecheck --workspace @galaxy/api-clients` | 3 | 0 | 0 | tsc clean |
 | `npx openspec validate add-four-date-model --strict` | valid | — | — | — |
 | `npx --yes @redocly/cli lint` six changed contracts | exit 0, zero errors, 14 warnings (delivered `security-defined` warnings on AsyncAPI `receive` operations) | — | — | — |
@@ -154,8 +154,8 @@ Test-maintenance fixes made in this stage (test files only):
 | Package (changed) | Lines % | Notes |
 |---|---|---|
 | `packages/py-common` — `galaxy_common.scheduling` + `galaxy_common.scheduling_config` | **98%** (scheduling 97%, scheduling_config 100%) | 370 statements, 9 missed; property/fixture tests + config reader tests |
-| `services/product-ordering` — `product_ordering` | **90%** | 2,983 statements, 311 missed; new `orders.py`/`events.py`/`repository.py` paths covered (orders 91%, events 90%, repository 91%) |
-| `services/orchestration` — `orchestration` | **92%** | 4,271 statements, 354 missed; coordinator 91%, events 100%, plan_builder 95%, reads 95%, repository 97%, sweeper 90%, item_execution 90% (post-CR fixes) |
+| `services/product-ordering` — `product_ordering` | **90%** | 3,000 statements, 314 missed; new `orders.py`/`events.py`/`repository.py` paths covered (orders 91%, events 90%, repository 91%) (merged tree) |
+| `services/orchestration` — `orchestration` | **92%** | 4,271 statements, 354 missed; coordinator 91%, events 100%, plan_builder 95%, reads 95%, repository 97%, sweeper 90%, item_execution 90% (post-CR fixes, merged tree) |
 | `services/project-management` — `project_management` | **89%** | 6,813 statements, 781 missed; overrides 93%, evaluator 98%, projection 95%, reads 93%, events 97%, repository 92%, consumer ≥ 96% per delivered suite report |
 | infra lambda migration/seed bundles | not measured | Python unit suites pass (49 tests) — small migration runners; no coverage threshold configured |
 
@@ -163,7 +163,7 @@ Test-maintenance fixes made in this stage (test files only):
 
 Local, deterministic, in-process evidence (in-memory DSQL fakes, fixed UTC clocks, no sleeps, no AWS/network):
 
-- **End-to-end flow timing (local proxy):** the seven-step `tests/integration/test_four_date_model_end_to_end_local.py` scenario (PATCH committed date → coordinator date refresh → PM consumer/override → boundary read + evaluator/sweeper → completion) runs in **1.29 s** wall time in-process; the 13-scenario local integration suite (including the CR-2 and CR-3 regressions) runs in **1.70 s**. These are harness timings, not production p95 measurements.
+- **End-to-end flow timing (local proxy, merged tree):** the seven-step `tests/integration/test_four_date_model_end_to_end_local.py` scenario (PATCH committed date → coordinator date refresh → PM consumer/override → boundary read + evaluator/sweeper → completion) runs in **1.01 s** wall time in-process; the 13-scenario local integration suite (including the CR-2 and CR-3 regressions) runs in **1.40 s**. These are harness timings, not production p95 measurements.
 - **Review-fix evidence (CR-1, CR-2, CR-3):** CR-1 is verified by the infra stack suite (149 passed across identity/orchestration/project-management stacks), including the dedicated sync trigger wiring test asserting the router's `GALAXY_PRODUCT_ORDERING_API_URL`, `SCHEDULING_DEFAULTS_PARAMETER`, `SCHEDULING_DEFAULTS_TTL_SECONDS` env and exact-ARN `ssm:GetParameter` grant; the sync `POST /planBuildingTrigger` contract test passes through the router. CR-2 is verified by the independent integration test `test_revision_added_items_carry_the_order_four_dates_immediately` (added item seeded with requested 2027-03-31, committed 2027-02-20 `committed` basis, forecast 2027-01-29, `onTrack`, no premature date/At-Risk event) plus 42 command tests. CR-3 is verified by the independent integration test `test_build_time_at_risk_item_publishes_one_raise_event_and_no_duplicate` (one raise for the build-time At-Risk item, no duplicate on the first sweep) plus the plan-builder regression tests (24 pass in the full 686-test package suite).
 - **Sweep/idle latency boundary:** at the 2027-02-20 → 2027-02-21 boundary the single-resource orchestration job read and PM milestone read report `overdue` immediately with zero writes; the persisted derived-status milestone filter returns 0 overdue before one evaluator pass and exactly 1 (`X-Total-Count` 1, `X-Result-Count` 1) after one pass; one orchestration sweeper pass persists `overdue` with exactly one `PlanItemAtRiskClearedEvent` and one `PlanJeopardyClearedEvent`. This proves the ≤ one 5-minute-interval trail without a live scheduler.
 - **Invalid / unauthorized requests:** PATCH matrix (400 malformed/bare/naive dates, 401 missing token, 403 role-only/mixed-patch denial, 409 held/final state, 503 policy outage fail closed, authorization before load 403-not-404) and override matrix (400 closed-payload/whitespace reason/bare date/missing Idempotency-Key, 401, 403 unassigned PM with no item data, 404-before-403 residual A-1, 503 policy outage) all pass; failures leave state, audit-as-change and outbox untouched.

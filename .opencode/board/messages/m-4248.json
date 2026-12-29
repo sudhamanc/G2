@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T21:13:43.346Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-four-date-model: review-code PASS from code-reviewer",
+  "body": "Re-review on the merged tree (HEAD 77481982, main perf 3d768a93 + roadmap merge 04985684 merged into change/add-four-date-model). Implementation digest fb0bd113 matches the assignment and is unchanged before/after review (matches the test receipt). Merge inspection: main touched only product-ordering accept.py/m2m.py, the shared Python function construct, test harnesses and unrelated services; no four-date source or contract file changed, and the CR-1/CR-2/CR-3 fixes and their regression tests (plan_builder, commands, integration) survived intact. Fresh merged-tree runs: py-common 573, product-ordering 658, orchestration 686, project-management 932, four-date contract+integration+security 93 passed/2 expected Schemathesis skips, infra stacks 149 passed; all match the report. Advisories CR-4, CR-5, CR-7, CR-8 (backend-developer) and CR-9 (technical-designer) are unchanged and non-blocking; CR-6 remains addressed. No blocker or major finding open. Live dev deploy/smoke remain operator-gated and not run. Note: repo-root combined pytest across packages fails collection on duplicate test-module basenames (pre-existing convention; each package suite passes individually).",
+  "refs": [],
+  "to": [],
+  "change": "add-four-date-model",
+  "run": "bd0ae5a9-1401-4567-b98e-ba554cebe073",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4248"
+}
