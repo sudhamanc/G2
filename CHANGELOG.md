@@ -38,6 +38,8 @@ spec folders (AGENTS.md §2.1).
 - **Smoke scripts:** the dev smokes and integration tests declare the archetype
   that every product specification now needs. The local smoke-script tests no
   longer run live checks against dev.
+- **CPQ simulator:** the revision scenario names an installed-base entry. Order
+  intake has refused change items without one since installed-base validation.
 - **notifications:** deadline-sweep notifications carry a correlation id. The
   event hub rejected them without one, and recovery retried the same rows every
   minute. Migration 0019 repairs the rows already stuck.

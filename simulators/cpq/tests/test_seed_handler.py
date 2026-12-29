@@ -303,3 +303,12 @@ def test_adoption_template_seeds_and_reads_back(seeded_env: Any) -> None:
     assert item is not None
     assert item["adoptionBatch"]["entries"]
     assert item.get("productOrder") is None
+
+
+def test_every_modify_or_delete_template_names_an_installed_base_entry() -> None:
+    """Order intake refuses a lifecycle item without a reference."""
+    for template_id, template in SEED_TEMPLATES.items():
+        order = template.get("productOrder") or {}
+        for item in order.get("productOrderItem", []):
+            if item["action"] in ("modify", "delete"):
+                assert item.get("installedBaseReference"), template_id
