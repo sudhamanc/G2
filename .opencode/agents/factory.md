@@ -68,7 +68,10 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
-    resource: "docs/roadmap/*.md"
+    resource: "openspec/changes/add-pm-assignment-and-checklists/tasks.md"
+    effect: allow
+  - action: "edit"
+    resource: "openspec/specs/*"
     effect: allow
   - action: "edit"
     resource: ".factory"

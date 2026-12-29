@@ -47,6 +47,9 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
+    resource: "openspec/changes/add-pm-assignment-and-checklists/factory/deploy-report.md"
+    effect: allow
+  - action: "edit"
     resource: ".factory"
     effect: deny
   - action: "edit"

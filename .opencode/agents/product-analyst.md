@@ -29,10 +29,10 @@ permissions:
     resource: "openspec/specs/*"
     effect: deny
   - action: "edit"
-    resource: "docs/roadmap/*.md"
+    resource: "openspec/changes/add-pm-assignment-and-checklists/proposal.md"
     effect: allow
   - action: "edit"
-    resource: "docs/requirements/*.md"
+    resource: "openspec/changes/add-pm-assignment-and-checklists/specs/*/spec.md"
     effect: allow
   - action: "edit"
     resource: ".factory"
