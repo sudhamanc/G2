@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T22:25:55.518Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4694",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-7 code review PASS on digest 1ad352589047575fb3f48143067e9c6f9c8470863fa8882bc9cce2e56e4f081a, testRun 0e0683ae-9a86-43bd-aa58-e4fe02b5575a:1. Verified DEPLOY-09 matches LLD option A and the status matrix: claim always authorizes manageProjectAssignment on the role-only UnassignedQueue permit with no targetOwner; assign/transfer keep the owner-based ProjectRecord pick (non-owner transfer 403); guard order load 404 -> Cedar -> closed 409 ProjectClosed -> coverage 400 InvalidTarget/503 -> conditional UPDATE WHERE owner_user_id IS NULL -> 0 rows -> 409 AlreadyClaimed. Handler tests (10), 2 contract tests and the real-Cedar router test cover the matrix incl. M2M/non-queue 403 and non-covering PGM/admin 400. DEPLOY-10 normalizer verified for string/list/object forms with depth cap, malformed ignored and handler isolation (ui-kit 126, portal 198, lint/typecheck clean). DEPLOY-07/08 smoke parser (5 cases), leg-3 assignment event required / state best-effort per m-3409 (assignment-only run passes), fake claim guard order and 200/409/400/403 assertions verified; smoke --self-check exit 0 with 190 PASS and the one deliberate CR-13 FAIL line. Runbook recall wording matches. Re-run: PM 1198, contract 347 (0 xfail), targeted security 77 (policy 21), seed self-check exit 0, ruff/format/py_compile clean, openspec strict valid. Advisories only: new CR-18 (ui-kit normalizer depth cap applies to string decode only; nested arrays recurse unbounded -> RangeError reproduced through the real transport at depth 6000; frame dropped, socket stays connected), new CR-19 (README claim resource sentence still pre-DEPLOY-09), plus carried CR-17/12/5/6/10/11 and DEPLOY-04. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4705"
+}

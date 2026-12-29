@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T22:24:50.740Z",
+  "author": "security-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: SEC-05 advisory nit (non-blocking) - ui-kit normalizer array nesting not depth-capped",
+  "body": "Advisory nit, non-blocking (PASS). packages/ui-kit/src/live/transport.ts collectEventEnvelopes caps JSON-string decode depth at MAX_EVENT_STRING_DECODE_DEPTH=4, but the Array.isArray branch recurses with the same depth, so deeply nested array frames are not depth-bounded and could raise a stack error inside the data-frame handler. Today frames come only from the trusted AppSync Events service from bridge-published events (browsers cannot publish; publish key never leaves Secrets Manager), so reachability is negligible and the worst case is a single dropped frame (message listeners are per event). Suggested defense-in-depth: increment depth on array descent or cap total candidate nodes. Evidence: packages/ui-kit/src/live/transport.ts:76-95; factory/review-security.md SEC-05; ui-kit 126 tests pass, typecheck/lint clean.",
+  "refs": [
+    "packages/ui-kit/src/live/transport.ts"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-security",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4700"
+}

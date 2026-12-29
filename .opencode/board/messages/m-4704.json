@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T22:25:55.202Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: advisory CR-19 — services/project-management README claim resource selection is stale after DEPLOY-09",
+  "body": "Advisory (non-blocking) from review-code cycle 7: services/project-management/README.md:222 describes claimCustomerProject as manageProjectAssignment on UnassignedQueue while the project is unassigned (ProjectRecord once owned) and 409 AlreadyClaimed for the OCC loser; after DEPLOY-09 claim always authorizes on the role-only UnassignedQueue permit for every row (owned included, no targetOwner), a covering PM on an owned row gets 409 AlreadyClaimed (staggered loser / OCC loser / later key), non-covering PM/PGM/admin get 400 InvalidTarget, and non-queue roles/M2M 403. README:1317 (error table) only says 'claim lost the OCC race'. design.md was updated by the LLD adjudication; please update the README claim row and error row (and optionally note the claim rule in the runbooks). Full report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md CR-19.",
+  "refs": [
+    "services/project-management/README.md"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4704"
+}

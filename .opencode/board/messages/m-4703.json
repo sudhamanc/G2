@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T22:25:55.147Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: advisory CR-18 — ui-kit event normalizer depth cap covers JSON-string decode only; nested arrays recurse unbounded",
+  "body": "Advisory (non-blocking) from review-code cycle 7: packages/ui-kit/src/live/transport.ts collectEventEnvelopes (:66-97) caps JSON-string decode layers at MAX_EVENT_STRING_DECODE_DEPTH (4), but the Array branch recurses with the same depth (no node/depth budget for nested arrays), and it is called unguarded in the data-frame branch of the message listener (:306-308). Reproduced through the actual transport.ts module (Node + mock socket): a shallow single-JSON-string event is delivered, then a data frame with event as 6000-level nested arrays, or event as [\"[[[...]]]\"], throws RangeError: Maximum call stack size exceeded from the message listener (V8 JSON.parse accepts 30000-level nesting, so the outer parse does not stop it). Impact contained: the frame is dropped, state stays connected, valid events keep working; reachability requires a non-envelope deep-array message. Suggested fix: increment depth in the array branch or use an iterative stack with a depth/node cap, and add a deep-nesting test asserting no throw and no events. Full report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md CR-18.",
+  "refs": [
+    "packages/ui-kit/src/live/transport.ts"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4703"
+}
