@@ -1,13 +1,13 @@
 # Galaxy Factory command center
 
-Use Node 24.5+ (tested on Node 26) and a trusted local checkout. Follow the [Factory cutover](../factory.md#switch-an-existing-checkout) first. Run the shared project-CLI dashboard from the coordinator checkout and open http://localhost:4711:
+Use Node 24.5+ (tested on Node 26) and a trusted local checkout. Follow the [Factory cutover](../factory.md#switch-an-existing-checkout) first. Run the shared dashboard from the coordinator checkout and open http://localhost:4711:
 
 ```bash
-node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
+node scripts/factory-dashboard.mjs
 # Galaxy 2.0 · Factory · http://localhost:4711
 ```
 
-This is the single dashboard entry point; its control ledger is the coordinator's ignored `.factory/state/` directory (`controls.sqlite`). Never start `npm run board:ui` or `scripts/board-ui.mjs` (whose ledger is `<gitdir>/factory-board`) alongside it. A dashboard started inside a feature worktree reads only that worktree's `.factory/state/` and shows no coordinator runner controls. If the port is occupied by another process, check its PID, working directory and command, then pass `--port 4791` to the dashboard command. Keep a single coordinator. The server binds to IPv4 loopback only (`127.0.0.1`). Do not proxy it. The person at the machine acts as `human`. Reload after the eight-hour page session expires. Drafts are in memory; copy unfinished text before reloading.
+This is the single dashboard entry point. It starts the pinned dashboard and shows each session's cost at OpenRouter's current list price for its model, because the local models report $0. The prices are a reference, not an invoice. Its control ledger is the coordinator's ignored `.factory/state/` directory (`controls.sqlite`). Never start `npm run board:ui` or `scripts/board-ui.mjs` (whose ledger is `<gitdir>/factory-board`) alongside it. A dashboard started inside a feature worktree reads only that worktree's `.factory/state/` and shows no coordinator runner controls. If the port is occupied by another process, check its PID, working directory and command, then pass `--port 4791` to the dashboard command. Keep a single coordinator. The server binds to IPv4 loopback only (`127.0.0.1`). Do not proxy it. The person at the machine acts as `human`. Reload after the eight-hour page session expires. Drafts are in memory; copy unfinished text before reloading.
 
 ## Two-minute walkthrough
 
@@ -58,7 +58,7 @@ Run one feature director per reserved feature worktree from the coordinator:
 1. Reconcile the roadmap statuses and write scopes (`Writes` column) first. Run `node .factory/node_modules/software-factory/bin/software-factory.mjs dispatch <initiative> --check` and fix every problem. Claims are refused until it passes.
 2. Run `node .factory/node_modules/software-factory/bin/software-factory.mjs launch <initiative>` in one terminal. It claims the ready features, starts a director for each and supervises them. To open a single reserved feature, run `node .factory/node_modules/software-factory/bin/software-factory.mjs feature start <id>`. Do not launch feature directors by posting directly to `/api/session`: sessions created that way lack the interactive `permissions.mode: auto` used by `feature start`, so any permission prompt stalls the director forever and the feature appears running but never progresses.
 3. Keep `node .factory/node_modules/software-factory/bin/software-factory.mjs supervise` running (`launch` starts it). It renews active runs, resumes idle directors and lists features that need an approval or an answer. Without it, after every dispatch start `node .factory/node_modules/software-factory/bin/software-factory.mjs gate watch <run>` in the background while the agent works. Renew the lease while the run is confirmed active; an assignment without a heartbeat shows as stale and does not count as an active runner.
-4. Keep the shared dashboard on http://localhost:4711 (started by the project CLI `dashboard` command from the coordinator). Do not start `scripts/board-ui.mjs` alongside it. If an old archived session appears as Running or malformed history roles appear, verify the shared-factory pin includes the archived-state priority and run/session role-list fix, then restart the dashboard.
+4. Keep the shared dashboard on http://localhost:4711 (started with `node scripts/factory-dashboard.mjs` from the coordinator). Do not start `scripts/board-ui.mjs` alongside it. If an old archived session appears as Running or malformed history roles appear, verify the shared-factory pin includes the archived-state priority and run/session role-list fix, then restart the dashboard.
 
 ### Stalled or sleeping directors
 

@@ -21,7 +21,7 @@ the readable guide.
 ```bash
 npm ci --prefix .factory --ignore-scripts
 node .factory/verify.mjs
-node .factory/node_modules/software-factory/bin/software-factory.mjs dashboard
+node scripts/factory-dashboard.mjs
 ```
 
 3. Open http://localhost:4711 and check a completed roadmap row, an archived log and the active change. Start a fresh OpenCode session. Keep the [Galaxy tracing plugin](../.opencode/plugins/galaxy-factory-tracing/README.md) installed exactly once. See [historical nested replies](runbooks/factory-command-center.md#historical-nested-replies) for the ten replies that the shared dashboard groups incompletely. Older traces remain available in Langfuse. Only the tagged subset appears in the shared reader.
