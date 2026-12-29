@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:29:00.229Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4627",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test verification of DEPLOY-05/06 on HEAD 11817413 (run 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9): smoke --self-check exits 0 with smoke checks PASS and the new assertions green — reuse of an existing active unassigned customer-a orderFeed project (existing=returned id), ProductOrdering acceptance proof for the reused-project order (orderId=fake-order-1), legacy zero-checklist orderFeed project passes legs 5-7 on a fresh claimed project (run_smoke=0, legacy!=fresh), plus per-run legs 5-7 setup PASS (fresh project status=201, race winner claim status=200) and the 3 CPQ repoint/restore assertions still PASS. seed --self-check exits 0; ruff check/format and py_compile clean; infra 36 suites/770 tests unchanged. Only delta since cycle 7 is scripts/smoke_pm_assignment_and_checklists.py (+331/-47); no service/contract/test-code/doc change. Runbook notes remain consistent; optional wording touch noted (leg 1 may reuse an active orderFeed project; legs 5-7 run on a fresh claimed project). Report cycle 8 updated, digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26. Live smoke legs 2-10 and re-release remain the deploy-stage operator gate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4630"
+}

@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T21:29:03.924Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test cycle 8 refresh: DEPLOY-05/06 smoke fixes verified (self-check green), fresh digest for re-review",
+  "body": "Test cycle 8 refresh on HEAD 11817413 (DEPLOY-05 43a73834 + DEPLOY-06 11817413 on top of cycle-7 tree a995150d). Only delta: scripts/smoke_pm_assignment_and_checklists.py (+331/-47). No service, contract, handler, UI, client, infra, docs or test-code change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9:1. Re-run: smoke --self-check exit 0 smoke checks PASS incl. new assertions (reuse existing active unassigned customer-a orderFeed project, ProductOrdering acceptance proof orderId=fake-order-1, legacy zero-checklist orderFeed passes legs 5-7 on a fresh claimed project; per-run fresh project 201 + claim 200; CPQ repoint/restore 3 PASS); seed --self-check exit 0; ruff check/format and py_compile clean; infra 36 suites/770 tests unchanged. Runbook notes in deploy-dev.md §3u and pm-assignment-and-checklists.md §7 remain consistent (CPQ repoint/restore unchanged); optional non-blocking wording touch noted for tech-writer (leg 1 reuse, legs 5-7 fresh project). Carried from cycle 7: route parity 25=25, contract 345, security 53, integration 26, portal 198, ui-kit 122, api-clients 8, codegen freshness, pytest harnesses, openspec strict valid; SKIPs: combined security 16 pre-existing (14 m-0200 + 2 MAIN-SEC-01/m-4503), pillow DEF-PM-07, Playwright dev-env 8 skipped, live dev smoke operator gate. Re-review requested: verify _accept_order reuse/acceptance proof and legs 5-7 fresh-project flow at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4631"
+}

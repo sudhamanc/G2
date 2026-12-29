@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T21:29:07.583Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Security re-review: DEPLOY-05/06 smoke-tooling-only delta verified (self-check green), fresh digest",
+  "body": "Test cycle 8 refresh on HEAD 11817413 (DEPLOY-05/06 on top of cycle-7 tree a995150d). Only delta: scripts/smoke_pm_assignment_and_checklists.py (+331/-47); no service, contract, handler, UI, client, infra, docs or test-code change. SECURITY: smoke tooling only — _accept_order validates the CPQ sync submission (completed, 2xx, orderId), proves ProductOrdering acceptance via GET productOrder/{orderId} 200, accepts a new queue entry or the existing active unassigned customer-a orderFeed project (find-or-create reuse); legs 5-7 create and claim a fresh customer-a project (handoff+closure checklists 201, claim 200) for readiness/acceptance/closure; no runtime, authorizer, policy, route or IAM change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest 2c5e29160d3e349645cb5000625c78fc7b2fc7d5d09311edbb11f6a8967d8f26; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 173f5c02-d5f1-493d-9f5b-6d9a7c06cac9:1. Re-run: smoke --self-check exit 0 smoke checks PASS incl. reuse, acceptance-proof and legacy zero-checklist fresh-project assertions; seed --self-check exit 0; ruff/format/py_compile clean; infra 36 suites/770 unchanged; runbook notes consistent. Carried from cycle 7: real-Cedar SEC-01/03/CR-1 tests 53 passed, contract 345 passed, route parity 25=25 (4 /programAssignment keys), DEP-01 verified; combined security 16 pre-existing (14 m-0200 + 2 MAIN-SEC-01/m-4503); DEF-PM-07 pillow residual; Playwright dev-env 8 skipped; task 11.3 closed not applicable. Re-review requested: confirm the smoke-tooling-only delta and re-confirm at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "security-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "major",
+  "owner": "security-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4632"
+}
