@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-29T18:27:07.503Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 11.6 configuration-discipline stack test (infra/test/pm-assignment-config.test.ts)",
+  "body": "Task 11.6 implemented: infra/test/pm-assignment-config.test.ts (new, only file changed). Synthesizes ProjectManagement, Identity, IdentityAccess and PortalEvents stacks once and pins: delivered routers keep exact delivered handler/env-key sets, 8 PM queues, 1 delivered evaluator schedule, 1 template SSM parameter (/galaxy/dev/project-management/api-endpoint), 0 secrets/tables/IAM users; Identity + IdentityAccess have 0 queues/schedules/SSM/secrets; PortalEvents has exactly the 11.4/11.5 surface (bridge + DLQ, 1 secret galaxy/dev/appsync/events-api-key, 1 AppSync Api, 2 namespaces, 1 ESM) and the only new authored handlers across the four stacks are galaxy_portal_events_authorizer.handler.lambda_handler and galaxy_portal_events_bridge.handler.lambda_handler (hub registration reuses the delivered asset); no flag-like env key; rules/templates are DSQL migrations via the delivered migration CR; roles are 6 Cognito groups (2 new from 11.1) and 15 VP policies/13 Identity policies in the existing store. TDD: red observed with pre-11.4 expectation (bridge reported as unexpected new handler), then green after correcting expectation to both adjudicated functions. Checks: npm run test -w @galaxy/infra -- test/pm-assignment-config.test.ts (17/17), full infra suite (36 suites/770 tests), lint, typecheck, synth (exit 0), npm run infra:check (exit 0, 63 workspaces lint/typecheck/test). Risky spots: exact env-key maps depend on delivered stacks staying stable; source-scan assertions expect 1 ssm.StringParameter and 1 scheduler.Schedule in project-management-stack.ts only. What to check: whether the invariant coverage matches task 11.6 verify (no new queues/schedulers/SSM/flags/secrets/env vars on delivered routers; only 11.4/11.5 new functions), and whether the TDD red-then-green explanation is acceptable for a test-only invariant task.",
+  "refs": [
+    "infra/test/pm-assignment-config.test.ts",
+    "infra/lib/portal-events-stack.ts",
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "infra/bin/galaxy.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4500"
+}
