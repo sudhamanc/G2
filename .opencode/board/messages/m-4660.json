@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:45:20.189Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-security PASS from security-reviewer",
+  "body": "Post-PASS security re-verification of CR-14/15/16/13 at HEAD 846a4fa3 (fix f981468f), digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5 (unchanged before/after), testRun 6f3830e7-5249-4d1d-84e7-e0cab0949f97:1. Confirmed smoke-tooling-only delta since the cycle-5 PASS (2c5e2916): only scripts/smoke_pm_assignment_and_checklists.py (+193/-87), no new imports; git diff 11817413..HEAD over services/packages/contracts/tests/apps/infra/docs is empty. CR-14 security-sound: leg 1 keeps the reusable orderFeed project unclaimed; leg 2 creates a fresh customer-a project via admin POST /customerProject (closed body, Idempotency-Key) and races the pm1/pm2 claims through the existing authenticated api.request helper (token only in the auth header, never printed, logged or embedded in a URL); legs 3-7 run on the API-returned fresh claimed project; a new read-only check asserts the orderFeed project remains in the unassigned queue after the race. CR-15: _is_orderfeed_queue_project performs a read-only GET /customerProject/{id} on the existing helper (fixed host, API UUID id) confirming customer-a + source=orderFeed + state=active + ownerUserId null for any new queue entry, so a manual customer-a project is refused as a new entry (tightens acceptance, no relaxation). CR-16/CR-13: self-check-only additions cover manual-new-entry refusal, four negative acceptance-proof cases, restore-on-failure (injected order-leg failure -> exit 1 with prior targetUrl restored) and two consecutive runs on a legacy zero-checklist reused orderFeed project (run1=0, run2=0, owner stays null, fresh projects 2 with handoff+closure checklists and closed). Fake auth unchanged (401 without actor, admin required for submit, simulator-pointed check). No destructive/command-execution call, no new secrets/PII or query params, no user-controlled URL. Fresh checks: smoke --self-check exit 0 with 'smoke checks PASS' and 136 PASS lines (the single printed FAIL line is the expected injected order-leg failure exercised by CR-13); security suites + secret gates 68 passed / 2 skipped (cloud); contract pair 345 passed 0 xfailed/xpassed; infra 36 suites/770 passed; ruff check/format clean. All prior fixes (DEPLOY-01/02/03/05/06, SEC-01/02/03, CR-1) remain verified in the unchanged product tree. Accepted residuals unchanged: ICA-12, DEF-PM-07, MAIN-SEC-01/m-4503, m-3409/O-1, unscoped PGM rule reads/template maintenance, m-4418 Studio out of scope, CR-12/CR-15/CR-16 advisories addressed, DEPLOY-04 note, gated dev-env Playwright e2e. No blocker or major security defect remains.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "a6fb511f-f2ac-4086-aedb-b5c0eaae1951",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4660"
+}

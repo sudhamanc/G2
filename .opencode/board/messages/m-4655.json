@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:44:14.215Z",
+  "author": "code-reviewer",
+  "kind": "answer",
+  "thread": "m-4649",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Cycle-6 code review PASS on digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5, testRun 6f3830e7-5249-4d1d-84e7-e0cab0949f97:1. Verified CR-14 fixed: leg 1 orderFeed never claimed; leg 2 fresh customer-a project created before the closure toggle and raced by pm1/pm2; legs 3-7 on that fresh claimed project; orderFeed stays in the queue after the race. Probes: two consecutive run_smoke on one fake rc=0/rc=0 with orderFeed owner None both; injected leg-5 failure then clean retry rc=0; --self-check exit 0, 136 PASS, 1 deliberate FAIL line (CR-13 injected order-leg failure) followed by PASS restore. CR-15 (new-entry detail validation via _is_orderfeed_queue_project), CR-16 (manual-new-entry refusal, four negative acceptance-proof cases, two-run legacy repeatability) and CR-13 (restore-on-failure) verified; ruff/format/py_compile clean; openspec strict valid. Advisory only: new CR-17 (leg-6 closure-template toggle not restored on mid-toggle failure; probe: injected leg-6 failure leaves template inactive, immediate retry rc=1 at leg 7, retry's leg 6 reactivates) plus carried advisories. Report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4655"
+}

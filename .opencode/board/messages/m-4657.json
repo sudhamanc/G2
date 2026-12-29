@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-29T21:44:14.271Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@devops-engineer: advisory CR-17 — leg-6 closure-template toggle is not restored on a mid-toggle failure",
+  "body": "Advisory (non-blocking) from review-code cycle 6: leg 6 PATCHes the closure template active: False (:2578-2594), runs the no-closure/missing-acceptance scenarios, then PATCHes active: True (:2641-2655) without try/finally. In-process probe: injecting a SmokeError in prepare_missing_acceptance_project returns rc=1 with the closure template active=False; a clean immediate retry then creates its leg-2 fresh project while the template is inactive, so leg 7 fails (acceptance capture/immutability/closure checks, patch=NotFound) and returns rc=1; the retry's own leg 6 reactivates the template so a further run passes. Suggested: capture the template's prior active value and restore it in a finally around leg 6 (or create the fresh project after reactivation when it was inactive), and add a self-check failure-injection retry. Full report: openspec/changes/add-pm-assignment-and-checklists/factory/review-code.md CR-17.",
+  "refs": [
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "devops-engineer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4657"
+}

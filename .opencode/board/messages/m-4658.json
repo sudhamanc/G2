@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:44:40.179Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: review-code PASS from code-reviewer",
+  "body": "Cycle-6 code review PASS on digest 8647d17d3c55ddbd3f022405e08dd2b904ffb4f50a47dcfdae2abbfa4c0216e5 (unchanged before/after), testRun 6f3830e7-5249-4d1d-84e7-e0cab0949f97:1. CR-14 verified fixed: leg 1 orderFeed project never claimed; leg 2 creates a fresh customer-a project (handoff+closure checklists, before leg-6 toggle) and races pm1/pm2 claims on it; legs 3-7 run on that fresh claimed project; post-race check asserts the orderFeed stays in the unassigned queue. Probes on the landed script: two consecutive run_smoke calls on one fake give rc=0/rc=0 with orderFeed owner None after both; injected leg-5 failure leaves orderFeed unassigned and a clean retry returns rc=0. CR-15 verified (_is_orderfeed_queue_project detail validation for existing lookup and new-entry branch; self-check injects an unrelated manual project and asserts the orderFeed id is returned). CR-16 verified (four negative acceptance-proof cases, manual-new-entry refusal, two-run legacy-0-checklist repeatability with owner None and fresh projects carrying checklists and closed). CR-13 verified (injected order-leg failure: exit=1, prior targetUrl restored). --self-check exit 0, 136 PASS, one deliberate FAIL line (CR-13 case) followed by PASS restore; ruff/format/py_compile clean; openspec strict valid. Advisory only: new CR-17 (leg-6 closure-template toggle not restored on mid-toggle failure; probe: partial rc=1 leaves template inactive, immediate retry rc=1 at leg 7, retry's leg 6 reactivates) plus carried CR-12/5/6/10/11 and DEPLOY-04. m-4636 verified and closed; m-4645/m-4649 answered. Remaining risk: live dev smoke legs 2-10 and release-stage re-run are the operator gate.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "bcf290b9-f343-4f79-a0af-7ac97edc0636",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4658"
+}
