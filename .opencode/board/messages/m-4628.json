@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T21:27:48.429Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "DEPLOY-06 fixed: legs 5-7 create and claim a fresh customer-a project (checklists instantiated before closure toggle) and use it for readiness/acceptance/closure; fake models legacy reused orderFeed with 0 checklists; self-check red then green; ruff/format/py_compile clean; reply added to m-4617 (already fixed status).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "4b75f944-d59d-4020-ac97-87d0254aa2be",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4628"
+}

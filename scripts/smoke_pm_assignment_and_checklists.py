@@ -78,6 +78,7 @@ FOUNDATION_STACK = "Galaxy-dev-Foundation"
 PM_BASE_PATH = "/tmf-api/projectManagement/v5"
 CPQ_SIM_PATH = "/_sim/cpq"
 PRODUCT_ORDERING_BASE_PATH = "/tmf-api/productOrderingManagement/v5"
+CHECKLIST_PROJECT_NAME = "Smoke checklist readiness project"
 
 ADMIN_SECRET = "galaxy/dev/identity/admin-user-password"
 FIXTURE_SECRET = "galaxy/dev/identity/fixture-{username}-password"
@@ -280,6 +281,7 @@ class FakeSmokeApi:
         self.cpq_submissions = 0
         self.product_orders: dict[str, dict[str, Any]] = {}
         self.last_submission: dict[str, Any] = {}
+        self.order_projects: dict[str, str] = {}
         self.order_wait_seconds = 0.5
         self.order_poll_seconds = 0.05
 
@@ -658,13 +660,17 @@ class FakeSmokeApi:
 
     # -- control methods (fake-only) -------------------------------------
 
-    def seed_orderfeed_project(self, customer: str = "customer-a") -> str:
+    def seed_orderfeed_project(
+        self, customer: str = "customer-a", *, instantiate: bool = True
+    ) -> str:
         """Seed one pre-existing active unassigned ``orderFeed`` project (the
-        order-feed find-or-create target) and return its id."""
+        order-feed find-or-create target) and return its id. ``instantiate=False``
+        models a legacy project created before this change (no checklists)."""
         project = self._create_project(
             customer=customer,
             name="Existing order-feed project",
             source="orderFeed",
+            instantiate=instantiate,
         )
         return str(project["id"])
 
@@ -722,11 +728,12 @@ class FakeSmokeApi:
         # none exists.
         project = self._find_active_orderfeed("customer-a")
         if project is None:
-            self._create_project(
+            project = self._create_project(
                 customer="customer-a",
                 name="Customer project customer-a",
                 source="orderFeed",
             )
+        self.order_projects[order_id] = str(project["id"])
         return 201, dict(self.last_submission)
 
     def read_product_order(self, token: str, order_id: str) -> tuple[int, Any]:
@@ -2409,9 +2416,52 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         )
 
         # ---- 5. readiness gate ------------------------------------------
+        # Legs 5-7 run on a fresh project created through the manual API so
+        # its handoff and closure checklists are instantiated from the active
+        # seeded templates. The order-leg project (project_id) may be a legacy
+        # reused orderFeed project with no checklists (DEPLOY-06), so it is not
+        # used for the checklist gates. Create before leg 6 deactivates the
+        # closure template so the closure checklist exists.
+        status, checklist_project = api.request(
+            "POST",
+            "/customerProject",
+            token=admin,
+            body={
+                "customerExternalId": "customer-a",
+                "name": CHECKLIST_PROJECT_NAME,
+            },
+            idempotency_key=_new_idem("checklist-project"),
+        )
+        checklist_project_id = (
+            str(checklist_project["id"])
+            if status == 201 and isinstance(checklist_project, dict)
+            else ""
+        )
+        check(
+            "legs 5-7 setup: fresh checklist project created (handoff and closure checklists)",
+            status == 201 and bool(checklist_project_id),
+            f"status={status} project={checklist_project_id}",
+        )
+        claim_status, claimed_checklist_project = (
+            api.request(
+                "POST",
+                f"/customerProject/{checklist_project_id}/claim",
+                token=owner,
+                idempotency_key=_new_idem("checklist-claim"),
+            )
+            if checklist_project_id
+            else (0, {})
+        )
+        check(
+            "legs 5-7 setup: race winner claims the fresh checklist project",
+            claim_status == 200
+            and isinstance(claimed_checklist_project, dict)
+            and claimed_checklist_project.get("ownerUserId") == owner_sub,
+            f"status={claim_status}",
+        )
         status, handoff_checklists = api.request(
             "GET",
-            f"/projectChecklist?customerProjectId={project_id}&kind=handoff",
+            f"/projectChecklist?customerProjectId={checklist_project_id}&kind=handoff",
             token=owner,
         )
         handoff_checklist_id = ""
@@ -2443,7 +2493,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         ]
         status, refused = api.request(
             "POST",
-            f"/customerProject/{project_id}/readyForExecution",
+            f"/customerProject/{checklist_project_id}/readyForExecution",
             token=owner,
             idempotency_key=_new_idem("ready-refused"),
         )
@@ -2460,7 +2510,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             f"openItems={len(_open_items(refused))}",
         )
         status, project_after_refusal = api.request(
-            "GET", f"/customerProject/{project_id}", token=owner
+            "GET", f"/customerProject/{checklist_project_id}", token=owner
         )
         check(
             "readiness stays pending after refusal",
@@ -2485,7 +2535,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
                 break
         status, ready = api.request(
             "POST",
-            f"/customerProject/{project_id}/readyForExecution",
+            f"/customerProject/{checklist_project_id}/readyForExecution",
             token=owner,
             idempotency_key=_new_idem("ready-ok"),
         )
@@ -2644,7 +2694,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         # ---- 7. acceptance capture immutable -----------------------------
         status, main_closure_checklists = api.request(
             "GET",
-            f"/projectChecklist?customerProjectId={project_id}&kind=closure",
+            f"/projectChecklist?customerProjectId={checklist_project_id}&kind=closure",
             token=owner,
         )
         main_closure_id = (
@@ -2690,7 +2740,9 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
                 and completed.get("completedByUserId") == owner_sub
             )
         status, acceptances = api.request(
-            "GET", f"/projectAcceptance?customerProjectId={project_id}", token=owner
+            "GET",
+            f"/projectAcceptance?customerProjectId={checklist_project_id}",
+            token=owner,
         )
         acceptance_list = acceptances if isinstance(acceptances, list) else []
         acceptance_record = acceptance_list[0] if acceptance_list else None
@@ -2747,7 +2799,9 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
             )
             second_capture_ok = status == 409 and _reason(second) == "ImmutableRecord"
         status, acceptances_after = api.request(
-            "GET", f"/projectAcceptance?customerProjectId={project_id}", token=owner
+            "GET",
+            f"/projectAcceptance?customerProjectId={checklist_project_id}",
+            token=owner,
         )
         check(
             "acceptance cannot be captured twice (409 ImmutableRecord, one record)",
@@ -2757,7 +2811,7 @@ def run_smoke(api: SmokeApi, env: dict[str, str]) -> int:
         )
         status, closed = api.request(
             "PATCH",
-            f"/customerProject/{project_id}",
+            f"/customerProject/{checklist_project_id}",
             token=owner,
             body={"state": "closed"},
             idempotency_key=_new_idem("close-main"),
@@ -3141,6 +3195,44 @@ def self_check() -> int:
         and bool(submission["orderId"])
         and submission["orderId"] in reuse_api.product_orders,
         f"orderId={submission.get('orderId', '')}",
+    )
+
+    legacy_api = FakeSmokeApi()
+    legacy_project_id = legacy_api.seed_orderfeed_project(
+        "customer-a", instantiate=False
+    )
+    legacy_code = run_smoke(legacy_api, env)
+    checklist_project = next(
+        (
+            project
+            for project in legacy_api.projects.values()
+            if project["name"] == CHECKLIST_PROJECT_NAME
+            and project.get("source") == "manual"
+        ),
+        None,
+    )
+    checklist_project_id = (
+        str(checklist_project["id"]) if isinstance(checklist_project, dict) else ""
+    )
+    checklist_kinds = {
+        checklist["kind"]
+        for checklist in legacy_api.checklists.values()
+        if checklist["customerProjectId"] == checklist_project_id
+    }
+    legacy_checklists = [
+        checklist
+        for checklist in legacy_api.checklists.values()
+        if checklist["customerProjectId"] == legacy_project_id
+    ]
+    check(
+        "self-check: reused legacy orderFeed project (0 checklists) passes legs 5-7 on a fresh claimed project",
+        legacy_code == 0
+        and legacy_api.order_projects.get("fake-order-1") == legacy_project_id
+        and len(legacy_checklists) == 0
+        and bool(checklist_project_id)
+        and checklist_kinds == {"handoff", "closure"}
+        and (checklist_project or {}).get("ownerUserId") is not None,
+        f"run_smoke={legacy_code} legacy={legacy_project_id} fresh={checklist_project_id}",
     )
     if failures:
         print(f"smoke self-check FAILED ({len(failures)} failures)")

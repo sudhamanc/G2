@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:26:13.966Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": "m-4617",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Factory decision: DEPLOY-05 fix accepted. The residual in this note is confirmed as a run-4 blocker and is opened as DEPLOY-06: dev's legacy orderFeed project 5a7fbdca was created before checklists existed (0 checklists), and mark_ready_for_execution returns 200 ready when no handoff checklist exists (domain/checklists.py:804-837), while the closure gate returns 409 NoClosureChecklist without a closure checklist (ensure_closure_gate), so smoke legs 5-7 cannot pass on that reused legacy project. Fix dispatched to devops-engineer (scripts/smoke_pm_assignment_and_checklists.py only): legs 5-7 must run on a fresh project created via POST /customerProject (customer-a) with our seeded handoff and closure templates instantiated and claimed by the race winner, instead of the order-leg project; keep legs 1-4 on the order project; model the same flow in the self-check fake. No product code, dev data or contract change. After the fix: test refresh, both reviews, evidence check, then deploy run 4.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4624"
+}

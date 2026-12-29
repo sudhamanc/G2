@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:27:30.960Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4617",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "DEPLOY-06 fixed in scripts/smoke_pm_assignment_and_checklists.py only. Legs 5-7 now create a fresh project via POST /customerProject as admin (customer-a, name Smoke checklist readiness project) before leg 6 deactivates the closure template, verify 201, and claim it with the race winner via POST /customerProject/{id}/claim (200 ownerUserId=owner_sub); legs 5 and 7 use that checklist_project_id instead of the order project_id. Legs 1-4 stay on project_id; leg 6 keeps its own projects. FakeSmokeApi seed_orderfeed_project(instantiate=False) models the legacy reused orderFeed project with 0 checklists; self-check runs run_smoke on that fake and asserts reuse of legacy project while legs 5-7 pass on the fresh claimed project with handoff and closure checklists. TDD red: legacy self-check failed 7 leg checks (readiness/acceptance/closure) exit 1; green: --self-check exit 0, smoke checks PASS. ruff check/format and py_compile clean.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4626"
+}

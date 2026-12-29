@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T21:27:35.267Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "DEPLOY-06 smoke legs 5-7 fresh checklist project fix for review",
+  "body": "Only scripts/smoke_pm_assignment_and_checklists.py changed (+103/-11). Legs 5-7 create a fresh customer-a project via admin POST /customerProject before leg 6 deactivates closure template, verify 201, claim it with race winner via POST /customerProject/{id}/claim (200 owner), and use checklist_project_id in readiness and acceptance/closure legs; legs 1-4 stay on project_id, leg 6 unchanged. FakeSmokeApi supports seed_orderfeed_project(instantiate=False), order_projects map, and self-check runs run_smoke on a legacy reused orderFeed fake with 0 checklists asserting reuse + legs 5-7 pass on the fresh claimed project. Checks: --self-check exit 0 smoke checks PASS, ruff check/format, py_compile clean; red observed before fix.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4627"
+}
