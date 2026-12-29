@@ -382,7 +382,6 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
       messages: { "ses-child": [{ type: "user", text: HANDOFF }] },
       events: [
         { type: "session.created", data: { sessionID: "ses-child", parentID: "ses-root" } },
-        { type: "session.idle", data: { sessionID: "ses-child" } },
       ],
     });
     const plugin = await loadPlugin();
@@ -417,11 +416,6 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
     expect(child?.name).toBe("backend-developer");
     const childOptions = child?.options as { asType: string; parentSpanContext: { traceId: string } };
     expect(childOptions.asType).toBe("agent");
-    const childObs = mocks.startObservation.mock.results[1]?.value as ReturnType<typeof makeFakeObs>;
-    // session.idle ended the agent observation (handoff summary as output).
-    expect(childObs.endCount).toBe(1);
-    expect(childObs.updates.some((u) => u.output !== undefined)).toBe(true);
-
     // Tool call through the registered hook: nested tool observation, paired by call id.
     await state.toolHooks.get("execute.before")?.({
       sessionID: "ses-child",
@@ -437,6 +431,13 @@ describe("wiring (task 3.5; spec: A factory run with two subagents produces one 
     });
     const tool = mocks.started.find((s) => (s.options as { asType?: string }).asType === "tool");
     expect(tool?.name).toBe("bash");
+
+    // session.idle ends the agent observation (handoff summary as output).
+    state.pushEvent({ type: "session.idle", data: { sessionID: "ses-child" } });
+    await tick();
+    const childObs = mocks.startObservation.mock.results[1]?.value as ReturnType<typeof makeFakeObs>;
+    expect(childObs.endCount).toBe(1);
+    expect(childObs.updates.some((u) => u.output !== undefined)).toBe(true);
 
     // Cleanup disposes every registration and shuts the SDK down.
     await (cleanup as () => Promise<void>)();

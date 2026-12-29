@@ -47,6 +47,9 @@ spec folders (AGENTS.md §2.1).
 - **Smoke scripts:** the dev smokes and integration tests declare the archetype
   that every product specification now needs. The local smoke-script tests no
   longer run live checks against dev.
+- **Factory tracing:** runs in worktrees reach Langfuse again. The plugin's packages
+  were only installed in the main checkout, so it had switched itself off in every
+  worktree since 24 December. The dashboard now warns when tracing is off.
 - **CPQ simulator:** the revision scenario names an installed-base entry. Order
   intake has refused change items without one since installed-base validation.
 - **notifications:** deadline-sweep notifications carry a correlation id. The

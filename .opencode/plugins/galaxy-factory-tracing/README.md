@@ -20,6 +20,13 @@ npm test           # vitest run
 npm run typecheck  # tsc --noEmit
 ```
 
+Install once, in the main checkout. A worktree has no `node_modules`, so the
+plugin links the main checkout's packages when it starts there.
+
+Each checkout records whether tracing is on in `.factory/state/tracing.json`. The
+dashboard (`node scripts/factory-dashboard.mjs`) shows a warning with the reason
+while tracing is off in any checkout.
+
 The package is self-contained (its own `package.json` and lockfile, outside
 the repo's npm workspaces). `@opencode/plugin` is pinned exactly (2.4.5 —
 matches the installed opencode); every Langfuse/OTel import is dynamic.

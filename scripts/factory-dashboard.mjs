@@ -78,6 +78,38 @@ export function knowLocalProvider(source) {
   return source.replace(RESELLERS, RESELLERS.replace("'opencode',", "'cmaclab', 'opencode',"));
 }
 
+const PLUGIN = '.opencode/plugins/galaxy-factory-tracing';
+
+/** The checkouts whose factory runs do not reach Langfuse, and why. */
+export function untraced(checkouts) {
+  return checkouts.flatMap((dir) => {
+    const file = path.join(dir, '.factory/state/tracing.json');
+    try {
+      const state = JSON.parse(readFileSync(file, 'utf8'));
+      return state.on ? [] : [{ name: path.basename(dir), reason: state.reason }];
+    } catch {
+      // The plugin has not started here since it began recording its state.
+      const ready = !existsSync(path.join(dir, PLUGIN)) || existsSync(path.join(dir, PLUGIN, 'node_modules')) || existsSync(path.join(dir, PLUGIN, 'install.ts'));
+      return ready ? [] : [{ name: path.basename(dir), reason: 'the tracing packages are missing' }];
+    }
+  });
+}
+
+/** Add the Langfuse warning to the dashboard page. */
+export function withTracingWarning(html, off) {
+  if (!off.length) return html;
+  const text = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const list = off.map((o) => `<b>${text(o.name)}</b>: ${text(o.reason)}`).join('<br>');
+  const anchor = '<div id="alert"';
+  if (!html.includes(anchor)) throw Error('The Factory page changed. Update the tracing warning.');
+  return html.replace(anchor, () => `<p role="alert">Langfuse tracing is off, so these runs are not recorded.<br>${list}</p>${anchor}`);
+}
+
+async function checkouts() {
+  const { stdout } = await exec('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT });
+  return [...stdout.matchAll(/^worktree (.+)$/gm)].map((m) => m[1]).filter((dir) => existsSync(dir));
+}
+
 function activity(config) {
   const file = path.join(ROOT, config.paths.state, 'session-models.json');
   const models = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -107,7 +139,12 @@ async function main(args) {
   const metrics = knowLocalProvider(readFileSync(path.join(ROOT, '.factory/node_modules/software-factory/src/dashboard/metrics.mjs'), 'utf8'));
   const [serve] = server.listeners('request');
   server.removeListener('request', serve);
-  server.on('request', (req, res) => {
+  server.on('request', async (req, res) => {
+    if (req.method === 'GET' && req.url === '/') {
+      const off = await checkouts().then(untraced).catch(() => []);
+      const end = res.end.bind(res);
+      res.end = (body, ...rest) => end(res.statusCode === 200 ? withTracingWarning(String(body), off) : body, ...rest);
+    }
     if (req.url !== '/metrics.mjs' || req.headers.host !== `localhost:${port}` && req.headers.host !== `127.0.0.1:${port}`) return serve(req, res);
     res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     return res.end(metrics);

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { knowLocalProvider, modelFrom, modelReader, withCachePrices } from '../../scripts/factory-dashboard.mjs';
+import { knowLocalProvider, modelFrom, modelReader, untraced, withCachePrices, withTracingWarning } from '../../scripts/factory-dashboard.mjs';
 
 const metrics = readFileSync(new URL('../../.factory/node_modules/software-factory/src/dashboard/metrics.mjs', import.meta.url), 'utf8');
 
@@ -29,4 +31,20 @@ test('the pinned dashboard prices local models, with the input price for unprice
   assert.equal(found.rates.read, 0.02);
   assert.equal(found.rates.output, 0.15);
   assert.equal(matchModel('cmaclab/never-heard-of-it', models), null);
+});
+
+test('the page warns about every checkout that does not reach Langfuse', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'galaxy-dash-'));
+  const checkout = (name, state) => {
+    const dir = path.join(root, name);
+    mkdirSync(path.join(dir, '.opencode/plugins/galaxy-factory-tracing'), { recursive: true });
+    mkdirSync(path.join(dir, '.factory/state'), { recursive: true });
+    if (state) writeFileSync(path.join(dir, '.factory/state/tracing.json'), JSON.stringify(state));
+    return dir;
+  };
+  const off = untraced([checkout('fine', { on: true }), checkout('broken', { on: false, reason: '<secret unreadable>' }), checkout('old')]);
+  assert.deepEqual(off.map((o) => o.name), ['broken', 'old']);
+  const page = readFileSync(new URL('../../.factory/node_modules/software-factory/src/dashboard/index.html', import.meta.url), 'utf8');
+  assert.match(withTracingWarning(page, off), /tracing is off.*broken<\/b>: &#60;secret unreadable/s);
+  assert.equal(withTracingWarning(page, []), page);
 });

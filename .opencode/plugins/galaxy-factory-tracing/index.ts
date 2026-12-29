@@ -32,6 +32,7 @@
  */
 import { Plugin } from "@opencode/plugin";
 
+import { ensurePackages, recordState } from "./install.ts";
 import { logError, logInfo, logWarn } from "./log.ts";
 
 const PLUGIN_ID = "galaxy-factory-tracing";
@@ -89,11 +90,13 @@ export default Plugin.define({
     // 1. env switch, checked first (before any credential work)
     if (process.env.GALAXY_FACTORY_TRACING_DISABLED === "1") {
       logInfo("disabled via GALAXY_FACTORY_TRACING_DISABLED=1; emitting nothing");
+      recordState(false, "switched off with GALAXY_FACTORY_TRACING_DISABLED=1");
       return () => {};
     }
     // 2. plugin option (object form in opencode.jsonc)
     if ((ctx.options as { enabled?: unknown }).enabled === false) {
       logInfo("disabled via plugin option enabled=false; emitting nothing");
+      recordState(false, "switched off in the plugin options");
       return () => {};
     }
     // 3. opencode plugin control (-galaxy-factory-tracing) — handled by
@@ -102,6 +105,7 @@ export default Plugin.define({
     // ---- Dynamic imports under try/catch (fail-open) -------------------------
     let deps: PluginDeps;
     try {
+      ensurePackages();
       const [{ resolveCredentials }, { mask }, { createRunTracer }, otel, tracing, sdkNode] =
         await Promise.all([
           import("./credentials.ts"),
@@ -122,6 +126,7 @@ export default Plugin.define({
       };
     } catch (error) {
       logWarn(`tracing dependencies unavailable; plugin disabled for this session (${describe(error)})`);
+      recordState(false, describe(error));
       return () => {};
     }
 
@@ -130,6 +135,7 @@ export default Plugin.define({
     if (!credentials) {
       // resolveCredentials already logged one value-free WARNING.
       logInfo("credentials unavailable; plugin disabled for this session");
+      recordState(false, "the galaxy/langfuse secret could not be read; the AWS session may have expired");
       return () => {};
     }
 
@@ -151,8 +157,11 @@ export default Plugin.define({
       sdk.start();
     } catch (error) {
       logWarn(`Langfuse SDK init failed; plugin disabled for this session (${describe(error)})`);
+      recordState(false, describe(error));
       return () => {};
     }
+
+    recordState(true, "");
 
     // ---- Run/stage state machine ---------------------------------------------
     const factory = new LangfuseObservationFactory(deps.startObservation);
