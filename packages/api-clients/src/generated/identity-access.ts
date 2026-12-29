@@ -238,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * Assign a project manager to a program manager
-         * @description Assigns a project-manager user to a program manager, giving the program manager read/assign/transfer rights over that PM's projects (decision-time effect; ADR-0024). Both users must exist; the project-manager side must hold the **project-manager** role (an invalid target is rejected with a TMF-shaped `400`). Requires an `Idempotency-Key`; a duplicate submission returns the original result and creates exactly one assignment record. **Admin-only** — a non-admin caller is refused with a TMF-shaped `403` and no assignment changes.
+         * @description Assigns a `customerProjectManager` user to a `programManager`, giving the program manager read/assign/transfer rights over that PM's projects (decision-time effect; ADR-0024). Both users must exist; the supervised-PM side must hold the **`customerProjectManager`** role (an invalid target is rejected with a TMF-shaped `400`). Requires an `Idempotency-Key`; a duplicate submission returns the original result and creates exactly one assignment record. **`admin`-only** — a non-admin caller is refused with a TMF-shaped `403` and no assignment changes. Changes take effect for the next policy decision, with no redeployment.
          */
         post: operations["createProgramAssignment"];
         delete?: never;
@@ -585,7 +585,7 @@ export interface components {
             "@schemaLocation"?: string;
             /** @description The program manager (by Cognito `sub`). */
             programManager: components["schemas"]["Reference"];
-            /** @description The supervised project manager (by Cognito `sub`; must hold the project-manager role). */
+            /** @description The supervised project manager (by Cognito `sub`; must hold the `customerProjectManager` role). */
             projectManager: components["schemas"]["Reference"];
             /**
              * Format: date-time
@@ -597,7 +597,7 @@ export interface components {
         ProgramAssignmentCreate: {
             /** @description The program manager (by Cognito `sub`; must exist). */
             programManager: components["schemas"]["Reference"];
-            /** @description The project manager to supervise (by Cognito `sub`; must exist and hold the project-manager role). */
+            /** @description The project manager to supervise (by Cognito `sub`; must exist and hold the `customerProjectManager` role). */
             projectManager: components["schemas"]["Reference"];
         };
         /** @description A page of supervision assignments. */

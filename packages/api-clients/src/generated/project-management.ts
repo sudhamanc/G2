@@ -19,7 +19,7 @@ export interface paths {
         put?: never;
         /**
          * Create a customer project (manual)
-         * @description Creates a customer project for a customer. This is the **manual** creation path (a PM raising an additional project); the event-fed creation path (an accepted order creating or joining the customer's project) is driven by the consumer, not this operation. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result (same status and body) and creates no second project. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass.
+         * @description Creates a customer project for a customer. This is the **manual** creation path (a PM raising an additional project); the event-fed creation path (an accepted order creating or joining the customer's project) is driven by the consumer, not this operation. Requires an `Idempotency-Key` header; a duplicate submission with the same key returns the original result (same status and body) and creates no second project. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass. **Checklist instantiation:** in the creation transaction the project gets one handoff and one closure checklist from the selected template of each kind — `handoffTemplateId` / `closureTemplateId` when named (the template must exist **and** match the kind, else a TMF `404` `NotFound` and **no project is created**), otherwise the default: the **lowest-`priority` active template** of that kind; when no active template of a kind exists, no checklist of that kind is instantiated. Items are copied as `open` (template edits never mutate instances). The order-feed path always uses the default templates.
          */
         post: operations["createCustomerProject"];
         delete?: never;
@@ -50,7 +50,7 @@ export interface paths {
         head?: never;
         /**
          * Update a customer project (merge-patch)
-         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `description`, `state`). Any attempt to change a **non-patchable** field — the project `id`, its `customerExternalId`, its `externalId` or its `source` — is rejected with a TMF `400` carrying non-empty `code` and `reason`, and the project is left unchanged. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass. A rejected patch publishes no event. **Closure gate (PM-workspace change):** setting `state: "closed"` is gated by the project's **closure checklist** — while any mandatory closure item is open the transition is refused with a TMF `409` (reason `OpenMandatoryClosureItems`) whose body names each open item (`openItems[]`; `message` names them too). Once every mandatory item is complete the delivered transition proceeds and commits its delivered `CustomerProjectStateChangeEvent`. A **closed** project rejects every further mutation with a TMF `409` (reason `ProjectClosed`).
+         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `description`, `state`). Any attempt to change a **non-patchable** field — the project `id`, its `customerExternalId`, its `externalId` or its `source` — is rejected with a TMF `400` carrying non-empty `code` and `reason`, and the project is left unchanged. Requires the `manageProjectData` authorization (PM and order-operations, customer-scoped); admins pass. A rejected patch publishes no event. **Closure gate (PM-workspace change):** setting `state: "closed"` is gated inside the transaction, in this order: (1) the project has no closure checklist → TMF `409` (reason `NoClosureChecklist`); (2) any mandatory closure item is open → TMF `409` (reason `OpenMandatoryClosureItems`) whose body names each open item (`openItems[]`; `message` names them too); (3) the project has no captured customer-acceptance record → TMF `409` (reason `MissingCustomerAcceptance`; `message` names the missing customer acceptance). Once every mandatory item is complete **and** customer acceptance has been captured the delivered transition proceeds and commits its delivered `CustomerProjectStateChangeEvent`. A **closed** project rejects every further mutation with a TMF `409` (reason `ProjectClosed`). Every closure refusal leaves the project `active` and publishes no event.
          */
         patch: operations["patchCustomerProject"];
         trace?: never;
@@ -557,7 +557,7 @@ export interface paths {
         };
         /**
          * List the unassigned project queue
-         * @description Returns a page of customer projects without an owner — the shared claim pool of the Program Manager workspace. Entries carry the full `customerProject` shape (project id, customer reference and creation timestamp among them), ordered by creation date ascending. Readable by callers holding the project-manager, program-manager or admin role (the `UnassignedQueue` Cedar resource type, ADR-0024); any other role is refused with a TMF `403` and no queue entries are disclosed; without a valid token, a TMF `401`. Assigning an owner removes the project from the queue. Supports TMF630 paging and `fields=` selection.
+         * @description Returns a page of owner-less project **summary entries** — the shared claim pool of the Program Manager workspace — ordered by creation date ascending. Entries are the summary-only `UnassignedQueueEntry` shape (id, name, description, customer reference, state, readiness and timestamps) and carry **no sites, tasks or other project detail**. Readable only by callers holding `customerProjectManager`, `programManager` or `admin` (the `UnassignedQueue` Cedar resource type, ADR-0024); any other role — including a caller holding only `internalReadOnly` — is refused with a TMF `403` and no queue entries are disclosed; without a valid token, a TMF `401`. The cross-customer queue read is the explicit sole exception to assigned-customer scoping, and **a queue entry does not grant project access**: a direct request for the project, its sites, tasks, milestones, RAID items, appointments or checklists remains a TMF `403` for a caller not assigned to its customer. Assigning an owner removes the project from the queue. Supports TMF630 paging and `fields=` selection over the summary fields.
          */
         get: operations["listUnassignedQueue"];
         put?: never;
@@ -582,7 +582,7 @@ export interface paths {
         put?: never;
         /**
          * Claim an unassigned project
-         * @description Claims an unassigned project for the calling user. The claim is a conditional update (`owner IS NULL`) serialized by OCC — concurrent claims resolve to **exactly one winner**; the loser is refused with a TMF `409` (reason `AlreadyClaimed`) and no owner change. Requires an `Idempotency-Key`; a replay returns the original result and records no second change. Authorized for any caller holding the `UnassignedQueue` permit (project-manager, program-manager, admin; ADR-0024) — any other role is a TMF `403`. The **caller** must hold a customer assignment covering the project's customer (TM-2 — ownership must not outrun the customer scope), else a TMF `400` (reason `InvalidTarget`). A closed project is a TMF `409` (reason `ProjectClosed`). On success the project leaves the unassigned queue, the change is recorded with actor and timestamp, and exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected claim publishes nothing.
+         * @description Claims an unassigned project for the calling user. The claim is a conditional update (`owner IS NULL`) serialized by OCC — concurrent claims resolve to **exactly one winner**; the loser is refused with a TMF `409` (reason `AlreadyClaimed`) and no owner change. Requires an `Idempotency-Key`; a replay returns the original result and records no second change. Authorized for any caller holding the `UnassignedQueue` permit (`customerProjectManager`, `programManager`, `admin`; ADR-0024) — any other role is a TMF `403`. The **caller** must be an active `customerProjectManager` holding a customer assignment covering the project's customer (TM-2 — ownership must not outrun the customer scope), else a TMF `400` (reason `InvalidTarget`). If the identity directory cannot be read the command fails closed with a TMF `503` (owner unchanged). A closed project is a TMF `409` (reason `ProjectClosed`). On success the project leaves the unassigned queue, the change is recorded with actor and timestamp, and exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected claim publishes nothing.
          */
         post: operations["claimCustomerProject"];
         delete?: never;
@@ -605,7 +605,7 @@ export interface paths {
         put?: never;
         /**
          * Assign a project to a project manager (manual)
-         * @description Manually assigns a project to a target user, who must be an **active project manager** holding a customer assignment **covering the project's customer** (TM-2 — a deactivated user, a non-PM, or a PM who does not cover the customer is a TMF `400`, reason `InvalidTarget`; the owner is unchanged). Authorized for a program manager within its oversight scope or an admin (Cedar `manageProjectAssignment`; ADR-0024) — commands on an unassigned project authorize against the `UnassignedQueue` resource type, on an owned project against the project record (owner-or-supervisor-or- admin). Requires an `Idempotency-Key`; duplicates return the original result. Every change records actor and timestamp; the previous owner loses modify rights on their very next request (decision-time authorization). On success exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected command publishes nothing. A closed project is a TMF `409` (reason `ProjectClosed`).
+         * @description Manually assigns a project to a target user, who must be an **active `customerProjectManager`** holding a customer assignment **covering the project's customer** (TM-2 — a deactivated user, a non-PM, or a PM who does not cover the customer is a TMF `400`, reason `InvalidTarget`; the owner is unchanged). Authorized for a `programManager` within its oversight scope or an `admin` (Cedar `manageProjectAssignment`; ADR-0024) — commands on an unassigned project authorize against the `UnassignedQueue` resource type, on an owned project against the project record (owner-or-supervisor-or- admin). Requires an `Idempotency-Key`; duplicates return the original result. If the identity directory cannot be read the command fails closed with a TMF `503` (owner unchanged). Every change records actor and timestamp; the previous owner loses modify rights on their very next request (decision-time authorization). On success exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected command publishes nothing. A closed project is a TMF `409` (reason `ProjectClosed`).
          */
         post: operations["assignCustomerProject"];
         delete?: never;
@@ -628,7 +628,7 @@ export interface paths {
         put?: never;
         /**
          * Transfer a project to another project manager
-         * @description Transfers an owned project to a target user, who must be an **active project manager** holding a customer assignment **covering the project's customer** (TM-2 — else TMF `400`, reason `InvalidTarget`). Authorized for the **owning** project manager, the supervising program manager within its oversight scope, or an admin (Cedar `manageProjectAssignment`); a project manager who neither owns nor oversees the project is refused with a TMF `403` and the owner is unchanged. Requires an `Idempotency-Key`; duplicates return the original result. The previous owner loses modify rights on their very next request. On success exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected command publishes nothing. A closed project is a TMF `409` (reason `ProjectClosed`).
+         * @description Transfers an owned project to a target user, who must be an **active `customerProjectManager`** holding a customer assignment **covering the project's customer** (TM-2 — else TMF `400`, reason `InvalidTarget`). Authorized for the **owning** project manager, the supervising `programManager` within its oversight scope, or an `admin` (Cedar `manageProjectAssignment`); a project manager who neither owns nor oversees the project is refused with a TMF `403` and the owner is unchanged. Requires an `Idempotency-Key`; duplicates return the original result. If the identity directory cannot be read the command fails closed with a TMF `503` (owner unchanged). The previous owner loses modify rights on their very next request. On success exactly one `CustomerProjectAssignmentChangeEvent` is published; a rejected command publishes nothing. A closed project is a TMF `409` (reason `ProjectClosed`).
          */
         post: operations["transferCustomerProject"];
         delete?: never;
@@ -669,13 +669,13 @@ export interface paths {
         };
         /**
          * List rule-based automatic assignment rules
-         * @description Returns a page of automatic-assignment rules in configured order (`priority` ascending; first match wins). Admin- and program-manager- readable; any other caller is refused with a TMF `403`. Supports TMF630 paging, `fields=` selection and filtering by `active` and `customerExternalId`.
+         * @description Returns a page of automatic-assignment rules in configured order (`priority` ascending; first match wins). Readable by `admin` and `programManager`; any other caller is refused with a TMF `403`. Rule reads are not customer-scoped (configuration metadata, accepted in the threat model). Supports TMF630 paging, `fields=` selection and filtering by `active` and `customerExternalId`.
          */
         get: operations["listProjectAssignmentRule"];
         put?: never;
         /**
          * Create an automatic-assignment rule
-         * @description Creates a rule mapping a customer's external id to a target project manager. Rules are **DSQL configuration**: they take effect for subsequent project creations with **no redeployment**. Requires an `Idempotency-Key`; duplicates return the original result. **Scoped maintenance (TM-3):** admins are unscoped; a program manager may create only rules whose `customerExternalId` is covered by its supervised PMs' customer assignments **and** whose `targetUserId` is one of its supervised PMs (a dual-roled program manager cannot target itself unless an admin supervises it) — an out-of-scope rule is refused with a TMF `403` before any write; any other role is refused too. Every rule mutation is audited (same transaction). `priority` must be unique (a duplicate is a TMF `409`); the target need not exist at rule-creation time — an invalid target (or one that does not cover the rule's customer) at project creation time leaves the project unassigned (assignment never blocks creation).
+         * @description Creates a rule mapping a customer's external id to a target project manager. Rules are **DSQL configuration**: they take effect for subsequent project creations with **no redeployment**. Requires an `Idempotency-Key`; duplicates return the original result. **Scoped maintenance (TM-3, required by the revised spec):** `admin` callers are unscoped; a `programManager` may create only rules whose `customerExternalId` is covered by its supervised PMs' customer assignments **and** whose `targetUserId` is one of its supervised PMs (a dual-roled `programManager` cannot target itself unless an `admin` supervises it) — an out-of-scope rule is refused with a TMF `403` before any write; any other role is refused too. Every rule mutation is audited (same transaction). `priority` must be unique (a duplicate is a TMF `409`); the target need not exist at rule-creation time — an invalid target (or one that does not cover the rule's customer) at project creation time leaves the project unassigned (assignment never blocks creation).
          */
         post: operations["createProjectAssignmentRule"];
         delete?: never;
@@ -696,21 +696,21 @@ export interface paths {
         };
         /**
          * Retrieve an automatic-assignment rule by id
-         * @description Admin- and program-manager-readable; TMF `403` otherwise, `404` for an unknown id.
+         * @description Readable by `admin` and `programManager`; any other role 403, `404` for an unknown id.
          */
         get: operations["getProjectAssignmentRule"];
         put?: never;
         post?: never;
         /**
          * Delete an automatic-assignment rule
-         * @description Removes a rule (subsequent creations fall through to the remaining rules or to the unassigned queue). Requires an `Idempotency-Key`. **Scoped maintenance (TM-3):** admins unscoped; a program manager may delete only rules within its supervised-coverage customers toward its supervised PMs (out-of-scope → TMF `403`); any other role is refused. Every rule mutation is audited (same transaction).
+         * @description Removes a rule (subsequent creations fall through to the remaining rules or to the unassigned queue). Requires an `Idempotency-Key`. **Scoped maintenance (TM-3):** `admin` callers unscoped; a `programManager` may delete only rules within its supervised-coverage customers toward its supervised PMs (out-of-scope → TMF `403`); any other role is refused. Every rule mutation is audited (same transaction).
          */
         delete: operations["deleteProjectAssignmentRule"];
         options?: never;
         head?: never;
         /**
          * Update an automatic-assignment rule (merge-patch)
-         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`priority`, `customerExternalId`, `targetUserId`, `active`). A rule change takes effect for the **next** project creation — no redeployment. Requires an `Idempotency-Key`. **Scoped maintenance (TM-3):** admins unscoped; a program manager may update only rules within its supervised-coverage customers toward its supervised PMs (out-of-scope → TMF `403` before any write); any other role is refused. Every rule mutation is audited (same transaction).
+         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`priority`, `customerExternalId`, `targetUserId`, `active`). A rule change takes effect for the **next** project creation — no redeployment. Requires an `Idempotency-Key`. **Scoped maintenance (TM-3):** `admin` callers unscoped; a `programManager` may update only rules within its supervised-coverage customers toward its supervised PMs (out-of-scope → TMF `403` before any write); any other role is refused. Every rule mutation is audited (same transaction).
          */
         patch: operations["patchProjectAssignmentRule"];
         trace?: never;
@@ -729,7 +729,7 @@ export interface paths {
         put?: never;
         /**
          * Recall a task to the project's open pool
-         * @description Recalls an **open or in-progress** task: it returns to the project's open, unassigned pool (`owner: null`, `status: open`). A task in a final state (`completed`, `bypassed`) is refused with a TMF `409` (reason `TaskFinalState`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. The action is recorded with actor and timestamp in the task's append-only action log, and **exactly one** `ProjectTaskAssignmentChangeEvent` is published (its payload carries the task as open and unassigned); a rejected recall publishes nothing.
+         * @description Recalls an **open or in-progress** task: it returns to the project's open, unassigned pool (`owner: null`, `status: open`). A task in a final state (`completed`, `bypassed`) is refused with a TMF `409` (reason `TaskFinalState`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. The action is recorded with actor and timestamp in the task's append-only action log, and **exactly one** `ProjectTaskAssignmentChangeEvent` (payload: task open and unassigned, `action: "recalled"`) **and exactly one** delivered `ProjectTaskStateChangeEvent` (status `open`) are written to the outbox **in the same transaction** as the change — one event per event type (revised spec, D-RECALL-EVENTS); a rejected recall publishes nothing.
          */
         post: operations["recallProjectTask"];
         delete?: never;
@@ -752,7 +752,7 @@ export interface paths {
         put?: never;
         /**
          * Bypass a task with a mandatory reason
-         * @description Bypasses (skips) an **open or in-progress** task: it enters state `bypassed`, **leaves open and overdue counts**, and is never deleted. The `reason` is **mandatory** — a bypass without one is a TMF `400` (reason `BypassReasonRequired`). A task in a final state (`completed`, `bypassed`) is refused with a TMF `409` (reason `TaskFinalState`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. The action is recorded with actor, timestamp and reason in the task's append-only action log; the state change rides the delivered `ProjectTaskStateChangeEvent`. A rejected bypass publishes nothing.
+         * @description Bypasses (skips) an **open or in-progress** task: it enters state `bypassed`, **leaves open and overdue counts**, and is never deleted. The `reason` is **mandatory** — a bypass without one is a TMF `400` (reason `BypassReasonRequired`). A task in a final state (`completed`, `bypassed`) is refused with a TMF `409` (reason `TaskFinalState`). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Requires an `Idempotency-Key`. The action is recorded with actor, timestamp and reason in the task's append-only action log; **exactly one** delivered `ProjectTaskStateChangeEvent` (status `bypassed`) is written in the same transaction — no `ProjectTaskAssignmentChangeEvent` is published (ownership is unchanged). A rejected bypass publishes nothing.
          */
         post: operations["bypassProjectTask"];
         delete?: never;
@@ -793,13 +793,13 @@ export interface paths {
         };
         /**
          * List checklist templates
-         * @description Returns a page of handoff and closure checklist templates (with their items). Admin- and program-manager-readable; TMF `403` otherwise. Supports TMF630 paging, `fields=` selection and filtering by `kind` and `active`.
+         * @description Returns a page of handoff and closure checklist templates (with their items). Readable by callers holding `admin` or `programManager`; any other role is refused with a TMF `403`. Supports TMF630 paging, `fields=` selection and filtering by `kind` and `active`.
          */
         get: operations["listProjectChecklistTemplate"];
         put?: never;
         /**
          * Create a checklist template
-         * @description Creates a handoff or closure checklist template with its items (label, mandatory flag, optional default owner). **Items are immutable after creation** (recreate to change; existing project instances are never mutated retroactively — template edits affect subsequent projects only). Requires an `Idempotency-Key`. Admin- and program-manager-only.
+         * @description Creates a handoff or closure checklist template with its items (label, mandatory flag, optional reserved `itemKey`). **Closure invariant:** a `kind: "closure"` template MUST include a mandatory item whose `itemKey` is `customerAcceptance` — a create without one is refused with a TMF `400` (reason `ClosureAcceptanceItemRequired`) and nothing is stored (revised spec 'Checklist templates are configurable'). **Items are immutable after creation** (name/active are patchable; existing project instances are never mutated retroactively — template edits affect subsequent projects only). Requires an `Idempotency-Key`. `admin` and `programManager` only (any other role: TMF `403`). Every mutation is audited in the same transaction.
          */
         post: operations["createProjectChecklistTemplate"];
         delete?: never;
@@ -820,21 +820,21 @@ export interface paths {
         };
         /**
          * Retrieve a checklist template by id
-         * @description Admin- and program-manager-readable; TMF `403` otherwise, `404` for an unknown id.
+         * @description Readable by `admin` and `programManager`; any other role 403, `404` for an unknown id.
          */
         get: operations["getProjectChecklistTemplate"];
         put?: never;
         post?: never;
         /**
          * Delete a checklist template
-         * @description Removes a template that has **never been instantiated**; a template with project checklists is refused with a TMF `409` (reason `TemplateInUse` — existing instances keep their copied items). Requires an `Idempotency-Key`. Admin- and program-manager-only.
+         * @description Removes a template that has **never been instantiated**; a template with project checklists is refused with a TMF `409` (reason `TemplateInUse` — existing instances keep their copied items). Requires an `Idempotency-Key`. `admin` and `programManager` only (any other role: TMF `403`). Audited in the same transaction.
          */
         delete: operations["deleteProjectChecklistTemplate"];
         options?: never;
         head?: never;
         /**
          * Update a checklist template (merge-patch)
-         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `active`); items are immutable. Requires an `Idempotency-Key`. Admin- and program-manager-only.
+         * @description Applies an `application/merge-patch+json` update limited to the **patchable** fields (`name`, `active`); items are immutable. An update **re-validates** the closure invariant against the template's stored items — a closure template that has no mandatory item with `itemKey: customerAcceptance` is refused with a TMF `400` (reason `ClosureAcceptanceItemRequired`) and nothing is changed (revised spec scenario "Closure template without a mandatory customer-acceptance item is rejected"). Existing project instances are never mutated retroactively (template edits affect subsequent projects only). Requires an `Idempotency-Key`. `admin` and `programManager` only (any other role: TMF `403`). Every mutation is audited in the same transaction.
          */
         patch: operations["patchProjectChecklistTemplate"];
         trace?: never;
@@ -939,7 +939,7 @@ export interface paths {
         put?: never;
         /**
          * Complete a checklist item
-         * @description Completes an open checklist item, recording the completing actor and timestamp (never overwritten afterwards). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Completing an already-complete item is an **idempotent `200`** (no second event). Requires an `Idempotency-Key`. For the closure template's reserved **`customerAcceptance`** item the body's `evidenceReference` is captured and one immutable `projectAcceptance` record is written **in the same transaction** (actor, timestamp, evidence ref). On a real completion exactly one `ProjectChecklistStateChangeEvent` is published (subject = the project's checklist); a rejected command publishes nothing.
+         * @description Completes an open checklist item, recording the completing actor and timestamp (never overwritten afterwards). Authorized for the project's project manager, the supervising program manager or an admin (Cedar `manageProjectAssignment`); a closed project is a TMF `409` (reason `ProjectClosed`). Completing an already-complete **non-acceptance** item is an **idempotent `200`** (no second event). Requires an `Idempotency-Key`. For the closure template's reserved **`customerAcceptance`** item the body's `evidenceReference` is captured and one immutable `projectAcceptance` record is written **in the same transaction** (actor, timestamp, evidence ref) — the reserved item's completion is the **only** way an acceptance record is created. A second acceptance capture (the reserved item is already complete and the acceptance record exists, with a **different** `Idempotency-Key`) is refused with a TMF `409` (reason `ImmutableRecord`). On a real completion exactly one `ProjectChecklistStateChangeEvent` is published (subject = the project's checklist); a rejected command publishes nothing.
          */
         post: operations["completeProjectChecklistItem"];
         delete?: never;
@@ -957,7 +957,7 @@ export interface paths {
         };
         /**
          * List customer-acceptance records
-         * @description Returns the archived customer-acceptance records (one per project, captured when the closure template's `customerAcceptance` item is completed). **The read path is not gated by project state** — records stay retrievable after closure, as specified. PM customer-scoping applies; supports TMF630 paging and filtering by `customerProjectId`.
+         * @description Returns the archived customer-acceptance records (one per project, captured **only** when the closure template's `customerAcceptance` item is completed). **The read path is not gated by project state** — records stay retrievable after closure, as specified. PM customer-scoping applies: a caller not assigned to the project's customer is refused with a TMF `403`; supports TMF630 paging and filtering by `customerProjectId`.
          */
         get: operations["listProjectAcceptance"];
         put?: never;
@@ -980,7 +980,7 @@ export interface paths {
         };
         /**
          * Retrieve a customer-acceptance record
-         * @description Returns an archived acceptance record with its actor, timestamp and evidence reference **unchanged** — retrievable after project closure. PM customer-scoping applies.
+         * @description Returns an archived acceptance record with its actor, timestamp and evidence reference **unchanged** — retrievable after project closure. PM customer-scoping applies: a caller not assigned to the project's customer is refused with a TMF `403` and no record is disclosed.
          */
         get: operations["getProjectAcceptance"];
         put?: never;
@@ -1008,7 +1008,7 @@ export interface paths {
         };
         /**
          * List overdue tasks (computed, caller-scoped)
-         * @description Returns the overdue tasks **derived at query time** — a task whose due date has passed and which is neither completed, bypassed nor cancelled — with no manual curation and no materialization. Each entry carries the task, its project, its owner, its due date and `daysPastDue` (computed at read time). The collection is **scoped to the caller**: a project manager sees the overdue tasks of the projects they own, a program manager those of the projects of the PMs they oversee, an admin all, and an internal-read-only user all (read-only). Supports TMF630 paging and `fields=` selection.
+         * @description Returns the overdue tasks **derived at query time** — a task whose due date has passed and which is neither completed, bypassed nor cancelled — with no manual curation and no materialization. Each entry carries the task, its project, its owner, its due date and `daysPastDue` (computed at read time). The collection is **scoped to the caller**: a `customerProjectManager` sees the overdue tasks of the projects they own, a `programManager` those of the projects of the PMs they oversee, an `admin` all, and an `internalReadOnly` caller all (read-only). Supports TMF630 paging and `fields=` selection.
          */
         get: operations["listOverdueTask"];
         put?: never;
@@ -1028,7 +1028,7 @@ export interface paths {
         };
         /**
          * The caller's follow-up workspace (computed)
-         * @description Returns everything the **signed-in caller** must act on: the projects they own; the tasks assigned to them that are open or in progress (**including ad hoc tasks**); and the checklist items they own that are not complete. Entries are flagged `overdue` when past their due date (the same derivation as `overdueTask`). The view is scoped to the caller and updates live via the portal's per-user channel. Per-user cardinality is small by nature, so the aggregate is returned **unpaged** (documented deviation from collection paging).
+         * @description Returns everything the **signed-in caller** must act on: the projects they own; and the tasks assigned to them that are open or in progress (**including ad hoc tasks**). **Checklist items are not included** (revised spec 'My follow-ups view / OM-PM-42: project, task and ad hoc task level) — the aggregate carries only `projects[]` and `tasks[]`. Entries are flagged `overdue` when past their due date (the same derivation as `overdueTask`). The view is scoped to the caller and updates live via the portal's per-user channel. Per-user cardinality is small by nature, so the aggregate is returned **unpaged** (documented deviation from collection paging).
          */
         get: operations["listMyFollowUps"];
         put?: never;
@@ -1339,6 +1339,46 @@ export interface components {
         };
         /** @description A page of customer projects. */
         CustomerProjectCollection: components["schemas"]["CustomerProject"][];
+        /** @description A summary-only entry of the shared unassigned project queue — project id, name, description, customer reference, state, readiness and timestamps, and **no sites, tasks or other project detail**. A queue entry does not grant access to the project itself. */
+        UnassignedQueueEntry: {
+            /** @description The project's id. */
+            id: string;
+            /** @description The project's URI. Access to that resource remains subject to assigned-customer scoping — a queue entry does not grant project access (a direct request by a caller not covering the customer is a TMF `403`). */
+            href: string;
+            /**
+             * @description The resource type, `UnassignedQueueEntry`.
+             * @constant
+             */
+            "@type": "UnassignedQueueEntry";
+            /** @description The project name. */
+            name: string;
+            /** @description Text describing the project, when set. */
+            description?: string;
+            /** @description The project's customer reference (external id). */
+            customerExternalId: string;
+            /**
+             * @description The project state.
+             * @enum {string}
+             */
+            state: "active" | "closed";
+            /**
+             * @description The project's execution-readiness attribute.
+             * @enum {string}
+             */
+            executionReadiness?: "pending" | "ready";
+            /**
+             * Format: date-time
+             * @description When the project was created.
+             */
+            createdDate: string;
+            /**
+             * Format: date-time
+             * @description When the project was last updated.
+             */
+            lastUpdated?: string;
+        };
+        /** @description A page of unassigned project summary entries. */
+        UnassignedQueueEntryCollection: components["schemas"]["UnassignedQueueEntry"][];
         /** @description Payload to create a customer project (manual). The payload is **closed** (`additionalProperties: false`) against `{customerExternalId, name, description, handoffTemplateId, closureTemplateId}`. */
         CustomerProjectCreate: {
             /** @description The customer's external id (the party-account reference). */
@@ -1967,9 +2007,12 @@ export interface components {
             label: string;
             /** @description Whether the item blocks its gate (readiness / closure). */
             mandatory: boolean;
-            /** @description Reserved semantic key — `customerAcceptance` marks the closure item whose completion captures the customer acceptance. */
+            /** @description Reserved semantic key — `customerAcceptance` marks the closure item whose completion captures the customer acceptance (a closure template must carry this item as mandatory). */
             itemKey?: string | null;
-            /** @description Optional default item owner (for follow-ups). */
+            /**
+             * @deprecated
+             * @description **Unused by "my follow-ups"** — the revised spec excludes checklist items from the follow-up aggregate (OM-PM-42); the field is retained optional for compatibility and no follow-up query reads it.
+             */
             defaultOwnerUserId?: string | null;
             /** @description **Reserved seam** (design D13) for #16's document-type gating — never set or read by this change; present for a future additive delta without schema churn. */
             documentTypeBinding?: string | null;
@@ -1996,14 +2039,16 @@ export interface components {
             kind: "handoff" | "closure";
             /** @description The template name. */
             name: string;
-            /** @description Whether the template is selected at project creation (default template: the single active one of its kind, or the lowest priority when several are active). */
+            /** @description Default-template selection order (lower wins). The lowest-priority **active** template of a kind is instantiated when manual creation names no template; set at create (not patchable on this revision). */
+            priority?: number;
+            /** @description Whether the template is selected at project creation (default template: the lowest `priority` active template of its kind; no active template means no instance). */
             active: boolean;
             /** @description The template's items (immutable after creation). */
             items: components["schemas"]["ProjectChecklistTemplateItem"][];
         };
         /** @description A page of checklist templates. */
         ProjectChecklistTemplateCollection: components["schemas"]["ProjectChecklistTemplate"][];
-        /** @description Payload to create a checklist template. The payload is **closed** (`additionalProperties: false`) against `{kind, name, priority, active, items}`. */
+        /** @description Payload to create a checklist template. The payload is **closed** (`additionalProperties: false`) against `{kind, name, priority, active, items}`. A `kind: "closure"` template **must** contain an item with `mandatory: true` and `itemKey: "customerAcceptance"`, else the create is refused with a TMF `400` (reason `ClosureAcceptanceItemRequired`) and nothing is stored. */
         ProjectChecklistTemplateCreate: {
             /**
              * @description The checklist kind.
@@ -2022,13 +2067,16 @@ export interface components {
                 label: string;
                 /** @description Whether the item blocks its gate (default false). */
                 mandatory?: boolean;
-                /** @description Reserved semantic key (e.g. `customerAcceptance`). */
+                /** @description Reserved semantic key — a closure template MUST have a `mandatory: true` item with `itemKey: "customerAcceptance"` (else 400 `ClosureAcceptanceItemRequired`). */
                 itemKey?: string;
-                /** @description Optional default item owner. */
+                /**
+                 * @deprecated
+                 * @description Optional default item owner — **unused by "my follow-ups"** (checklist items are excluded per OM-PM-42); retained for compatibility only.
+                 */
                 defaultOwnerUserId?: string;
             }[];
         };
-        /** @description A merge-patch update. Only the **patchable** fields may be set; the payload is **closed** (`additionalProperties: false`) against `{name, active}`. Items are immutable. */
+        /** @description A merge-patch update. Only the **patchable** fields may be set; the payload is **closed** (`additionalProperties: false`) against `{name, active}`. Items are immutable — an update re-validates the stored items against the closure invariant (a closure template without a mandatory `customerAcceptance` item → TMF `400` `ClosureAcceptanceItemRequired`). */
         ProjectChecklistTemplatePatch: {
             /** @description The new template name. */
             name?: string;
@@ -2095,7 +2143,10 @@ export interface components {
              * @enum {string}
              */
             state: "open" | "complete";
-            /** @description The optional item owner (for follow-ups). */
+            /**
+             * @deprecated
+             * @description **Unused by "my follow-ups"** — the revised spec excludes checklist items from the follow-up aggregate (OM-PM-42); retained optional for compatibility, no follow-up query reads it.
+             */
             assignedToUserId?: string | null;
             /** @description The completing actor (Cognito `sub`), when complete. */
             completedByUserId?: string | null;
@@ -2136,7 +2187,7 @@ export interface components {
         };
         /** @description A page of acceptance records. */
         ProjectAcceptanceCollection: components["schemas"]["ProjectAcceptance"][];
-        /** @description A rule-based automatic-assignment rule: the first **active** rule (lowest `priority`) whose `customerExternalId` matches a created project's customer assigns that project to `targetUserId` — evaluated **after** the creation transaction commits; any failure (no match, inactive/non-PM target) leaves the project unassigned and never blocks creation. Rules are DSQL configuration — changes apply to subsequent projects with no redeployment. */
+        /** @description A rule-based automatic-assignment rule: the first **active** rule (lowest `priority`) whose `customerExternalId` matches a created project's customer assigns that project to `targetUserId` — evaluated **after** the creation transaction commits; any failure (no match, inactive/non-PM target, or a target not covering the customer) leaves the project unassigned and never blocks creation. Rules are DSQL configuration — changes apply to subsequent projects with no redeployment. */
         ProjectAssignmentRule: {
             /** @description Unique identifier of the rule (server-assigned). */
             id: string;
@@ -2222,14 +2273,12 @@ export interface components {
         };
         /** @description A page of overdue tasks. */
         OverdueTaskCollection: components["schemas"]["OverdueTask"][];
-        /** @description The signed-in caller's follow-up aggregate — owned projects, tasks assigned to the caller that are open or in progress (including ad hoc tasks), and checklist items the caller owns that are not complete, each with its overdue flag. Computed at query time; scoped to the caller; unpaged (per-user cardinality is small by nature). */
+        /** @description The signed-in caller's follow-up aggregate — owned projects and tasks assigned to the caller that are open or in progress (including ad hoc tasks), each with its overdue flag. **Checklist items are not included** (revised spec / OM-PM-42: project, task and ad hoc task level). Computed at query time; scoped to the caller; unpaged (per-user cardinality is small by nature). */
         MyFollowUps: {
             /** @description The projects the caller owns. */
             projects: components["schemas"]["MyFollowUpProject"][];
             /** @description The caller's open/in-progress tasks (including ad hoc). */
             tasks: components["schemas"]["MyFollowUpTask"][];
-            /** @description The caller's not-complete checklist items. */
-            checklistItems: components["schemas"]["MyFollowUpChecklistItem"][];
         };
         /** @description An owned project in the follow-up view. */
         MyFollowUpProject: {
@@ -2271,26 +2320,8 @@ export interface components {
             /** @description Whether the task is past its due date (computed at read time). */
             overdue: boolean;
         };
-        /** @description A follow-up checklist item in the follow-up view. */
-        MyFollowUpChecklistItem: {
-            /** @description The checklist item's id. */
-            id: string;
-            /** @description The item's label. */
-            label: string;
-            /** @description The item's project id. */
-            customerProjectId: string;
-            /** @description Whether the item blocks its gate. */
-            mandatory: boolean;
-            /**
-             * @description The item state (complete items are not follow-ups).
-             * @enum {string}
-             */
-            state: "open";
-            /** @description Whether the item is flagged overdue (reserved flag; items carry no due date in this change). */
-            overdue: boolean;
-        };
         GateConflictError: components["schemas"]["Error"] & {
-            /** @description The open mandatory checklist items. */
+            /** @description The open mandatory checklist items (present only for open-items refusals). */
             openItems?: components["schemas"]["OpenChecklistItem"][];
         };
         /** @description One open mandatory checklist item named by a gate refusal. */
@@ -2710,6 +2741,8 @@ export interface components {
         Limit: number;
         /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
         CustomerProjectFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "externalId" | "name" | "description" | "customerExternalId" | "state" | "source" | "ownerUserId" | "executionReadiness" | "createdDate" | "lastUpdated";
+        /** @description Comma-separated attribute selection (TMF630 `fields=`) over the summary-only queue entry fields. An unknown attribute is a TMF `400`. */
+        UnassignedQueueEntryFields: "id" | "href" | "@type" | "name" | "description" | "customerExternalId" | "state" | "executionReadiness" | "createdDate" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         ProjectSiteFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "siteCode" | "siteName" | "rolledUpStatus" | "services" | "lastUpdated";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
@@ -2783,11 +2816,11 @@ export interface components {
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         ProjectAssignmentRuleFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "priority" | "customerExternalId" | "targetUserId" | "active";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
-        ProjectChecklistTemplateFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "kind" | "name" | "active" | "items";
+        ProjectChecklistTemplateFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "kind" | "name" | "priority" | "active" | "items";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         ProjectChecklistFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "kind" | "templateId" | "createdDate";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
-        ProjectChecklistItemFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "projectChecklistId" | "label" | "mandatory" | "state" | "assignedToUserId" | "completedByUserId" | "completedAt";
+        ProjectChecklistItemFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "projectChecklistId" | "itemKey" | "label" | "mandatory" | "state" | "assignedToUserId" | "completedByUserId" | "completedAt";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
         ProjectAcceptanceFields: "id" | "href" | "@type" | "@baseType" | "@schemaLocation" | "customerProjectId" | "acceptedByUserId" | "acceptedAt" | "evidenceReference";
         /** @description Comma-separated attribute selection (TMF630 `fields=`). */
@@ -2985,7 +3018,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description A state conflict — for example a status-like transition not allowed, or (PM-workspace change) the **closure gate**: setting `state: "closed"` while mandatory closure checklist items are open is refused with reason `OpenMandatoryClosureItems`, naming each open item (`openItems[]`); mutations of a **closed** project are refused with reason `ProjectClosed`. TMF-shaped `409`; the project is left unchanged and no event is published. */
+            /** @description A state conflict — for example a status-like transition not allowed, or (PM-workspace change) the **closure gate**: setting `state: "closed"` is refused with reason `OpenMandatoryClosureItems` naming each open mandatory closure item (`openItems[]`), with reason `MissingCustomerAcceptance` when the project has no captured customer-acceptance record (message names the missing customer acceptance), with reason `NoClosureChecklist` when the project has no closure checklist, or with reason `ProjectClosed` for a mutation of a closed project. TMF-shaped `409`; the project is left unchanged and no event is published. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4141,8 +4174,8 @@ export interface operations {
                 offset?: components["parameters"]["Offset"];
                 /** @description Maximum number of items to return (TMF630 paging). */
                 limit?: components["parameters"]["Limit"];
-                /** @description Comma-separated attribute selection (TMF630 `fields=`). An unknown attribute is a TMF `400`. */
-                fields?: components["parameters"]["CustomerProjectFields"];
+                /** @description Comma-separated attribute selection (TMF630 `fields=`) over the summary-only queue entry fields. An unknown attribute is a TMF `400`. */
+                fields?: components["parameters"]["UnassignedQueueEntryFields"];
             };
             header?: {
                 /** @description Correlation id for the request. When absent — or when present but not matching `^[A-Za-z0-9._-]{1,64}$` — the handler generates one (the rejected value is never echoed); the bound is a substitution rule, not a rejection, so no `maxLength` is declared. The same value is returned in the `X-Correlation-Id` response header, carried through logs and audit entries, and set as the event's `correlationid` extension on any event this request causes. */
@@ -4153,7 +4186,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of unassigned customer projects. `X-Total-Count` is the total number of unassigned projects; `X-Result-Count` the number of items in this page. */
+            /** @description A page of unassigned project summary entries. `X-Total-Count` is the total number of unassigned projects; `X-Result-Count` the number of items in this page. */
             200: {
                 headers: {
                     "X-Total-Count": components["headers"]["XTotalCount"];
@@ -4162,7 +4195,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CustomerProjectCollection"];
+                    "application/json": components["schemas"]["UnassignedQueueEntryCollection"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -5030,7 +5063,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description The project is closed (reason `ProjectClosed`), or a **second customer-acceptance capture** was attempted — completing the reserved `customerAcceptance` item again when the acceptance record already exists, with a different `Idempotency-Key` (reason `ImmutableRecord`; no second record is created). TMF-shaped `409`; the item is unchanged and no event is published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

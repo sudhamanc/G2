@@ -5,21 +5,27 @@ design D5/D6/D7).
 - **Templates** are DSQL configuration (``project_checklist_template`` +
   ``project_checklist_template_item``). Items are **immutable after create**
   (recreate to change); a template with project instances is refused deletion
-  with 409 ``TemplateInUse``.
+  with 409 ``TemplateInUse``. **Closure invariant** (revised spec): a
+  ``kind = closure`` template MUST contain a mandatory item with
+  ``item_key = customerAcceptance`` — create and update validate it and
+  answer 400 ``ClosureAcceptanceItemRequired`` otherwise (nothing written,
+  no audit row, no event); the update re-validates the stored items.
 - **Instantiation** runs in the **creation transaction**: for each kind the
   selected template (explicit ``handoffTemplateId``/``closureTemplateId`` on
-  the manual path, else the default — the single active template of the kind,
-  lowest ``priority`` tie-break; none → no instance). Items are **copied**
-  (label, mandatory, item_key, default owner) so template edits never touch
-  instances. The unique index (M17) makes a redelivered creation event a no-op
-  (23505 → re-read the committed instance).
+  the manual path — the template must exist **and** match the kind, else 404
+  ``NotFound`` and the creation transaction does not commit; else the default
+  = the **lowest-``priority`` active template** of the kind; none active → no
+  instance). Items are **copied** (label, mandatory, item_key, default owner)
+  so template edits never touch instances. The unique index (M17) makes a
+  redelivered creation event a no-op (23505 → re-read the committed instance).
 - **Gates** count open mandatory items **inside the gate transaction** (D6 —
   no check-then-act window).
 - **Completion** is a conditional ``open → complete`` (0 rows → idempotent 200
-  no-op, no second event). The reserved ``customerAcceptance`` item captures
-  one immutable ``project_customer_acceptance`` row **in the same transaction**
-  (D7); the table has **no UPDATE/DELETE statement anywhere** and no mutation
-  route — alter/delete attempts answer 409 ``ImmutableRecord``.
+  no-op, no second event). The reserved ``customerAcceptance`` item of a
+  **closure** checklist captures one immutable ``project_customer_acceptance``
+  row **in the same transaction** (D7); the table has **no UPDATE/DELETE
+  statement anywhere** and no mutation route — alter/delete attempts answer 409
+  ``ImmutableRecord``.
 """
 
 from __future__ import annotations
@@ -45,6 +51,7 @@ __all__ = [
     "count_open_mandatory_items",
     "create_template",
     "delete_template",
+    "ensure_closure_gate",
     "gate_closure_open_items",
     "get_acceptance",
     "get_checklist",
@@ -217,6 +224,38 @@ def _immutable_record() -> TmfApiError:
     )
 
 
+def _closure_acceptance_item_required() -> TmfApiError:
+    """400 ``ClosureAcceptanceItemRequired`` (revised spec › Checklist
+    templates are configurable): a closure template without a mandatory
+    ``customerAcceptance`` item is refused and nothing is written."""
+    return TmfApiError(
+        TmfErrorKind.VALIDATION,
+        reason="ClosureAcceptanceItemRequired",
+        message=(
+            "A closure checklist template must include a mandatory item with "
+            f"item_key '{CUSTOMER_ACCEPTANCE_ITEM_KEY}'"
+        ),
+    )
+
+
+def _require_closure_acceptance_item(
+    kind: str, items: Sequence[dict[str, Any]]
+) -> None:
+    """The closure template invariant: ``kind = closure`` templates MUST carry
+    at least one item with ``mandatory = true`` and
+    ``item_key = customerAcceptance``; a handoff template has no such
+    requirement. Raises 400 ``ClosureAcceptanceItemRequired`` otherwise."""
+    if kind != KIND_CLOSURE:
+        return
+    has_acceptance = any(
+        bool(item.get("mandatory", False))
+        and item.get("item_key") == CUSTOMER_ACCEPTANCE_ITEM_KEY
+        for item in items
+    )
+    if not has_acceptance:
+        raise _closure_acceptance_item_required()
+
+
 def _gate_conflict(reason: str, open_items: list[dict[str, Any]]) -> TmfApiError:
     """The 409 gate refusal (``GateConflictError``): the TMF ``Error`` body
     extended with ``openItems[]`` (id + label + mandatory) naming each open
@@ -329,7 +368,13 @@ def create_template(
 ) -> dict[str, Any]:
     """Create a template with its items **in one transaction** + the
     ``template.create`` audit entry (TM-5). The items are immutable after
-    create (recreate to change)."""
+    create (recreate to change).
+
+    A ``kind = closure`` template MUST include a mandatory item with
+    ``item_key = customerAcceptance``, else 400
+    ``ClosureAcceptanceItemRequired`` — raised before any write, so nothing is
+    created, no audit row is written and no event is emitted."""
+    _require_closure_acceptance_item(kind, items)
     template_id = str(uuid.uuid4())
 
     def work(conn: Executor) -> dict[str, Any]:
@@ -367,15 +412,28 @@ def update_template(
     active: bool,
 ) -> dict[str, Any]:
     """Patch the template's ``name``/``active`` (the items are immutable) +
-    the ``template.update`` audit entry (TM-5)."""
+    the ``template.update`` audit entry (TM-5).
+
+    Re-validates the closure invariant against the template's **stored**
+    items (revised spec): a ``kind = closure`` template with no mandatory
+    ``item_key = customerAcceptance`` item is refused 400
+    ``ClosureAcceptanceItemRequired`` — nothing is changed, no audit row is
+    written."""
 
     def work(conn: Executor) -> dict[str, Any]:
+        rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (template_id,)))
+        if not rows:
+            raise domain.not_found("checklist template", template_id)
+        current = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+        _require_closure_acceptance_item(
+            str(current["kind"]), _template_items(conn, template_id)
+        )
         conn.execute(_UPDATE_TEMPLATE, (name, active, template_id))
         from galaxy_common.audit import write_audit_entry
 
         write_audit_entry(conn, action="template.update", target=template_id)
-        rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (template_id,)))
-        template = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+        updated_rows = _rows_of(conn.execute(_SELECT_TEMPLATE_BY_ID, (template_id,)))
+        template = _row_to_dict(_TEMPLATE_COLUMNS, updated_rows[0])
         template["items"] = _template_items(conn, template_id)
         return template
 
@@ -441,6 +499,11 @@ def _instantiate_kind(
         if not rows:
             raise domain.not_found("checklist template", explicit_template_id)
         template = _row_to_dict(_TEMPLATE_COLUMNS, rows[0])
+        if str(template["kind"]) != kind:
+            # An explicit template of the wrong kind (e.g. a closure template
+            # passed as handoffTemplateId) addresses nothing for this kind →
+            # 404 and the creation transaction does not commit.
+            raise domain.not_found(f"{kind} checklist template", explicit_template_id)
     else:
         template = _select_default_template(conn, kind)
     if template is None:
@@ -652,6 +715,49 @@ GATE_OPEN_MANDATORY_CHECKLIST_ITEMS = "OpenMandatoryChecklistItems"
 GATE_OPEN_MANDATORY_CLOSURE_ITEMS = "OpenMandatoryClosureItems"
 
 
+def _no_closure_checklist() -> TmfApiError:
+    """Closure gate step 1: the project has no closure checklist."""
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason="NoClosureChecklist",
+        message="Closure refused: the project has no closure checklist",
+    )
+
+
+def _missing_customer_acceptance() -> TmfApiError:
+    """Closure gate step 3: no captured customer-acceptance record exists."""
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason="MissingCustomerAcceptance",
+        message=(
+            "Closure refused: no captured customer acceptance record exists for the project"
+        ),
+    )
+
+
+def _closure_open_items_conflict(open_items: list[dict[str, Any]]) -> TmfApiError:
+    """Closure gate step 2: the 409 ``OpenMandatoryClosureItems`` refusal —
+    ``openItems[]`` (id, label, mandatory) names each open mandatory item and
+    the message names them too. No event is published for a rejected close."""
+    names = ", ".join(f"{item['id']} ({item['label']})" for item in open_items)
+    return TmfApiError(
+        TmfErrorKind.STATE_CONFLICT,
+        reason=GATE_OPEN_MANDATORY_CLOSURE_ITEMS,
+        message=f"Closure refused: open mandatory closure items: {names}",
+        extra={
+            "openItems": [
+                {"id": str(item["id"]), "label": item["label"], "mandatory": True}
+                for item in open_items
+            ]
+        },
+    )
+
+
+def _closure_open_items(conn: Executor, checklist_id: str) -> list[dict[str, Any]]:
+    rows = _rows_of(conn.execute(_LIST_OPEN_MANDATORY, (checklist_id, True, "open")))
+    return [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
+
+
 def mark_ready_for_execution(
     provider: ConnectionProvider | None, *, project_id: str
 ) -> dict[str, Any]:
@@ -699,8 +805,36 @@ def gate_closure_open_items(conn: Executor, *, project_id: str) -> list[dict[str
     checklist_id = _checklist_id_for_project_kind(conn, project_id, KIND_CLOSURE)
     if checklist_id is None:
         return []
-    rows = _rows_of(conn.execute(_LIST_OPEN_MANDATORY, (checklist_id, True, "open")))
-    return [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
+    return _closure_open_items(conn, checklist_id)
+
+
+def ensure_closure_gate(conn: Executor, *, project_id: str) -> None:
+    """The closure gate (revised spec, D6) — evaluated **inside the close
+    transaction** in the pinned order:
+
+    1. no closure checklist → 409 ``NoClosureChecklist``;
+    2. any open mandatory closure item → 409 ``OpenMandatoryClosureItems``
+       with ``openItems[]`` naming each (id, label, mandatory) and a message
+       naming them;
+    3. no captured customer-acceptance record (``project_customer_acceptance``
+       row for the project) → 409 ``MissingCustomerAcceptance`` naming the
+       missing customer acceptance.
+
+    Passing the gate returns ``None``; the caller proceeds with the delivered
+    state transition and its delivered ``CustomerProjectStateChangeEvent``.
+    A refusal raises inside the transaction, rolling it back: the project
+    stays ``active`` and no event is published."""
+    checklist_id = _checklist_id_for_project_kind(conn, project_id, KIND_CLOSURE)
+    if checklist_id is None:
+        raise _no_closure_checklist()
+    open_items = _closure_open_items(conn, checklist_id)
+    if open_items:
+        raise _closure_open_items_conflict(open_items)
+    acceptance_rows = _rows_of(
+        conn.execute(_SELECT_ACCEPTANCE_BY_PROJECT, (project_id,))
+    )
+    if not acceptance_rows:
+        raise _missing_customer_acceptance()
 
 
 # --------------------------------------------------------------------------
@@ -719,14 +853,16 @@ def complete_checklist_item(
 
     - A real completion (1 row) records the actor + timestamp and publishes
       exactly one ``ProjectChecklistStateChangeEvent`` (subject = the
-      checklist). For the reserved ``customerAcceptance`` item it also INSERTs
-      the immutable acceptance row **in the same transaction** (D7).
+      checklist). For the reserved ``customerAcceptance`` item of a **closure**
+      checklist it also INSERTs the immutable acceptance row **in the same
+      transaction** (D7) — the only creation path; a handoff item carrying the
+      same ``item_key`` is an ordinary item and captures nothing.
     - An already-complete **non-acceptance** item (0 rows) is an **idempotent
       200 no-op** (no second event).
-    - The ``customerAcceptance`` item is special: its acceptance is an immutable
-      archive, so completing it again once the record exists (a different
-      ``Idempotency-Key``) is 409 ``ImmutableRecord`` — the pre-check below
-      catches the common case; the transaction-boundary backstop maps the
+    - The closure ``customerAcceptance`` item is special: its acceptance is an
+      immutable archive, so completing it again once the record exists (a
+      different ``Idempotency-Key``) is 409 ``ImmutableRecord`` — the pre-check
+      below catches the common case; the transaction-boundary backstop maps the
       concurrent-race 23505 (the acceptance's unique index M21 is the only
       unique constraint in this transaction).
     """
@@ -745,7 +881,13 @@ def complete_checklist_item(
         checklist = _row_to_dict(_CHECKLIST_COLUMNS, checklist_rows[0])
         project_id = str(checklist["customer_project_id"])
         kind = str(checklist["kind"])
-        is_acceptance_item = item.get("item_key") == CUSTOMER_ACCEPTANCE_ITEM_KEY
+        # The reserved acceptance item exists only on a closure checklist (the
+        # closure template invariant enforces it, task 4.8); a handoff item
+        # carrying the same key is an ordinary item and never captures (D7).
+        is_acceptance_item = (
+            kind == KIND_CLOSURE
+            and item.get("item_key") == CUSTOMER_ACCEPTANCE_ITEM_KEY
+        )
 
         # The acceptance pre-check (the common "completed twice with a different
         # key" case): the immutable record already exists → 409, before any
@@ -826,12 +968,18 @@ def list_acceptances(
     offset: int,
     limit: int,
     customer_project_id: str | None = None,
+    customer_project_ids: Sequence[str] | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
+    """The acceptance collection. ``customer_project_ids`` = the PM's assigned
+    project ids (the row-filter: ``customer_project_id = ANY(%s)``)."""
     where: list[str] = []
     params: list[Any] = []
     if customer_project_id is not None:
         where.append("customer_project_id = %s")
         params.append(customer_project_id)
+    if customer_project_ids is not None:
+        where.append("customer_project_id = ANY(%s)")
+        params.append(list(customer_project_ids))
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:

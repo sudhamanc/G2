@@ -101,9 +101,13 @@ def test_default_task_owner_unassigned_project_is_ownerless(conn: FakeDSQL) -> N
 # --------------------------------------------------------------------------
 
 
-def test_recall_returns_task_to_open_pool_with_one_event(
+def test_recall_returns_task_to_open_pool_with_both_events(
     conn: FakeDSQL, provider: Any
 ) -> None:
+    """D-RECALL-EVENTS: exactly one `ProjectTaskAssignmentChangeEvent`
+    (owner null, status open, action recalled, actor) and exactly one
+    `ProjectTaskStateChangeEvent` (status open), committed in the same
+    transaction."""
     conn.seed("project_customer_project", [_project("proj-1", owner="pm-1")])
     conn.seed(
         "project_task",
@@ -119,30 +123,52 @@ def test_recall_returns_task_to_open_pool_with_one_event(
     assert actions[0]["actor_user_id"] == "pm-1"
     assert actions[0]["previous_owner"] == "pm-1"
     assert actions[0]["new_owner"] is None
-    # Exactly one assignment event (owner null + status open + recalled).
-    assert len(outbox) == 1
-    event = outbox[0].envelope["data"]["event"]
-    assert event["action"] == "recalled"
-    assert event["ownerUserId"] is None
-    assert event["status"] == "open"
-    assert outbox[0].envelope["subject"] == "t-1"
+    # Exactly one event per event type.
+    assert len(outbox) == 2
+    by_type = {row.envelope["type"]: row.envelope for row in outbox}
+    assert set(by_type) == {
+        "galaxy.project-management.ProjectTaskAssignmentChangeEvent",
+        "galaxy.project-management.ProjectTaskStateChangeEvent",
+    }
+    assignment = by_type["galaxy.project-management.ProjectTaskAssignmentChangeEvent"]
+    assert assignment["subject"] == "t-1"
+    assert assignment["data"]["event"]["action"] == "recalled"
+    assert assignment["data"]["event"]["ownerUserId"] is None
+    assert assignment["data"]["event"]["status"] == "open"
+    assert assignment["data"]["event"]["actorUserId"] == "pm-1"
+    state = by_type["galaxy.project-management.ProjectTaskStateChangeEvent"]
+    assert state["subject"] == "t-1"
+    assert state["data"]["event"]["projectTask"] == {"id": "t-1", "status": "open"}
+    # Both outbox rows landed in the same recall transaction.
+    outbox_rows = conn.tables["project_outbox"]
+    assert len(outbox_rows) == 2
+    assert {row["event_type"] for row in outbox_rows} == {
+        "ProjectTaskAssignmentChangeEvent",
+        "ProjectTaskStateChangeEvent",
+    }
 
 
-def test_recall_final_state_is_409(conn: FakeDSQL, provider: Any) -> None:
+def test_recall_final_state_is_409_and_writes_no_outbox_row(
+    conn: FakeDSQL, provider: Any
+) -> None:
     conn.seed("project_customer_project", [_project("proj-1")])
     conn.seed("project_task", [_task("t-1", status="completed")])
     with pytest.raises(TmfApiError) as exc_info:
         workspace.recall_task(provider, task_id="t-1", actor="pm-1")
     assert exc_info.value.reason == "TaskFinalState"
     assert conn.tables.get("project_task_action", []) == []
+    assert conn.tables.get("project_outbox", []) == []
 
 
-def test_recall_on_closed_project_is_409(conn: FakeDSQL, provider: Any) -> None:
+def test_recall_on_closed_project_is_409_and_writes_no_outbox_row(
+    conn: FakeDSQL, provider: Any
+) -> None:
     conn.seed("project_customer_project", [_project("proj-1", state="closed")])
     conn.seed("project_task", [_task("t-1")])
     with pytest.raises(TmfApiError) as exc_info:
         workspace.recall_task(provider, task_id="t-1", actor="pm-1")
     assert exc_info.value.reason == "ProjectClosed"
+    assert conn.tables.get("project_outbox", []) == []
 
 
 # --------------------------------------------------------------------------
@@ -150,7 +176,9 @@ def test_recall_on_closed_project_is_409(conn: FakeDSQL, provider: Any) -> None:
 # --------------------------------------------------------------------------
 
 
-def test_bypass_requires_a_reason(conn: FakeDSQL, provider: Any) -> None:
+def test_bypass_requires_a_reason_and_writes_no_outbox_row(
+    conn: FakeDSQL, provider: Any
+) -> None:
     conn.seed("project_customer_project", [_project("proj-1")])
     conn.seed("project_task", [_task("t-1")])
     with pytest.raises(TmfApiError) as exc_info:
@@ -158,9 +186,27 @@ def test_bypass_requires_a_reason(conn: FakeDSQL, provider: Any) -> None:
     assert exc_info.value.reason == "BypassReasonRequired"
     # The task is unchanged.
     assert conn.tables["project_task"][0]["status"] == "open"
+    assert conn.tables.get("project_outbox", []) == []
 
 
-def test_bypass_sets_state_and_records_reason(conn: FakeDSQL, provider: Any) -> None:
+def test_bypass_final_state_is_409_and_writes_no_outbox_row(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    conn.seed("project_customer_project", [_project("proj-1")])
+    conn.seed("project_task", [_task("t-1", status="completed")])
+    with pytest.raises(TmfApiError) as exc_info:
+        workspace.bypass_task(
+            provider, task_id="t-1", actor="pm-1", reason="superseded"
+        )
+    assert exc_info.value.reason == "TaskFinalState"
+    assert conn.tables.get("project_outbox", []) == []
+
+
+def test_bypass_sets_state_and_writes_only_the_state_event(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    """D-RECALL-EVENTS: a bypass publishes exactly one
+    `ProjectTaskStateChangeEvent` (status `bypassed`) and no assignment event."""
     conn.seed("project_customer_project", [_project("proj-1")])
     conn.seed("project_task", [_task("t-1", due_date=PAST_DUE)])
     task, outbox = workspace.bypass_task(
@@ -171,11 +217,20 @@ def test_bypass_sets_state_and_records_reason(conn: FakeDSQL, provider: Any) -> 
     assert len(actions) == 1
     assert actions[0]["action"] == "bypass"
     assert actions[0]["reason"] == "superseded by t-2"
-    # Bypass rides the delivered state event (a pure state change).
+    # Exactly one event — the delivered state event, body status bypassed.
     assert len(outbox) == 1
-    assert (
-        outbox[0].envelope["type"]
-        == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    envelope = outbox[0].envelope
+    assert envelope["type"] == "galaxy.project-management.ProjectTaskStateChangeEvent"
+    assert envelope["subject"] == "t-1"
+    assert envelope["data"]["event"]["projectTask"] == {
+        "id": "t-1",
+        "status": "bypassed",
+    }
+    outbox_rows = conn.tables["project_outbox"]
+    assert len(outbox_rows) == 1
+    assert outbox_rows[0]["event_type"] == "ProjectTaskStateChangeEvent"
+    assert all(
+        row["event_type"] != "ProjectTaskAssignmentChangeEvent" for row in outbox_rows
     )
 
 
@@ -317,24 +372,43 @@ def test_overdue_excludes_completed_and_future(conn: FakeDSQL, provider: Any) ->
 # --------------------------------------------------------------------------
 
 
-def test_follow_ups_are_caller_scoped(conn: FakeDSQL, provider: Any) -> None:
+def _checklist_item(item_id: str, *, assigned_to: str) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "project_checklist_id": "cl-1",
+        "template_item_id": None,
+        "item_key": None,
+        "label": "Checklist item",
+        "mandatory": True,
+        "state": "open",
+        "assigned_to_user_id": assigned_to,
+        "completed_by_user_id": None,
+        "completed_at": None,
+        "created_at": NOW,
+    }
+
+
+def _seed_follow_up_fixture(conn: FakeDSQL) -> None:
+    """pm-1 owns proj-1 (with open, in-progress, completed and bypassed tasks
+    plus open checklist items); pm-2 owns proj-2; proj-unassigned has no owner
+    and an owner-less pool task."""
     conn.seed(
         "project_customer_project",
         [
             _project("proj-1", owner="pm-1"),
             _project("proj-2", owner="pm-2"),  # not pm-1's
+            _project("proj-unassigned", owner=None),
         ],
     )
     conn.seed(
         "project_task",
         [
-            _task("t-1", project_id="proj-1", owner="pm-1", status="open"),
-            _task(
-                "t-2", project_id="proj-2", owner="pm-2", status="open"
-            ),  # not pm-1's
-            _task(
-                "t-3", project_id="proj-1", owner="pm-1", status="completed"
-            ),  # not open
+            _task("t-open", project_id="proj-1", owner="pm-1", status="open"),
+            _task("t-progress", project_id="proj-1", owner="pm-1", status="inProgress"),
+            _task("t-other", project_id="proj-2", owner="pm-2", status="open"),
+            _task("t-done", project_id="proj-1", owner="pm-1", status="completed"),
+            _task("t-bypassed", project_id="proj-1", owner="pm-1", status="bypassed"),
+            _task("t-pool", project_id="proj-unassigned", owner=None, status="open"),
         ],
     )
     conn.seed(
@@ -352,35 +426,70 @@ def test_follow_ups_are_caller_scoped(conn: FakeDSQL, provider: Any) -> None:
     conn.seed(
         "project_checklist_item",
         [
-            {
-                "id": "ci-1",
-                "project_checklist_id": "cl-1",
-                "template_item_id": None,
-                "item_key": None,
-                "label": "My item",
-                "mandatory": True,
-                "state": "open",
-                "assigned_to_user_id": "pm-1",
-                "completed_by_user_id": None,
-                "completed_at": None,
-                "created_at": NOW,
-            },
-            {
-                "id": "ci-2",
-                "project_checklist_id": "cl-1",
-                "template_item_id": None,
-                "item_key": None,
-                "label": "Other's item",
-                "mandatory": False,
-                "state": "open",
-                "assigned_to_user_id": "pm-2",  # not pm-1's
-                "completed_by_user_id": None,
-                "completed_at": None,
-                "created_at": NOW,
-            },
+            _checklist_item("ci-1", assigned_to="pm-1"),
+            _checklist_item("ci-2", assigned_to="pm-2"),
+        ],
+    )
+
+
+def test_follow_ups_are_caller_scoped(conn: FakeDSQL, provider: Any) -> None:
+    _seed_follow_up_fixture(conn)
+    follow_ups = workspace.get_my_follow_ups(provider, caller_sub="pm-1")
+    # The aggregate has `projects` and `tasks` only — no checklistItems member.
+    assert set(follow_ups) == {"projects", "tasks"}
+    assert [p["id"] for p in follow_ups["projects"]] == ["proj-1"]
+    assert {t["id"] for t in follow_ups["tasks"]} == {"t-open", "t-progress"}
+
+
+def test_follow_ups_contain_no_checklist_items_for_any_caller(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    _seed_follow_up_fixture(conn)
+    for caller in ("pm-1", "pm-2", "admin"):
+        follow_ups = workspace.get_my_follow_ups(provider, caller_sub=caller)
+        assert "checklistItems" not in follow_ups
+        assert set(follow_ups) == {"projects", "tasks"}
+        # No checklist item id leaks into either member.
+        project_ids = {p["id"] for p in follow_ups["projects"]}
+        task_ids = {t["id"] for t in follow_ups["tasks"]}
+        assert not ({"ci-1", "ci-2"} & (project_ids | task_ids))
+
+
+def test_follow_ups_exclude_completed_and_bypassed_tasks(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    _seed_follow_up_fixture(conn)
+    follow_ups = workspace.get_my_follow_ups(provider, caller_sub="pm-1")
+    task_ids = {t["id"] for t in follow_ups["tasks"]}
+    assert "t-done" not in task_ids
+    assert "t-bypassed" not in task_ids
+
+
+def test_follow_ups_exclude_task_on_unassigned_project(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    _seed_follow_up_fixture(conn)
+    # The owner-less pool task on the unassigned project appears in no one's
+    # follow-ups.
+    for caller in ("pm-1", "pm-2", "pm-3", "admin"):
+        follow_ups = workspace.get_my_follow_ups(provider, caller_sub=caller)
+        assert "t-pool" not in {t["id"] for t in follow_ups["tasks"]}
+
+
+def test_follow_ups_overdue_flag_is_derived_from_the_due_date(
+    conn: FakeDSQL, provider: Any
+) -> None:
+    conn.seed("project_customer_project", [_project("proj-1", owner="pm-1")])
+    conn.seed(
+        "project_task",
+        [
+            _task("t-past", owner="pm-1", status="open", due_date=PAST_DUE),
+            _task("t-future", owner="pm-1", status="open", due_date=FUTURE_DUE),
+            _task("t-nodue", owner="pm-1", status="inProgress", due_date=None),
         ],
     )
     follow_ups = workspace.get_my_follow_ups(provider, caller_sub="pm-1")
-    assert [p["id"] for p in follow_ups["projects"]] == ["proj-1"]
-    assert [t["id"] for t in follow_ups["tasks"]] == ["t-1"]
-    assert [ci["id"] for ci in follow_ups["checklistItems"]] == ["ci-1"]
+    by_id = {t["id"]: t for t in follow_ups["tasks"]}
+    assert by_id["t-past"]["overdue"] is True
+    assert by_id["t-future"]["overdue"] is False
+    assert by_id["t-nodue"]["overdue"] is False

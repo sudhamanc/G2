@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:03:11.264Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2904",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Resolved (requirements run 47ab2f05; decision D-UNASSIGNED-QUEUE). The unassigned queue stays cross-customer and is now recorded as an explicit MODIFIED exception: specs/project-management/spec.md MODIFIED 'Project data is scoped to assigned customers' (full block + scenario 'Unassigned queue entry does not grant project access'); specs/identity-access/spec.md MODIFIED 'A customer project manager sees only assigned customers data' (scenario 'Unassigned queue is the sole cross-customer read exception'); specs/project-portal/spec.md MODIFIED 'Scoped login and access' (scenario 'Unassigned queue shows a project outside the caller customer assignments'). 'Unassigned projects land in the unassigned queue' now states the role gate (customerProjectManager/programManager/admin; internalReadOnly excluded) and that entries carry only the project summary resource (no sites, tasks or detail). Second part: the TM-2 coverage precondition is now stated everywhere — 'Projects are claimed, assigned and transferred through authorized modes' requires every target (caller on claim, named target on assign/transfer) to be an active customerProjectManager assigned to the project customer, else 400 InvalidTarget; scenarios added for claim/assign/transfer out-of-coverage rejection and directory 503 fail-closed. Rule requirement and scenario added for a target not covering the customer (fail-safe skip to unassigned). Alternatives rejected: row-filtering the queue to covered customers — the shared claim pool of OM-PM-02 disappears for customers with no assigned PM (and for PGMs, whose coverage is the supervised-PM union) and would re-open ADR-0024 decision 5, contracts, code, portal and threat model at final validation. Consequence: design D2/ADR-0024 decision 5 and contracts already match the exception; the spec now states it explicitly and the three MODIFIED requirements take effect at archive.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2961"
+}

@@ -205,6 +205,32 @@ export class IdentityStack extends cdk.Stack {
       description:
         'Galaxy order-operations role (party interaction recording + fallout operations)',
     });
+    // add-pm-assignment-and-checklists (task 11.1; design › D11, Security and
+    // IAM › IAM; m-2971): the `programManager` and `internalReadOnly` role
+    // groups — additive to the delivered admin / customerProjectManager /
+    // integrationEngineer / orderOperations set, seeded through the identity
+    // stack's declarative group mechanism (the delivered orderOperations /
+    // integrationEngineer pattern; CloudFormation creates each group once and
+    // a re-deploy is a no-op). The exact camelCase identifiers are the role
+    // vocabulary the spec and the Cedar policies use — no hyphenated aliases.
+    // Group membership populates the `cognito:groups` claim the role-keyed
+    // policies read (`principal.roles.contains("programManager")` /
+    // `"internalReadOnly"`), and the TMF672 `role` resource maps 1:1 to these
+    // groups: the delivered `/role` API get-or-creates the backing group and
+    // inserts the matching `identity_role` row, so both roles are manageable
+    // through it without a redeploy.
+    new cognito.UserPoolGroup(this, 'ProgramManagerGroup', {
+      userPool,
+      groupName: 'programManager',
+      description:
+        'Galaxy program manager role (oversight of supervised project managers; add-pm-assignment-and-checklists)',
+    });
+    new cognito.UserPoolGroup(this, 'InternalReadOnlyGroup', {
+      userPool,
+      groupName: 'internalReadOnly',
+      description:
+        'Galaxy internal read-only role (cross-customer read visibility, no mutations; add-pm-assignment-and-checklists)',
+    });
 
     // Cognito prefix domain (hosted UI) — required for the token endpoint and
     // the PKCE sign-in flow. The prefix must be globally unique (dev value).
@@ -871,8 +897,40 @@ function buildCedarSchema(): Record<string, unknown> {
         // Reference-only (validation is OFF). Resource types match the
         // delivered service's `resource="ProjectCollection"` /
         // `"ProjectRecord"` decisions (design › §5).
+        // add-pm-assignment-and-checklists (task 11.2): readProjectData also
+        // applies to the new UnassignedQueue resource type — the queue read
+        // (listUnassignedQueue) authorizes readProjectData on UnassignedQueue
+        // (the UnassignedQueue permit below), so the reference schema declares
+        // the pair. Reference-only (validation is OFF).
         readProjectData: {
-          appliesTo: { principalTypes: ['User', 'Client'], resourceTypes: ['ProjectCollection', 'ProjectRecord'] },
+          appliesTo: {
+            principalTypes: ['User', 'Client'],
+            resourceTypes: ['ProjectCollection', 'ProjectRecord', 'UnassignedQueue'],
+          },
+        },
+        // add-pm-assignment-and-checklists (task 11.2; design › Security and
+        // IAM › Cedar; ADR-0024 decision 4): the single ownership-sensitive
+        // action covering claim/first-assign, assign, transfer, task
+        // recall/bypass/transfer, checklist completion and readiness. User
+        // principals only — an M2M client never assigns. Resource types match
+        // the handler's authorize() calls (services/project-management):
+        // - ProjectRecord — owning PM / supervising PGM permits;
+        // - ProjectAssignmentRule — TM-3 scoped PGM rule maintenance plus the
+        //   unscoped admin/PGM rule read (accepted residual);
+        // - ProjectChecklistTemplate — admin + programManager template CRUD;
+        // - UnassignedQueue — the handler picks UnassignedQueue for an
+        //   unassigned project (claim + first assign authorize here).
+        // Reference-only (validation is OFF).
+        manageProjectAssignment: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: [
+              'ProjectRecord',
+              'ProjectAssignmentRule',
+              'ProjectChecklistTemplate',
+              'UnassignedQueue',
+            ],
+          },
         },
         // add-project-management-core (task 7.1; design › §5): the project-data
         // write action — PM and order-operations, scoped to assigned customers
@@ -1037,7 +1095,14 @@ function buildCedarSchema(): Record<string, unknown> {
         },
       },
       entityTypes: {
-        User: entityType({ roles: { type: 'Set', element: { type: 'String' } } }),
+        // add-pm-assignment-and-checklists (task 11.2): the `User` entity also
+        // declares `sub` — the owning-PM leg of the ProjectRecord
+        // manageProjectAssignment permit reads `principal.sub` (the caller
+        // subject; design › Security and IAM › Cedar / ADR-0024 decision 4).
+        User: entityType({
+          roles: { type: 'Set', element: { type: 'String' } },
+          sub: { type: 'String' },
+        }),
         Client: entityType(),
         DemoCollection: entityType(),
         DemoRecord: entityType(),
@@ -1089,6 +1154,16 @@ function buildCedarSchema(): Record<string, unknown> {
         // collection-decision-once + row-filter and per-item patterns).
         ProjectCollection: entityType(),
         ProjectRecord: entityType(),
+        // add-pm-assignment-and-checklists (task 11.2; design › Security and
+        // IAM › Cedar; ADR-0024 decisions 5/6): the new project-management
+        // decision resources — UnassignedQueue (the shared claim pool; queue
+        // read + claim/first-assign), ProjectAssignmentRule (TM-3 rule
+        // maintenance + the unscoped rule read) and ProjectChecklistTemplate
+        // (checklist template CRUD). The service passes exactly these bare
+        // entityType strings. Reference-only (validation is OFF).
+        UnassignedQueue: entityType(),
+        ProjectAssignmentRule: entityType(),
+        ProjectChecklistTemplate: entityType(),
         // add-nrm-simulator-and-billing-bridge (task 8.1; design › D10): the
         // billing-instruction decision resource (the delivered service passes
         // `resource="BillingInstruction"` for the submit/manage decisions).

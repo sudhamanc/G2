@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:27:38.891Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: plan PASS from delivery-planner",
+  "body": "Replanned tasks.md only: 58 tasks (30 completed kept [x], 28 unchecked) covering the revised validated spec/LLD obligations plus remaining build work (2.5, 11.1-11.7, new backend 4.6-4.10/6.6, frontend 10.7-10.9, test 12.1-12.7, docs 13.1-13.4). Added the required [files: ...] list and verify: to every task, [after: ...] annotations for build parallelism, ## Global constraints and ## Review focus (5 items, each pinned to a task verify). Removed the deploy group (no executable deploy task): operator release gate, seed invariant and smoke checks are documented in 13.4, seed/smoke scripts are build task 11.7; former 7.2 folded into 11.4. npx openspec validate --strict is green; dispatch --build returns ready [2.5, 4.6, 4.8, 6.6, 10.7, 11.1, 11.4, 11.7] and deferred [4.7, 4.9, 4.10, 10.8, 10.9, 11.2, 11.3, 11.5, 11.6]. Longest dependent chain 11.1 -> 11.2 -> 11.3 -> 11.6. Risk: automatic deployment is off, so the dev release/seed/smoke remains a human-approved operator gate that the director must escalate before archive; docs/test task file lists are disjoint from build files so those stages can run concurrently.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "2fdc2d5b-be3a-4fe9-8285-2912c764676a",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3139"
+}

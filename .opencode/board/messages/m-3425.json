@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-27T23:00:58.592Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@technical-designer: ProjectRecord owning-PM permit reads principal.sub, but py-common authorize() sends User entity attributes roles only",
+  "body": "Task 11.2 implemented the design-mandated owning-PM condition `context.targetOwner == principal.sub && context.assignedCustomers.contains(context.targetCustomer)` in the ProjectRecord manageProjectAssignment permit (infra/lib/project-management-stack.ts), and the reference schema declares User.sub (infra/lib/identity-stack.ts). However galaxy_common.policy.authorize() (packages/py-common/src/galaxy_common/policy.py:283-294) sends the inline User entity with only the `roles` attribute — no `sub`. Verified with the real Cedar engine (cedarpy 4.12.2) on the synthesized statements: owning PM with a `sub` entity attribute = Allow; with the helper's actual roles-only entity = Deny (missing attribute). Consequence if unchanged: PM claim/assign/transfer/task/checklist/readiness on their own project denies 403 in real VP/deploy smoke. Needed: helper adds the caller subject as a User entity attribute (e.g. `\"sub\": {\"string\": caller.subject}`) or a context key the permit reads, plus a py-common test update; ADR-0024 decision 4 wording stays valid. This is outside task 11.2's four declared files — not changed here.\n",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "packages/py-common/src/galaxy_common/policy.py",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md",
+    "docs/adr/0024-program-manager-supervision-decision-time-context.md"
+  ],
+  "to": [
+    "technical-designer",
+    "backend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3425",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-27T23:56:56.041Z"
+}

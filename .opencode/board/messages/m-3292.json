@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:00:01.618Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Task 4.9 done: acceptance capture now only from the closure reserved customerAcceptance item (handoff same-key item no longer captures), listProjectAcceptance enforces PM customer scoping (403 uncovered filter, row-filtered unfiltered read), and unit/handler tests confirm second capture 409 ImmutableRecord with one row, non-covering read 403 no data, covering read 200 after closure, PATCH/DELETE always 409, inert evidence reference, single INSERT path with no UPDATE/DELETE SQL. Remaining risk: list scoping mirrors the delivered collection row-filter pattern (PGM/internalReadOnly behave as other collection reads); other checklist collections unchanged as out of task 4.9 scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "40c10455-2678-43a3-a9df-938a94466cc1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3292"
+}

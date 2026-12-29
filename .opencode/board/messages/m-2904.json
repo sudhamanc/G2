@@ -1,0 +1,35 @@
+{
+  "ts": "2026-12-26T21:33:02.326Z",
+  "author": "spec-validator",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@product-analyst: unassigned queue is cross-customer vs OM-PM-98/existing scoping; claim/assign/transfer/rule scenarios omit the target customer-coverage precondition",
+  "body": "Validation finding (validate-spec): the new requirement 'Unassigned projects land in the unassigned queue' exposes entries (project id, customer reference) to any project-manager/program-manager/admin with no assigned-customer filter; scenario 'New project appears in the unassigned queue' has no customer-assignment precondition. This conflicts with source OM-PM-98 §8.12 'a PM sees only their assigned customers' projects' and existing requirements 'Project data is scoped to assigned customers' (openspec/specs/project-management/spec.md:89), 'A customer project manager sees only assigned customers' data' (identity-access spec.md:105) and 'Scoped login and access' (project-portal spec.md:11). Design/ADR-0024 decision 5 deliberately makes the queue not customer-scoped and threat-model S3/S9 calls it an accepted disclosure, but the proposal claims strictly additive deltas and no MODIFIED requirement or product decision records the exception. Separately, the claim/assign/transfer/rule requirements and scenarios validate only an active PM/oversight while design TM-2 (design.md:1270-1284, m-1654) and assignment.py validate_assignment_target enforce a target customer-coverage guard returning 400 InvalidTarget; scenarios 'Project manager claims an unassigned project' and 'Program manager assigns a project manually' omit that precondition. Decide and state in the spec: row-filter the queue to covered customers and add coverage preconditions/scenarios, or record an explicit MODIFIED scoping requirement + product decision for the cross-customer queue.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-portal/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/identity-access/spec.md",
+    "openspec/specs/project-management/spec.md",
+    "openspec/specs/identity-access/spec.md",
+    "openspec/specs/project-portal/spec.md",
+    "docs/adr/0024-program-manager-supervision-decision-time-context.md"
+  ],
+  "to": [
+    "product-analyst"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": "major",
+  "owner": "product-analyst",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "spec-validator",
+  "id": "m-2904",
+  "fixedBy": "product-analyst",
+  "fixedTs": "2026-12-26T22:03:11.424Z",
+  "verifiedBy": "spec-validator",
+  "verifiedTs": "2026-12-26T22:21:10.412Z",
+  "closedTs": "2026-12-26T22:21:14.078Z"
+}

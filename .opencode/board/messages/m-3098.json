@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:07:39.292Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched plan to delivery-planner",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "2fdc2d5b-be3a-4fe9-8285-2912c764676a",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3098"
+}

@@ -290,21 +290,10 @@ def _followup_task_resource(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _followup_checklist_item_resource(entry: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": entry["id"],
-        "label": entry["label"],
-        "customerProjectId": entry.get("customerProjectId"),
-        "mandatory": entry["mandatory"],
-        "state": entry["state"],
-        "overdue": entry.get("overdue", False),
-    }
-
-
 def list_my_follow_ups(request: TmfRequest) -> TmfResponse:
     """``GET /myFollowUps`` — the caller's aggregate (owned projects / open
-    tasks incl. ad hoc / open checklist items), scoped to the caller; unpaged
-    (documented deviation)."""
+    tasks incl. ad hoc; no checklist items — D-FOLLOWUPS-CHECKLISTS / m-2970),
+    scoped to the caller; unpaged (documented deviation)."""
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
@@ -317,9 +306,6 @@ def list_my_follow_ups(request: TmfRequest) -> TmfResponse:
     body = {
         "projects": [_followup_project_resource(p) for p in aggregate["projects"]],
         "tasks": [_followup_task_resource(t) for t in aggregate["tasks"]],
-        "checklistItems": [
-            _followup_checklist_item_resource(ci) for ci in aggregate["checklistItems"]
-        ],
     }
     return TmfResponse(200, body)
 

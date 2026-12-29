@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:00:23.045Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from frontend-developer",
+  "body": "Task 10.9 done: closure refusals render gate-missing-acceptance and gate-no-closure-checklist (driven by 409 reason/message via gateRefusalKind in errors.ts) alongside gate-open-items; reserved customerAcceptance item carries checklist-acceptance-evidence and sends evidenceReference on completion; read-only mode and O-1 poll unchanged; no dangerouslySetInnerHTML. First full-suite run hit transient first-render race failures (projectDetail, queue, oversightOverdue, sibling followups); projectDetail tests hardened with findByTestId and fresh rerun passed 74/74. Only the three declared files changed.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "b1b9698a-71ae-4729-a362-600d68fbec9a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3422"
+}

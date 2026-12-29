@@ -47,7 +47,6 @@ function allDataClient() {
           data: {
             projects: [{ id: 'proj-1', name: 'Acme', customerExternalId: 'ext-cust-9', state: 'active' }],
             tasks: [{ id: 't-1', title: 'Task', customerProjectId: 'proj-1', status: 'open', overdue: false }],
-            checklistItems: [],
           },
         };
       }

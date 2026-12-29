@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-27T22:37:07.612Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 4.10 closure gate and closed-project guard ready for review",
+  "body": "Task 4.10 implemented in services/project-management: writes.py patch_customer_project now runs ensure_closure_gate inside the close transaction in pinned order (NoClosureChecklist -> OpenMandatoryClosureItems+openItems[] -> MissingCustomerAcceptance) and closes with the delivered CustomerProjectStateChangeEvent only when all pass; uniform ensure_project_open guard added on PATCH customerProject, projectTask create/patch and raItem create/patch (readiness/checklist completion/task actions already had it). Risky spots to check: refusal rollback leaves project active and publishes nothing; guard ordering ProjectClosed before closure gate; task/raItem patch loads project row and re-checks inside txn. Checks: ruff check, ruff format --check, mypy --strict src, pytest (845 passed). Review request to test-engineer for task 4.10 scenarios and regression.",
+  "refs": [
+    "services/project-management/src/project_management/writes.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3365"
+}

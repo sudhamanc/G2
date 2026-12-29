@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Galaxy Project Management — project, milestone, RAID and task events
-  version: 1.2.0
+  version: 1.3.0
   description: |
     The `project-management` component's event contract. It emits exactly
     fourteen event types and consumes the delivered product-ordering events
@@ -20,7 +20,10 @@ info:
       milestone id and its changed fields;
     - `RaItemStateChangeEvent` — exactly one per RAID item status transition;
     - `ProjectTaskStateChangeEvent` — exactly one per project-task status
-      transition;
+      transition (from the PM-workspace change it also reports a **bypass**
+      (`bypassed`) and is published **together with** exactly one
+      `ProjectTaskAssignmentChangeEvent` on a **recall** (`open`), both in the
+      same transaction);
     - `AppointmentCreateEvent` — exactly one per booked appointment, carrying
       the created `appointment` resource;
     - `AppointmentStateChangeEvent` — exactly one per accepted appointment
@@ -32,8 +35,9 @@ info:
       when unassigned), the mode and the actor;
     - `ProjectTaskAssignmentChangeEvent` (PM-workspace change) — exactly one
       per task owner change (assign / reassign / transfer) **and** per task
-      recall (the recall payload carries the task as open and unassigned —
-      one event per command);
+      recall (the recall payload carries the task as open and unassigned; a
+      recall also publishes exactly one `ProjectTaskStateChangeEvent` in the
+      same transaction — one event per event type);
     - `ProjectChecklistStateChangeEvent` (PM-workspace change) — exactly one
       per checklist item completion, naming the item, its completed state and
       the completing actor (subject = the project's checklist id).
@@ -156,9 +160,12 @@ channels:
     address: galaxy-events
     title: Project task status transitions
     description: |
-      One message per project-task status transition. Consumers read the
-      EventBridge event JSON whose `detail` is exactly the CloudEvents envelope
-      below and deduplicate on `detail.data.eventId`.
+      One message per project-task status transition (including a **recall**
+      to `open` and a **bypass** to `bypassed` from the PM-workspace change; a
+      recall is accompanied by exactly one `ProjectTaskAssignmentChangeEvent`
+      in the same transaction, and a bypass publishes only this event).
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`.
     messages:
       ProjectTaskStateChangeEvent:
         $ref: "#/components/messages/ProjectTaskStateChangeEvent"
@@ -261,10 +268,14 @@ channels:
     title: Project task assignment changes
     description: |
       One message per task owner change (assign / reassign / transfer) and per
-      task recall (the recall payload carries the task as open and unassigned —
-      exactly one event per command). Consumers read the EventBridge event JSON
-      whose `detail` is exactly the CloudEvents envelope below and deduplicate
-      on `detail.data.eventId`. A rejected command publishes nothing.
+      task recall (the recall payload carries the task as open and unassigned).
+      A **recall publishes both** this event **and exactly one**
+      `ProjectTaskStateChangeEvent` (status `open`) **in the same transaction**
+      — one event per event type (revised spec / D-RECALL-EVENTS, board
+      m-2969); a bypass publishes only the state event and no message here.
+      Consumers read the EventBridge event JSON whose `detail` is exactly the
+      CloudEvents envelope below and deduplicate on `detail.data.eventId`. A
+      rejected command publishes nothing.
     messages:
       ProjectTaskAssignmentChangeEvent:
         $ref: "#/components/messages/ProjectTaskAssignmentChangeEvent"
@@ -397,7 +408,12 @@ operations:
     summary: project-management publishes one envelope per task status transition
     description: |
       Called after the task transition transaction commits (outbox row in the
-      same transaction). A rejected transition publishes nothing.
+      same transaction). From the PM-workspace change this covers a **bypass**
+      (status `bypassed`, the only event a bypass publishes) and a **recall**
+      (status `open`, published **together with exactly one**
+      `ProjectTaskAssignmentChangeEvent` in the same transaction — exactly one
+      of each; D-RECALL-EVENTS m-2969). A rejected transition publishes
+      nothing.
     messages:
       - $ref: "#/channels/projectTaskStateChange/messages/ProjectTaskStateChangeEvent"
     security:
@@ -521,8 +537,9 @@ operations:
       transfer / recall): the outbox row (same transaction as the owner change
       + action-log row) is published through `galaxy_common.events.HubPublisher`
       with the component's dedicated M2M token (ADR-0003). A recall publishes
-      exactly this one event — its payload carries the task as open and
-      unassigned. A rejected command publishes nothing.
+      this event **and** exactly one `ProjectTaskStateChangeEvent` (status
+      `open`) from the same transaction — its payload still carries the task
+      as open and unassigned. A rejected command publishes nothing.
     messages:
       - $ref: "#/channels/projectTaskAssignmentChange/messages/ProjectTaskAssignmentChangeEvent"
     security:
@@ -953,7 +970,10 @@ components:
       description: |
         One project-task status transition. The envelope is the platform
         contract (`event-hub.yaml` › CloudEventsEnvelope); `data.event` carries
-        the task id and its new status.
+        the task id and its new status. From the PM-workspace change this
+        includes a **bypass** (`bypassed`) and a **recall** (`open`; the recall
+        also emits exactly one `ProjectTaskAssignmentChangeEvent` in the same
+        transaction).
       payload:
         type: object
         required:
@@ -1020,6 +1040,44 @@ components:
                   projectTask:
                     id: "f5a6b7c8-0000-4000-8000-000000000001"
                     status: "completed"
+          - name: taskRecalled
+            summary: The task was recalled — published together with one ProjectTaskAssignmentChangeEvent
+            payload:
+              specversion: "1.0"
+              id: "8e2f4b7d-6c9a-4d3e-b0f1-2c3d4e5f6a7b"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ProjectTaskStateChangeEvent"
+              subject: "f5a6b7c8-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-task-301"
+              data:
+                eventId: "8e2f4b7d-6c9a-4d3e-b0f1-2c3d4e5f6a7b"
+                eventTime: "2026-12-14T09:30:00Z"
+                eventType: "ProjectTaskStateChangeEvent"
+                correlationId: "corr-task-301"
+                event:
+                  projectTask:
+                    id: "f5a6b7c8-0000-4000-8000-000000000001"
+                    status: "open"
+          - name: taskBypassed
+            summary: The task was bypassed with a recorded reason
+            payload:
+              specversion: "1.0"
+              id: "9f3a5c7e-8d2b-4e4d-9c7a-3d4e5f6a7b8c"
+              source: "urn:galaxy:project-management"
+              type: "galaxy.project-management.ProjectTaskStateChangeEvent"
+              subject: "f5a6b7c8-0000-4000-8000-000000000001"
+              datacontenttype: "application/json"
+              correlationid: "corr-task-302"
+              data:
+                eventId: "9f3a5c7e-8d2b-4e4d-9c7a-3d4e5f6a7b8c"
+                eventTime: "2026-12-14T10:15:00Z"
+                eventType: "ProjectTaskStateChangeEvent"
+                correlationId: "corr-task-302"
+                event:
+                  projectTask:
+                    id: "f5a6b7c8-0000-4000-8000-000000000001"
+                    status: "bypassed"
     AppointmentCreateEvent:
       name: AppointmentCreateEvent
       title: Appointment creation (CloudEvents 1.0)
@@ -1286,9 +1344,12 @@ components:
         task, its previous and new owners, the action and the actor. A recall
         publishes **exactly one** event of this type — its payload carries the
         task as open and unassigned (`ownerUserId: null`, `status: "open"`,
-        `action: "recalled"`); the delivered `ProjectTaskStateChangeEvent` is
-        **not** additionally published for a recall (pinned interpretation,
-        board m-1529).
+        `action: "recalled"`) — **and exactly one** delivered
+        `ProjectTaskStateChangeEvent` (status `open`), both written to the
+        outbox in the same transaction as the change (revised spec
+        'Tasks can be recalled and bypassed' / 'Assignment and checklist
+        changes are announced as events'; D-RECALL-EVENTS, board m-2969). A
+        bypass publishes only the state event.
       payload:
         type: object
         required:
@@ -1976,8 +2037,12 @@ components:
               description: The project task id (also the envelope `subject`).
             status:
               type: string
-              enum: [open, inProgress, completed]
-              description: The new status.
+              enum: [open, inProgress, completed, bypassed]
+              description: >
+                The new status — `bypassed` is the PM-workspace bypass
+                (terminal, leaves open and overdue counts); a recall reports
+                `open` (published together with one
+                `ProjectTaskAssignmentChangeEvent` in the same transaction).
     AppointmentCreateEventBody:
       type: object
       description: >
@@ -2087,7 +2152,9 @@ components:
         owner change and the acting user — identifiers aligned with the
         `ProjectTask` resource in `contracts/openapi/project-management.yaml`.
         A recall carries `action: "recalled"` with `ownerUserId: null` and
-        `status: "open"` (exactly one event per command).
+        `status: "open"` and is accompanied by exactly one
+        `ProjectTaskStateChangeEvent` (status `open`) in the same transaction
+        (one event per event type).
       required:
         - projectTaskId
         - customerProjectId
@@ -2120,8 +2187,10 @@ components:
           type: [string, "null"]
           enum: [open, inProgress, completed, bypassed, null]
           description: >
-            The task status after the change, carried on recall (`"open"`) so
-            consumers need no second event; null otherwise.
+            The task status after the change, carried on recall (`"open"`) as a
+            convenience; null otherwise. A recall also publishes exactly one
+            `ProjectTaskStateChangeEvent` (status `open`) in the same
+            transaction.
         actorUserId:
           type: string
           description: The acting user (Cognito `sub`).

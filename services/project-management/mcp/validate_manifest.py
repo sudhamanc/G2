@@ -12,7 +12,11 @@ Checks the manifest against the design table (design › MCP and agents) 1:1:
 6. every backing operationId exists in
    ``contracts/openapi/project-management.yaml``;
 7. every tool declares its output as untrusted render-only content
-   (threat-model S14/B7 prompt-injection rule).
+   (threat-model S14/B7 prompt-injection rule);
+8. the tools whose LLM-facing text changed for the revised spec carry the
+   required wording (task 6.6 — ``getMyFollowUps`` excludes checklist items,
+   ``closeProject`` names all three closure refusals, ``completeChecklistItem``
+   keeps the acceptance-capture wording).
 
 Runnable standalone (``uv run python mcp/validate_manifest.py``) and from the
 test suite (``tests/test_mcp_manifest.py``). Exits non-zero with a message on
@@ -70,6 +74,33 @@ DESIGN_TABLE: list[tuple[str, str, tuple[str, ...], bool]] = [
 
 # Inputs the design marks optional (everything else is required).
 OPTIONAL_INPUTS = {"offset", "limit", "evidenceReference"}
+
+# Revised-spec LLM-facing wording the manifest must carry (task 6.6; design ›
+# MCP and agents; D-FOLLOWUPS-CHECKLISTS and the closure gate refusals).
+REQUIRED_DESCRIPTION_TERMS: dict[str, tuple[str, ...]] = {
+    "getMyFollowUps": (
+        "owned projects and open/in-progress tasks (including ad hoc tasks)",
+        "checklist items are not included",
+    ),
+    "closeProject": (
+        "NoClosureChecklist",
+        "OpenMandatoryClosureItems",
+        "openItems[]",
+        "MissingCustomerAcceptance",
+    ),
+    "completeChecklistItem": (
+        "customerAcceptance",
+        "projectAcceptance",
+        "immutable",
+        "same transaction",
+    ),
+}
+
+# Wording the revised spec removed: follow-ups no longer include checklist
+# items (D-FOLLOWUPS-CHECKLISTS).
+FORBIDDEN_DESCRIPTION_TERMS: dict[str, tuple[str, ...]] = {
+    "getMyFollowUps": ("open checklist items",),
+}
 
 
 def _load_manifest() -> dict[str, Any]:
@@ -161,6 +192,20 @@ def validate() -> list[str]:
             problems.append(
                 f"tool '{name}': LLM-facing summary/description text missing"
             )
+        description = str(tool.get("description", ""))
+        for term in REQUIRED_DESCRIPTION_TERMS.get(name, ()):
+            if term not in description:
+                problems.append(
+                    f"tool '{name}': description must contain {term!r} "
+                    "(revised spec / design › MCP and agents)"
+                )
+        description_text = f"{tool.get('summary', '')} {description}".lower()
+        for term in FORBIDDEN_DESCRIPTION_TERMS.get(name, ()):
+            if term in description_text:
+                problems.append(
+                    f"tool '{name}': description must not say {term!r} "
+                    "(revised spec / D-FOLLOWUPS-CHECKLISTS)"
+                )
 
     # Every tool must declare its output untrusted (render, never execute).
     for tool in tools:

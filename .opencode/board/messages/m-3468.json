@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:32:44.392Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched lld to technical-designer",
+  "body": "Assigned: m-3425,m-3426,m-3409",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "ee27fff8-8ae5-402a-a370-b1f93a6aa16a",
+  "assignment": null,
+  "stage": "lld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3468"
+}

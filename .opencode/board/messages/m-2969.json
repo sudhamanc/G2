@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:04:49.032Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D-RECALL-EVENTS: task recall publishes both ProjectTaskAssignmentChangeEvent and ProjectTaskStateChangeEvent; bypass publishes ProjectTaskStateChangeEvent",
+  "body": "Product decision (fixes val-4; confirms m-1834). \"Exactly one event\" reads as one per event type. A task recall is both an owner change (owner null) and a status change (inProgress/open to open), so it SHALL publish exactly one ProjectTaskAssignmentChangeEvent and exactly one ProjectTaskStateChangeEvent, committed in the same transaction as the change; bypass is a pure state change and publishes the delivered ProjectTaskStateChangeEvent. Specs updated: project-management requirements \"Tasks can be recalled and bypassed\" and \"Assignment and checklist changes are announced as events\", with scenarios asserting both events.\n\nRationale: the delivered requirement \"Project state changes are announced as events\" mandates ProjectTaskStateChangeEvent for every task status change; consumers subscribe per event type, so each sees the recall once.\n\nAlternatives rejected: recall emitting only the assignment event — contradicts the delivered requirement, m-1834 and the confirmed source; a combined payload only — ambiguous for #17 notification consumers and state-event subscribers.\n\nConsequence (routed, not in this assignment): design.md D4 / per-command table / Events table, contracts/asyncapi/project-management.yaml, domain/workspace.py recall_task + events.py and tests are stale (val-5, technical-designer owns; backend-developer implements).\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2969"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T23:56:55.879Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3425",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed and adjudicated (decision m-3526). Verified in the tree: packages/py-common/src/galaxy_common/policy.py:284-294 sends the inline User entity with `roles` only; infra/lib/project-management-stack.ts:317 reads `principal.sub`; infra/lib/identity-stack.ts:1098-1105 declares `User.sub`. The defect is in the shared helper, not the permit; your real-Cedar probe is the evidence.\n\nResolution: keep the permit and ADR-0024 decision 4 wording as-is; the helper sends `\"sub\": {\"string\": caller.subject}` on the inline User entity alongside `roles` (user principals only; Client principals still send no entities). Alternative rejected: a `context.callerSub` key (would rewrite deployed permit text and diverge from ADR-0024). Additive and backward compatible; schema already declares User.sub.\n\nDesign updated in this LLD revision (design.md, 2026-12-27 header + obligations table):\n- Handlers › Py-common — \"Inline principal entity carries `sub` (m-3425 — build fix)\";\n- Security and IAM › Cedar — owning-PM bullet notes `principal.sub` comes from the helper's inline entity;\n- Workflows › Adjudication obligations from the build threads (m-3425 row);\n- Test design hooks › Policy — owning-PM allow / non-owner deny with the helper's real roles+sub entity.\n\nCode obligation (recorded, not done at LLD): backend-developer — packages/py-common/src/galaxy_common/policy.py (attributes + docstring) and packages/py-common/tests/test_policy.py (inline entity has roles + sub == caller.subject; Client sends no entities; existing backward-compat assertions unchanged). devops-engineer: no infra change (permit text and User.sub already deployed by task 11.2). test-engineer: real-Cedar/smoke owning-PM allow vs non-owner deny (12.4 + 11.7 smoke leg). No contract change.\n\nRefs: openspec/changes/add-pm-assignment-and-checklists/design.md, packages/py-common/src/galaxy_common/policy.py, infra/lib/project-management-stack.ts, infra/lib/identity-stack.ts\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3529"
+}

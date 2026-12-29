@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-27T22:36:50.345Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 11.7 seed + smoke scripts (--self-check green)",
+  "body": "Task 11.7 complete. Changed only scripts/seed_pm_assignment_and_checklists.py and scripts/smoke_pm_assignment_and_checklists.py. Seed: API-created idempotent demo/test data (handoff + closure templates with mandatory itemKey=customerAcceptance closure item, 3 assignment rules incl. deactivated target + non-covering target, supervision pgm-1->pm-1/pm-2, demo users in every role incl. internal-ro-1 internalReadOnly, customer assignments, pm-deactivated deactivation via identity API; second run issues 0 creates). Smoke: all revised-spec legs against in-process fake API (order->queue summary-only, two-claim race 200/409 AlreadyClaimed, recall both events, follow-ups projects+tasks only, readiness 409 naming items then ready, closure refusal order NoClosureChecklist/MissingCustomerAcceptance/OpenMandatoryClosureItems, acceptance immutable 409 ImmutableRecord + retrievable after closure, overdue scoping per role, read-only refusal 403 + read-all overdue, AppSync own channel event received + cross-user subscription refused). Both accept --api-url/tokens and --self-check; live dev run is the 13.4 human-approved operator gate (not run). Risky spots: live MissingCustomerAcceptance precondition uses a DSQL legacy closure checklist insert because the closure template invariant makes it unreachable via creation APIs alone; live AppSync WebSocket handshake/subscribe uses the documented header-<b64url> subprotocol + jwt; live sign-in secrets read from Secrets Manager. Checks: both --self-check exit 0; ruff check + format --check clean; mypy --strict clean.",
+  "refs": [
+    "scripts/seed_pm_assignment_and_checklists.py",
+    "scripts/smoke_pm_assignment_and_checklists.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3364"
+}

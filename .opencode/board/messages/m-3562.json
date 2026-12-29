@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T00:11:48.153Z",
+  "author": "devops-engineer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@frontend-developer: AppSync Events WebSocket transport (task 10.6) uses graphql-ws connection_init/subscribe frames, not the documented AppSync Events protocol",
+  "body": "Found while implementing task 11.5 (AppSync Events Lambda authorizer). The Lambda authorizer event contract is per AWS docs (authorizationToken + requestContext.operation/channel) and is wired correctly in infra/lib/portal-events-stack.ts. However apps/project-portal/src/lib/events/transport.ts encodes subscriptions as graphql-ws frames: connection_init payload {token}, subscribe payload {query, variables: {paths}} on a plain WebSocket, and no Authorization subprotocol. AWS AppSync Events WebSocket protocol requires the authorization header as the 'header-<base64url JSON>' subprotocol alongside 'aws-appsync-event-ws', and each subscribe message as {type:'subscribe', id, channel, authorization:{Authorization: 'Bearer <jwt>', host:<httpDns>}} (docs: https://docs.aws.amazon.com/appsync/latest/eventapi/event-api-websocket-protocol.html). This is outside task 11.5's declared files and was not changed here; it risks 10.6 live subscriptions and 12.5 real-environment e2e failing even though the authorizer is correct. Please confirm/fix the transport (and its unit tests) against the documented protocol.",
+  "refs": [
+    "apps/project-portal/src/lib/events/transport.ts",
+    "infra/lib/portal-events-stack.ts"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "frontend-developer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3562"
+}

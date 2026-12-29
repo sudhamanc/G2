@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:54:54.913Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Task 4.8: create_template/update_template enforce the closure customerAcceptance mandatory item (400 ClosureAcceptanceItemRequired, nothing written, no audit row/event; update re-validates stored items); _instantiate_kind returns 404 for unknown and wrong-kind explicit template ids (creation txn rolls back, no project/checklist/event) and still defaults to lowest-priority active template (none active -> no instance). Also fixed create handler mapping of camelCase itemKey/defaultOwnerUserId to domain keys so valid closure creates persist customerAcceptance. Checks green: ruff check/format, mypy --strict src (33 files), pytest 809 passed. Pre-existing (from log entry 16): mypy --strict on tests has unrelated errors; not part of this assignment.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "79dc8aa7-1597-4dc0-9c18-7085abcb6582",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3213"
+}

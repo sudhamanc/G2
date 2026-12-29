@@ -19,6 +19,26 @@ export interface ParsedTmfError {
   openItems: OpenChecklistItem[];
 }
 
+/** Closure-gate 409 reasons (project-management contract 1.5.0). */
+export const CLOSURE_GATE_REASONS = {
+  noClosureChecklist: 'NoClosureChecklist',
+  openMandatoryClosureItems: 'OpenMandatoryClosureItems',
+  missingCustomerAcceptance: 'MissingCustomerAcceptance',
+} as const;
+
+/** How a gate refusal renders: named open items, missing acceptance, no closure checklist, or a plain message. */
+export type GateRefusalKind = 'open-items' | 'missing-acceptance' | 'no-closure-checklist' | 'other';
+
+/** Classify a refusal from its 409 `reason` (and `openItems[]` when present). */
+export function gateRefusalKind(err: ParsedTmfError): GateRefusalKind {
+  if (err.status === 409) {
+    if (err.reason === CLOSURE_GATE_REASONS.missingCustomerAcceptance) return 'missing-acceptance';
+    if (err.reason === CLOSURE_GATE_REASONS.noClosureChecklist) return 'no-closure-checklist';
+    if (err.reason === CLOSURE_GATE_REASONS.openMandatoryClosureItems && err.openItems.length > 0) return 'open-items';
+  }
+  return err.openItems.length > 0 ? 'open-items' : 'other';
+}
+
 export function parseTmfError(status: number, body: unknown, correlationIdHeader: string | null): ParsedTmfError {
   const err = (body ?? {}) as Partial<TmfError>;
   return {
@@ -51,6 +71,11 @@ export class ApiError extends Error {
 
   get openItems(): OpenChecklistItem[] {
     return this.parsed.openItems;
+  }
+
+  /** Which refusal view to render, from the 409 reason/message (task 10.9). */
+  get gateRefusal(): GateRefusalKind {
+    return gateRefusalKind(this.parsed);
   }
 
   /** Access-refused rendering (spec: read-only direct attempt, out-of-scope PGM action). */

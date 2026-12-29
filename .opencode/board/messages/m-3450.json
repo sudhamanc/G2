@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:16:46.139Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "11.4 complete: Events API projects/users namespaces, publish key in Secrets Manager bridge-only, bridge queue/DLQ/ESM + one component-scoped hub registration, handler routing (checklist project-only), PM publish binding unchanged. Infra lint/typecheck/test/synth cdk-nag green; bridge pytest 21 passed (source-asset bundle; no pyproject in file list). Root infra:check skipped on unrelated identity-access ruff; advisory m-3409 (bypass state event lacks project id); subscribe auth is 11.5.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "a1415bd4-b07b-46f9-9bc1-09ae12ecfc45",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3450"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T22:57:55.005Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 10.8 revised /follow-ups: checklist panel removed, two-panel view",
+  "body": "Task 10.8 implemented in the assigned checkout. Files: apps/project-portal/src/routes/FollowUpsView.tsx (checklist-items panel, itemColumns and MyFollowUpChecklistItem usage removed; two panels projects/tasks only; heading now open or in-progress tasks; live add/remove and FALLBACK_POLL_MS unchanged at 30000), apps/project-portal/src/test/followups.test.tsx (revised fixtures with projects+tasks only; asserts no followups-panel-checklistItems test id and no checklist item renders; two-user transfer without reload; overdue flag + due date; S15 escaped title; poll 30000), apps/project-portal/src/test/readOnly.test.tsx (myFollowUps fixture has no checklistItems). Checks: npm run lint/typecheck/test/build all green in apps/project-portal (74 tests). Risky spots: (1) followups first assertions await findByTestId to avoid loading-state race; (2) transfer test mounts two users concurrently to prove both lists update without reload; (3) FollowUpsView uses generated MyFollowUpProject/MyFollowUpTask only via worktree packages/api-clients — note worktree node_modules symlink resolves @galaxy/api-clients to the main checkout's stale generated file at tsc time, so the test fixture uses a local projects/tasks aggregate type to typecheck cleanly against both. Verify: Vitest focused and full suite green; no checklistItems/MyFollowUpChecklistItem in FollowUpsView; readOnly fixture revised; poll remains 30000 ms.",
+  "refs": [
+    "apps/project-portal/src/routes/FollowUpsView.tsx",
+    "apps/project-portal/src/test/followups.test.tsx",
+    "apps/project-portal/src/test/readOnly.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3411"
+}

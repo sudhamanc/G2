@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:38:18.006Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build BLOCKED from devops-engineer",
+  "body": "BLOCKED: task 11.3 (DSQL table grants) cannot be implemented in the four declared files — neither stack has a DSQL role or table-level GRANT surface; all Lambdas connect as DSQL admin on the shared Foundation cluster (ICA-12), and the only CREATE ROLE/GRANT bootstrap is the dedicated-cluster notifications Lambda asset under infra/lambda/ (outside declared files). No files changed by this session; baseline infra lint/typecheck/synth exit 0 and 105/105 tests in the two stack suites pass; blocker challenge m-3470 posted to technical-designer. Remaining risk: threat-model S12/S18/B3 table-grant controls are not realized on the shared cluster (append-only rests on absent DELETE/UPDATE SQL in code).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "1a1845eb-e0ab-4866-8941-7fa3870be4be",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3482"
+}

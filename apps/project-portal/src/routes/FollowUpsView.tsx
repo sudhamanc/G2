@@ -1,15 +1,17 @@
 /**
- * /follow-ups — every signed-in user's workspace (task 10.2).
+ * /follow-ups — every signed-in user's workspace (task 10.2; revised-spec
+ * scope task 10.8 / OM-PM-42 / D-FOLLOWUPS-CHECKLISTS).
  *
- * Three panels (owned projects / open tasks incl. ad hoc / open checklist
- * items) from the computed `myFollowUps` aggregate — scoped to the caller by
- * the API. Overdue flags + due dates; links to the project; live add/remove
- * as assignments, tasks and checklist items change (the per-user channel +
- * the invalidation map + the ≤30 s fallback poll).
+ * Two panels only (owned projects / open or in-progress tasks incl. ad hoc)
+ * from the computed `myFollowUps` aggregate — scoped to the caller by the
+ * API. Checklist items are excluded from this view. Overdue flags + due
+ * dates; links to the project; live add/remove as assignments and tasks
+ * change (the per-user channel + the invalidation map + the ≤30 s fallback
+ * poll).
  *
- * Stored-XSS check (threat-model S15): task titles, bypass reasons and
- * checklist labels render as React text nodes — escaped by construction;
- * there is no `dangerouslySetInnerHTML` anywhere in this view.
+ * Stored-XSS check (threat-model S15): task titles render as React text
+ * nodes — escaped by construction; there is no `dangerouslySetInnerHTML`
+ * anywhere in this view.
  */
 import { Link } from '@tanstack/react-router';
 import { DataTable, EmptyState, StatusBadge, type ColumnDef } from '@galaxy/ui-kit';
@@ -19,7 +21,6 @@ import type { components } from '@galaxy/api-clients/generated/project-managemen
 
 type FollowUpProject = components['schemas']['MyFollowUpProject'];
 type FollowUpTask = components['schemas']['MyFollowUpTask'];
-type FollowUpChecklistItem = components['schemas']['MyFollowUpChecklistItem'];
 
 function Panel({
   title,
@@ -87,12 +88,6 @@ export function FollowUpsView() {
         ),
     },
   ];
-  const itemColumns: ColumnDef<FollowUpChecklistItem>[] = [
-    { header: 'Checklist item', render: (i) => <ProjectLink projectId={i.customerProjectId}>{i.label}</ProjectLink> },
-    { header: 'Mandatory', render: (i) => (i.mandatory ? 'Yes' : 'No') },
-    { header: 'State', render: (i) => <StatusBadge status={i.state} testId={`followup-item-state-${i.id}`} /> },
-  ];
-
   return (
     <section aria-labelledby="followups-heading" className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
@@ -112,7 +107,7 @@ export function FollowUpsView() {
           empty={<EmptyState title="No owned projects" description="Claim a project from the unassigned queue to get started." />}
         />
       </Panel>
-      <Panel title="Open tasks (including ad hoc)" testId="followups-panel-tasks">
+      <Panel title="Open or in-progress tasks (including ad hoc)" testId="followups-panel-tasks">
         <DataTable
           caption="Tasks assigned to me"
           columns={taskColumns}
@@ -121,17 +116,6 @@ export function FollowUpsView() {
           rowTestId="followup-task-row"
           isLoading={isLoading}
           empty={<EmptyState title="No open tasks" description="Tasks assigned to you will appear here." />}
-        />
-      </Panel>
-      <Panel title="Open checklist items" testId="followups-panel-checklistItems">
-        <DataTable
-          caption="Checklist items I own"
-          columns={itemColumns}
-          rows={aggregate.checklistItems}
-          rowKey={(i) => i.id}
-          rowTestId="followup-item-row"
-          isLoading={isLoading}
-          empty={<EmptyState title="No open checklist items" description="Checklist items assigned to you will appear here." />}
         />
       </Panel>
     </section>

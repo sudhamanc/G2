@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:04:49.109Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D-FOLLOWUPS-CHECKLISTS: my follow-ups excludes checklist items; checklist templates, template selection and mandatory customer acceptance specified",
+  "body": "Product decisions for add-pm-assignment-and-checklists (fixes val-6 and val-7).\n\nDecision: \"my follow-ups\" lists only the projects the user owns and the open/in-progress tasks assigned to them (including ad hoc tasks), with overdue flags for entries with a due date; checklist items are removed, matching OM-PM-42 (project, task and ad hoc task level). No checklist-item ownership or due-date model is specified; the implementation checklist-item follow-up panel and myFollowUps.checklistItems are out of spec.\n\nDecision: checklist templates are configuration maintained only by admin and programManager (unscoped; templates are platform-wide gate configuration, not customer-conditioned, audited per TM-5, and closure-template validation bounds their impact). Every closure template MUST include a mandatory item with the reserved customer-acceptance key, else 400. A project instantiates one handoff and one closure checklist from the lowest-priority active template of each kind; manual creation may name templates explicitly; no active template of a kind means no instance. Template changes affect subsequent projects only; deleting an instantiated template is 409.\n\nDecision: closure requires a captured customer-acceptance record — closure is refused 409 when no acceptance record exists or the project has no closure checklist, in addition to open mandatory closure items. Completing the reserved customer-acceptance closure item is the only capture path; the record is immutable and retrievable after closure.\n\nRationale: OM-PM-42 scopes follow-ups to project/task/ad-hoc task; OM-PM-10/90 make checklists configurable; OM-PM-91 requires customer acceptance capture and archiving, which a template omitting the item would defeat.\n\nAlternatives rejected: adding checklist-item ownership, due dates and overdue follow-ups — new schema/behavior beyond the confirmed source; relying on template configuration alone for acceptance — lets projects close with no acceptance record, contrary to OM-PM-91; customer-scoping template maintenance — templates are global configuration with no customer key.\n\nConsequences: design D5/D7/D9, contracts/openapi/project-management.yaml (myFollowUps schema, template validation, closure 409), domain/checklists.py (closure acceptance gate, template validation), domain/workspace.py + portal FollowUpsView.tsx, MCP tool/eval descriptions and tests must be updated; routed to technical-designer/developers/test-engineer/frontend-developer.\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-portal/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "docs/requirements/order-manager-requirements.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2970"
+}

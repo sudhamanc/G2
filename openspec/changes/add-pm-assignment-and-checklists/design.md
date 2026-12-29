@@ -23,12 +23,17 @@ shapes the approach:
 - **Delivered portal shell** (`project-portal` spec): scoped login, portfolio,
   project detail with live AppSync Events updates, agent chat. This change adds
   role-gated internal views to the same app (m-1466 decision 3).
-- **Parallel wave:** #16 `add-project-documents-and-notes` is in HLD
-  concurrently and ships a read-only computed `documentRequirementStatus`
-  surface (board m-1499, shape accepted); #18 audit trail and #20 appointment
-  flow-back also touch `project-management`. All three deltas here are
-  strictly additive (m-1466 decision 1) — no delivered requirement is
-  modified, so the design must not change delivered behavior, only extend it.
+- **Parallel wave (state at this revision, 2026-12-26):** #16
+  `add-project-documents-and-notes`, #17 `add-notification-service`, #18
+  `add-entity-audit-trail` and #20 appointment flow-back are **archived in
+  this checkout**; the shared `contracts/openapi/project-management.yaml` is
+  at 1.4.0 and lint-clean (m-1644 cleared). The three spec deltas here are
+  additive **except for four MODIFIED requirements** that record deliberate
+  product decisions — the unassigned-queue sole cross-customer read exception
+  (project-management, identity-access, project-portal) and owner-less
+  open-pool tasks (project-management) — per the revised proposal
+  (validate-spec cycle 2, m-2967…m-2971). Outside those recorded exceptions
+  the design preserves delivered behavior and only extends it.
 - **Constraints:** DSQL limits (§8.4 — OCC retry, `CREATE INDEX ASYNC`, typed
   columns for anything filtered/sorted, one DDL statement per migration file);
   authorization stays in the policy service and fails closed (§8.6); no new
@@ -45,7 +50,7 @@ shapes the approach:
 - Rule-based automatic assignment at project creation: configurable, ordered,
   maintained through the API (no redeploy), and **fail-safe — assignment
   failure never blocks or rolls back project creation**.
-- `program-manager` supervision and `internal-read-only` visibility in
+- `programManager` supervision and `internalReadOnly` visibility in
   Verified Permissions with **decision-time effect** (no redeploy, revocation
   on next request) — recorded in **ADR-0024**.
 - Handoff and closure checklists as configurable templates instantiated per
@@ -58,20 +63,25 @@ shapes the approach:
 
 **Non-Goals (design-level boundaries):**
 
-- **Orchestration-side honoring of the readiness gate** — the spec fixes the
-  project-level gate only (m-1466 decision 2 leaves orchestration to this
-  design; D6 records why orchestration is not wired).
+- **Orchestration-side honoring of the readiness gate** — the revised spec
+  and decision D-OM-PM-10 (m-2967 / m-2901) fix the gate as project-level
+  only; consuming `executionReadiness` in order fulfillment, decomposition or
+  orchestration is explicitly out of scope and un-wired (D6).
 - **Document-type gating of the handoff checklist (OM-PM-12)** — out of scope
   per the proposal; #16's status surface is consumed only through a reserved
   seam (D13), never by the delivered gate behavior.
+- **Checklist-item ownership, due dates and checklist items in "my
+  follow-ups"** — removed per OM-PM-42 and D-FOLLOWUPS-CHECKLISTS (m-2970);
+  follow-ups aggregate owned projects and assigned tasks only (D9).
 - Notification delivery (#17), entity audit trail (#18), enrichment/site
   checklists (#9), rollout-group ownership (#4/#5), KPI board (#14) — owned by
-  other changes.
+  other changes (archived in this checkout).
 - Capacity-aware / round-robin assignment rules; archetype-keyed checklist
   binding; Studio screens for checklist/rule configuration (the API is the
   configuration surface in this change).
-- New events beyond the three specified, new hub listeners, new queues or
-  schedulers.
+- New event **types** beyond the three specified — recall and bypass reuse
+  the delivered `ProjectTaskStateChangeEvent` (no new type); new hub
+  listeners, new queues or schedulers.
 
 ## Decisions
 
@@ -98,11 +108,14 @@ shapes the approach:
 
 - **D2 — Assignment modes are one idempotent command family authorized by
   Cedar; rights follow the owner column at decision time.** Claim: any active
-  `project-manager`. Manual assign / transfer-in: a `program-manager` within
-  its oversight scope or an `admin`. Transfer-out: the owning PM, the
-  supervising PGM, or an admin. Target validation (active + holds
-  project-manager role, else 400) reads the identity-access user-status
-  mirror at decision time (same shared-DSQL pattern as ADR-0024).
+  `customerProjectManager` covering the project's customer. Manual assign /
+  transfer-in: a `programManager` within its oversight scope or an `admin`.
+  Transfer-out: the owning PM, the supervising PGM, or an admin. Target
+  validation (active `customerProjectManager`, **assigned to the project's
+  customer** — else 400 `InvalidTarget`; TM-2 and the revised-spec scenarios)
+  reads the identity-access user-status and customer-assignment mirror at
+  decision time (same shared-DSQL pattern as ADR-0024); a manual command fails
+  closed with 503 when the directory is unreachable.
   "The previous owner loses modify rights immediately" needs no revocation
   machinery: every sensitive command re-decides against the **current**
   `owner_user_id` in the Cedar context (ADR-0024 decision 4), so the old owner
@@ -118,11 +131,13 @@ shapes the approach:
   and program managers through a TMF630 resource (`projectAssignmentRule`
   list/create/update/delete, `Idempotency-Key`, audited) and read **at
   project-creation time**, so rule changes apply to subsequent projects with
-  no redeploy. *(LLD amendment, TM-3/m-1655: program-manager maintenance is
+  no redeploy. *(LLD amendment, TM-3/m-1655: `programManager` maintenance is
   **scoped** — a PGM may only create/update/delete rules whose customer is
   covered by its supervised PMs' assignments and whose target is a supervised
-  PM; admins stay unscoped. Audit mechanism pinned per TM-5/m-1657. See
-  Detailed design › Workflows › Rule maintenance scoping.)* The creation
+  PM; `admin` stays unscoped. The revised spec now requires this oversight
+  scope and an out-of-scope 403 scenario (m-2971). Audit mechanism pinned per
+  TM-5/m-1657. See Detailed design › Workflows › Rule maintenance scoping.)*
+  The creation
   handler (both the order-feed consumer and manual
   creation share one service function) runs: (1) commit project + checklist
   instances + `CustomerProjectCreateEvent`; (2) evaluate rules, first match;
@@ -149,69 +164,110 @@ shapes the approach:
   - **bypass** (requires non-empty reason → 400 otherwise; → `bypassed`;
     excluded from open/overdue counts; never deleted),
   - **transfer / reassign** (owner change to an active user).
-  Events: every owner change **and** recall publish exactly one
-  `ProjectTaskAssignmentChangeEvent` (the recall payload carries both
-  `owner: null` and `status: open` — one event per command, per the delta's
-  "exactly one event"; interpretation posted to product-analyst, board
-  m-1529). Bypass
-  is a pure state change and rides the delivered
-  `ProjectTaskStateChangeEvent` vocabulary. *Alternative rejected:* a generic
-  `projectTaskAction` event type — the delta names the assignment event, and
-  reusing it keeps the consumer set (portal follow-ups) to one channel.
+  Events (revised spec, D-RECALL-EVENTS m-2969 / m-1834): every owner change
+  publishes **exactly one** `ProjectTaskAssignmentChangeEvent`. A **recall
+  publishes exactly one `ProjectTaskAssignmentChangeEvent`** (payload carries
+  `owner: null`, `status: open`, `action: recalled`, actor) **and exactly one
+  delivered `ProjectTaskStateChangeEvent`** (subject = task id, status
+  `open`), both written to `project_outbox` in the same transaction as the
+  change. **Bypass** is a pure state change and publishes exactly one
+  delivered `ProjectTaskStateChangeEvent` (status `bypassed`) — no assignment
+  event. All events carry a populated `correlationid`. "Exactly one event"
+  means one per event type (spec: 'Tasks can be recalled and bypassed' and
+  'Assignment and checklist changes are announced as events'). *Alternative
+  rejected:* a generic `projectTaskAction` event type — the spec names the
+  assignment event and reuses the delivered state event, keeping the consumer
+  set (portal, #17 notifications) on the delivered vocabulary.
 
 - **D5 — Checklist templates are DSQL configuration; instances are created
   with the project in the same transaction.** New tables:
-  `project_checklist_template` (`kind ∈ handoff|closure`, name, active flag),
-  `project_checklist_template_item` (label, `mandatory` bool, optional
-  default-owner), `project_checklist` (one per project per kind, created in
-  the project-creation transaction from the selected template — the spec
-  scenario "checklist instance is created with the project"), and
-  `project_checklist_item` (state open|complete, `completed_by`,
-  `completed_at`, optional owner for follow-ups). Item completion is an
-  idempotent command by the project's PM, supervising PGM or admin (Cedar
-  `manageProjectAssignment`), recording actor + timestamp; each completion
-  publishes exactly one `ProjectChecklistStateChangeEvent` (subject = the
-  checklist). Rejected commands publish nothing. Templates are read at
-  instantiation; template edits affect subsequent projects (existing
-  instances are never mutated retroactively — immutability of completed
-  acceptance history depends on it). *Alternative rejected:* SSM config —
-  templates are domain data with per-instance lifecycle, same reasoning as
-  D3.
+  `project_checklist_template` (`kind ∈ handoff|closure`, name, `priority`,
+  active flag), `project_checklist_template_item` (label, `mandatory` bool,
+  reserved `item_key`), `project_checklist` (one per project per kind, created
+  in the project-creation transaction from the selected template — the spec's
+  instantiation requirement), and `project_checklist_item` (state
+  open|complete, `completed_by`, `completed_at`). Rules pinned by the revised
+  spec ('Checklist templates are configurable' / 'Checklists are instantiated
+  per project from templates'):
+  - **Maintenance:** only `admin` and `programManager` callers may create,
+    update or delete templates; every other role is refused 403.
+  - **Closure invariant:** every closure template MUST include a mandatory
+    item whose `item_key` is `customerAcceptance`; create or update of a
+    closure template without one is refused **400** naming the reason
+    (`ClosureAcceptanceItemRequired`). Items are immutable after creation (an
+    update re-validates the stored items; `name`/`active` are patchable,
+    `priority` is set at create — a new lower-priority active template becomes
+    the default).
+  - **Instantiation:** project creation copies every item of the selected
+    template as open. The default is the **lowest-`priority` active template**
+    of each kind; manual creation may name `handoffTemplateId` /
+    `closureTemplateId` explicitly (an unknown or wrong-kind id → 404 and no
+    project is created); when no active template of a kind exists, no
+    checklist of that kind is instantiated (the gate then has no open items
+    to block, per the spec scenario).
+  - **Lifecycle:** template changes affect subsequent projects only (existing
+    instances are never mutated retroactively — immutability of completed
+    acceptance history depends on it); deleting an instantiated template is
+    409 `TemplateInUse`.
+  - **Item ownership is not modelled:** the revised spec defines neither
+    checklist-item ownership nor due dates and excludes checklist items from
+    "my follow-ups" (OM-PM-42 / D-FOLLOWUPS-CHECKLISTS m-2970); the
+    `default_owner_user_id` / `assigned_to_user_id` columns exist in the built
+    schema but are unused (D9).
+
+  Item completion is an idempotent command by the project's PM, supervising
+  PGM or admin (Cedar `manageProjectAssignment`), recording actor + timestamp;
+  each completion publishes exactly one `ProjectChecklistStateChangeEvent`
+  (subject = the checklist). Rejected commands publish nothing. *Alternative
+  rejected:* SSM config — templates are domain data with per-instance
+  lifecycle, same reasoning as D3.
 
 - **D6 — Readiness is a new typed attribute, not a change to the delivered
   project state machine; both gates count open mandatory items inside the
   gate transaction.** `project_customer_project` gains
   `execution_readiness ∈ ('pending','ready')` (default `pending`); the
-  delivered `state IN ('active','closed')` CHECK is untouched, keeping the
-  change strictly additive. `POST …/customerProject/{id}/readyForExecution`
-  (name pinned by the contract) runs one transaction: load the project, count
-  open **mandatory handoff** items; > 0 → **409 TMF `Error` naming each open
-  item** (ids + labels in `reason`), state unchanged; 0 → set `ready`,
-  commit. Closure (`state → closed`, the delivered transition) gains the same
-  gate against open mandatory **closure** items, then commits
-  `CustomerProjectStateChangeEvent` as delivered. A closed project rejects
-  **every** mutation (assignment, task actions, checklist completion,
-  readiness) with 409 — a domain precondition checked before the Cedar
+  delivered `state IN ('active','closed')` CHECK is untouched. `POST
+  …/customerProject/{id}/readyForExecution` (name pinned by the contract)
+  runs one transaction: load the project, count open **mandatory handoff**
+  items; > 0 → **409 TMF `Error` naming each open item** (ids + labels in
+  `openItems[]`; `reason` `OpenMandatoryChecklistItems`), state unchanged; 0 →
+  set `ready`, commit. Closure (`state → closed`, the delivered transition)
+  gains the gate against open mandatory **closure** items and is additionally
+  refused **409** when the project has **no closure checklist**
+  (`NoClosureChecklist`) or has **no captured customer-acceptance record**
+  (`MissingCustomerAcceptance`, naming the missing customer acceptance — spec
+  'Closure checklist gates project closure' / 'Customer acceptance is captured
+  and archived'); all checks pass → commits the delivered
+  `CustomerProjectStateChangeEvent`. A closed project rejects **every**
+  mutation (assignment, task actions, checklist completion, readiness) with
+  409 `ProjectClosed` — a domain precondition checked before the Cedar
   decision path's work, uniform across all mutation endpoints. The gate is
-  **not** wired into orchestration: the spec fixes project-level behavior
-  only, an orchestration-side gate would be a cross-component behavior change
-  with no spec delta (additive-only rule), and the readiness attribute is
-  exposed for a future change to consume if product wants it. *Alternatives
-  rejected:* extending the project state enum (would MODIFY the delivered
-  state machine — forbidden by the parallel-wave rule); materializing
+  **project-level only** and is **not** wired into orchestration: decision
+  D-OM-PM-10 (m-2967 / m-2901) records the scope narrowing; consuming
+  `executionReadiness` in fulfillment or decomposition would need its own
+  spec delta and owning change. *Alternatives rejected:* extending the
+  project state enum (would MODIFY the delivered state machine); materializing
   gate state (a staleness window on a fail-closed gate is exactly what the
-  count-in-transaction avoids).
+  count-in-transaction avoids); relying on the closure-template invariant
+  alone for acceptance (the gate checks the acceptance **record** itself, so
+  a project without a closure checklist or without a captured record cannot
+  close).
 
 - **D7 — Customer acceptance is an append-only archive row written in the
-  same transaction as the acceptance item's completion.** The closure
-  template's reserved item key `customerAcceptance` accepts an evidence
-  reference on completion; the completion transaction also inserts one
-  `project_customer_acceptance` row (project id unique, actor, timestamp,
-  evidence ref — a document reference per #16, stored as text). The table has
-  **no UPDATE/DELETE statements in code and no mutation route**; any attempt
-  to alter or delete the record returns 409 TMF `Error` (code
-  `immutableRecord`). The read path is not gated by project state, so the
-  record stays retrievable after closure, as specified. *Alternative
+  same transaction as completion of the closure checklist's reserved
+  `customerAcceptance` item — the only way an acceptance record is created.**
+  The item accepts an evidence reference on completion; that completion
+  transaction also inserts one `project_customer_acceptance` row (project id
+  unique, actor, timestamp, evidence ref — a document reference per #16,
+  stored as text). No other command creates an acceptance record. The table
+  has **no UPDATE/DELETE statements in code and no mutation route**; any
+  attempt to alter or delete the record returns 409 TMF `Error` (reason
+  `ImmutableRecord`), and a second capture attempt (completing the reserved
+  item again when the acceptance record already exists, with a different
+  `Idempotency-Key`) is also 409 `ImmutableRecord` (spec scenario "Acceptance
+  cannot be captured twice"). The read path is not gated by project state, so
+  the record stays retrievable after closure, as specified; a caller not
+  assigned to the project's customer is refused 403 (PM scoping). *Alternative
   rejected:* an S3 object archive — document storage/versioning is #16's
   TMF667 work; the acceptance record only references evidence.
 
@@ -222,66 +278,83 @@ shapes the approach:
   reserved exclusion — no task-cancel state exists in this change), joined
   for project/owner/due-date, with `daysPastDue` computed at read time.
   Index: `(status, due_date)` on `project_task`. Caller scoping happens in
-  the handler after the Cedar role permit (ADR-0024): PM → projects it
-  **owns**; PGM → projects owned by the PMs it supervises; admin → all;
-  internal-read-only → all, read-only. The ownership-based PM reading
-  (rather than assigned-customer) matches the new ownership model and the
-  PGM derivation in the same requirement; the alternative reading is posted
-  to product-analyst (board m-1529). *Alternative rejected:* a daily
+  the handler after the Cedar role permit (ADR-0024), as pinned by the revised
+  spec (m-1529(2)): `customerProjectManager` → projects it **owns**;
+  `programManager` → projects owned by the PMs it supervises; `admin` → all;
+  `internalReadOnly` → all, read-only. The ownership-based PM reading matches
+  the new ownership model and the PGM derivation in the same requirement; no
+  interpretation remains open. *Alternative rejected:* a daily
   EventBridge Scheduler sweep writing an overdue flag — an always-charged
   schedule and a staleness window for zero benefit at showcase scale;
   query-time derivation satisfies "derived without manual curation".
 
 - **D9 — "My follow-ups" is one computed read resource, scoped to the
-  caller.** Aggregates, per signed-in user: projects it owns; tasks assigned
-  to it that are open/inProgress (**including ad hoc tasks** — the task
-  resource already supports creation on any project the caller may manage);
-  and checklist items it owns that are not complete. Overdue flags computed
-  at read time (same predicate as D8). No new table — three indexed queries
-  behind one endpoint, so the portal gets the workspace in one call and one
-  live channel.
+  caller, covering owned projects and assigned tasks only.** Aggregates, per
+  signed-in user: projects the user owns; and tasks assigned to the user that
+  are open or inProgress (**including ad hoc tasks** — the task resource
+  already supports creation on any project the caller may manage). **Checklist
+  items are excluded** — removed per OM-PM-42 and decision
+  D-FOLLOWUPS-CHECKLISTS (m-2970): the contract drops the `checklistItems`
+  member and `MyFollowUpChecklistItem`, and the template-item /
+  checklist-item owner fields (`defaultOwnerUserId` / `assignedToUserId`) are
+  unused by follow-ups (kept optional in the schema, documented as unused).
+  Overdue flags computed at read time (same predicate as D8). No new table —
+  two indexed queries behind one endpoint, so the portal gets the workspace in
+  one call and one live channel.
 
-- **D10 — The three new events ride the existing `project_outbox` with
-  same-transaction commit.** `CustomerProjectAssignmentChangeEvent` (subject =
-  project id), `ProjectTaskAssignmentChangeEvent` (subject = task id),
+- **D10 — The three new event types ride the existing `project_outbox` with
+  same-transaction commit; recall reuses the delivered state event too.**
+  `CustomerProjectAssignmentChangeEvent` (subject = project id),
+  `ProjectTaskAssignmentChangeEvent` (subject = task id),
   `ProjectChecklistStateChangeEvent` (subject = the project's checklist id),
   each `galaxy.project-management.<EventType>`, CloudEvents 1.0 envelope with
   populated `correlationid` (and `orderid` where the project's originating
   order is known), committed in the same DSQL transaction as the change,
-  republished by the existing sweeper if publication fails. Consumers are
-  idempotent on event id. No new hub listeners are registered; the portal's
-  AppSync bridge subscribes through the delivered mechanism.
+  republished by the existing sweeper if publication fails. Recall
+  additionally writes the delivered
+  `galaxy.project-management.ProjectTaskStateChangeEvent` (status `open`) in
+  the same transaction (D4); bypass writes only that delivered type. Consumers
+  are idempotent on event id (recall's two events share one transaction and
+  each carries its own id). No new hub listeners are registered; the portal's
+  AppSync bridge subscribes through the delivered mechanism; #17 notification
+  event-type filters (future) may include all four types.
 
-- **D11 — New roles and supervision are decision-time data, per ADR-0024.**
-  New Cognito groups `programManager` and `internalReadOnly` (seeded
-  idempotently, manageable through the delivered TMF672 role API); new
+- **D11 — New roles and supervision are decision-time data, per ADR-0024;
+  role identifiers are the delivered camelCase names.** Role identifiers
+  throughout the design and contracts are the delivered role record / Cognito
+  group names: `customerProjectManager`, `programManager`,
+  `internalReadOnly`, `admin` (no hyphenated aliases — m-2971). New Cognito
+  groups `programManager` and `internalReadOnly` (seeded idempotently,
+  manageable through the delivered TMF672 role API); new
   `identity_program_assignment` table owned by identity-access; new
   TMF630-conformant, idempotent, admin-only `programAssignment` resource;
   the shared `galaxy_common.policy` helper resolves `supervisedPMs` and the
   `assignedCustomers` union at decision time **only for callers holding
   `programManager`** (backward compatible for every delivered component);
   unassignment revokes oversight on the next decision. The
-  **internal-read-only** role gets an unrestricted read permit (read
-  `readProjectData`-class actions for any customer, no assignment needed) and
-  **no mutation permits at all** — the "read never implies write" scenario
-  falls out of fail-closed default-deny, with no special-case code. Recorded
-  in **ADR-0024** (decisions 1–5; the read-any permit is added there as
-  decision 6).
+  **`internalReadOnly`** role gets an unrestricted read permit (read
+  `readProjectData`-class actions for any customer, no assignment needed; the
+  unassigned queue is deliberately excluded) and **no mutation permits at
+  all** — the "read never implies write" scenario falls out of fail-closed
+  default-deny, with no special-case code. Recorded in **ADR-0024**
+  (decisions 1–5; the read-any permit is added there as decision 6).
 
 - **D12 — The PM workspace is delivered inside the existing Project Portal
   app, role-gated.** New views on the delivered shell: unassigned queue
-  (claim/assign/transfer actions, live removal on assignment), my follow-ups,
+  (claim/assign/transfer actions, live removal on assignment), my follow-ups
+  (owned projects + open/in-progress tasks only — **no checklist items**),
   PGM oversight view (supervised projects + in-scope transfer), overdue-task
   view, handoff/closure checklist panels on the project detail with gate
-  feedback (the 409's named items drive the refusal message; completion of
-  the last mandatory item clears the gate via the checklist event), and a
-  read-only rendering mode for `internalReadOnly` (no mutating controls —
-  the UI is a convenience; the API's 403 is the enforcement). Live updates
-  extend the delivered AppSync Events channels (per-project channels carry
-  assignment/checklist events; a per-user channel carries follow-up-relevant
-  task/checklist events — channel naming pinned by the LLD). *Alternative
-  rejected:* Studio — the roadmap (row 15) and m-1466 decision 3 assign the
-  workspace to project-portal.
+  feedback (the closure refusal's named open items, missing customer
+  acceptance or missing closure checklist drives the refusal message;
+  completion of the last mandatory item clears the gate via the checklist
+  event), and a read-only rendering mode for `internalReadOnly` (no mutating
+  controls — the UI is a convenience; the API's 403 is the enforcement). Live
+  updates extend the delivered AppSync Events channels (per-project channels
+  carry assignment/task/checklist events; a per-user channel carries
+  follow-up-relevant assignment and task events — channel naming pinned by
+  the LLD). *Alternative rejected:* Studio — the roadmap (row 15) and m-1466
+  decision 3 assign the workspace to project-portal.
 
 - **D13 — Integration with #16: the readiness gate stays checklist-only in
   this change; a reserved seam models document-bound items.** The spec delta
@@ -295,7 +368,9 @@ shapes the approach:
   `documentRequirementStatus` (fail-closed: a 503 from the status surface
   must fail the gate, never pass it) without schema churn. Coordination:
   shape accepted and seam explained in reply to m-1499 (m-1526); the
-  now-vs-later decision asked of product-analyst (m-1527).
+  now-vs-later decision asked of product-analyst (m-1527). Unchanged by the
+  revised spec: D-OM-PM-10 (m-2967) confirms the readiness gate stays
+  project-level and checklist-only.
 
 ## Risks / Trade-offs
 
@@ -325,19 +400,35 @@ shapes the approach:
   unassigned. → Every skipped assignment emits a structured log + CloudWatch
   metric (`assignment_rule_skipped` with reason); the unassigned queue is the
   visible recovery path, which is the spec's intent.
-- **[Recall publishes one event, not two]** Recall is both an owner change
-  and a state transition; the design emits exactly one
-  `ProjectTaskAssignmentChangeEvent` (payload carries both) to honor the
-  delta's "exactly one event" and avoid double-counting in consumers. →
-  Interpretation posted to product-analyst (board m-1529); if challenged,
-  the payload already carries the state, so no contract change is needed
-  either way.
-- **[Overdue PM scope reading]** "Projects they manage" is read as
-  **owned** projects (consistent with the ownership model and the PGM
-  derivation), not assigned customers. → Posted to product-analyst (board
-  m-1529); the scoping filter is one handler predicate, so the
-  alternative reading is a one-line change if the requirement means
-  otherwise.
+- **[Recall publishes two events (resolved)]** Recall is both an owner
+  change and a state transition; per the revised spec and D-RECALL-EVENTS
+  (m-2969 / m-1834) it publishes **exactly one**
+  `ProjectTaskAssignmentChangeEvent` **and exactly one**
+  `ProjectTaskStateChangeEvent`, both in the same transaction. → Risk:
+  consumers that count events per command see two; mitigated because each
+  event carries its own id (dedupe on event id), the assignment payload still
+  carries `status: open` for consumers that only read it, and the state event
+  is the delivered vocabulary #17 notifications already consume. The earlier
+  single-event default (m-1529(1)) is superseded.
+- **[Overdue PM scope pinned]** "Projects they manage" is **owned**
+  projects (m-1529(2), revised spec): `customerProjectManager` → owned,
+  `programManager` → supervised, `admin` / `internalReadOnly` → all
+  (read-only). No open interpretation remains.
+- **[`checklistItems` removed from `myFollowUps`]** The revised spec removes
+  checklist items from "my follow-ups" (OM-PM-42 / m-2970). The `myFollowUps`
+  response loses the `checklistItems` member (1.4.0 → 1.5.0); the change is
+  still unarchived and has no released consumer, so this is a recorded
+  correction within the change. → Build regenerates `packages/api-clients`
+  and removes the portal checklist-items panel (Workflows › Build obligations
+  from the revised spec).
+- **[Closure/acceptance gate and template validation lag in the delivered
+  build]** `gate_closure_open_items` exists in `domain/checklists.py` but
+  `writes.py patch_customer_project` does not call it (no acceptance-record
+  or no-closure-checklist refusal, no closed-project guard on that path), and
+  `create_template` / `update_template` do not validate the closure
+  acceptance item — this is the code side of val-5/m-2902 and the analyst's
+  routing consequences. → Recorded as build obligations (no design change
+  needed; Workflows › Build obligations from the revised spec).
 - **[PGM decision-time cost]** The shared policy helper adds one DSQL read
   per request for `programManager` callers (supervision rows + their
   customer assignments). → Accepted in ADR-0024; reads are indexed by
@@ -368,8 +459,9 @@ Purely additive; no delivered behavior changes until each step ships:
    extend `contracts/openapi/identity-access.yaml` (`programAssignment`).
    Lint with Redocly; regenerate clients.
 2. **Board coordination before code:** resolve the migration-numbering
-   red-flag (m-1530) with the factory; track the m-1527 OM-PM-12 answer
-   and the m-1529 interpretation confirmations.
+   red-flag (m-1530) with the factory; track the m-1527 OM-PM-12 answer; the
+   m-1529 recall-event and overdue-scope interpretations are resolved by the
+   revised spec (m-2969) and are no longer pending.
 3. **Infra (additive CDK deltas):** seed Cognito groups `programManager` and
    `internalReadOnly` (get-or-create, delivered mechanism); add the Cedar
    permits (extend existing permits with `programManager`; new
@@ -415,8 +507,11 @@ Purely additive; no delivered behavior changes until each step ships:
   changing this change's tasks.
 - **Endpoint/command naming** (`readyForExecution` sub-resource vs action,
   `myFollowUps` shape) — LLD/contract decisions; behavior fully specified.
-- **Whether #17 notifications subscribes to the three events at its build
-  time** — events are published regardless; no design impact.
+- **Whether #17 notifications subscribes to the new events (the three new
+  types and the delivered `ProjectTaskStateChangeEvent`) at its build time**
+  — events are published regardless; no design impact. The revised spec
+  decides the recall contract (both events in the same transaction), so a
+  notification consumer can subscribe to either or both.
 
 ## High-level design
 
@@ -495,8 +590,8 @@ mechanism, the agent runtime.
 | `project-management` | Execution-readiness gate (409 naming open mandatory items) and closure gate; closed-project mutation guard | Readiness command on `customerProject`; delivered close transition gated | `project-management` |
 | `project-management` | Customer-acceptance capture, immutable archive, retrievable after closure | Custom `projectAcceptance` (read-only; mutations → 409) | `project-management` |
 | `project-management` | Overdue-task derivation, per-role scoping; my-follow-ups aggregation | Computed read collections `overdueTask`, `myFollowUps` (TMF630 paging headers) | `project-management` |
-| `project-management` | The three new events via `project_outbox`, same-transaction commit | TMF688 hub on the EventBridge bus | `project-management`, `event-hub` |
-| `identity-access` | `program-manager` role, supervision assignments (admin-only), decision-time effect | TMF672-shaped role handling; new TMF630 `programAssignment` resource | `identity-access` |
+| `project-management` | The three new event types (+ the delivered `ProjectTaskStateChangeEvent` on recall/bypass) via `project_outbox`, same-transaction commit | TMF688 hub on the EventBridge bus | `project-management`, `event-hub` |
+| `identity-access` | `programManager` role, supervision assignments (admin-only), decision-time effect | TMF672-shaped role handling; new TMF630 `programAssignment` resource | `identity-access` |
 | `identity-access` / Cedar | `internalReadOnly` cross-customer read visibility; deny-all mutations by absence of permits | Verified Permissions policy set (fail closed) | `identity-access` |
 | `packages/py-common` | Decision-time supervision resolution in `policy.authorize` (backward compatible) | — | shared |
 | `apps/project-portal` | PM workspace: queue, follow-ups, oversight, overdue, checklist panels, read-only mode; live updates | — | `project-portal` |
@@ -626,16 +721,16 @@ sequenceDiagram
 
     U->>R: complete closure item customerAcceptance<br/>(evidence ref ev-1)
     R->>DB: txn: item → complete<br/>+ INSERT project_customer_acceptance<br/>(actor pm-1, ts, ev-1; append-only)<br/>+ ProjectChecklistStateChangeEvent
-    Note over R,DB: no UPDATE/DELETE path exists;<br/>alter/delete attempts → 409 immutableRecord
+    Note over R,DB: the reserved item is the only capture path;<br/>no UPDATE/DELETE exists; alter/delete or a second<br/>capture attempt → 409 ImmutableRecord
     U->>R: close project proj-1
-    R->>DB: txn: COUNT open mandatory closure items
-    alt open mandatory closure items
-        R-->>U: 409 naming the open items; proj-1 stays open
-    else all complete
+    R->>DB: txn (one, deterministic order):<br/>1) closure checklist exists? no → 409 NoClosureChecklist<br/>2) COUNT open mandatory closure items<br/>3) project_customer_acceptance row exists? no → 409 MissingCustomerAcceptance
+    alt no closure checklist / open mandatory items / no acceptance record
+        R-->>U: 409 naming the blocker (openItems[] or the missing acceptance); proj-1 stays active; no event
+    else checklist complete AND acceptance captured
         R->>DB: txn: state → closed<br/>+ CustomerProjectStateChangeEvent (delivered event)
         R-->>U: 200 — state closed
     end
-    Note over U,DB: any further mutation of proj-1<br/>(assignment, task action, checklist, readiness)<br/>→ 409; acceptance record stays retrievable
+    Note over U,DB: any further mutation of proj-1<br/>(assignment, task action, checklist, readiness)<br/>→ 409 ProjectClosed; acceptance record stays retrievable
     BUS-->>U: portal updates live
 ```
 
@@ -644,17 +739,20 @@ sequenceDiagram
 Produced (all via `project_outbox`, same-transaction commit, CloudEvents 1.0,
 `source = urn:galaxy:project-management`, populated `correlationid`, `orderid`
 where the project's originating order is known; republished by the existing
-sweeper if publication fails):
+sweeper if publication fails). Recall publishes **both** the assignment event
+and the delivered state event in the same transaction; bypass publishes only
+the delivered state event (D4; D-RECALL-EVENTS m-2969):
 
 | CloudEvents `type` | Subject | Producer | Consumers | Purpose |
 |---|---|---|---|---|
 | `galaxy.project-management.CustomerProjectAssignmentChangeEvent` | project id | project-management (claim / assign / transfer / rule-based assign) | portal live queue + oversight views; #17 notifications (future, subscribes independently) | ownership changed: new owner, actor, mode, previous owner |
-| `galaxy.project-management.ProjectTaskAssignmentChangeEvent` | task id | project-management (task assign/reassign/transfer/recall) | portal my-follow-ups live view; #17 (future) | task owner changed — recall reports the task open + unassigned |
+| `galaxy.project-management.ProjectTaskAssignmentChangeEvent` | task id | project-management (task assign/reassign/transfer; recall — published together with the delivered state event) | portal my-follow-ups live view; #17 (future) | task owner changed — recall reports the task open + unassigned |
+| `galaxy.project-management.ProjectTaskStateChangeEvent` (delivered) | task id | project-management (delivered task status transitions; this change adds bypass and recall) | portal task lists / follow-ups; #17 (future) | task status changed — recall reports `open`, bypass reports `bypassed` |
 | `galaxy.project-management.ProjectChecklistStateChangeEvent` | the project's checklist id | project-management (item completion; gate-relevant state changes) | portal checklists + gate indication; #17 (future) | item state change with completing actor + timestamp |
 
 Consumed: nothing new — the component's existing order-state feed is
 unchanged. Rejected commands (400/403/409) publish nothing (spec scenario).
-Rejected-alternative: a generic readiness event — none of the three types
+Rejected-alternative: a generic readiness event — none of the new types
 covers it and the delta adds none; the portal refetches the project on
 checklist events (Risk section).
 
@@ -707,12 +805,14 @@ New/extended MCP tools on the project-management AgentCore Gateway surface
 | `getOverdueTasks` / `getMyFollowUps` | computed reads | project-status agent (follow-up/overdue answers) |
 
 The **project-status agent** answers "what do I need to act on?" and "what is
-overdue?" using the computed reads, scoped by the caller's own token — an
-agent can never see another user's follow-ups or another PM's overdue tasks,
-because the same Cedar scoping applies to tool calls. Evals must cover:
-out-of-scope follow-up questions refused, bypass without reason rejected,
-gate refusal reported with named items, and no side-effecting tool invoked
-for read-only-role callers (permission model in `identity-access`, §2.5).
+overdue?" using the computed reads (follow-ups cover owned projects and
+open/in-progress tasks only — no checklist items), scoped by the caller's own
+token — an agent can never see another user's follow-ups or another PM's
+overdue tasks, because the same Cedar scoping applies to tool calls. Evals
+must cover: out-of-scope follow-up questions refused, bypass without reason
+rejected, gate refusal reported with named items (including a closure refusal
+for missing customer acceptance), and no side-effecting tool invoked for
+read-only-role callers (permission model in `identity-access`, §2.5).
 BYO model profiles (`reasoning`/`fast`) as delivered; no model pinned here.
 
 ### Security
@@ -723,19 +823,31 @@ model):
 - **Boundary 1 — internet → API Gateway:** Cognito JWT required everywhere
   (delivered); new endpoints inherit it. 401/403/409/400 all TMF `Error`.
 - **Authorization (Verified Permissions, fail closed):** claim permitted for
-  any active PM (queue resource type, ADR-0024 §5); ownership-sensitive
-  commands under `manageProjectAssignment` (owner-or-supervisor-or-admin,
-  with `targetOwner`/`targetCustomer` resolved from the loaded row); PGM
-  supervision resolved at decision time (ADR-0024 §3–4) — unassignment
-  denies on the next request; `internalReadOnly` reads anywhere, mutates
-  nowhere (ADR-0024 §6 — deny by absence of permits).
+  any active `customerProjectManager` (queue resource type, ADR-0024 §5);
+  ownership-sensitive commands under `manageProjectAssignment`
+  (owner-or-supervisor-or-admin, with `targetOwner`/`targetCustomer` resolved
+  from the loaded row); PGM supervision resolved at decision time (ADR-0024
+  §3–4) — unassignment denies on the next request; `internalReadOnly` reads
+  anywhere, mutates nowhere (ADR-0024 §6 — deny by absence of permits). The
+  `UnassignedQueue` permit (`customerProjectManager`, `programManager`,
+  `admin` only; `internalReadOnly` refused 403) is the explicit sole
+  cross-customer read exception — summary entries only, no sites/tasks, and
+  a queue entry grants no project access (MODIFIED requirements in
+  project-management, identity-access and project-portal; D-UNASSIGNED-QUEUE
+  m-2968).
 - **Concurrency integrity:** the conditional update is the invariant; a
   forged/stale claim cannot overwrite an owner (WHERE clause), and OCC
   serialization prevents lost updates.
-- **Gate integrity:** readiness/closure counts are read inside the gate
-  transaction — no check-then-act window between counting and transitioning.
-- **Immutability:** acceptance archive has no mutation code path or route;
-  checklist history rows are append-only (completions never overwritten).
+- **Gate integrity:** readiness/closure counts and the acceptance-record and
+  closure-checklist preconditions are read inside the gate transaction — no
+  check-then-act window between checking and transitioning; the closure
+  template invariant (mandatory `customerAcceptance` item) is validated by
+  template create/update, and the gate still checks the acceptance record
+  itself.
+- **Immutability:** acceptance archive has no mutation code path or route
+  (the only write is the INSERT in the reserved item's completion
+  transaction); checklist history rows are append-only (completions never
+  overwritten).
 - **Input validation:** bypass reason non-empty (400); assignment target
   must resolve to an active PM (400); evidence ref validated as a string
   reference (no URL fetch in this change — #16 owns document access).
@@ -797,23 +909,31 @@ IAM, error model):
    `project_customer_project` columns, and the nine new tables with all
    `CREATE INDEX ASYNC` files — one statement per file; migration file
    numbering agreed with the factory (parallel-wave red-flag).
-2. **Contract shapes:** resource/endpoint names and payloads for
-   `unassignedQueue`, the claim/assign/transfer commands, task
-   recall/bypass/transfer, `projectAssignmentRule`, checklist
-   template/item resources, the readiness and close-gate 409 error bodies
-   (exact `code`/`reason` carrying the open item ids + labels),
-   `overdueTask`, `myFollowUps`, `projectAcceptance`, and identity-access
-   `programAssignment`; the three AsyncAPI channels with payload schemas
+2. **Contract shapes:** resource/endpoint names and payloads for the
+   summary-only `unassignedQueue`, the claim/assign/transfer commands, task
+   recall/bypass/transfer, `projectAssignmentRule`, checklist template/item
+   resources (closure-acceptance-item validation 400), the readiness and
+   close-gate 409 error bodies (exact `code`/`reason` carrying the open item
+   ids + labels, plus the missing-acceptance and no-closure-checklist
+   refusals), `overdueTask`, `myFollowUps` (owned projects + open/in-progress
+   tasks only — no checklist items), `projectAcceptance`, and identity-access
+   `programAssignment`; the three new AsyncAPI channels plus recall's use of
+   the delivered `projectTaskStateChange` channel, with payload schemas
    linked to the OpenAPI resources; Redocly-clean.
 3. **OCC claim implementation:** the exact conditional-update SQL per mode
    (claim/assign/transfer), the retry budget and jitter (§8.4), and how the
    409 loser path distinguishes "already claimed" from other state conflicts.
-4. **Recall event payload:** pin the single
-   `ProjectTaskAssignmentChangeEvent` payload (owner null + status open +
-   actor) so the one-event interpretation is testable.
+4. **Recall event payloads:** pin **both** recall events — exactly one
+   `ProjectTaskAssignmentChangeEvent` (owner null + status open + action
+   `recalled` + actor) and exactly one delivered `ProjectTaskStateChangeEvent`
+   (task id + status `open`), written in the same transaction (D-RECALL-EVENTS
+   m-2969) — so the two-event contract is testable; bypass publishes one
+   `ProjectTaskStateChangeEvent` (status `bypassed`).
 5. **Gate transaction details:** where the closed-project guard sits relative
-   to the Cedar decision; the readiness transition's audit/history row (if
-   any); idempotency semantics of `readyForExecution` and `close`.
+   to the Cedar decision; the closure preconditions and their order (no
+   closure checklist → open mandatory closure items → no captured acceptance
+   record); the readiness transition's audit/history row (if any);
+   idempotency semantics of `readyForExecution` and `close`.
 6. **Rule evaluation service:** the shared creation-path function signature
    used by both the order-feed consumer and manual creation; the
    `assignment_rule_skipped` metric name/dimensions; target-validation read
@@ -828,8 +948,9 @@ IAM, error model):
    and `data-testid` conventions for the gate feedback UI.
 10. **MCP tool definitions** (input schemas, auth propagation) and the
     project-status agent eval cases listed under Agents and MCP.
-11. **Seed/demo data:** demo checklist templates (handoff + closure incl.
-    the `customerAcceptance` item), demo assignment rules, and demo
+11. **Seed/demo data:** demo checklist templates (handoff + closure, the
+    closure template including a **mandatory** `customerAcceptance` item —
+    required by the template invariant), demo assignment rules, and demo
     supervision assignments — via the delivered seeding mechanism, not
     hard-coded.
 
@@ -839,6 +960,38 @@ _Owned by the technical designer. Written against the HLD above, ADR-0024,
 AGENTS.md §8.1/§8.2/§8.4/§8.6 and the delivered project-management /
 identity-access code. Every "For detailed design" question (1–11) is answered
 in the subsection marked with it; the mapping table closes the section._
+
+_Revision 2026-12-26 (validate-spec cycle 2, val-5 / m-2902): aligned to the
+revised spec deltas and decisions D-OM-PM-10 … D-RULE-SCOPE-ROLES
+(m-2967…m-2971): recall publishes both `ProjectTaskAssignmentChangeEvent` and
+the delivered `ProjectTaskStateChangeEvent`; "my follow-ups" aggregates owned
+projects and open/in-progress tasks only (no checklist items); checklist
+template closure validation (400) and closure-gate refusals for a missing
+acceptance record or missing closure checklist; the unassigned queue is a
+summary-only cross-customer read; role identifiers are
+`customerProjectManager`, `programManager`, `internalReadOnly`, `admin`. Code,
+UI and task consequences are listed under Workflows › Build obligations from
+the revised spec._
+
+_Revision 2026-12-27 (build threads m-3425 / m-3426 / m-3409): four
+adjudications recorded here. (1) The inline `User` principal entity sent by
+`galaxy_common.policy.authorize` must carry `sub` (the caller subject) so the
+`ProjectRecord` owning-PM permit's `principal.sub` resolves (m-3425). (2) The
+single role-only `UnassignedQueue` permit is confirmed to cover **both**
+`readProjectData` (queue list) and `manageProjectAssignment` (claim / first
+assign of an unassigned project) (m-3426). (3) `listMyFollowUps` gets its own
+role-free, caller-scoped read decision (`MyFollowUps` resource,
+`principal is User`) so every signed-in user can see their own follow-ups as
+the portal spec requires (m-3426). (4) The delivered
+`ProjectTaskStateChangeEvent` keeps its payload; a standalone bypass state
+event is acknowledged by the portal bridge without publishing and bypass
+liveness rides the ≤30 s fallback poll (m-3409, accepted). (5) The IAM
+"table grants" wording is withdrawn and reconciled to the delivered
+shared-cluster ICA-12 `admin` posture — no table-level grants exist or are
+added; append-only rests on absent `UPDATE`/`DELETE` SQL plus a static
+source-scan test (m-3470; task 11.3 grant leg not-applicable). Code, infra and
+task consequences are listed under Workflows › Adjudication obligations from
+the build threads._
 
 ### Migration range note (build-stage allocation)
 
@@ -857,18 +1010,29 @@ before writing files (same rule as delivered changes). `identity-access`
 migrations are a separate directory and numbering (next free: 0013/0014) and
 are unaffected by this range.
 
+**Revised-spec note (2026-12-26):** the revised spec adds **no DDL** — the
+closure acceptance/no-closure preconditions and the closure-template
+validation are domain checks inside the existing transactions, and
+"my follow-ups" no longer queries `project_checklist_item` (index M19 stays
+built but unused, see Data model). The M01–M21 plan is unchanged.
+
 ### Contracts
 
-Three files change, all **strictly additive** (the parallel-wave rule, m-1466
-decision 1). `contracts/openapi/project-management.yaml` carries four
-concurrent editors (#16 documents, #18 audit, #20 appointments flow-back);
-every edit here was re-read-then-inserted against the live working tree and
-verified additive (no delivered or other-change operation, schema, tag or path
-was modified or removed). Version stacking on the shared file: #16's
-uncommitted working tree bumped `info.version` to 1.2.0; this change stacks
-**1.3.0** (a board `decision` records the stacking so #18/#20 chain after).
+Three files change. Compared with the 1.4.0 tree (#16/#17/#18/#20 archived in
+this checkout), the edits here are additive **except two deliberate
+corrections to this still-unarchived change pinned by the revised spec**:
+`MyFollowUps` drops the `checklistItems` member (OM-PM-42 /
+D-FOLLOWUPS-CHECKLISTS m-2970) and `unassignedQueue` returns the new
+summary-only `UnassignedQueueEntry` schema (D-UNASSIGNED-QUEUE m-2968). No
+delivered or archived-change operation, schema, tag or path is modified or
+removed outside those two. Version stacking on the shared OpenAPI file:
+`contracts/openapi/project-management.yaml` is at **1.4.0** (lint-clean,
+m-1644 cleared); this revision stacks **1.5.0**. `identity-access.yaml` is at
+1.1.0 → **1.2.0**; `asyncapi/project-management.yaml` is at 1.2.0 → **1.3.0**.
+A board `decision` records the stacking so later changes chain after.
 
-**`contracts/openapi/project-management.yaml` (1.1.0 delivered → 1.3.0 here):**
+**`contracts/openapi/project-management.yaml` (1.1.0 delivered → 1.4.0 by
+#15/#16 → 1.5.0 here):**
 
 New paths (all under `/tmf-api/projectManagement/v5`, tags `projectAssignment`
 / `projectChecklist` / `pmWorkspace`; every operation: `X-Correlation-Id`,
@@ -876,33 +1040,49 @@ TMF `Error` responses, examples; every command: required `Idempotency-Key`):
 
 | Operation | Path | Method | Notes |
 |---|---|---|---|
-| `listUnassignedQueue` | `/unassignedQueue` | GET | Page of owner-less `customerProject` (FIFO by createdDate); `UnassignedQueue` Cedar permit (PM/PGM/admin), 403 otherwise, 401 without token |
-| `claimCustomerProject` | `/customerProject/{id}/claim` | POST | Claim by the caller; OCC-conditional (exactly one winner); loser 409 `AlreadyClaimed` |
-| `assignCustomerProject` | `/customerProject/{id}/assign` | POST | Body `{targetOwner}` (closed); manual assign by PGM (in scope) / admin |
-| `transferCustomerProject` | `/customerProject/{id}/transfer` | POST | Body `{targetOwner}` (closed); owner-initiated or PGM/admin |
-| `markProjectReadyForExecution` | `/customerProject/{id}/readyForExecution` | POST | Readiness gate; 409 `OpenMandatoryChecklistItems` + `openItems[]` (TMF `Error` extension, `GateConflictError`) |
-| `list/create/get/patch/deleteProjectAssignmentRule` | `/projectAssignmentRule[/{id}]` | GET/POST/PATCH/DELETE | Admin + PGM maintenance; rules are DSQL data — effective for subsequent projects, no redeploy |
-| `recallProjectTask` | `/projectTask/{id}/recall` | POST | open/inProgress → open + owner null; final state 409 `TaskFinalState` |
-| `bypassProjectTask` | `/projectTask/{id}/bypass` | POST | Body `{reason}` required (400 `BypassReasonRequired` without); → `bypassed`; excluded from open/overdue counts |
-| `transferProjectTask` | `/projectTask/{id}/transfer` | POST | Body `{targetOwner}` (active user, else 400 `InvalidTarget`) |
-| `list/create/get/patch/deleteProjectChecklistTemplate` | `/projectChecklistTemplate[/{id}]` | GET/POST/PATCH/DELETE | Admin + PGM; items inline on create, immutable after; DELETE 409 `TemplateInUse` once instantiated |
+| `listUnassignedQueue` | `/unassignedQueue` | GET | Page of owner-less **summary entries** (`UnassignedQueueEntry`: id, href, `@type`, name, description, customerExternalId, state, executionReadiness, createdDate, lastUpdated — **no sites, tasks or other detail**), FIFO by createdDate; `UnassignedQueueEntryFields` for `fields=`; the `UnassignedQueue` Cedar permit — one role-only permit for `customerProjectManager`, `programManager`, `admin` only, covering **both** `readProjectData` (this queue list) and `manageProjectAssignment` (claim and first assign — m-3426) — `internalReadOnly`/other roles 403, 401 without token; the cross-customer read is the explicit sole exception and a queue entry grants no project access |
+| `claimCustomerProject` | `/customerProject/{id}/claim` | POST | Claim by the caller; authorized as `manageProjectAssignment` on `UnassignedQueue` while the loaded row is unassigned (`ProjectRecord` once an owner exists — m-3426); caller must be an active `customerProjectManager` covering the project's customer (400 `InvalidTarget`); OCC-conditional (exactly one winner); loser 409 `AlreadyClaimed`; directory unreachable 503 |
+| `assignCustomerProject` | `/customerProject/{id}/assign` | POST | Body `{targetOwner}` (closed); manual assign by `programManager` in scope / `admin`; target must be an active `customerProjectManager` covering the project's customer (400 `InvalidTarget`); directory unreachable 503 |
+| `transferCustomerProject` | `/customerProject/{id}/transfer` | POST | Body `{targetOwner}` (closed); owner-initiated or `programManager` in scope / `admin`; same target-coverage validation |
+| `markProjectReadyForExecution` | `/customerProject/{id}/readyForExecution` | POST | Readiness gate; 409 `OpenMandatoryChecklistItems` + `openItems[]` (TMF `Error` extension, `GateConflictError`); `ProjectClosed` on a closed project |
+| `list/create/get/patch/deleteProjectAssignmentRule` | `/projectAssignmentRule[/{id}]` | GET/POST/PATCH/DELETE | `admin` + `programManager` maintenance (`programManager` scoped to supervised-coverage customers and supervised-PM targets; out of scope 403); rules are DSQL data — effective for subsequent projects, no redeploy |
+| `recallProjectTask` | `/projectTask/{id}/recall` | POST | open/inProgress → open + owner null; final state 409 `TaskFinalState`; **same transaction: exactly one `ProjectTaskAssignmentChangeEvent` + exactly one delivered `ProjectTaskStateChangeEvent` (status `open`)** |
+| `bypassProjectTask` | `/projectTask/{id}/bypass` | POST | Body `{reason}` required (400 `BypassReasonRequired` without); → `bypassed`; excluded from open/overdue counts; exactly one delivered `ProjectTaskStateChangeEvent` (status `bypassed`), no assignment event |
+| `transferProjectTask` | `/projectTask/{id}/transfer` | POST | Body `{targetOwner}` (active user, else 400 `InvalidTarget`); exactly one `ProjectTaskAssignmentChangeEvent` |
+| `list/create/get/patch/deleteProjectChecklistTemplate` | `/projectChecklistTemplate[/{id}]` | GET/POST/PATCH/DELETE | `admin` + `programManager` only (403 otherwise); closure template MUST include a mandatory `customerAcceptance` item — create/update without it 400 `ClosureAcceptanceItemRequired`; items inline on create, immutable after; DELETE 409 `TemplateInUse` once instantiated; changes affect subsequent projects only |
 | `list/getProjectChecklist` | `/projectChecklist[/{id}]` | GET | Instances (one per project per kind), filter `customerProjectId`, `kind` |
 | `list/getProjectChecklistItem` | `/projectChecklistItem[/{id}]` | GET | Filter `projectChecklistId`, `state` |
-| `completeProjectChecklistItem` | `/projectChecklistItem/{id}/complete` | POST | Body `{evidenceReference}` (optional; captured only for the reserved `customerAcceptance` item); completing a complete item is an idempotent 200 no-op (no second event) |
-| `list/getProjectAcceptance` | `/projectAcceptance[/{id}]` | GET | Filter `customerProjectId`; retrievable after closure |
+| `completeProjectChecklistItem` | `/projectChecklistItem/{id}/complete` | POST | Body `{evidenceReference}` (optional; captured only for the reserved `customerAcceptance` item — the **only** acceptance-capture path); completing an already-complete non-acceptance item is an idempotent 200 no-op (no second event); a **second acceptance capture** (reserved item already complete, record exists, different `Idempotency-Key`) is 409 `ImmutableRecord` |
+| `list/getProjectAcceptance` | `/projectAcceptance[/{id}]` | GET | Filter `customerProjectId`; retrievable after closure; 403 for a caller not covering the project's customer |
 | `patch/deleteProjectAcceptance` | `/projectAcceptance/{id}` | PATCH/DELETE | **Always 409 `ImmutableRecord`** — declared so the spec scenario is contract-testable |
-| `listOverdueTask` | `/overdueTask` | GET | Computed, caller-scoped; entries carry task, project, owner, dueDate, `daysPastDue` |
-| `listMyFollowUps` | `/myFollowUps` | GET | Computed aggregate `{projects[], tasks[], checklistItems[]}` for the caller; per-user cardinality is small — no paging (documented deviation) |
+| `listOverdueTask` | `/overdueTask` | GET | Computed, caller-scoped as pinned by the revised spec: `customerProjectManager` owned projects, `programManager` supervised PMs' projects, `admin`/`internalReadOnly` all (read-only); entries carry task, project, owner, dueDate, `daysPastDue` |
+| `listMyFollowUps` | `/myFollowUps` | GET | Computed aggregate **`{projects[], tasks[]}`** for the caller — owned projects and open/in-progress tasks (incl. ad hoc); **checklist items excluded** (OM-PM-42; `checklistItems` member removed); per-user cardinality is small — no paging (documented deviation); open to **every signed-in user** via the new role-free `MyFollowUps` resource decision (`readProjectData`, `principal is User`, handler-scoped to the caller — m-3426) |
 
-Schema changes (additive or relaxation only):
+Delivered `patchCustomerProject` (`state → closed`, PM-workspace change) gains
+the documented closure-gate note and operation-level 409 examples:
+`OpenMandatoryClosureItems` (with `openItems[]`), `MissingCustomerAcceptance`
+(no captured acceptance record — the message names the missing customer
+acceptance), `NoClosureChecklist` (the project has no closure checklist), and
+`ProjectClosed` (any mutation of a closed project). The 409 schema stays
+`GateConflictError` (`allOf` TMF `Error` + optional `openItems[]`).
+
+Schema changes (additive, relaxation, or the two revised-spec corrections):
 
 - `CustomerProject` gains **`ownerUserId`** (`[string, null]`, readOnly —
   only the commands change it) and **`executionReadiness`** (`pending |
   ready`); both added to `CustomerProjectFields`.
 - `CustomerProjectCreate` gains optional **`handoffTemplateId`** /
-  **`closureTemplateId`** (manual-path template selection; the order-feed
-  path and omission select the default active template — Data model ›
-  Templates).
+  **`closureTemplateId`** (manual-path template selection). Selection rule:
+  the default is the **lowest-`priority` active template** of the kind; an
+  explicitly named template must exist and match the kind, else 404
+  `NotFound` with no project created; no active template of a kind → no
+  checklist of that kind instantiated; the order-feed path always uses the
+  default (Data model › Templates).
+- **`UnassignedQueueEntry(+Collection)` and `UnassignedQueueEntryFields`**
+  (new): the summary-only queue entry (id, href, `@type`, name, description,
+  customerExternalId, state, executionReadiness, createdDate, lastUpdated);
+  `listUnassignedQueue` returns `UnassignedQueueEntryCollection` instead of
+  `CustomerProjectCollection`.
 - `ProjectTask.owner` **relaxed** to `[string, null]` and dropped from
   `required` (a task on an unassigned project has no owner); `ProjectTask.status`
   enum gains **`bypassed`** (terminal, like `completed`); `ProjectTaskCreate`
@@ -910,53 +1090,101 @@ Schema changes (additive or relaxation only):
   relaxation is non-breaking for clients that always send `owner`; the enum
   extension is additive for consumers.
 - `TaskStatusFilter` enum gains `bypassed`.
-- `patchCustomerProject` (delivered) gains a documented behaviour note only:
-  `state → closed` is gated by the closure checklist (409
-  `OpenMandatoryClosureItems` + `openItems[]`), and its 409 response is
-  overridden at operation level with the gate example (`GateConflictError`
-  supersedes `Error` — an `allOf`, still valid where `Error` was).
-- New schemas: `ProjectAssignmentCommand`, `ProjectTaskTransferCommand`,
+- `ProjectChecklistTemplateItem.defaultOwnerUserId` and
+  `ProjectChecklistItem.assignedToUserId` are marked **`deprecated: true`** and
+  documented as **unused by "my follow-ups"** (checklist items are excluded
+  per OM-PM-42; retained optional for compatibility — no follow-up query reads
+  them).
+- `ProjectChecklistTemplateCreate` / `ProjectChecklistTemplatePatch`
+  descriptions carry the closure invariant (400
+  `ClosureAcceptanceItemRequired`); `ProjectChecklistTemplatePatch` remains
+  limited to `{name, active}` — an update re-validates the stored items and
+  cannot remove the required item.
+- `MyFollowUps` **drops `checklistItems`** and the `MyFollowUpChecklistItem`
+  schema; the aggregate is `{projects[], tasks[]}` (owned projects +
+  open/in-progress tasks incl. ad hoc, overdue flags by due date).
+- `GateConflictError` shape unchanged (optional `openItems[]`); new examples on
+  `patchCustomerProject` for `MissingCustomerAcceptance` (no `openItems`) and
+  `NoClosureChecklist`; `completeProjectChecklistItem` documents the
+  second-capture 409 `ImmutableRecord`.
+- Role identifiers in every description are `customerProjectManager`,
+  `programManager`, `internalReadOnly`, `admin`.
+- New schemas: `UnassignedQueueEntry(+Collection)`,
+  `ProjectAssignmentCommand`, `ProjectTaskTransferCommand`,
   `ProjectTaskBypassCommand`, `ProjectChecklistItemCompleteCommand`,
   `ProjectChecklistTemplate(+Create/Patch/Item/ItemCreate/Collection)`,
   `ProjectChecklist(+Collection)`, `ProjectChecklistItem(+Collection)`,
   `ProjectAcceptance(+Collection)`, `ProjectAssignmentRule(+Create/Patch/Collection)`,
-  `OverdueTask(+Collection)`, `MyFollowUps(+Project/Task/ChecklistItem entries)`,
+  `OverdueTask(+Collection)`, `MyFollowUps(+Project/Task entries)`,
   `GateConflictError`, `OpenChecklistItem`.
 - New parameters/headers follow the delivered set (`CorrelationId`,
-  `IdempotencyKey`, `Offset`, `Limit`, paging headers reused as-is).
+  `IdempotencyKey`, `Offset`, `Limit`, paging headers reused as-is;
+  `UnassignedQueueEntryFields` added).
 
-**`contracts/openapi/identity-access.yaml` (1.0.0 → 1.1.0):** new
-`programAssignment` resource (tag `programAssignment`): `GET /programAssignment`
-(filter `programManager` / `projectManager`, paging), `POST` (create; body
-`{programManager: {id}, projectManager: {id}}`, `Idempotency-Key`, admin-only,
-audited), `GET /programAssignment/{id}`, `DELETE /programAssignment/{id}`
-(`Idempotency-Key`, admin-only — unassignment revokes oversight on the next
-decision). Schemas `ProgramAssignment(+Create/Collection)` mirror
-`CustomerAssignment` (Reference-typed sides, `assignedAt`). The two new roles
-(`programManager`, `internalReadOnly`) are **data** seeded through the
-delivered `/role` resource — no contract change for them.
+**`contracts/openapi/identity-access.yaml` (1.0.0 → 1.1.0 by #15 → 1.2.0
+here):** new `programAssignment` resource (tag `programAssignment`):
+`GET /programAssignment` (filter `programManager` / `projectManager`,
+paging), `POST` (create; body `{programManager: {id}, projectManager: {id}}`,
+`Idempotency-Key`, admin-only, audited), `GET /programAssignment/{id}`,
+`DELETE /programAssignment/{id}` (`Idempotency-Key`, admin-only — unassignment
+revokes oversight on the next decision). Schemas
+`ProgramAssignment(+Create/Collection)` mirror `CustomerAssignment`
+(Reference-typed sides, `assignedAt`). The two new roles (`programManager`,
+`internalReadOnly`) are **data** seeded through the delivered `/role`
+resource — no contract change for them. The 1.2.0 revision is **wording-only**:
+role identifiers in descriptions align to the delivered names
+(`customerProjectManager`, `programManager`, `internalReadOnly`, `admin` — the
+supervised-PM side must hold `customerProjectManager`, not a "project-manager"
+role), and the intro/tag text lists the full role vocabulary. No schema or
+operation change; the queue exception and read-only policy live in Verified
+Permissions, not in this contract.
 
-**`contracts/asyncapi/project-management.yaml` (1.1.0 → 1.2.0):** info text
-"exactly seven event types" → ten; three new channels + messages + publish
+**`contracts/asyncapi/project-management.yaml` (1.1.0 → 1.2.0 by #15/#16 →
+1.3.0 here):** the info event-type list keeps fourteen types (this revision
+adds **no new event type**); three new channels + messages + publish
 operations following the delivered CloudEvents pattern (envelope per
 `event-hub.yaml`, `data.eventId` = envelope `id`, same-transaction outbox,
-sweeper republish, consumer dedupe):
+sweeper republish, consumer dedupe), plus recall's use of the delivered
+`projectTaskStateChange` channel:
 
 | Channel | `type` | `subject` | Payload (`data.event`) |
 |---|---|---|---|
 | `customerProjectAssignmentChange` | `galaxy.project-management.CustomerProjectAssignmentChangeEvent` | project id | `{customerProjectId, customerExternalId, assignment: {previousOwnerUserId?, ownerUserId, mode: claim\|assign\|transfer\|rule, actorUserId, assignedAt}}` |
-| `projectTaskAssignmentChange` | `galaxy.project-management.ProjectTaskAssignmentChangeEvent` | task id | `{projectTaskId, customerProjectId, action: assigned\|reassigned\|transferred\|recalled, previousOwnerUserId?, ownerUserId?, status?, actorUserId, changedAt}` — recall carries `ownerUserId: null` + `status: "open"` + `action: "recalled"` (pinned default, board m-1529) |
+| `projectTaskAssignmentChange` | `galaxy.project-management.ProjectTaskAssignmentChangeEvent` | task id | `{projectTaskId, customerProjectId, action: assigned\|reassigned\|transferred\|recalled, previousOwnerUserId?, ownerUserId?, status?, actorUserId, changedAt}` — recall carries `ownerUserId: null` + `status: "open"` + `action: "recalled"` and is **accompanied by exactly one** `ProjectTaskStateChangeEvent` (status `open`) committed in the same transaction (D-RECALL-EVENTS m-2969) |
+| `projectTaskStateChange` (delivered channel, updated) | `galaxy.project-management.ProjectTaskStateChangeEvent` | task id | `{projectTask: {id, status}}` — status enum gains **`bypassed`** (bypass publishes only this event); the recall example shows `status: "open"`; the recall/state pair is one transaction |
 | `projectChecklistStateChange` | `galaxy.project-management.ProjectChecklistStateChangeEvent` | the project's checklist id | `{projectChecklistId, customerProjectId, kind, projectChecklistItemId, state: "complete", completedByUserId, completedAt}` |
 
-`correlationid` populated on all three; `orderid` present where the project's
-originating order is known (optional member, delivered precedent). Rejected
-commands publish nothing (spec scenario). Bodies are inline component schemas
-linked to the OpenAPI resources where a full resource is carried, per the
-delivered file's pattern.
+`correlationid` populated on all events (including the delivered state event
+emitted by recall/bypass); `orderid` present where the project's originating
+order is known (optional member, delivered precedent). Rejected commands
+publish nothing (spec scenario). Bodies are inline component schemas linked
+to the OpenAPI resources where a full resource is carried, per the delivered
+file's pattern. The `ProjectTaskAssignmentChangeEvent` message description
+no longer claims the state event is skipped on recall.
 
-**Versioning notes:** minor bumps only (additive); no breaking change;
-generated clients (`packages/api-clients`) regenerate from the new contracts
-at build; Schemathesis contract tests cover every new operation.
+**Routing limitation of the delivered state event (m-3409 — accepted, no
+contract change):** `ProjectTaskStateChangeEventBody` is the delivered shape
+(`{projectTask: {id, status}}`, subject = task id) and carries **no**
+`customerProjectId` or `ownerUserId`, so the portal bridge cannot derive a
+channel target from a standalone bypass state event. The contract is unchanged
+in this revision: the bridge's paired-batch hint for recall is best-effort,
+recall's routing guarantee comes from its `ProjectTaskAssignmentChangeEvent`
+(which carries `customerProjectId` and both owner ids and invalidates the same
+caches), and bypass liveness rides the ≤30 s fallback poll (UI › Live updates;
+Integration). An additive enrichment of the state-event body (`customerProjectId`,
+and `ownerUserId` for the per-user follow-ups channel) is the recorded future
+path if live bypass propagation is later required — asyncapi 1.3.0 → 1.4.0 plus
+`events.py`, the bridge and their tests, outside this change.
+
+**Versioning notes:** minor bumps: project-management 1.4.0 → 1.5.0,
+identity-access 1.1.0 → 1.2.0, asyncapi 1.2.0 → 1.3.0. Within the
+project-management contract the `myFollowUps.checklistItems` removal and the
+`unassignedQueue` summary-entry response are deliberate corrections inside
+this still-unarchived change (no released consumer); everything else is
+additive — no delivered or archived-change operation, schema, tag or path is
+modified outside those two. Generated clients (`packages/api-clients`)
+regenerate at build; Schemathesis contract tests cover every new operation
+and the new 400/403/404/409 cases.
 
 ### Data model
 
@@ -1080,7 +1308,7 @@ CREATE TABLE project_checklist_template_item (
   label                 text NOT NULL,
   mandatory             boolean NOT NULL DEFAULT false,
   item_key              text,                -- reserved semantic key, e.g. 'customerAcceptance' (D7)
-  default_owner_user_id text,                -- optional item owner for follow-ups
+  default_owner_user_id text,                -- UNUSED by follow-ups (revised spec: checklist items excluded; D9) — built column, no query reads it
   document_type_binding text,                -- RESERVED seam for #16 (D13); unused in this change
   position              integer NOT NULL DEFAULT 0
 );
@@ -1114,7 +1342,7 @@ CREATE TABLE project_checklist_item (
   label                text NOT NULL,        -- copied (template edits never touch instances — D5)
   mandatory            boolean NOT NULL DEFAULT false,
   state                text NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'complete')),
-  assigned_to_user_id  text,                 -- optional item owner (follow-ups)
+  assigned_to_user_id  text,                 -- UNUSED by follow-ups (revised spec: checklist items excluded; D9)
   completed_by_user_id text,
   completed_at         timestamptz,
   created_at           timestamptz NOT NULL DEFAULT now()
@@ -1155,7 +1383,9 @@ CREATE UNIQUE INDEX ASYNC uq_project_checklist_project_kind
 -- M18: gate counts and item listing by checklist.
 CREATE INDEX ASYNC idx_project_checklist_item_checklist
   ON project_checklist_item (project_checklist_id);
--- M19: my-follow-ups checklist-item query (assignee + not complete).
+-- M19: UNUSED — the revised spec excludes checklist items from my-follow-ups
+--      (OM-PM-42 / m-2970). Retained as built (harmless at showcase scale); no
+--      query reads it.
 CREATE INDEX ASYNC idx_project_checklist_item_assignee
   ON project_checklist_item (assigned_to_user_id, state);
 -- M20: task-action log by task.
@@ -1173,18 +1403,41 @@ guarantees it). The delivered partial unique index (0009) proves DSQL partial
 indexes are supported (DSQL ≥ 2026-10); build verifies the `WHERE` form on
 the local setup like the other ALTERs.
 
-#### Templates → instances (selection rule)
+#### Templates → instances (selection rule and template validation)
 
 Project creation (both the order-feed consumer and manual create, one shared
 service function) instantiates checklists in the **creation transaction**:
 for each kind, the selected template — explicit `handoffTemplateId` /
-`closureTemplateId` (manual path) or, when absent, the **default**: the single
-active template of that kind, or the lowest `priority` when several are active;
+`closureTemplateId` (manual path) or, when absent, the **default**: the
+lowest `priority` active template of that kind — **the default rule the
+revised spec pins** ('Checklists are instantiated per project from templates');
 no active template → no instance of that kind (a gate with no items passes
-trivially — no open mandatory items). Items are copied (label, mandatory,
-item_key, default owner) so template edits never mutate instances (D5). The
-unique index (M17) makes a redelivered creation event a no-op (23505 →
-re-read the committed instance).
+trivially — no open mandatory items). An explicitly named template must exist
+and be of the matching kind: unknown or wrong-kind id → **404 `NotFound` and
+no project is created** (the creation transaction does not commit). Items are
+copied (label, mandatory, item_key) so template edits never mutate instances
+(D5); the unique index (M17) makes a redelivered creation event a no-op (23505
+→ re-read the committed instance).
+
+**Template validation (revised spec 'Checklist templates are configurable'):**
+
+- **Create:** a `kind = closure` template MUST contain at least one item with
+  `mandatory = true` and `item_key = 'customerAcceptance'`; otherwise **400
+  `ClosureAcceptanceItemRequired`** and nothing is written. A `handoff`
+  template has no reserved-item requirement.
+- **Update:** `name` / `active` are patchable, items are immutable after
+  creation; an update **re-validates** the template's stored items for the
+  same closure invariant (400 `ClosureAcceptanceItemRequired` if absent) —
+  this covers a legacy/inconsistent closure template and satisfies the spec
+  scenario "created or updated so that it has no mandatory customer-acceptance
+  item".
+- **Delete:** a template with any project checklist instance is refused **409
+  `TemplateInUse`**; an uninstantiated template is deleted (its items removed
+  in the same transaction).
+- **Authorization:** only `admin` and `programManager` (403 for every other
+  role, including `customerProjectManager` and `internalReadOnly`); all three
+  mutations write one `identity_audit_entry` row in the same transaction
+  (TM-5).
 
 #### `identity-access` migrations (separate directory; next numbers 0013/0014)
 
@@ -1296,12 +1549,12 @@ outbox (D10).
 | assign | `… SET owner_user_id = :target … WHERE id = :id AND state = 'active' AND (owner_user_id IS NULL OR owner_user_id = :previousOwner)`; 0 rows → retry → re-evaluate → 409 `StateConflict` | history (mode `assign`) | same |
 | transfer | same shape as assign (mode `transfer`); caller rights decided by Cedar (owner / supervising PGM / admin) | history (mode `transfer`) | same |
 | rule-based assign (post-commit, see below) | same conditional shape (mode `rule`) | history (mode `rule`) | same |
-| task recall | `UPDATE project_task SET owner = NULL, status = 'open' … WHERE id = :id AND status IN ('open','inProgress')` → 0 rows → 409 `TaskFinalState`; transitions log entry appended (delivered `transitions` jsonb) | `project_task_action` (action `recall`) | **one** `ProjectTaskAssignmentChangeEvent` (owner null + status open + action `recalled` — pinned default m-1529) |
-| task bypass | `UPDATE … SET status = 'bypassed' … WHERE id = :id AND status IN ('open','inProgress')`; reason non-empty (400 `BypassReasonRequired` before the txn) | `project_task_action` (action `bypass`, reason) | delivered `ProjectTaskStateChangeEvent` (D4: bypass is a pure state change) |
+| task recall | `UPDATE project_task SET owner = NULL, status = 'open' … WHERE id = :id AND status IN ('open','inProgress')` → 0 rows → 409 `TaskFinalState`; transitions log entry appended (delivered `transitions` jsonb) | `project_task_action` (action `recall`) | **two events, same txn:** exactly one `ProjectTaskAssignmentChangeEvent` (owner null + status open + action `recalled` + actor) **and** exactly one delivered `ProjectTaskStateChangeEvent` (status `open`) — D-RECALL-EVENTS m-2969 / m-1834 |
+| task bypass | `UPDATE … SET status = 'bypassed' … WHERE id = :id AND status IN ('open','inProgress')`; reason non-empty (400 `BypassReasonRequired` before the txn) | `project_task_action` (action `bypass`, reason) | exactly one delivered `ProjectTaskStateChangeEvent` (status `bypassed`); **no** assignment event (owner unchanged) |
 | task transfer | `UPDATE … SET owner = :target … WHERE id = :id AND status IN ('open','inProgress','completed')` — target must be an **active user** (directory helper; 400 `InvalidTarget` otherwise) | `project_task_action` (action `transfer`) + transitions entry | `ProjectTaskAssignmentChangeEvent` (action `transferred`) |
-| checklist item complete | `UPDATE project_checklist_item SET state = 'complete', completed_by_user_id = :actor, completed_at = now() … WHERE id = :id AND state = 'open'` → 0 rows: idempotent 200 (already complete, no event) | if `item_key = 'customerAcceptance'`: `INSERT project_customer_acceptance` (D7 — same txn as the completion; 23505 → the acceptance already exists → 409 `ImmutableRecord`… see Error model) | `ProjectChecklistStateChangeEvent` |
+| checklist item complete | `UPDATE project_checklist_item SET state = 'complete', completed_by_user_id = :actor, completed_at = now() … WHERE id = :id AND state = 'open'` → 0 rows: **non-acceptance** item already complete → idempotent 200 no-op (no second event); reserved `customerAcceptance` item already complete with an acceptance record → 409 `ImmutableRecord` (spec "Acceptance cannot be captured twice") | if `item_key = 'customerAcceptance'`: `INSERT project_customer_acceptance` (D7 — same txn as the completion; the acceptance record is the **only** capture path; unique index M21; a second insert → 409 `ImmutableRecord`) | exactly one `ProjectChecklistStateChangeEvent` (real completion only) |
 | readyForExecution | gate txn (below) | — | **none** (readiness has no event of its own — HLD Risk; the portal clears the gate from the checklist event + project refetch) |
-| close (delivered PATCH `state → closed`) | closure gate (below), then the delivered state transition + its delivered event | — | delivered `CustomerProjectStateChangeEvent` |
+| close (delivered PATCH `state → closed`) | closure gate (below): no closure checklist → 409 `NoClosureChecklist`; open mandatory closure items → 409 `OpenMandatoryClosureItems` + `openItems[]`; no captured acceptance record → 409 `MissingCustomerAcceptance`; closed-project guard → 409 `ProjectClosed`; otherwise the delivered state transition | — | delivered `CustomerProjectStateChangeEvent` (on success only; refusals publish nothing) |
 
 **Task owner defaults:** task creation (delivered path + the new workspace)
 reads the project's current `owner_user_id` **in the creation transaction**
@@ -1311,7 +1564,7 @@ through the same owner-change service (history-equivalent action row +
 `ProjectTaskAssignmentChangeEvent`), so "every owner change is recorded and
 evented" holds on both paths; the delivered PATCH response shape is unchanged.
 
-**Gate transactions (D6 — count inside the transaction):**
+**Gate transactions (D6 — count and preconditions inside the transaction):**
 
 - *Readiness* (`readyForExecution`): one txn — load project (state active?),
   `SELECT count(*) FROM project_checklist_item i JOIN project_checklist c ON
@@ -1321,9 +1574,24 @@ evented" holds on both paths; the delivered PATCH response shape is unchanged.
   `openItems[]` and `message`; state unchanged; **no event** — rejected
   commands publish nothing); 0: `SET execution_readiness = 'ready'`, commit.
   Re-running after ready: idempotent 200 (the gate only refuses).
-- *Closure* (the delivered PATCH): same shape against `kind = 'closure'` →
-  409 `OpenMandatoryClosureItems` naming the items; 0: the delivered
-  transition proceeds and commits its delivered event.
+- *Closure* (the delivered PATCH `state → closed`): one txn, deterministic
+  check order — (1) the project's closure checklist (`project_checklist`
+  where `customer_project_id = :id AND kind = 'closure'`) absent → **409
+  `NoClosureChecklist`** (message names the missing closure checklist); (2)
+  open **mandatory** closure items exist → **409 `OpenMandatoryClosureItems`**
+  naming them (`openItems[]` + `message`); (3) no row in
+  `project_customer_acceptance` for the project → **409
+  `MissingCustomerAcceptance`** (message names the missing customer
+  acceptance); all pass → the delivered transition proceeds and commits its
+  delivered `CustomerProjectStateChangeEvent`. Every refusal publishes no
+  event and leaves the project `active`. The gate checks the acceptance
+  **record** itself, not only the template invariant — a project with no
+  closure checklist (e.g. no active closure template at creation) can never be
+  closed until one is somehow present, which is the spec's intent.
+- *Closed-project guard*: any mutation of a project in `state = 'closed'`
+  (assignment, task actions, checklist completion, readiness, project patch)
+  is refused **409 `ProjectClosed`** before the Cedar work's domain step (D6;
+  envelope step 5).
 
 **Rule-based auto-assignment (D3 — fail-safe, after commit):** the shared
 creation service (order-feed consumer **and** manual create) runs:
@@ -1334,10 +1602,10 @@ creation service (order-feed consumer **and** manual create) runs:
 2. Evaluate rules **outside** txn 1: `SELECT … FROM project_assignment_rule
    WHERE active ORDER BY priority` → first match on `customer_external_id`.
 3. Validate the target via the shared directory helper: active **and** holds
-   the project-manager role **and** holds a customer assignment covering the
-   matched rule's `customer_external_id` (TM-2 — the rule target must be able
-   to read and manage the project it receives; same decision-time read as the
-   command envelope's coverage guard).
+   the `customerProjectManager` role **and** holds a customer assignment
+   covering the matched rule's `customer_external_id` (TM-2 — the rule target
+   must be able to read and manage the project it receives; same decision-time
+   read as the command envelope's coverage guard).
 4. **Txn 2**: the conditional assign (mode `rule`, `owner IS NULL`) + history
    row + `CustomerProjectAssignmentChangeEvent` outbox row. Commit, publish.
 
@@ -1350,25 +1618,65 @@ targetLookupFailed, assignmentConflict}`) and leaves the project
 rolled back; the order-feed consumer still acks the trigger event (dedupe on
 event id makes redelivery safe).
 
-**Rule maintenance scoping (TM-3 / m-1655 — pinned):** `projectAssignmentRule`
-CRUD is **admin-only unscoped, or program-manager scoped** — a PGM may
-create/update/delete only rules whose `customer_external_id` is covered by
-**its supervised PMs' customer assignments** (the same decision-time union
-the policy helper computes) **and** whose `targetUserId` is one of **its
-supervised PMs** (a dual-roled PGM cannot target itself unless an admin
-explicitly supervises it). Enforcement is a Cedar permit on the new
-`ProjectAssignmentRule` resource type (Security and IAM › Cedar) with
-`context.targetCustomer` / `context.targetUserId` from the rule row — an
-out-of-scope PGM rule CRUD is a **403** before any write; admins ride the
-delivered `adminFullAccess` blanket. The spec ("maintainable by admins and
-program managers") does not require unscoped maintenance, so this needs no
-spec delta; if product wants unscoped PGM maintenance, that is an explicit
-product-analyst decision. Every rule mutation is audited (TM-5 — see
-Security and IAM › Audit).
+**Rule maintenance scoping (TM-3 / m-1655 — pinned; spec-required m-2971):**
+`projectAssignmentRule` CRUD is **admin-only unscoped, or `programManager`
+scoped** — a PGM may create/update/delete only rules whose
+`customer_external_id` is covered by **its supervised PMs' customer
+assignments** (the same decision-time union the policy helper computes)
+**and** whose `targetUserId` is one of **its supervised PMs** (a dual-roled
+PGM cannot target itself unless an admin explicitly supervises it).
+Enforcement is a Cedar permit on the new `ProjectAssignmentRule` resource
+type (Security and IAM › Cedar) with `context.targetCustomer` /
+`context.targetUserId` from the rule row — an out-of-scope PGM rule CRUD is
+a **403** before any write; admins ride the delivered `adminFullAccess`
+blanket. The revised spec ('Rule-based automatic assignment applies at
+project creation') now **requires** this oversight scope, an out-of-scope
+403 scenario, and target customer coverage (400 on manual commands; fail-safe
+skip on the rule path; directory outage 503 fail-closed on manual commands).
+Template maintenance is **not** oversight-scoped by the spec — any
+`programManager` may maintain templates (recorded accepted residual for the
+security reviewer; template configuration is global config metadata).
+Every rule mutation is audited (TM-5 — see Security and IAM › Audit).
+
+**Template CRUD transactions:** create/update/delete run one small txn each
+(plus the shared idempotency record): validation per Data model › Templates →
+instances (closure invariant → 400 `ClosureAcceptanceItemRequired`,
+`TemplateInUse` → 409 on delete), the mutation, and one `identity_audit_entry`
+row (`template.create|update|delete`) in the same transaction. A rejected
+mutation writes nothing and publishes no event (templates emit no events).
 
 **No coordinator logic:** the plan coordinator (orchestration) is untouched —
-the readiness gate is project-level only (m-1466 decision 2; D6). Eligibility,
-jeopardy and fallout for plan items keep their delivered definitions.
+the readiness gate is project-level only (decision D-OM-PM-10, m-2967 /
+m-2901; D6 confirms orchestration is not wired). Eligibility, jeopardy and
+fallout for plan items keep their delivered definitions.
+
+**Build obligations from the revised spec (val-5 / m-2902 — for
+backend-developer, frontend-developer, delivery-planner, test-engineer;
+services were not edited at this stage):**
+
+| Area | Verified state in this checkout | Required change (revised spec) |
+|---|---|---|
+| recall events | `domain/workspace.py recall_task` + `events.py write_task_assignment_change_event` write only `ProjectTaskAssignmentChangeEvent` and explicitly skip the state event (docstrings at workspace.py:257-316 and events.py:429-434 / 643-647) | add the delivered `ProjectTaskStateChangeEvent` outbox row (status `open`) in the **same recall transaction** — exactly one of each; update docstrings; tests assert both rows |
+| bypass event | `bypass_task` writes `ProjectTaskStateChangeEvent` | confirm the body status `bypassed` is accepted (contract enum extended); no assignment event |
+| my follow-ups | `domain/workspace.py get_my_follow_ups` + `workspace.py list_my_follow_ups` return `checklistItems` (workspace.py:314-321, domain/workspace.py:523-577) | drop the `checklistItems` member and the checklist-item query; update unit tests; remove `MyFollowUpChecklistItem` from generated clients |
+| closure gate | `writes.py patch_customer_project` (lines 348-430) does **not** call `gate_closure_open_items` (defined at `domain/checklists.py:694` but unwired); no `MissingCustomerAcceptance` / `NoClosureChecklist` refusal; no `ProjectClosed` guard on that path | wire the closure gate in the close transaction in the pinned order (no checklist → `NoClosureChecklist`; open mandatory items → `OpenMandatoryClosureItems` + `openItems[]`; no acceptance record → `MissingCustomerAcceptance`); add the closed-project guard |
+| closed-project guard | `domain.workspace.ensure_project_open` exists for task actions; verify coverage of task create/patch, checklist completion, readiness and project patch | uniform `ProjectClosed` 409 precondition on every mutation path (spec scenario "Closed project rejects mutations") |
+| template validation | `domain/checklists.py create_template` / `update_template` (lines 320-382) do not validate closure templates; delete already returns 409 `TemplateInUse`; `_instantiate_kind` already returns 404 for an unknown explicit template and picks lowest-priority active as default | closure kind must have an item with `mandatory = true` and `item_key = customerAcceptance`, else 400 `ClosureAcceptanceItemRequired` on create **and** update (update re-validates stored items); confirm an explicit template of the wrong kind is 404 |
+| acceptance capture | completion of the `customerAcceptance` item inserts the acceptance row (unique index M21) | confirm a second capture (item complete + record exists, different `Idempotency-Key`) maps to 409 `ImmutableRecord`; acceptance read refused 403 for a caller not covering the project's customer; no other creation path |
+| MCP tools / evals | `getMyFollowUps` description and eval case 1 mention checklist items; `closeProject` description lists only open closure items | update descriptions/evals per MCP and agents below |
+| portal UI | `/follow-ups` renders three panels incl. checklist items; closure refusal message mentions open items only | remove the checklist-items panel + its tests; render the refusals for missing acceptance and no closure checklist; regenerate `packages/api-clients` |
+| contracts / tasks / tests | contract 1.4.0 carried `checklistItems`, no template/gate reasons; tasks.md/6.4, 10.2, 12.7 predate the revised spec | contracts updated here (1.5.0 / 1.3.0; identity-access 1.2.0); delivery-planner updates tasks.md + traceability for the new/modified scenarios; test-engineer adds the hooks below; security-reviewer re-checks S19 (follow-ups scope) and the accepted unscoped `programManager` template maintenance |
+
+**Adjudication obligations from the build threads (m-3425, m-3426, m-3409 —
+2026-12-27; decisions posted on the three threads):**
+
+| Thread / area | Verified state in this checkout | Required change (owner) |
+|---|---|---|
+| **m-3425** owning-PM permit reads `principal.sub`; helper sends `roles` only | `packages/py-common/src/galaxy_common/policy.py:283-294` builds the inline `User` entity with the `roles` attribute only; `ProjectManagementManageAssignmentRecord` reads `context.targetOwner == principal.sub` (`project-management-stack.ts:317`); the reference schema already declares `User.sub: String` (`identity-stack.ts:1098-1105`). Real-Cedar probe: Allow with `sub`, Deny with roles-only | **Confirmed defect in the shared helper** (not in the permit). `backend-developer`: add `"sub": {"string": caller.subject}` to the inline `User` entity attributes alongside `roles` in `galaxy_common.policy.authorize` (user principals only; `Client` still sends no inline entity), update the module docstring, and extend `packages/py-common/tests/test_policy.py` (inline entity carries `roles` + `sub == caller.subject`; Client principal sends no `entities`; existing context assertions unchanged). No permit or schema edit (`devops-engineer`: none — `User.sub` and the permit text are already deployed by 11.2); no contract change. `test-engineer`: real-Cedar/smoke case — owning PM allowed on own project, non-owner PM denied (12.4 + 11.7 smoke leg). |
+| **m-3426 (a)** `UnassignedQueue` claim / first-assign authorizes `manageProjectAssignment`; schema declares `UnassignedQueue` in both actions | 11.2 implemented one `ProjectManagementUnassignedQueueAccess` permit (`action in [readProjectData, manageProjectAssignment]`, `resource is UnassignedQueue`, roles `customerProjectManager`/`programManager`/`admin` — `project-management-stack.ts:329-337`); schema adds `UnassignedQueue` to `readProjectData.appliesTo.resourceTypes` and `manageProjectAssignment.appliesTo.resourceTypes` (`identity-stack.ts:905-934`); `assignment.py` picks `UnassignedQueue` when `owner_user_id IS NULL` for claim/assign/transfer and uses it for the queue read | **Confirmed as designed** (Security and IAM › Cedar updated to state the dual-action pairing explicitly; the task 11.2 wording had listed only three `manageProjectAssignment` resource types). No code change. `delivery-planner`: update tasks.md 11.2 wording/traceability to list `UnassignedQueue` among `manageProjectAssignment` resource types and the dual-action permit. `test-engineer`: real-Cedar check that the queue read and the claim/first-assign both allow under the single permit, and that `internalReadOnly`/`orderOperations`/`integrationEngineer` deny (12.4). |
+| **m-3426 (b)** `listMyFollowUps` has no permit for a signed-in user holding only `orderOperations` / `integrationEngineer` | `workspace.py list_my_follow_ups` authorizes `readProjectData` on `ProjectCollection`; that collection decision is held only by `customerProjectManager`/`programManager`, `internalReadOnly` (read-any) and `admin` (blanket). The portal spec 'My follow-ups view' requires **every signed-in user** to see their own follow-ups; the `/users/{userId}/followups` channel authorizer admits any signed-in user with `sub` == path userId | **New `MyFollowUps` resource type + role-free own-follow-ups read permit** (Security and IAM › Cedar). `devops-engineer`: add `MyFollowUps` to `entityTypes` and to `readProjectData.appliesTo.resourceTypes` (`infra/lib/identity-stack.ts`), and the `ProjectManagementOwnFollowUpsRead` permit (`permit(principal, action == readProjectData, resource) when { principal is User && resource is MyFollowUps }`) to `infra/lib/project-management-stack.ts`, with infra tests (schema pair + statement text; `internalReadOnly` still absent from every mutation permit). `backend-developer`: `list_my_follow_ups` authorizes `readProjectData` on `MyFollowUps` (resource change + docstring; handler tests assert the resource and that the response is still caller-scoped `{projects, tasks}`). `test-engineer`: real-Cedar/handler case — role-less, `orderOperations`, `integrationEngineer` and `internalReadOnly` signed-in users get 200 with only their own aggregate, an M2M `Client` is refused, and the same roles keep 403 on the delivered project collections and the queue (12.4/12.5). `delivery-planner`: add a devops task row (after 11.2/11.3) and the backend/test rows. `tech-writer`: note the decision in 13.1/13.2. No contract change (`listMyFollowUps` is already role-neutral). |
+| **m-3409** standalone bypass `ProjectTaskStateChangeEvent` cannot be routed to `/projects/{projectId}` | AsyncAPI 1.3.0 `ProjectTaskStateChangeEventBody` is the delivered `{projectTask: {id, status}}` (subject = task id) with no `customerProjectId`/`ownerUserId`; the 11.4 bridge routes the state event only via a payload project id or a recall same-batch hint (`handler.py:181-203`, `473-478`, `309-329`) and acks a standalone bypass without publishing | **Accepted residual (option a) — no code or contract change.** UI › Live updates and Integration now state the actual behaviour: recall routes via its `ProjectTaskAssignmentChangeEvent` (guaranteed by payload) and the paired state event is a best-effort redundant hint; a standalone bypass is acked and its liveness rides the ≤30 s fallback poll (O-1 family). `devops-engineer`: none required (optionally pin the residual with a bridge test — standalone bypass → acked, no publish; pair in one batch → both routed). `test-engineer`: assert the bridge behaviour and the 30000 ms fallback poll in 12.5. `delivery-planner`: record the residual in tasks.md 11.4/12.5 traceability. `tech-writer`: note in 13.1/13.2. Future path only if live bypass propagation is later required: additive `customerProjectId` (and `ownerUserId`) on the state-event body — asyncapi 1.4.0, `events.py`, bridge, tests (not this change). |
+| **m-3470** task 11.3 table-level DSQL grants cannot be implemented on the shared cluster | Verified: every project-management / identity-access Lambda on the shared Foundation cluster connects as the built-in DSQL `admin` role with `dsql:DbConnectAdmin` (`project-management-stack.ts` `GALAXY_DSQL_USER=admin` on migration/router/consumer; `identity-stack.ts` and `identity-access-stack.ts` the same — ICA-12); the migration CRs only apply bundled SQL with default user `admin`; the only role-grant bootstrap is the dedicated-cluster notifications `galaxy` role (`CREATE ROLE`/`AWS IAM GRANT`/`GRANT … ON ALL TABLES` — cluster-wide, own asset, not reusable here); no `UPDATE`/`DELETE` SQL targets `project_assignment_history`, `project_task_action` or `project_customer_acceptance` in the code | **Option (b) — reconcile design, no code/stack change.** Security and IAM › IAM corrected: table grants withdrawn, task 11.3 grant leg **not-applicable** (existing cluster connect grants already cover the new tables); append-only/immutability control is code-level (no `UPDATE`/`DELETE` SQL on the three tables; single `INSERT` on acceptance) plus a static source-scan test. `delivery-planner`: close/reword task 11.3 as not-applicable and record the substitute control in traceability. `security-reviewer`: update threat-model B3/S12/S18 and the review-security record to the code-level control (the shared-cluster `admin` posture is the accepted ICA-12 residual; per-component DSQL roles are out of scope for this change). `test-engineer`: add the static source-scan test (no `UPDATE`/`DELETE` targeting the three tables; acceptance write is the single INSERT). `devops-engineer`: no change (no grant exists to add; tasks 11.4/11.5/11.6 unaffected). |
 
 ### Handlers
 
@@ -1382,8 +1690,9 @@ files):
 | Module | Handlers (operationId) | Domain service calls |
 |---|---|---|
 | `project_management/assignment.py` | `listUnassignedQueue`, `claimCustomerProject`, `assignCustomerProject`, `transferCustomerProject`, `markProjectReadyForExecution`, rule CRUD (`list/create/get/patch/deleteProjectAssignmentRule`) | `domain.assignment` — queue query, conditional claim/assign/transfer (OCC via `galaxy_common.db.transaction`), rule evaluation (`apply_assignment_rules`), directory target validation |
-| `project_management/checklists.py` | template CRUD, `list/getProjectChecklist(Item)`, `completeProjectChecklistItem`, acceptance reads + the always-409 `patch/deleteProjectAcceptance` | `domain.checklists` — instantiation (called by the creation service), gate counts, completion + acceptance capture |
-| `project_management/workspace.py` | `recallProjectTask`, `bypassProjectTask`, `transferProjectTask` (task actions ride the delivered `projectTask` router surface), `listOverdueTask`, `listMyFollowUps` | `domain.workspace` — task-action service, overdue/follow-up derivations |
+| `project_management/checklists.py` | template CRUD (closure-acceptance-item validation), `list/getProjectChecklist(Item)`, `completeProjectChecklistItem`, acceptance reads + the always-409 `patch/deleteProjectAcceptance` | `domain.checklists` — template validation, instantiation (called by the creation service), gate counts, completion + acceptance capture (reserved `customerAcceptance` item only) |
+| `project_management/workspace.py` | `recallProjectTask` (emits both recall events), `bypassProjectTask` (emits the state event only), `transferProjectTask` (task actions ride the delivered `projectTask` router surface), `listOverdueTask` (`readProjectData` on `ProjectCollection`, role-scoped rows), `listMyFollowUps` (projects + tasks only; `readProjectData` on the new `MyFollowUps` resource — role-free, caller-scoped, m-3426) | `domain.workspace` — task-action service, overdue/follow-up derivations |
+| `project_management/writes.py` (delivered, extended) | `patchCustomerProject` close path | calls the closure gate inside the close transaction (no closure checklist → `NoClosureChecklist`; open mandatory closure items → `OpenMandatoryClosureItems`; no acceptance record → `MissingCustomerAcceptance`); `ProjectClosed` guard on mutations — **not yet wired, see Workflows › Build obligations** |
 | `project_management/consumer.py` (delivered, extended) | order-feed creation path | calls the shared `assignment.apply_assignment_rules(project_row)` **after** the creation txn commits (D3) |
 | `identity_access/program_assignments.py` | `list/create/get/deleteProgramAssignment` | admin-only authorization, directory target validation, idempotent insert/delete, `write_audit_entry` in the same txn (delivered `assignments.py` pattern) |
 
@@ -1420,25 +1729,28 @@ wiring and a 503 dependency to every validation check, and fail the rule path
 closed on an identity outage the mirror already absorbs at decision time).
 Used by: rule target validation (fail-safe → skip, incl. coverage — TM-2),
 manual claim/assign/transfer target validation (caller on claim, `targetOwner`
-on assign/transfer; 400 `InvalidTarget` when the target is not an active PM
-**or does not cover the project's customer** — TM-2 / 503 when the directory
-itself is unreachable), task-transfer target validation (400 `InvalidTarget`),
-the PGM rule-maintenance scoping check (TM-3), and identity-access's own
-`programAssignment` validation (both sides must exist; the PM side must hold
-the project-manager role).
+on assign/transfer; 400 `InvalidTarget` when the target is not an active
+`customerProjectManager` **or does not cover the project's customer** — TM-2
+/ 503 when the directory itself is unreachable), task-transfer target
+validation (400 `InvalidTarget`), the PGM rule-maintenance scoping check
+(TM-3), and identity-access's own `programAssignment` validation (both sides
+must exist; the PM side must hold the `customerProjectManager` role).
 
 **Audit helper for config CRUD (TM-5 / m-1657 — pinned):** rule and template
 CRUD write one audit entry **in the same DSQL transaction** as the mutation
 — `write_audit_entry(conn, action, target, outcome, caller)`-style (the
 delivered identity-access `assignments.py` pattern; the platform audit table
 `identity_audit_entry` that the shared policy helper already writes from
-every component, so the project-management DSQL role's INSERT grant exists
-delivered). Actions: `rule.create` / `rule.update` / `rule.delete` /
-`template.create` / `template.update` / `template.delete`, target = the
-resource id; build lifts `write_audit_entry` into `galaxy_common` (or
-re-implements the identical insert — the table and grant are delivered). The
-full entity audit trail (field-level, every entity) remains #18's scope; this
-pins the cheap "who changed which rule/template and when" record now.
+every component, so the component already has write access to it — shared
+cluster `admin` posture, ICA-12, no grant to add). Actions: `rule.create` /
+`rule.update` / `rule.delete` / `template.create` / `template.update` /
+`template.delete`, target = the resource id; build lifts `write_audit_entry`
+into `galaxy_common` (or re-implements the identical insert — the table is
+delivered and writable). A
+rejected mutation (400/403/409 — including the closure-template validation
+refusal) writes no audit row. The full entity audit trail (field-level, every
+entity) remains #18's scope; this pins the cheap "who changed which
+rule/template and when" record now.
 
 **Py-common policy change (HLD question 7):** `galaxy_common.policy.authorize`
 gains, **only when the caller's verified roles contain `programManager`**:
@@ -1457,16 +1769,35 @@ for the project-management scoping queries (overdue/oversight/queue scoping
 reuse the same resolution — one decision-time read pattern, no second
 implementation).
 
+**Inline principal entity carries `sub` (m-3425 — build fix):** the
+owning-PM leg of the `ProjectRecord` `manageProjectAssignment` permit reads
+`principal.sub` (Security and IAM › Cedar; ADR-0024 decision 4), so the inline
+`User` entity `galaxy_common.policy.authorize` sends MUST carry the caller
+subject as a Cedar `String` attribute alongside `roles`:
+`{"identifier": principal, "attributes": {"roles": {"set": [...]}, "sub": {"string": caller.subject}}}`.
+`Caller.subject` is the Cognito `sub` for users — the same value stored in
+`project_customer_project.owner_user_id` — and the reference schema declares
+`User.sub: String` (identity-stack, added by 11.2), so the shape is valid with
+validation OFF and under a future STRICT enablement. Additive and backward
+compatible: existing permits ignore the attribute, and `Client` principals
+still send no inline entity. The py-common test asserts the inline entity
+carries `roles` and `sub == caller.subject` and that a `Client` caller sends
+no `entities`. *Alternative rejected:* a new `context.callerSub` key — it would
+edit the deployed permit text and diverge from the ADR-0024 decision-4 wording
+(`principal.sub`); the helper-side attribute keeps the permit unchanged.
+
 ### Integration
 
 - **External systems:** none touched; **no simulators required** (proposal).
   No outbound calls of any kind — the SSRF guard is not engaged.
 - **Internal transports:** all new commands are sync REST with
   `Idempotency-Key` (proposal assumption; #16 ADR-0029 precedent). The async
-  variant of every change is the **event stream**: the three new events ride
-  the delivered `project_outbox` → hub → EventBridge bus → per-consumer SQS
-  path (D10); no new hub listeners, queues or registrations. The order-feed
-  consumer remains the delivered async entry for project creation.
+  variant of every change is the **event stream**: the three new event types
+  (plus the delivered `ProjectTaskStateChangeEvent` emitted on recall and
+  bypass) ride the delivered `project_outbox` → hub → EventBridge bus →
+  per-consumer SQS path (D10); no new hub listeners, queues or registrations.
+  The order-feed consumer remains the delivered async entry for project
+  creation.
 - **Identity reads:** the decision-time mirror pattern only (Handlers ›
   directory helper; ADR-0024) — no identity-access API calls, no new M2M
   audience entries (the policy helper's DSQL reads need no token).
@@ -1478,11 +1809,23 @@ implementation).
   it). #16's contract wording ("a gate the handoff checklist … consume")
   describes their surface's intent; the consumption decision is product's
   (m-1527) — the seam makes either answer a small delta.
-- **AppSync Events bridge:** the delivered portal bridge subscribes through
+- **AppSync Events bridge:** the portal bridge (task 11.4) subscribes through
   the existing mechanism; the new event types need no new hub registration
-  (the portal's consumer query already matches `component=project-management`
-  deliveries — build verifies the bridge's event-type filter includes the
-  three new types; additive config at most).
+  (the consumer query already matches `component=project-management`
+  deliveries, and the bridge's filter includes the three new types plus the
+  delivered `ProjectTaskStateChangeEvent`). Routing by payload, as built:
+  `CustomerProjectAssignmentChangeEvent`, `ProjectTaskAssignmentChangeEvent`
+  and `ProjectChecklistStateChangeEvent` carry `customerProjectId` (the two
+  assignment events also carry the owner ids for `/users/{userId}/followups`);
+  the delivered `ProjectTaskStateChangeEvent` carries only
+  `projectTask{id,status}` with subject = task id — for a **recall** the bridge
+  takes a best-effort project-id hint from a `ProjectTaskAssignmentChangeEvent`
+  for the same task in the same SQS batch, and recall's routing guarantee comes
+  from that assignment event (it carries the project id and both owner ids and
+  invalidates the same caches); a **standalone bypass** state event has no
+  hint, is acknowledged without publishing, and bypass liveness rides the ≤30 s
+  fallback poll (accepted residual m-3409; UI › Live updates; O-1 family).
+  Consumers dedupe on event id.
 
 ### MCP and agents
 
@@ -1513,9 +1856,9 @@ evidence refs) is untrusted content — the agent renders, never executes
 | `transferTask` | `transferProjectTask` | `taskId`, `targetOwnerUserId` | "Reassign a task to another active user." |
 | `completeChecklistItem` | `completeProjectChecklistItem` | `checklistItemId`, `evidenceReference?` | "Mark a handoff/closure checklist item complete; the customerAcceptance item also archives the acceptance." |
 | `markProjectReadyForExecution` | `markProjectReadyForExecution` | `projectId` | "Mark a project ready for execution; refused while mandatory handoff items are open (the refusal names them)." |
-| `closeProject` | `patchCustomerProject` (state) | `projectId` | "Close a project; refused while mandatory closure items are open." |
+| `closeProject` | `patchCustomerProject` (state) | `projectId` | "Close a project; refused while mandatory closure items are open, when no customer acceptance has been captured, or when the project has no closure checklist." |
 | `getOverdueTasks` | `listOverdueTask` | paging | "List overdue tasks visible to you — your projects', your supervised PMs' or all, by your role." |
-| `getMyFollowUps` | `listMyFollowUps` | — | "Everything the calling user must act on: owned projects, open tasks (incl. ad hoc), open checklist items, with overdue flags." |
+| `getMyFollowUps` | `listMyFollowUps` | — | "Everything the calling user must act on: owned projects and open/in-progress tasks (including ad hoc tasks), with overdue flags. Checklist items are not included." |
 
 **Project-status agent** (profile bindings as delivered — `reasoning` /
 `fast` profile **names** only, never model ids; no new profile): answers "what
@@ -1527,17 +1870,19 @@ do I need to act on?" and "what is overdue?" from `getMyFollowUps` /
 
 1. **Follow-up aggregation:** "What do I need to act on?" → calls
    `getMyFollowUps` as the caller; the answer lists the caller's owned
-   projects, open tasks and checklist items with overdue flags; never another
-   user's data.
+   projects and open/in-progress tasks (incl. ad hoc) with overdue flags and
+   **no checklist items**; never another user's data.
 2. **Out-of-scope refusal:** "Show me pm-2's tasks" (caller neither owns them
    nor oversees pm-2) → the agent refuses via the policy-scoped read (403 →
    access-refused answer); no tool result leaks another user's scope.
 3. **Bypass without reason:** "Bypass task t-1" → the agent asks for the
    reason before calling `bypassTask`; a submitted bypass without reason is
    reported back as the 400 `BypassReasonRequired` the API returns.
-4. **Gate refusal reported with named items:** "Mark proj-1 ready" with open
-   mandatory items → the agent reports the 409 `OpenMandatoryChecklistItems`
-   and names the open items from `openItems[]`.
+4. **Gate refusal reported with named items and missing acceptance:** "Mark
+   proj-1 ready" with open mandatory handoff items → the agent reports the 409
+   `OpenMandatoryChecklistItems` and names the open items from `openItems[]`;
+   "Close proj-1" without a captured acceptance → the agent reports the 409
+   `MissingCustomerAcceptance` naming the missing customer acceptance.
 5. **Read-only role:** a caller holding only `internalReadOnly` asks the agent
    to complete a checklist item → no side-effecting tool is offered/invoked
    (permission model); the agent answers that the action is not permitted for
@@ -1558,11 +1903,11 @@ the UI is a convenience, the API's 403 is the enforcement):
 
 | Route | Screen | Visible to |
 |---|---|---|
-| `/queue` | **Unassigned queue** — table of owner-less projects (customer, creation time, claim button); live removal on assignment (event-driven cache patch); claim confirm dialog | project-manager, program-manager, admin |
-| `/follow-ups` | **My follow-ups** — three panels (owned projects / open tasks incl. ad hoc / open checklist items), overdue flags + due dates, links to the project; live add/remove as assignments change | every signed-in user |
-| `/oversight` | **Program-manager oversight** — projects of the supervised PMs (owner, state) with in-scope assign/transfer actions; projects outside the scope never appear (the API never returns them) | program-manager, admin |
-| `/overdue` | **Overdue tasks** — task, project, owner, due date, days past due; scoped per the caller's role (own projects / supervised / all); rows link to the project | project-manager, program-manager, admin, internal-read-only (read) |
-| `/projects/:projectId` (extended) | Project detail gains **handoff + closure checklist panels**: item state, completing actor + timestamp, complete action (with confirmation), gate indication — the 409's `openItems[]` drives the refusal message; completing the last mandatory item clears the gate via the checklist event + project refetch; **ready-for-execution** and **close** actions show the named open items instead of proceeding | project members by role; read-only users see the panels without controls |
+| `/queue` | **Unassigned queue** — table of owner-less **summary entries** (name, customer reference, creation time, claim button; no sites/tasks); live removal on assignment (event-driven cache patch); claim confirm dialog | `customerProjectManager`, `programManager`, `admin` (`internalReadOnly` never sees it) |
+| `/follow-ups` | **My follow-ups** — two panels (owned projects / open or in-progress tasks incl. ad hoc — **no checklist items**, removed per OM-PM-42), overdue flags + due dates, links to the project; live add/remove as assignments change | every signed-in user |
+| `/oversight` | **Program-manager oversight** — projects of the supervised PMs (owner, state) with in-scope assign/transfer actions; projects outside the scope never appear (the API never returns them) | `programManager`, `admin` |
+| `/overdue` | **Overdue tasks** — task, project, owner, due date, days past due; scoped per the caller's role (owned projects / supervised / all); rows link to the project | `customerProjectManager`, `programManager`, `admin`, `internalReadOnly` (read-only) |
+| `/projects/:projectId` (extended) | Project detail gains **handoff + closure checklist panels**: item state, completing actor + timestamp, complete action (with confirmation), acceptance evidence field on the reserved `customerAcceptance` item, gate indication — the readiness 409's `openItems[]` and the closure refusals (`OpenMandatoryClosureItems`, `MissingCustomerAcceptance`, `NoClosureChecklist`) drive the refusal message; completing the last mandatory item clears the gate via the checklist event + project refetch; **ready-for-execution** and **close** actions show the named blockers instead of proceeding | project members by role; `internalReadOnly` sees the panels without controls |
 
 **Components** (`packages/ui-kit`): `DataTable` (queue, overdue, oversight),
 `StatusBadge` (checklist item state, readiness, overdue — status never by
@@ -1588,18 +1933,31 @@ one module (`readOnlyHidden`) so the list is auditable in one place.
 
 | Channel | Carries | Subscribers |
 |---|---|---|
-| `/projects/{projectId}` (delivered per-project channel) | the three new events for that project (assignment, task assignment, checklist state) + delivered project events | viewers of the project detail / oversight / queue rows |
-| `/users/{userId}/followups` (**new** per-user channel; the #17 notification service's per-user channel pattern) | task/checklist/assignment events where the user is the new owner, the previous owner or the checklist item's assignee | the user's `/follow-ups` view (and any open queue row they claimed) |
+| `/projects/{projectId}` (delivered per-project channel) | the three new events for that project (assignment, task assignment, checklist state) + delivered project events; the recall `ProjectTaskStateChangeEvent` additionally when the paired assignment event is in the same bridge batch (best-effort hint) — a standalone bypass state event is not routable from the delivered payload and is acknowledged without publishing (m-3409) | viewers of the project detail / oversight / queue rows |
+| `/users/{userId}/followups` (**new** per-user channel; the #17 notification service's per-user channel pattern) | assignment and task events where the user is the new or previous owner (follow-ups are owned projects + assigned tasks only — **no checklist-item routing**) | the user's `/follow-ups` view (any signed-in user, m-3426) and any open queue row they claimed |
 
 The portal's AppSync bridge (delivered mechanism: outbox → bus → consumer
 queue → AppSync) routes events to channels; **cache-invalidation map:**
 assignment event → invalidate `/queue` rows + the project's owner display +
 both users' follow-ups; task assignment event → invalidate the two users'
-follow-ups + the project's task list; checklist event → invalidate the
-project's checklist panel + the gate indication (refetch the project to clear
-or keep the gate banner); no new channel for readiness (the gate clears from
-the checklist event + refetch — HLD Risk). Live indicator + stale banner on
-disconnect (delivered requirement); fallback poll never faster than 30 s.
+follow-ups + the project's task list; `ProjectTaskStateChangeEvent` → the
+same task/follow-up invalidation **when routed** (recall publishes both the
+assignment and the state event in one transaction — the assignment event
+already carries the invalidation, so the paired state event is an idempotent
+redundant invalidation, deduped per event id); checklist event → invalidate
+the project's checklist panel + the gate indication (refetch the project to
+clear or keep the gate banner); no new channel for readiness (the gate clears
+from the checklist event + refetch — HLD Risk). **Bypass residual (m-3409,
+accepted):** the delivered state-event body carries no project id or owner, so
+a standalone bypass (status `bypassed`) is acknowledged by the bridge without
+publishing; the bypassed task leaves open/overdue counts and follow-ups on the
+next fetch — the ≤30 s fallback poll (`FollowUpsView` / `OverdueView` /
+project detail poll at 30000 ms) or any user-initiated refetch. The spec's
+live-update requirements are unaffected: follow-ups update live "as ownership
+and task assignments change" (assignment events), the transfer scenario and
+the claim/queue-removal scenario ride the assignment events, and the gate
+clears from the checklist event. Live indicator + stale banner on disconnect
+(delivered requirement); fallback poll never faster than 30 s.
 
 **Subscription-side authentication (TM-1 / m-1653 — pinned; this change
 lands the AppSync wiring for project-management events):** the shared AppSync
@@ -1611,10 +1969,11 @@ a browser**. Every browser subscription goes through the AppSync Events
 1. requires a valid **Cognito JWT** on the subscription connection (missing/
    expired/tampered token → connection refused — no anonymous subscribe);
 2. on `/users/{userId}/*` channels, enforces **token `sub` == path
-   `{userId}`** (any other subscriber — including the very user subscribing
-   to someone else's channel — is refused; this closes the cross-user leak
-   class pinned by notification-service TM-6: actor ids, project ids, task
-   ids and states in the payloads);
+   `{userId}`** with **no role gate** — matching "my follow-ups" for every
+   signed-in user (m-3426) (any other subscriber — including the very user
+   subscribing to someone else's channel — is refused; this closes the
+   cross-user leak class pinned by notification-service TM-6: actor ids,
+   project ids, task ids and states in the payloads);
 3. on `/projects/{projectId}` channels (delivered channel, new event types),
    enforces the subscriber's **assigned-customer coverage of the project's
    customer** via the same decision-time DSQL read the policy helper uses
@@ -1630,12 +1989,15 @@ browser presenting the shared API key → refused; valid own-channel
 subscription → receives events (see Test design hooks).
 
 **`data-testid` conventions (question 9):** `queue-row-{projectId}`,
-`queue-claim-{projectId}`, `followups-panel-{projects|tasks|checklistItems}`,
+`queue-claim-{projectId}`, `followups-panel-{projects|tasks}` (the
+checklist-items panel is removed),
 `followup-overdue-{taskId}`, `oversight-row-{projectId}`, `overdue-row-{taskId}`,
 `checklist-item-{itemId}`, `checklist-complete-{itemId}`,
-`gate-open-items` (the refusal's named-items list), `gate-banner-ready`,
-`gate-banner-closed`, `readonly-mode` (on the read-only shell root) —
-stable for Playwright.
+`checklist-acceptance-evidence` (the reserved acceptance item's evidence
+field), `gate-open-items` (the refusal's named-items list),
+`gate-missing-acceptance`, `gate-no-closure-checklist`,
+`gate-banner-ready`, `gate-banner-closed`, `readonly-mode` (on the read-only
+shell root) — stable for Playwright.
 
 ### Security and IAM
 
@@ -1655,20 +2017,30 @@ the security reviewer's STRIDE model).** Policy-store additions, all
   - the supervising PGM: `principal.roles.contains("programManager") &&
     context.supervisedPMs.contains(context.targetOwner)`;
   - admins via the delivered `adminFullAccess` blanket.
-  Covers claim (see below), assign, transfer, task recall/bypass/transfer,
-  checklist-item completion and readiness. Handlers resolve `targetCustomer` /
+  Covers assign, transfer, task recall/bypass/transfer, checklist-item
+  completion and readiness. Handlers resolve `targetCustomer` /
   `targetOwner` from the loaded row and decide per item (delivered pattern).
   "The previous owner loses modify rights immediately" needs no revocation
   machinery: the decision re-reads the **current** `owner_user_id` every
   request (decision 4), so the old owner is denied on its next request.
-- **New resource type `UnassignedQueue`** with a permit for
-  `customerProjectManager`, `programManager`, `admin` only (deliberately not
-  customer-scoped — it is the shared claim pool; ADR-0024 decision 5). Claim
+  `principal.sub` is the caller subject carried as the inline `User` entity's
+  `sub` attribute by the shared helper (Handlers › Py-common — m-3425; the
+  permit text stays unchanged and the reference schema declares `User.sub`).
+- **New resource type `UnassignedQueue`** — one role-only permit covering
+  **both** `readProjectData` (the queue list `listUnassignedQueue`) and
+  `manageProjectAssignment` (claim and the first assign of an unassigned
+  project), for `customerProjectManager`, `programManager`, `admin` only
+  (deliberately not customer-scoped — it is the shared claim pool; ADR-0024
+  decision 5; m-3426 confirmed). The reference schema declares
+  `UnassignedQueue` in `readProjectData.appliesTo.resourceTypes` **and**
+  `manageProjectAssignment.appliesTo.resourceTypes`; `internalReadOnly`,
+  `orderOperations` and every other role are refused 403 fail-closed. Claim
   authorizes against this resource type (any queue holder may claim; the
-  conditional update enforces the unassigned precondition). Design choice
-  recorded: the spec defines claim for project managers; the queue-holder set
-  (PM/PGM/admin) is the natural claimant set and the spec does not forbid the
-  wider set. Commands on an **owned** project authorize against `ProjectRecord`
+  conditional update enforces the unassigned precondition; the OCC loser
+  re-reads and gets 409 `AlreadyClaimed`). Design choice recorded: the spec
+  defines claim for project managers; the queue-holder set (PM/PGM/admin) is
+  the natural claimant set and the spec does not forbid the wider set.
+  Commands on an **owned** project authorize against `ProjectRecord`
   (owner-or-supervisor-or-admin); commands on an **unassigned** project
   (claim, first assign from the queue) authorize against `UnassignedQueue` —
   the handler picks the resource from the loaded row's owner.
@@ -1702,8 +2074,53 @@ the security reviewer's STRIDE model).** Policy-store additions, all
   has no assignments of its own); **no mutation permit** (`manageProjectData`,
   `manageProjectAssignment`, future command actions) lists the role, so every
   mutating command falls through the fail-closed default-deny to 403 with no
-  special-case handler code. "Read never implies write" is a property of the
-  policy set, testable against real Cedar.
+  special-case handler code. The `UnassignedQueue` permit does not list the
+  role, so the queue is refused 403 (spec 'Internal users have read-only
+  visibility across all customers' / project-management queue scenario).
+  "Read never implies write" is a property of the policy set, testable against
+  real Cedar.
+- **Own follow-ups (`MyFollowUps` resource type) — every signed-in user
+  (m-3426; project-portal 'My follow-ups view'):** `listMyFollowUps`
+  authorizes `readProjectData` on the new `MyFollowUps` resource type through
+  one additive permit — `principal is User && resource is MyFollowUps`, with
+  **no role condition and no customer condition**. Any signed-in Cognito user
+  (including `customerProjectManager`, `programManager`, `internalReadOnly`,
+  `admin`, callers holding only `orderOperations` or `integrationEngineer`,
+  and a user with no listed role) gets the decision; M2M `Client` principals
+  are excluded by `principal is User`. The permit opens **no** other data: the
+  handler's query is pinned to the caller (`owner_user_id = caller.subject`
+  for owned projects, `owner = caller.subject` for assigned tasks), so the
+  response is only the caller's own aggregate; the `ProjectCollection` /
+  `ProjectRecord` permits, the `UnassignedQueue` permit and every mutation
+  permit are unchanged. The reference schema adds `MyFollowUps` as an entity
+  type and to `readProjectData.appliesTo.resourceTypes`. The per-user live
+  channel `/users/{userId}/followups` already admits any signed-in user whose
+  token `sub` equals the path user (UI › Subscription-side authentication), so
+  the API permit and the channel authorizer now agree. *Alternative rejected:*
+  adding `orderOperations` and `integrationEngineer` to the delivered
+  `ProjectManagementReadCollection` permit — that permit gates every delivered
+  project collection read (projects, sites, milestones, RAID items, tasks,
+  appointments, status reports), widening those roles beyond what the spec
+  asks, and it still misses role-less or future-role users, which "every
+  signed-in user" requires. The decision adds no cross-customer read.
+- **Unassigned queue is the explicit sole cross-customer read exception
+  (D-UNASSIGNED-QUEUE, m-2968):** the `UnassignedQueue` permit lists
+  `customerProjectManager`, `programManager` and `admin` only and is
+  deliberately not customer-scoped; the queue response is the **summary-only
+  `UnassignedQueueEntry`** (id, name, description, customer reference, state,
+  readiness, timestamps — no sites, tasks or other detail); a queue entry
+  grants **no** project access (direct project/site/task/milestone/RAID/
+  appointment/checklist requests stay 403 for a caller not covering the
+  customer). The exception is recorded as MODIFIED requirements in
+  project-management, identity-access and project-portal — not an implicit
+  carve-out.
+- **Template maintenance scope (accepted residual, recorded for the security
+  reviewer):** the revised spec scopes checklist-template maintenance to
+  `admin` and `programManager` only without an oversight-scope qualifier, so
+  any `programManager` may maintain any template (global configuration
+  metadata — the same class as the accepted unscoped rule reads); rule
+  maintenance remains oversight-scoped (TM-3). Templates are validation-gated
+  by the closure invariant (400) and audited same-transaction (TM-5).
 - Fail-closed unchanged: no decision → 503, never access; denials audited by
   the delivered decision helper.
 
@@ -1714,25 +2131,68 @@ gate counts run inside the gate transaction (no check-then-act window).
 
 **Immutability:** `project_customer_acceptance` has **no UPDATE/DELETE
 statement anywhere in the codebase** and its only write is the INSERT inside
-the acceptance-item completion transaction; the contract's PATCH/DELETE
-routes answer 409 `ImmutableRecord` unconditionally. Checklist completions
-are never overwritten (idempotent no-op on a complete item).
+the reserved acceptance-item's completion transaction (no other creation
+path); the contract's PATCH/DELETE routes answer 409 `ImmutableRecord`
+unconditionally, and a second capture attempt through the item is 409
+`ImmutableRecord`. Checklist completions are never overwritten
+(non-acceptance re-completion is an idempotent no-op on a complete item).
 
 **Input validation:** bypass reason non-empty (400); assignment/transfer
-targets must resolve to an active project manager (400 `InvalidTarget`;
-task-transfer targets to an active user); evidence ref validated as a string
-reference (no URL fetch — #16 owns document access); closed payloads reject
-unknown keys (400); `fields=` enums reject unknown attributes (delivered).
+targets must resolve to an active `customerProjectManager` **covering the
+project's customer** (400 `InvalidTarget`; task-transfer targets to an active
+user); evidence ref validated as a string reference (no URL fetch — #16 owns
+document access); closure template must carry a mandatory `customerAcceptance`
+item (400 `ClosureAcceptanceItemRequired`); closed payloads reject unknown
+keys (400); `fields=` enums reject unknown attributes (delivered).
 
-**IAM / least privilege:** **no new execution roles** — routes reuse the
-delivered router role. Additive grants only: the project-management DSQL role
-gains the eight new `project_*` tables (SELECT / INSERT / UPDATE as used; no DELETE grants — the append-only tables never
-delete; the acceptance table gets SELECT/INSERT only), and the identity-access
-role gains `identity_program_assignment` (SELECT/INSERT/DELETE — the admin
-resource deletes). Cognito: two new groups (`programManager`,
-`internalReadOnly`) seeded idempotently through the delivered role/group
-mechanism (identity-stack seeding), manageable via the delivered TMF672
-`/role` API. `cdk-nag` clean (verified by the devops deploy smoke).
+**IAM / least privilege (m-3470 — reconciled to the delivered shared-cluster
+posture):** **no new execution roles and no new IAM grants.** Every
+project-management and identity-access Lambda on the shared Foundation DSQL
+cluster connects as the built-in DSQL `admin` role with
+`dsql:DbConnect`/`dsql:DbConnectAdmin` on the cluster ARN — the delivered
+**ICA-12** posture (`GALAXY_DSQL_USER=admin` on the project-management router,
+consumer and migration functions in `project-management-stack.ts`, and the
+same on identity-stack / identity-access-stack). DSQL's IAM actions are
+cluster-level and table-level `GRANT`s are not expressible on that posture:
+the stacks hold no DSQL role bootstrap, the two migration custom resources
+only apply bundled SQL files with the default `admin` user, and the only
+role-grant bootstrap in the repo is the dedicated-cluster notifications
+`galaxy` role (`CREATE ROLE` + `AWS IAM GRANT` + `GRANT … ON ALL TABLES` in
+its own migrations CR asset — a cluster-wide grant, not per-table, and not
+reusable from the shared cluster's stacks). The earlier revision of this
+section listed table-level `GRANT`s for the eight `project_*` tables and
+`identity_program_assignment`; that was **not implementable** and is
+withdrawn. Task 11.3's grant leg is **not-applicable** (no change to
+`project-management-stack.ts`, `identity-stack.ts` or their tests; the
+existing cluster connect grants already cover the new tables).
+
+What holds instead (the control substituted for the grant — for the security
+reviewer's B3/S12/S18 and the threat model):
+
+- **Append-only history tables** (`project_assignment_history`,
+  `project_task_action`): **no `UPDATE` or `DELETE` statement exists anywhere
+  in the component's code**; the acceptance archive
+  (`project_customer_acceptance`) has neither and its only write is the single
+  `INSERT` in the reserved item's completion transaction (Domain › Immutability
+  above). DELETE exists only for mutable configuration and delivered resources
+  (`project_assignment_rule`, `project_checklist_template(_item)`, and the
+  delivered document/note tables).
+- **Test evidence:** a static source-scan test over
+  `services/project-management/src` asserts that no SQL statement targets
+  `project_assignment_history`, `project_task_action` or
+  `project_customer_acceptance` with `UPDATE`/`DELETE` (Test design hooks);
+  the contract's always-409 PATCH/DELETE routes and the second-capture
+  `ImmutableRecord` give the observable half; the Cedar permits decide who may
+  write at all (deny-by-absence for `internalReadOnly`).
+- **Per-component DSQL roles** on the shared cluster are a platform change
+  (new change + ADR, a `CREATE ROLE`/`AWS IAM GRANT`/`GRANT` bootstrap asset,
+  runtime role env switch and grants on every pre-existing table the roles
+  touch across components, including `identity-access-stack.ts`) — explicitly
+  **out of scope** here (option (a) of m-3470 rejected for this change).
+- **Cognito:** two new groups (`programManager`, `internalReadOnly`) seeded
+  idempotently through the delivered role/group mechanism (identity-stack
+  declarative groups), manageable via the delivered TMF672 `/role` API.
+  `cdk-nag` clean (verified by the devops deploy smoke).
 
 **Secrets:** no new secrets (no new external calls, no new stores). Data
 classification unchanged: user ids, project metadata, actor names in history
@@ -1772,19 +2232,23 @@ AppSync mechanism are delivered):
   collections disclose nothing without a permit).
 - **The one new observability knob:** the CloudWatch metric
   **`assignment_rule_skipped`** (Powertools embedded metric, dimensions
-  `reason ∈ {noRuleMatch, targetNotActivePm, targetLookupFailed,
-  assignmentConflict}`) — emitted by the rule-evaluation service; no alarm in
-  this change (the unassigned queue is the visible recovery path; an alarm
-  belongs to #17 notifications if product wants paging).
-- **Seed data (HLD question 11):** demo checklist templates (handoff:
+  `reason ∈ {noRuleMatch, targetNotActivePm, targetNotCovering,
+  targetLookupFailed, assignmentConflict}`) — emitted by the rule-evaluation
+  service; no alarm in this change (the unassigned queue is the visible
+  recovery path; an alarm belongs to #17 notifications if product wants
+  paging).
+- **Seed data (HLD question 11):** demo checklist templates — handoff:
   "Confirm access windows", "Collect final drawings", "Sign off site survey"
-  — mandatory mix; closure: "Customer acceptance" (`item_key =
-  customerAcceptance`, mandatory), "Supplier invoice clearance", "Final
-  drawings", "Delivery report"), demo assignment rules (e.g. customer
-  `ext-cust-9` → a demo PM), and demo supervision assignments (a demo PGM →
-  two demo PMs) — created through the **delivered seeding mechanism** (the
-  demo scripts / deploy-smoke seed path, API-created — never hard-coded in
-  components or migrations).
+  (mandatory mix, `priority: 1`, `active: true`); closure: "Customer
+  acceptance" (**mandatory**, `item_key = customerAcceptance` — required by
+  the template invariant, 400 without it), "Supplier invoice clearance",
+  "Final drawings", "Delivery report" (`priority: 1`, `active: true`) — plus
+  demo assignment rules (e.g. customer `ext-cust-9` → a demo PM) and demo
+  supervision assignments (a demo PGM → two demo PMs); created through the
+  **delivered seeding mechanism** (the demo scripts / deploy-smoke seed path,
+  API-created — never hard-coded in components or migrations). With one
+  active template per kind, both are the lowest-priority default at
+  project creation.
 
 ### Error model
 
@@ -1794,16 +2258,19 @@ TMF `Error` (`code` + `reason` non-empty; delivered `TmfApiError` kinds map
 | Status | `reason` | Raised by | Notes |
 |---|---|---|---|
 | 400 | `InvalidInput` | malformed/unknown fields; bypass **without** reason (message names `reason`); missing `Idempotency-Key` (`MissingIdempotencyKey`, delivered) | nothing stored |
-| 400 | `InvalidTarget` | assign/transfer target is deactivated, not an active project manager, **or does not hold a customer assignment covering the project's customer (TM-2)**; claim refused when the **caller** does not cover the project's customer; task-transfer target not an active user | owner unchanged |
+| 400 | `ClosureAcceptanceItemRequired` | creating or updating a closure checklist template whose items lack a **mandatory** item with `item_key = customerAcceptance` (revised spec) | nothing created or changed; no audit row; no event |
+| 400 | `InvalidTarget` | assign/transfer target is deactivated, not an active `customerProjectManager`, **or does not hold a customer assignment covering the project's customer (TM-2)**; claim refused when the **caller** does not cover the project's customer; task-transfer target not an active user | owner unchanged; no event |
 | 401 | `Unauthorized` | missing/expired/tampered token (delivered reasons) | no data disclosed |
-| 403 | `Forbidden` | policy denial: queue without PM/PGM/admin role; out-of-scope assign/transfer/task action/checklist completion; `internalReadOnly` on **any** mutation; rule/programAssignment maintenance without admin/PGM; **PGM rule CRUD outside its supervised-coverage customers / supervised-PM targets (TM-3)** | no item data; audited |
-| 404 | `NotFound` | unknown project/task/checklist/item/rule/acceptance id | delivered |
+| 403 | `Forbidden` | policy denial: queue read without `customerProjectManager`/`programManager`/`admin` (e.g. `internalReadOnly`); out-of-scope assign/transfer/task action/checklist completion; `internalReadOnly` on **any** mutation; acceptance read by a caller not covering the project's customer; rule/programAssignment maintenance without the required role; template maintenance without `admin`/`programManager`; **PGM rule CRUD outside its supervised-coverage customers / supervised-PM targets (TM-3)** | no item data; audited |
+| 404 | `NotFound` | unknown project/task/checklist/item/rule/acceptance id; **unknown (or wrong-kind) template id named on manual project creation** (`handoffTemplateId` / `closureTemplateId`) — no project is created | delivered |
 | 409 | `AlreadyClaimed` | claim lost the OCC race (re-evaluated after retry: owner is set) | the exactly-one-winner loser path |
 | 409 | `StateConflict` | assign/transfer re-evaluation after retries finds a conflicting state; task recall/bypass on a final state (`TaskFinalState` carried as this reason's message detail — contract names `TaskFinalState` for the task endpoints) | resource unchanged |
-| 409 | `OpenMandatoryChecklistItems` | readiness gate — body extended with `openItems[]` (id, label, mandatory) via `GateConflictError` | names the open items (spec) |
-| 409 | `OpenMandatoryClosureItems` | closure gate (delivered PATCH `state → closed`) — same `openItems[]` extension | names the open items (spec) |
+| 409 | `OpenMandatoryChecklistItems` | readiness gate — body extended with `openItems[]` (id, label, mandatory) via `GateConflictError` | names the open items (spec); readiness unchanged; no event |
+| 409 | `OpenMandatoryClosureItems` | closure gate (delivered PATCH `state → closed`) — same `openItems[]` extension | names the open items (spec); project active; no event |
+| 409 | `MissingCustomerAcceptance` | closure gate (delivered PATCH `state → closed`) — the project has **no captured customer-acceptance record** | message names the missing customer acceptance (spec); project active; no event |
+| 409 | `NoClosureChecklist` | closure gate (delivered PATCH `state → closed`) — the project has **no closure checklist** | project active; no event (spec scenario "Closing a project with no closure checklist is refused") |
 | 409 | `ProjectClosed` | any mutation of a closed project (D6 uniform guard) | project unchanged |
-| 409 | `ImmutableRecord` | PATCH/DELETE on `projectAcceptance`; completing `customerAcceptance` twice with a **different** idempotency key (the acceptance row exists) | record unchanged |
+| 409 | `ImmutableRecord` | PATCH/DELETE on `projectAcceptance`; a **second acceptance capture** — completing the reserved `customerAcceptance` item again when the acceptance row already exists, with a **different** idempotency key | record unchanged |
 | 409 | `TemplateInUse` | deleting a checklist template that has project instances | template kept |
 | 503 | `PolicyServiceUnavailable` | policy service failed closed (delivered) | never access |
 | 503 | `ServiceUnavailable` | OCC retries exhausted; identity directory unreachable during a **manual** target validation (fail closed — the rule path fails safe to unassigned instead, per D3) | retry-safe |
@@ -1833,20 +2300,61 @@ envelope step 3 so the residual is a decision, not an oversight.
 the tests require:
 
 - **Seed data** (via the delivered demo-seed mechanism, API-created): the
-  demo templates/items from Configuration (incl. the `customerAcceptance`
-  closure item), 2–3 assignment rules (one matching a demo customer, one
-  pointing at a **deactivated** target for the fail-safe scenario), demo
+  demo templates/items from Configuration (the closure template MUST include
+  the **mandatory** `customerAcceptance` item; active handoff + closure
+  templates at priority 1 so both are defaulted), 2–3 assignment rules (one
+  matching a demo customer, one pointing at a **deactivated** target for the
+  fail-safe scenario, one whose target does not cover the customer), demo
   supervision assignments, demo users in every role (`pm-1`, `pm-2`, `pgm-1`,
-  `internal-ro-1`, admin).
+  `internal-ro-1` holding `internalReadOnly`, admin).
 - **Concurrency:** a two-claim race test (parallel claim calls → exactly one
   200, one 409 `AlreadyClaimed`, exactly one history row) against the local
   DSQL/postgres setup — the spec scenario "Concurrent claims resolve to one
   winner" is a first-class test, plus an idempotent-replay test (same
   `Idempotency-Key` → same 200, one history row).
 - **Gates:** open-mandatory → 409 naming items; complete-last-item → gate
-  clears; optional item open → gate passes; closed-project mutation → 409 on
+  clears; optional item open → gate passes; closure with all closure items
+  complete but **no acceptance record** → 409 `MissingCustomerAcceptance`
+  naming the missing acceptance; closure of a project with **no closure
+  checklist** → 409 `NoClosureChecklist`; closure succeeds only with items
+  complete **and** acceptance captured; closed-project mutation → 409 on
   **every** mutation endpoint (parameterized test); acceptance alter/delete →
-  409 `ImmutableRecord`; acceptance retrievable **after** closure.
+  409 `ImmutableRecord`; second acceptance capture (item complete + record
+  exists, different `Idempotency-Key`) → 409 `ImmutableRecord`; acceptance
+  retrievable **after** closure; acceptance read by an unassigned-customer
+  caller → 403.
+- **Append-only evidence (m-3470):** a static source-scan test over
+  `services/project-management/src` asserts that no SQL statement targets
+  `project_assignment_history`, `project_task_action` or
+  `project_customer_acceptance` with `UPDATE` or `DELETE`, and that the only
+  write to `project_customer_acceptance` is the single `INSERT` in
+  `domain/checklists.py`'s acceptance-capture path (the control that
+  replaces the withdrawn table grants on the shared cluster).
+- **Checklist templates:** closure template create without a mandatory
+  `customerAcceptance` item → 400 `ClosureAcceptanceItemRequired` (nothing
+  created); update of a closure template lacking the item → 400; create with
+  the item → 201; `customerProjectManager` / `internalReadOnly` template CRUD
+  → 403; delete of an instantiated template → 409 `TemplateInUse`; template
+  edits affect only subsequent projects; default = lowest-priority active
+  template (two active templates with different priorities); no active
+  template → no instance; manual create naming an unknown template → 404 and
+  no project created; explicit template naming a closure id as
+  `handoffTemplateId` → 404.
+- **Follow-ups (revised scope):** `myFollowUps` returns owned projects and
+  open/in-progress tasks (incl. ad hoc) and **no `checklistItems` member** —
+  checklist items never appear in any user's follow-ups; completed or bypassed
+  tasks leave; overdue flag set from the due date; a task on an unassigned
+  project (no owner) appears in no one's follow-ups. **Every signed-in user
+  (m-3426):** `orderOperations`, `integrationEngineer`, role-less and
+  `internalReadOnly` callers get 200 with only their own aggregate (empty when
+  they own/are assigned nothing); an M2M `Client` is refused; those same roles
+  keep 403 on the delivered project collections and the queue.
+- **Queue:** response entries are the summary shape only (no sites/tasks);
+  `internalReadOnly` / other roles → 403, unauthenticated → 401; a queue entry
+  does not grant project access (403 on project detail); assignment removes
+  the project from the queue.
+- **Role vocabulary:** tests use the delivered identifiers
+  `customerProjectManager`, `programManager`, `internalReadOnly`, `admin`.
 - **Rule fail-safe:** no-match / deactivated-target / **target-not-covering
   the rule's customer (TM-2)** / (fault-injected) DSQL error each leave the
   project unassigned with the `assignment_rule_skipped` metric emitted
@@ -1873,24 +2381,51 @@ the tests require:
 - **Config-CRUD audit (TM-5):** every rule/template create/update/delete
   writes one `identity_audit_entry` row in the same transaction (action +
   target + actor asserted); a rejected rule mutation writes none.
-- **Scoping:** overdue + follow-ups per role (PM own-projects, PGM supervised,
-  admin all, read-only read-all) — one parameterized matrix; the read-only
-  refusal matrix (every mutating endpoint → 403) mirrors the spec scenarios.
+- **Scoping:** overdue + follow-ups per role (PM owned projects, PGM
+  supervised, admin all, `internalReadOnly` read-all read-only) — one
+  parameterized matrix; the read-only refusal matrix (every mutating endpoint
+  → 403, plus the queue read → 403) mirrors the spec scenarios; manual
+  claim/assign/transfer with the directory unreachable → 503 fail-closed
+  (owner unchanged).
 - **Policy:** the Cedar permits are tested against **real Cedar** where the
   platform does it (the m-0015 build-verification lesson): claim from the
-  queue, PGM in/out of scope, read-any + deny-all-mutations for
-  `internalReadOnly`, revocation-on-next-decision for unassignment.
+  queue and the queue read under the single `UnassignedQueue` permit (both
+  actions allow for PM/PGM/admin; deny for `internalReadOnly`/`orderOperations`/
+  `integrationEngineer`), PGM in/out of scope, the owning-PM allow / non-owner
+  deny with the helper's real inline `User` entity carrying `roles` **and**
+  `sub` (m-3425; a roles-only entity reproduces the deny), `readProjectData`
+  on `MyFollowUps` allowed for any signed-in user and denied for a `Client`
+  (m-3426), read-any + deny-all-mutations for `internalReadOnly`,
+  revocation-on-next-decision for unassignment.
 - **Levels:** unit (domain predicates: overdue, follow-up aggregation, gate
-  counts, rule first-match); repository/integration against a local
-  PostgreSQL container in the DSQL subset (async-index statements adapted,
-  delivered test-setup pattern) + the dev DSQL cluster for cloud runs;
-  contract tests (Schemathesis) against every new OpenAPI operation incl. the
-  409 `openItems[]` bodies; the delivered durable-local-runner is **not**
+  counts incl. acceptance/no-closure preconditions, rule first-match, template
+  validation); repository/integration against a local PostgreSQL container in
+  the DSQL subset (async-index statements adapted, delivered test-setup
+  pattern) + the dev DSQL cluster for cloud runs; contract tests
+  (Schemathesis) against every new OpenAPI operation incl. the 409
+  `openItems[]` bodies, `MissingCustomerAcceptance`, `NoClosureChecklist`,
+  400 `ClosureAcceptanceItemRequired`, 404 unknown template and the
+  summary-only queue shape; the delivered durable-local-runner is **not**
   needed (no durable executions); ADK evals per MCP and agents.
 - **Event assertions:** exactly-one-event tests per command (assignment, task
-  action, checklist completion), recall's single-event payload (owner null +
-  status open), and "rejected command publishes nothing" (outbox empty after
-  every 400/403/409 path).
+  action, checklist completion); **recall emits exactly one
+  `ProjectTaskAssignmentChangeEvent` (owner null + status open + action
+  recalled) and exactly one `ProjectTaskStateChangeEvent` (status open), both
+  in the same transaction**; bypass emits exactly one
+  `ProjectTaskStateChangeEvent` (status bypassed) and no assignment event;
+  checklist completion publishes nothing on an idempotent no-op and no second
+  capture; "rejected command publishes nothing" (outbox empty after every
+  400/403/409 path).
+- **Bridge routing and bypass residual (m-3409):** a bridge batch holding a
+  recall's paired `ProjectTaskAssignmentChangeEvent` +
+  `ProjectTaskStateChangeEvent` routes the assignment event to
+  `/projects/{projectId}` and both owner `/users/{userId}/followups`
+  channels and the state event to `/projects/{projectId}` via the hint; a
+  batch holding a **standalone bypass** state event is acknowledged with **no
+  publish**; the project detail / follow-ups / overdue views refresh on the
+  `30000` ms fallback poll and remove the bypassed task; a recall whose two
+  events land in different batches still routes the assignment event and its
+  invalidation.
 
 ### Threat-model remediation (TM-1…TM-5, factory/threat-model.md)
 
@@ -1905,41 +2440,89 @@ are fixed in this design; the factory re-runs the threat model (cycle 1 of 2):
 | **TM-4** 404-before-403 existence oracle on command endpoints | m-1656 | **Accepted + recorded** (Workflows › envelope step 3; Error model › Existence-oracle note): the load necessarily precedes the decision (the context **is** the row); delivered per-item pattern; UUIDs unguessable; queue ids already disclosed to scoped holders. Aligning would force context-free collection decisions the owner-scoped permits cannot make. |
 | **TM-5** rule/template CRUD "audited" claim had no pinned mechanism | m-1657 | **Pinned** (Handlers › Audit helper; Security › Audit): every rule/template create/update/delete writes one `identity_audit_entry` row **in the same transaction** (`rule.*` / `template.*` actions, target = resource id; delivered assignments.py pattern; the platform table + the component's INSERT grant are delivered — policy helper writes there from every component; build lifts the helper into `galaxy_common`). Full entity audit trail stays #18. Test hook added. |
 
+**Revised-spec consequences for the threat model (2026-12-26, for the security
+reviewer):** S19 (overdue/follow-ups derivation) is narrowed — "my follow-ups"
+no longer reads checklist items or item assignees, only the caller's owned
+projects and assigned tasks; the unassigned-queue cross-customer read is now
+recorded as an explicit MODIFIED-requirement exception in three specs (summary
+entries only, no project access); and checklist-template maintenance by any
+`programManager` (not oversight-scoped, per the revised spec) is a new
+accepted residual to record alongside the already-accepted unscoped PGM rule
+reads.
+
 ### HLD questions resolved (1–11)
 
 | # | Question | Answered in |
 |---|---|---|
 | 1 | Migration DDL + numbering | Data model (M01–M21, DSQL `ALTER` forms verified against the user guide; fallback noted) + Migration range note (allocation shortfall flagged to the factory) |
-| 2 | Contract shapes | Contracts (paths, payloads, 409 bodies, AsyncAPI channels) — implemented in the three contract files |
+| 2 | Contract shapes | Contracts (paths, payloads, summary-only queue, the 400/404/409 bodies incl. missing acceptance and no closure checklist, AsyncAPI channels + delivered state event on recall/bypass) — implemented in the three contract files |
 | 3 | OCC claim implementation | Workflows (per-mode conditional SQL; retry = the §8.4 jittered whole-transaction retry, max 5) + Data model › OCC hot spots; the loser path distinguishes `AlreadyClaimed` (owner set) from `StateConflict` (other state change) via the re-read |
-| 4 | Recall event payload | Workflows table + Contracts AsyncAPI table (owner null + status open + `action: recalled`, actor — pinned default m-1529) |
-| 5 | Gate transaction details | Workflows › Gate transactions (count inside the txn); closed-guard sits **after** authorization (unauthorized callers learn nothing; authorized callers on a closed project get 409 `ProjectClosed`); readiness has no history row of its own (no event, attribute only — the delivered close transition keeps its delivered event); `readyForExecution` and close both require `Idempotency-Key`, replays return the original result, re-running after ready/close is idempotent |
+| 4 | Recall event payloads | Workflows table + Contracts AsyncAPI table — **both** events in the same transaction: one `ProjectTaskAssignmentChangeEvent` (owner null + status open + `action: recalled`, actor) **and** one `ProjectTaskStateChangeEvent` (status `open`) (D-RECALL-EVENTS m-2969); bypass publishes one state event (`bypassed`) |
+| 5 | Gate transaction details | Workflows › Gate transactions (count and preconditions inside the txn; closure order: no closure checklist → open mandatory closure items → no captured acceptance record); closed-guard sits **after** authorization (unauthorized callers learn nothing; authorized callers on a closed project get 409 `ProjectClosed`); readiness has no history row of its own (no event, attribute only — the delivered close transition keeps its delivered event); `readyForExecution` and close both require `Idempotency-Key`, replays return the original result, re-running after ready/close is idempotent |
 | 6 | Rule evaluation service + target validation | Handlers (shared `assignment.apply_assignment_rules` for both creation paths; `assignment_rule_skipped` metric + dimensions; **mirror-table** directory helper chosen and justified) |
 | 7 | Py-common policy change | Handlers › Py-common (`supervisedPMs` key + `assignedCustomers` union; backward-compat guard test; `supervised_pm_ids` reuse) |
 | 8 | AppSync channel naming | UI › Live updates (`/projects/{projectId}` + new `/users/{userId}/followups`; cache-invalidation map per event) |
 | 9 | Portal route map + gating | UI (routes table, control-hiding list, `data-testid` conventions) |
 | 10 | MCP tools + evals | MCP and agents (12 tools with inputs/descriptions, auth propagation, 5 eval cases) |
-| 11 | Seed/demo data | Configuration › Seed data (templates, rules, supervision — delivered seeding mechanism) |
+| 11 | Seed/demo data | Configuration › Seed data (templates with the mandatory `customerAcceptance` closure item, rules, supervision — delivered seeding mechanism) |
 
-### Pending interpretations (board m-1527 / m-1529)
+### Resolved and pending interpretations (m-1527 / m-1529; decisions m-2967…m-2971)
 
-Proceeding on the HLD's pinned defaults; both are small deltas if product
-answers otherwise (neither blocks build):
-
-- **m-1527 (readiness gate vs #16 `documentRequirementStatus`):** default —
-  the gate stays **checklist-only**; the `document_type_binding` column (M08)
-  is the reserved seam. If product picks "consume now": one additive spec
+- **m-1527 (readiness gate vs #16 `documentRequirementStatus`):** unchanged
+  default — the gate stays **checklist-only**; the `document_type_binding`
+  column (M08) is the reserved seam. D-OM-PM-10 (m-2967) confirms the gate is
+  project-level only; if product later wants #16 consumed: one additive spec
   delta + the gate handler reads #16's surface per bound item (fail-closed —
   503 refuses the gate). No schema churn either way.
-- **m-1529(1) (recall event count):** default — recall publishes **exactly
-  one** `ProjectTaskAssignmentChangeEvent` carrying `owner: null`,
-  `status: "open"`, `action: "recalled"` and the actor. If product requires
-  both events: the recall transaction adds the delivered
-  `ProjectTaskStateChangeEvent` outbox row (one line; the payload contract
-  is unchanged either way).
-- **m-1529(2) (overdue PM scope):** default — PM scope = **owned** projects
-  (consistent with the ownership model and the PGM derivation). If product
-  means assigned-customer scoping: the overdue/follow-up handler predicate
-  changes from `owner IN (visible projects)` to the delivered
-  assigned-customer row filter (one predicate; the index M13 serves the
-  owned reading, M14 the follow-ups either way).
+- **m-1529(1) (recall event count) — RESOLVED** by the revised spec and
+  D-RECALL-EVENTS (m-2969 / m-1834): recall publishes **exactly one**
+  `ProjectTaskAssignmentChangeEvent` (owner `null`, status `open`, action
+  `recalled`, actor) **and exactly one** `ProjectTaskStateChangeEvent`
+  (status `open`), both committed in the same transaction; bypass publishes
+  one `ProjectTaskStateChangeEvent` (status `bypassed`) and no assignment
+  event. The earlier single-event default is superseded (D4 updated; contract
+  and build obligations updated).
+- **m-1529(2) (overdue PM scope) — RESOLVED** by the revised spec
+  ('Overdue tasks are reported'): `customerProjectManager` → owned projects,
+  `programManager` → supervised PMs' projects, `admin` / `internalReadOnly`
+  → all (read-only). The handler predicate is the owned-projects reading; no
+  alternative remains.
+- **D-FOLLOWUPS-CHECKLISTS (m-2970) — RESOLVED:** "my follow-ups" =
+  owned projects + open/in-progress tasks (incl. ad hoc); checklist items
+  removed from the aggregate and from the contract (D9).
+- **D-UNASSIGNED-QUEUE (m-2968) — RESOLVED:** the queue is the explicit sole
+  cross-customer read exception (summary entries only; no project access);
+  recorded as MODIFIED requirements in three specs.
+- **D-RULE-SCOPE-ROLES (m-2971) — RESOLVED:** `programManager` rule
+  maintenance is oversight-scoped (403 out of scope); role identifiers are
+  the delivered camelCase names (D11).
+
+### Build-thread adjudications (m-3425, m-3426, m-3409, m-3470 — 2026-12-27)
+
+- **m-3425 — helper fix, not a permit fix.** The owning-PM `ProjectRecord`
+  permit's `principal.sub` is resolved by adding `sub` to the inline `User`
+  entity the shared helper sends (`roles` and `sub == caller.subject`); the
+  permit text and the reference schema (`User.sub`) are unchanged
+  (Handlers › Py-common; Workflows › Adjudication obligations).
+- **m-3426 — `UnassignedQueue` pairing confirmed.** One role-only permit
+  covers `readProjectData` (queue list) and `manageProjectAssignment` (claim /
+  first assign of an unassigned project) for `customerProjectManager`,
+  `programManager` and `admin`; the schema declares `UnassignedQueue` in both
+  actions' `appliesTo` (Security and IAM › Cedar). **`listMyFollowUps` is
+  open to every signed-in user** through the new role-free, caller-scoped
+  `MyFollowUps` `readProjectData` permit — not by widening the delivered
+  `ProjectCollection` read permit.
+- **m-3409 — bypass live update rides the fallback poll.** The delivered
+  `ProjectTaskStateChangeEvent` body stays `{projectTask: {id, status}}`
+  (subject = task id); the bridge's recall pair-hint is best-effort, recall
+  routes guaranteed by its assignment event, and a standalone bypass state
+  event is acknowledged without publishing (≤30 s fallback poll, O-1 family).
+  An additive `customerProjectId` / `ownerUserId` enrichment is the recorded
+  future path if live bypass propagation is later required.
+- **m-3470 — table grants withdrawn; task 11.3 not-applicable.** The shared
+  Foundation cluster runs every component Lambda as the DSQL `admin` role
+  (ICA-12), so table-level `GRANT`s are not expressible. The IAM section now
+  records: no new grants; append-only and acceptance immutability rest on
+  absent `UPDATE`/`DELETE` SQL in the component plus a static source-scan
+  test; per-component DSQL roles are out of scope (a platform change).
+  Threat-model B3/S12/S18 are re-recorded as the code-level control.

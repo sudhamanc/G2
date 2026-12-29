@@ -429,9 +429,9 @@ def project_task_assignment_change_spec(
     """``ProjectTaskAssignmentChangeEvent`` (contract ›
     ProjectTaskAssignmentChangeEventBody — a **flat** body). ``subject`` = the
     task id. A recall carries ``ownerUserId: null`` + ``status: "open"`` +
-    ``action: "recalled"`` (exactly one event, pinned default m-1529); the
-    delivered ``ProjectTaskStateChangeEvent`` is **not** additionally published
-    for a recall."""
+    ``action: "recalled"`` and is published **together with exactly one**
+    delivered ``ProjectTaskStateChangeEvent`` (status ``open``) in the same
+    transaction (D-RECALL-EVENTS, superseding m-1529)."""
     event: dict[str, Any] = {
         "projectTaskId": task_id,
         "customerProjectId": project_id,
@@ -643,8 +643,9 @@ def write_task_assignment_change_event(
     """Write the ``ProjectTaskAssignmentChangeEvent`` outbox row **inside the
     caller's transaction** — every task owner change and recall (D4/D10). A
     recall publishes exactly one event of this type (owner null + status open +
-    action recalled); the delivered ``ProjectTaskStateChangeEvent`` is not
-    additionally published for a recall."""
+    action recalled) **and** exactly one delivered
+    ``ProjectTaskStateChangeEvent`` (status ``open``) in the same transaction
+    (D-RECALL-EVENTS, superseding m-1529)."""
     return _writer.write(
         conn,
         project_task_assignment_change_spec(

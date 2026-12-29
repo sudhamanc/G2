@@ -26,6 +26,14 @@ principal — never accepted from the payload. The outbox event row is written
 in the **same transaction** as the change and **nothing publishes for a
 rejected change** (the 400/403/409 paths raise before the transaction, or the
 transaction rolls back — no event).
+
+add-pm-assignment-and-checklists (task 4.10): a closed project rejects every
+mutation with 409 ``ProjectClosed`` (the uniform ``ensure_project_open``
+precondition after Cedar), and ``PATCH customerProject`` setting
+``state = "closed"`` runs the closure gate **inside the close transaction** in
+the pinned order — no closure checklist → 409 ``NoClosureChecklist``; open
+mandatory closure items → 409 ``OpenMandatoryClosureItems`` + ``openItems[]``;
+no captured customer-acceptance record → 409 ``MissingCustomerAcceptance``.
 """
 
 from __future__ import annotations
@@ -266,19 +274,19 @@ def _authorize_write(item_id: str, target_customer: str) -> None:
     )
 
 
-def _item_project_customer(project_id: str) -> str:
-    """The project's ``customer_external_id`` — the per-item decision target
-    for a RAID/task item (one parameterized read)."""
-
-    def work(conn: Any) -> str | None:
-        return reads._project_customer(conn, project_id)
-
-    customer = db.transaction(work, provider=deps.get_provider())
-    if customer is None:
+def _item_project(project_id: str) -> dict[str, Any]:
+    """The project row of an existing RAID/task item (one parameterized read)
+    — the per-item decision target's customer and the closed-project guard
+    input."""
+    project = db.transaction(
+        lambda conn: repository.get_project_by_id(conn, project_id),
+        provider=deps.get_provider(),
+    )
+    if project is None:
         # The item's project vanished between the two reads — an internal
         # inconsistency, contained as a 500 (never a silent allow).
         raise RuntimeError(f"project {project_id} vanished for an existing item")
-    return customer
+    return project
 
 
 # --------------------------------------------------------------------------
@@ -371,11 +379,24 @@ def patch_customer_project(request: TmfRequest) -> TmfResponse:
     if row is None:
         raise domain.not_found("customer project", project_id)
     _authorize_write(project_id, str(row["customer_external_id"]))
+    # add-pm-assignment-and-checklists (4.10, D6): the uniform closed-project
+    # precondition (after Cedar — an unauthorized caller never reaches the
+    # guard's named state); a closed project rejects every mutation.
+    assignment_domain.ensure_project_open(row)
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
         current = repository.get_project_by_id(conn, project_id)
         if current is None:  # pragma: no cover — loaded above
             raise domain.not_found("customer project", project_id)
+        assignment_domain.ensure_project_open(current)
+        # The closure gate (revised spec, D6) runs inside the close
+        # transaction in the pinned order: no closure checklist → 409
+        # NoClosureChecklist; open mandatory closure items → 409
+        # OpenMandatoryClosureItems + openItems[]; no captured acceptance
+        # record → 409 MissingCustomerAcceptance. A refusal raises inside the
+        # transaction (rolls back to active) and publishes nothing.
+        if body.state == "closed":
+            checklists_domain.ensure_closure_gate(conn, project_id=project_id)
         updated = repository.update_project(
             conn,
             project_id=project_id,
@@ -453,6 +474,7 @@ def create_ra_item(request: TmfRequest) -> TmfResponse:
         provider=deps.get_provider(),
     )
     _authorize_write(str(probe["id"]), str(probe["customer_external_id"]))
+    assignment_domain.ensure_project_open(probe)
 
     item_id = str(uuid.uuid4())
     created_by = _actor()
@@ -462,6 +484,10 @@ def create_ra_item(request: TmfRequest) -> TmfResponse:
     correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        project = repository.get_project_by_id(conn, body.customerProjectId)
+        if project is None:  # pragma: no cover — loaded above
+            raise domain.not_found("customer project", body.customerProjectId)
+        assignment_domain.ensure_project_open(project)
         # The creation transition entry (server-side; no ``from`` — the
         # contract's RaTransition.from is optional).
         transitions = [
@@ -542,7 +568,9 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
     )
     if row is None:
         raise domain.not_found("ra item", item_id)
-    _authorize_write(item_id, _item_project_customer(str(row["customer_project_id"])))
+    project = _item_project(str(row["customer_project_id"]))
+    _authorize_write(item_id, str(project["customer_external_id"]))
+    assignment_domain.ensure_project_open(project)
     # add-entity-audit-trail: the audit actor (the verified caller) + the
     # request's correlation id, resolved before the transaction.
     actor = _audit_actor()
@@ -552,6 +580,14 @@ def patch_ra_item(request: TmfRequest) -> TmfResponse:
         current = repository.get_ra_item_by_id(conn, item_id)
         if current is None:  # pragma: no cover — loaded above
             raise domain.not_found("ra item", item_id)
+        current_project = repository.get_project_by_id(
+            conn, str(current["customer_project_id"])
+        )
+        if current_project is None:  # pragma: no cover — the item references it
+            raise domain.not_found(
+                "customer project", str(current["customer_project_id"])
+            )
+        assignment_domain.ensure_project_open(current_project)
         outbox: list[Any] = []
         updated = current
         # RC-1: merge-patch semantics — a field present in the payload is
@@ -700,6 +736,7 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
         provider=deps.get_provider(),
     )
     _authorize_write(str(probe["id"]), str(probe["customer_external_id"]))
+    assignment_domain.ensure_project_open(probe)
 
     item_id = str(uuid.uuid4())
     created_by = _actor()
@@ -709,6 +746,10 @@ def create_project_task(request: TmfRequest) -> TmfResponse:
     correlation_id = _correlation_id()
 
     def work(conn: Any) -> tuple[dict[str, Any], list[Any]]:
+        project = repository.get_project_by_id(conn, body.customerProjectId)
+        if project is None:  # pragma: no cover — loaded above
+            raise domain.not_found("customer project", body.customerProjectId)
+        assignment_domain.ensure_project_open(project)
         # PM-workspace default owner: an absent/null owner reads the project's
         # current owner_user_id IN the creation transaction; an unassigned
         # project yields an owner-less task (m-2758).
@@ -785,7 +826,9 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
     )
     if row is None:
         raise domain.not_found("project task", item_id)
-    _authorize_write(item_id, _item_project_customer(str(row["customer_project_id"])))
+    project = _item_project(str(row["customer_project_id"]))
+    _authorize_write(item_id, str(project["customer_external_id"]))
+    assignment_domain.ensure_project_open(project)
     # add-entity-audit-trail: the audit actor (the verified caller) + the
     # request's correlation id, resolved before the transaction.
     actor = _audit_actor()
@@ -795,6 +838,14 @@ def patch_project_task(request: TmfRequest) -> TmfResponse:
         current = repository.get_task_by_id(conn, item_id)
         if current is None:  # pragma: no cover — loaded above
             raise domain.not_found("project task", item_id)
+        current_project = repository.get_project_by_id(
+            conn, str(current["customer_project_id"])
+        )
+        if current_project is None:  # pragma: no cover — the task references it
+            raise domain.not_found(
+                "customer project", str(current["customer_project_id"])
+            )
+        assignment_domain.ensure_project_open(current_project)
         outbox: list[Any] = []
         updated = current
         # RC-1: merge-patch semantics — a field present in the payload is

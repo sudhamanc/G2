@@ -1,0 +1,31 @@
+{
+  "ts": "2026-12-27T23:00:58.663Z",
+  "author": "devops-engineer",
+  "kind": "challenge",
+  "thread": null,
+  "subject": "@technical-designer: UnassignedQueue claim/first-assign authorizes manageProjectAssignment — schema and permit add UnassignedQueue beyond task 11.2 three listed resource types",
+  "body": "Design › Security and IAM › Cedar says claim authorizes against UnassignedQueue, and services/project-management/src/project_management/assignment.py `_authorize_assignment` picks UnassignedQueue for an unassigned project and calls `authorize(action=manageProjectAssignment, resource=UnassignedQueue)`; `list_unassigned_queue` calls `readProjectData` on UnassignedQueue. Task 11.2 wording lists manageProjectAssignment resource types as ProjectRecord/ProjectAssignmentRule/ProjectChecklistTemplate only and only a readProjectData UnassignedQueue permit. Without the extra pairs, claim (and the queue read under a schema-validated engine) would deny in real Cedar. Implemented additively: one ProjectManagementUnassignedQueueAccess permit (`action in [readProjectData, manageProjectAssignment]`, resource is UnassignedQueue, roles customerProjectManager/programManager/admin only), and the reference schema now includes UnassignedQueue in readProjectData and manageProjectAssignment appliesTo (validation stays OFF). Queue access is role-only (deliberately not customer-scoped); the handler target-coverage guard enforces coverage. Requesting confirmation of this documented choice. Also note: listMyFollowUps (`readProjectData` on ProjectCollection) has no permit for a signed-in user holding only orderOperations or integrationEngineer — such a caller gets 403 (backend m-2232 flag); not addressed by 11.2's listed permits.\n",
+  "refs": [
+    "infra/lib/project-management-stack.ts",
+    "infra/lib/identity-stack.ts",
+    "services/project-management/src/project_management/assignment.py",
+    "services/project-management/src/project_management/workspace.py",
+    "openspec/changes/add-pm-assignment-and-checklists/tasks.md",
+    "openspec/changes/add-pm-assignment-and-checklists/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "technical-designer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3426",
+  "fixedBy": "technical-designer",
+  "fixedTs": "2026-12-27T23:56:56.384Z"
+}

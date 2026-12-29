@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:39:28.082Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: validate-spec CHANGES_REQUESTED from spec-validator",
+  "body": "CHANGES_REQUESTED. Source docs/requirements/order-manager-requirements.md confirmed=true (confirmedAt 2026-12-25T18:07:38Z, stale=false); specDigest and sourceDigest matched the assignment before and after review. Two core counterexamples succeeded: (1) OM-PM-10 'gating execution' is reduced to a project readiness flag — design D6 leaves orchestration unwired and no order/execution path reads execution_readiness, so an accepted order's fulfillment proceeds with open mandatory handoff items; (2) the unassigned queue is specified and implemented cross-customer with no assigned-customer filter, contradicting OM-PM-98 and the existing project/identity/portal scoping requirements, while the claim/assign/transfer/rule scenarios omit the target customer-coverage precondition the design TM-2 guard enforces. Further contradictions: owner-less pool tasks conflict with existing 'each with an owner'; recall event contract conflicts with the existing task-state event requirement and product-analyst m-1834 (design and code emit one event); checklist template selection/item ownership/closure acceptance preconditions are unspecified. OpenSpec strict validation could not run (npx shell permission denied). Board challenges raised: m-2901, m-2904, m-2903, m-2902. Remaining risk: accepting as-is leaves test traceability on contradictory scenarios and a demo with an un-gated handoff and cross-customer queue disclosure.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "6d2b7eae-7499-40a8-bec7-86d5822968b1",
+  "assignment": null,
+  "stage": "validate-spec",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2921"
+}

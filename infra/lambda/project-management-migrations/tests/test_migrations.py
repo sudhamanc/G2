@@ -394,6 +394,55 @@ def test_bundled_sql_is_byte_identical_to_service_migrations() -> None:
         assert bundled[name] == content, f"{name} drifted from the source migrations"
 
 
+# The add-pm-assignment-and-checklists migration set (task 2.5) is pinned
+# explicitly: the directory-wide parity test above derives its expected set
+# from services/project-management/migrations/, so a file missing from BOTH
+# sides would still pass it. This list pins the 0029-0051 files named by the
+# task so every one of them must be present in the bundle byte-identical to
+# its services source.
+PM_ASSIGNMENT_MIGRATIONS = (
+    "0029_project_owner_and_readiness.sql",
+    "0030_drop_project_task_status_check.sql",
+    "0031_project_task_owner_nullable_and_bypassed.sql",
+    "0032_project_assignment_history.sql",
+    "0033_project_assignment_rule.sql",
+    "0034_project_task_action.sql",
+    "0035_project_checklist_template.sql",
+    "0036_project_checklist_template_item.sql",
+    "0037_project_checklist.sql",
+    "0038_project_checklist_item.sql",
+    "0039_project_customer_acceptance.sql",
+    "0040_idx_project_customer_project_unassigned.sql",
+    "0041_idx_project_task_status_due.sql",
+    "0042_idx_project_task_owner_status.sql",
+    "0043_idx_project_assignment_history_project.sql",
+    "0044_idx_project_assignment_rule_active.sql",
+    "0045_uq_project_checklist_project_kind.sql",
+    "0046_idx_project_checklist_item_checklist.sql",
+    "0047_idx_project_checklist_item_assignee.sql",
+    "0048_idx_project_task_action_task.sql",
+    "0049_uq_project_customer_acceptance_project.sql",
+    "0050_add_project_readiness_check.sql",
+    "0051_backfill_project_execution_readiness.sql",
+)
+
+
+def test_pm_assignment_migrations_0029_to_0051_are_bundled_verbatim() -> None:
+    for name in PM_ASSIGNMENT_MIGRATIONS:
+        source = SERVICE_MIGRATIONS_DIR / name
+        bundled = BUNDLED_SQL_DIR / name
+        assert source.is_file(), f"{name} is missing from {SERVICE_MIGRATIONS_DIR}"
+        assert bundled.is_file(), (
+            f"{name} is missing from the bundled sql/ — re-sync "
+            "infra/lambda/project-management-migrations/src/"
+            "galaxy_project_management_migrations/sql/ from "
+            "services/project-management/migrations/"
+        )
+        assert bundled.read_bytes() == source.read_bytes(), (
+            f"{name} drifted from services/project-management/migrations/"
+        )
+
+
 # ------------------------------------------------------------------ handler
 
 

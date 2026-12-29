@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T20:40:36.313Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.5 — migration bundle parity tests (infra/lambda project-management + migrations)",
+  "body": "Task 2.5 build. Bundles were already byte-identical at base (pm synced c6bc31db/47b3fc33, identity synced c4740df4), so no SQL changed; the declared sql/ dirs are untouched. Changed tests: infra/lambda/project-management-migrations/tests/test_migrations.py (new test_pm_assignment_migrations_0029_to_0051_are_bundled_verbatim pinning all 23 new files) and infra/lambda/migrations/tests/test_migrations.py (new test_program_assignment_migrations_0013_0014_are_bundled_verbatim pinning 0013/0014). Risky spots: (1) explicit name tuples — a future rename must update the tuple; (2) the pre-existing directory-parity test derives its expected set from services so both-sides drift would pass, the new tests pin the task 2.5 set; (3) tests resolve repo root via parents[4] (existing convention). Checks run: both bundles uv run pytest -q (17 and 13 passed), ruff check/format, mypy --strict src clean; npm run test --workspace @galaxy/infra (32 suites, 642 passed); npm run synth --workspace @galaxy/infra exit 0, nag-clean; red observed against stale bundles reconstructed from c6bc31db^/c4740df4^ then green after re-sync from services.",
+  "refs": [
+    "infra/lambda/project-management-migrations/tests/test_migrations.py",
+    "infra/lambda/migrations/tests/test_migrations.py",
+    "infra/lambda/project-management-migrations/src/galaxy_project_management_migrations/sql",
+    "infra/lambda/migrations/src/galaxy_migrations/sql"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3267"
+}

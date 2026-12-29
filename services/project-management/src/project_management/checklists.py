@@ -35,9 +35,11 @@ from project_management.config import BASE_PATH, auth_config
 from project_management.domain import assignment as assignment_domain
 from project_management.domain import checklists as checklists_domain
 from project_management.reads import (
+    assigned_customers,
     page_headers,
     parse_paging,
     path_id,
+    row_filter_applies,
     uuid_or_404,
 )
 
@@ -232,6 +234,44 @@ def _authorize_read(project_id: str) -> None:
     )
 
 
+def _assigned_project_ids(assigned: list[str]) -> list[str]:
+    """The PM's assigned **project** ids (the acceptance collection
+    row-filter — the scoping inherits through the project's
+    ``customer_external_id``)."""
+
+    def work(conn: Any) -> list[str]:
+        project_ids: list[str] = []
+        for customer_key in assigned:
+            project_ids.extend(
+                repository.get_project_ids_by_customer(conn, customer_key)
+            )
+        return project_ids
+
+    return db.transaction(work, provider=deps.get_provider())
+
+
+def _acceptance_project_scope(
+    customer_filter: str | None,
+) -> tuple[str | None, list[str] | None]:
+    """The ``(customerProjectId filter, allowed project ids)`` pair for the
+    acceptance collection read (the delivered PM row-filter, T1).
+
+    A PM filtering by a project of an **unassigned** customer (or an unknown
+    project) is refused 403 with no data; otherwise the query is narrowed to
+    the PM's assigned project ids. Admins and M2M clients see all.
+    """
+    if not row_filter_applies():
+        return customer_filter, None
+    caller = current_caller()
+    assigned = assigned_customers(caller.subject if caller else "")
+    if customer_filter is not None:
+        customer = _project_customer(customer_filter)
+        if customer is None or customer not in assigned:
+            raise domain.forbidden()
+        return customer_filter, None
+    return None, _assigned_project_ids(assigned)
+
+
 # --------------------------------------------------------------------------
 # Template CRUD (6.4)
 # --------------------------------------------------------------------------
@@ -264,7 +304,9 @@ def get_project_checklist_template(request: TmfRequest) -> TmfResponse:
 
 def create_project_checklist_template(request: TmfRequest) -> TmfResponse:
     """``POST /projectChecklistTemplate`` — items inline on create, immutable
-    after; audited (TM-5)."""
+    after; a closure template without a mandatory ``customerAcceptance`` item
+    is 400 ``ClosureAcceptanceItemRequired`` (nothing written, no audit row);
+    audited (TM-5)."""
     _authorize_template()
     if request.json is None:
         raise domain.invalid_input("a projectChecklistTemplate body is required")
@@ -282,7 +324,15 @@ def create_project_checklist_template(request: TmfRequest) -> TmfResponse:
         name=body.name,
         priority=body.priority,
         active=body.active,
-        items=[item.model_dump() for item in body.items],
+        items=[
+            {
+                "label": item.label,
+                "mandatory": item.mandatory,
+                "item_key": item.itemKey,
+                "default_owner_user_id": item.defaultOwnerUserId,
+            }
+            for item in body.items
+        ],
     )
     return TmfResponse(
         201,
@@ -293,7 +343,9 @@ def create_project_checklist_template(request: TmfRequest) -> TmfResponse:
 
 def patch_project_checklist_template(request: TmfRequest) -> TmfResponse:
     """``PATCH /projectChecklistTemplate/{id}`` — ``name``/``active`` only (the
-    items are immutable); audited (TM-5)."""
+    items are immutable); the update re-validates the closure invariant against
+    the stored items (400 ``ClosureAcceptanceItemRequired``, nothing changed);
+    audited (TM-5)."""
     _authorize_template()
     template_id = str(uuid_or_404(path_id(request, "projectChecklistTemplate")))
     if request.json is None:
@@ -465,7 +517,10 @@ def complete_project_checklist_item(request: TmfRequest) -> TmfResponse:
 
 def list_project_acceptance(request: TmfRequest) -> TmfResponse:
     """``GET /projectAcceptance`` — filter ``customerProjectId``; the read path
-    is not gated by project state (retrievable after closure)."""
+    is not gated by project state (retrievable after closure). PM
+    customer-scoping applies: filtering by a project of a customer the caller
+    does not cover is refused 403 (no data) and an unfiltered read is
+    row-filtered to the caller's assigned customers."""
     authorize(
         action="readProjectData",
         resource="ProjectCollection",
@@ -474,8 +529,13 @@ def list_project_acceptance(request: TmfRequest) -> TmfResponse:
     )
     offset, limit = parse_paging(request)
     customer = request.query.get("customerProjectId")
+    customer, project_ids = _acceptance_project_scope(customer)
     total, rows = checklists_domain.list_acceptances(
-        deps.get_provider(), offset=offset, limit=limit, customer_project_id=customer
+        deps.get_provider(),
+        offset=offset,
+        limit=limit,
+        customer_project_id=customer,
+        customer_project_ids=project_ids,
     )
     items = [_acceptance_resource(row) for row in rows]
     return TmfResponse(200, items, headers=page_headers(total, len(items)))

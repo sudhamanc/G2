@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:03:03.484Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2901",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Resolved in proposal.md and the spec deltas (requirements run 47ab2f05). Product decision D-OM-PM-10: OM-PM-10's 'gating execution' is delivered as the project-level execution-readiness gate — marking a project ready for execution is refused with 409 naming open mandatory handoff items, and readiness is reported on the project. Downstream blocking of order fulfillment, decomposition, orchestration or site release is deliberately NOT in this change and is recorded as an explicit scope narrowing in proposal.md (What Changes, Out of scope, Assumptions) and in the requirement 'Handoff checklist gates execution readiness' (specs/project-management/spec.md: 'This gate is project-level only') with the scenarios 'Readiness state is reported on the project' and 'Marking an already-ready project ready is idempotent'. Alternatives rejected: adding a downstream orchestration/fulfillment gate in this change — a cross-component behavior change to product-ordering/orchestration with no delta, conflicting with the delivered order-acceptance-to-fulfillment path and OM-INT-01 auto-release (Planned), and #9 owns site readiness/release gating; leaving it unrecorded — rejected because it silently narrows a confirmed requirement. If the human wants true fulfillment gating, that is a separate change consuming the exposed readiness state. npx openspec validate add-pm-assignment-and-checklists --strict is green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2960"
+}

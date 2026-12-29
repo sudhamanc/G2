@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:03:19.736Z",
+  "author": "product-analyst",
+  "kind": "answer",
+  "thread": "m-2903",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Resolved in specs/project-management/spec.md, specs/project-portal/spec.md and proposal.md (requirements run 47ab2f05). (1) owner-less tasks: MODIFIED 'RAID and tasks are manageable' — risks, assumptions, issues and dependencies MUST have an owner; a task MAY have no owner while in the project open, unassigned pool; scenario 'Task in the open pool has no owner' added. (2) recall events: 'Assignment and checklist changes are announced as events' now requires recall to publish both one ProjectTaskAssignmentChangeEvent and one ProjectTaskStateChangeEvent in the same transaction, and scenario 'Task recall publishes a task-assignment and a task-state event' asserts both; bypass publishes ProjectTaskStateChangeEvent (scenario added). This codifies m-1834. Consequence: design.md D4 / per-command table / Events, contracts/asyncapi/project-management.yaml, domain/workspace.py recall_task + events.py and tests are stale against this — routed to technical-designer (val-5) and backend-developer. (3) checklist configuration and follow-ups: portal 'My follow-ups view' now lists only owned projects and open/in-progress tasks (incl. ad hoc), excluding checklist items per OM-PM-42 (scenario asserts no checklist items; completed/bypassed tasks leave follow-ups). Added ADDED requirements 'Checklist templates are configurable' (admin + programManager maintenance, closure template MUST include a mandatory customer-acceptance item else 400, changes affect subsequent projects only, delete in-use 409) and 'Checklists are instantiated per project from templates' (lowest-priority active template default, explicit template on manual create, unknown template 404, no active template gives no instance) with scenarios for order-derived and manual creation. (4) acceptance: closure gate now refuses 409 when no customer-acceptance record exists or the project has no closure checklist; closure templates must carry the mandatory acceptance item; scenarios 'Closure is refused when no customer acceptance record exists', 'Closing a project with no closure checklist is refused', 'Acceptance cannot be captured twice'. (5) rule scope per TM-3: requirement now says admin, or programManager within its oversight scope (supervised-coverage customer + supervised-PM target), 403 otherwise; scenarios 'Program manager maintains a rule within the oversight scope' and 'Program manager rule maintenance outside the oversight scope is refused'. Validation: npx openspec validate add-pm-assignment-and-checklists --strict is green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2962"
+}

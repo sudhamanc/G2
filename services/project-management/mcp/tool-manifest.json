@@ -240,8 +240,8 @@
       "backingOperation": "patchCustomerProject",
       "sideEffecting": true,
       "requiresUserConfirmation": true,
-      "summary": "Close a project; refused while mandatory closure items are open.",
-      "description": "Closes the project (PATCH state -> closed). Refused with 409 OpenMandatoryClosureItems while mandatory closure checklist items are open \u2014 the refusal body names them in openItems[]. Requires an Idempotency-Key.",
+      "summary": "Close a project; refused while mandatory closure items are open, when no customer acceptance has been captured, or when the project has no closure checklist.",
+      "description": "Closes the project (PATCH state -> closed). Refused with 409 NoClosureChecklist when the project has no closure checklist; 409 OpenMandatoryClosureItems while mandatory closure checklist items are open \u2014 the refusal body names them in openItems[]; or 409 MissingCustomerAcceptance when no customer-acceptance record has been captured, naming the missing customer acceptance. Requires an Idempotency-Key.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -286,8 +286,8 @@
       "backingOperation": "listMyFollowUps",
       "sideEffecting": false,
       "requiresUserConfirmation": false,
-      "summary": "Everything the calling user must act on: owned projects, open tasks (incl. ad hoc), open checklist items, with overdue flags.",
-      "description": "Caller-scoped aggregation computed at query time \u2014 never another user's data. Returns the calling user's owned projects, open tasks (including ad hoc tasks), and open checklist items, each with an overdue flag.",
+      "summary": "Everything the calling user must act on: owned projects and open/in-progress tasks (including ad hoc tasks), with overdue flags. Checklist items are not included.",
+      "description": "Caller-scoped aggregation computed at query time \u2014 never another user's data. Returns the calling user's owned projects and open/in-progress tasks (including ad hoc tasks) \u2014 checklist items are not included \u2014 each with an overdue flag.",
       "inputSchema": {
         "type": "object",
         "properties": {},

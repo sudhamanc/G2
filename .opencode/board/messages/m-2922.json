@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:40:12.602Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: dispatched requirements to product-analyst",
+  "body": "Assigned: val-1,val-2,val-3,val-4,val-6,val-7,val-8,val-9",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "47ab2f05-a004-4eaf-a292-e0c7a3078daf",
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2922"
+}

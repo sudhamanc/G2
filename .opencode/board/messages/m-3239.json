@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T00:08:41.989Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 4.7 my-follow-ups scope (no checklistItems)",
+  "body": "Task 4.7 done: get_my_follow_ups (domain/workspace.py) drops _SELECT_OPEN_CHECKLIST_ITEMS and the checklist-item aggregation and returns projects+tasks only; list_my_follow_ups (workspace.py) drops _followup_checklist_item_resource and the checklistItems key. Files: services/project-management/src/project_management/domain/workspace.py, services/project-management/src/project_management/workspace.py, services/project-management/tests/test_workspace_domain.py, services/project-management/tests/test_pm_workspace_handlers.py. Risky spots: handler response must carry only projects/tasks (no checklistItems key for any caller); completed/bypassed tasks and owner-less pool tasks excluded; overdue flag derived from due_date at read time. Tests: unit + handler assert response keys exactly {projects, tasks}, no checklist item ids, caller scoping, overdue flag, unassigned-project pool task absent for every caller. Checks in services/project-management: ruff check, ruff format --check, mypy --strict src (33 files), pytest 820 passed.",
+  "refs": [
+    "services/project-management/src/project_management/domain/workspace.py",
+    "services/project-management/src/project_management/workspace.py",
+    "services/project-management/tests/test_workspace_domain.py",
+    "services/project-management/tests/test_pm_workspace_handlers.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": "4.7",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3239"
+}

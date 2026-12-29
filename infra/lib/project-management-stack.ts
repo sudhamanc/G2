@@ -248,7 +248,9 @@ export class ProjectManagementStack extends cdk.Stack {
     // `GalaxyIdentity::Action` namespace; `name/`-prefixed VP names per the
     // delivered ICA fix). The four named policies of design › §5 PLUS the
     // `projectManagementRegisterHub` grant the deploy-time hub registration
-    // needs (Migration Plan 4 — the serviceOrderingRegisterHub precedent).
+    // needs (Migration Plan 4 — the serviceOrderingRegisterHub precedent), and
+    // the six additive pm-assignment permits of task 11.2 (design › Security
+    // and IAM › Cedar; ADR-0024) — eleven policies in total, all additive.
     // All interpolate the CONSUMED ComponentIdentities client-id token
     // (deploy-time tokens; CloudFormation resolves them at deploy — the
     // delivered serviceOrderingPublishBinding precedent).
@@ -265,23 +267,128 @@ export class ProjectManagementStack extends cdk.Stack {
     // literally and py-common authorize() sends BARE entityTypes
     // (ProjectCollection / ProjectRecord — the shared convention), so the
     // is-checks use the bare type names.
+    // add-pm-assignment-and-checklists (task 11.2; design › Security and IAM ›
+    // Cedar; ADR-0024): the three delivered PM/order-operations permits gain
+    // `programManager` in their ROLE LISTS only — additive; the
+    // `assignedCustomers.contains(targetCustomer)` condition stays, and a
+    // program manager inherits its customer scope through the decision-time
+    // assignedCustomers union of its supervised PMs (ADR-0024 decision 3).
     const readCollectionStatement =
       'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
       'when { principal is User && resource is ProjectCollection ' +
-      '&& principal.roles.contains("customerProjectManager") };';
+      '&& (principal.roles.contains("customerProjectManager") ' +
+      '|| principal.roles.contains("programManager")) };';
 
     const readAssignedRecordStatement =
       'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
       'when { principal is User && resource is ProjectRecord ' +
-      '&& principal.roles.contains("customerProjectManager") ' +
+      '&& (principal.roles.contains("customerProjectManager") ' +
+      '|| principal.roles.contains("programManager")) ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
 
     const manageRecordStatement =
       'permit(principal, action == GalaxyIdentity::Action::"manageProjectData", resource) ' +
       'when { principal is User && resource is ProjectRecord ' +
       '&& (principal.roles.contains("customerProjectManager") ' +
-      '|| principal.roles.contains("orderOperations")) ' +
+      '|| principal.roles.contains("orderOperations") ' +
+      '|| principal.roles.contains("programManager")) ' +
       '&& context.assignedCustomers.contains(context.targetCustomer) };';
+
+    // ---- pm-assignment additions (task 11.2; ADR-0024 decisions 4-6) ----
+    //
+    // DENY-BY-ABSENCE INVARIANT (code-review checklist): `internalReadOnly` is
+    // never listed on a mutation permit (`manageProjectData`,
+    // `manageProjectAssignment` or any FUTURE command action). Its read-only
+    // posture is fail-closed default-deny, which fails safe ONLY while every
+    // mutation permit keeps the role out — the infra unit test
+    // "DENY-BY-ABSENCE" enforces it for this policy set.
+
+    // ProjectRecord manageProjectAssignment — the owning PM (current owner ==
+    // caller subject AND the customer is in assignedCustomers) OR the
+    // supervising PGM (the current owner is one of the caller's supervised
+    // PMs). Admin rides the delivered adminFullAccess blanket (no explicit
+    // admin role here). The handler passes the loaded row's CURRENT owner as
+    // context.targetOwner, so the previous owner loses modify rights on its
+    // very next decision (ADR-0024 decision 4).
+    const manageAssignmentRecordStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { principal is User && resource is ProjectRecord && ' +
+      '((principal.roles.contains("customerProjectManager") ' +
+      '&& context.targetOwner == principal.sub ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer)) ' +
+      '|| (principal.roles.contains("programManager") ' +
+      '&& context.supervisedPMs.contains(context.targetOwner))) };';
+
+    // UnassignedQueue — the shared claim pool (ADR-0024 decision 5): role set
+    // customerProjectManager / programManager / admin ONLY and deliberately
+    // not customer-scoped. Two actions authorize against it: `readProjectData`
+    // for the queue read (listUnassignedQueue) and `manageProjectAssignment`
+    // for claim and the first assign of an unassigned project (assignment.py
+    // picks UnassignedQueue from the loaded row's owner). internalReadOnly and
+    // orderOperations are denied fail-closed.
+    const unassignedQueueAccessStatement =
+      'permit(principal, action in [\n' +
+      '    GalaxyIdentity::Action::"readProjectData",\n' +
+      '    GalaxyIdentity::Action::"manageProjectAssignment"\n' +
+      '  ], resource) ' +
+      'when { principal is User && resource is UnassignedQueue ' +
+      '&& (principal.roles.contains("customerProjectManager") ' +
+      '|| principal.roles.contains("programManager") ' +
+      '|| principal.roles.contains("admin")) };';
+
+    // ProjectAssignmentRule WRITE — TM-3 / m-1655 both-leg scoping: a program
+    // manager may create/update/delete rules only when the customer is covered
+    // by its supervised PMs (assignedCustomers union) AND the target user is
+    // one of its supervised PMs (the handler passes the rule row's
+    // customer_external_id as targetCustomer and targetUserId as context). An
+    // out-of-scope PGM rule CRUD is denied 403 before any write; admin rides
+    // the delivered adminFullAccess blanket.
+    const assignmentRuleScopeStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { principal is User && resource is ProjectAssignmentRule ' +
+      '&& principal.roles.contains("programManager") ' +
+      '&& context.assignedCustomers.contains(context.targetCustomer) ' +
+      '&& context.supervisedPMs.contains(context.targetUserId) };';
+
+    // ProjectAssignmentRule READ (collection-level decision, accepted residual
+    // in threat-model §7): PGM rule reads stay unscoped configuration
+    // metadata; admin rides the delivered blanket as well and is listed for
+    // the role vocabulary. Reads call with NO target context, so the two
+    // has-guards keep the WRITE shape (which always carries targetCustomer and
+    // targetUserId) from matching this permit — an out-of-scope PGM write
+    // matches neither permit and denies 403.
+    const assignmentRuleReadStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { principal is User && resource is ProjectAssignmentRule ' +
+      '&& (principal.roles.contains("programManager") ' +
+      '|| principal.roles.contains("admin")) ' +
+      '&& !(context has targetCustomer) ' +
+      '&& !(context has targetUserId) };';
+
+    // ProjectChecklistTemplate — template CRUD (create/list/get/patch/delete)
+    // for admin + programManager ONLY. Not oversight-scoped (accepted
+    // residual: templates are global gate configuration, audited per TM-5 and
+    // bounded by the closure invariant); customerProjectManager and
+    // internalReadOnly are denied fail-closed.
+    const checklistTemplateManageStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"manageProjectAssignment", resource) ' +
+      'when { principal is User && resource is ProjectChecklistTemplate ' +
+      '&& (principal.roles.contains("admin") ' +
+      '|| principal.roles.contains("programManager")) };';
+
+    // internalReadOnly — the read-any permit (ADR-0024 decision 6): the
+    // delivered readProjectData action across the project collection and
+    // record for ANY customer (no assignedCustomers / targetCustomer
+    // condition — the role has no assignments of its own; the revised
+    // read-all overdue scope and the checklist/acceptance reads ride this same
+    // readProjectData resource pair). Read never implies write: no mutation
+    // permit lists the role (deny-by-absence, fail-closed) and the queue
+    // permit excludes it.
+    const internalReadOnlyReadStatement =
+      'permit(principal, action == GalaxyIdentity::Action::"readProjectData", resource) ' +
+      'when { principal is User ' +
+      '&& (resource is ProjectCollection || resource is ProjectRecord) ' +
+      '&& principal.roles.contains("internalReadOnly") };';
 
     // Migration Plan 4: the deploy-time hub registration runs with the
     // component's OWN M2M client, granted the already-registered
@@ -306,6 +413,12 @@ export class ProjectManagementStack extends cdk.Stack {
       ProjectManagementReadCollection: readCollectionStatement,
       ProjectManagementReadAssignedRecord: readAssignedRecordStatement,
       ProjectManagementManageRecord: manageRecordStatement,
+      ProjectManagementUnassignedQueueAccess: unassignedQueueAccessStatement,
+      ProjectManagementManageAssignmentRecord: manageAssignmentRecordStatement,
+      ProjectManagementAssignmentRuleScope: assignmentRuleScopeStatement,
+      ProjectManagementAssignmentRuleRead: assignmentRuleReadStatement,
+      ProjectManagementChecklistTemplateManage: checklistTemplateManageStatement,
+      ProjectManagementInternalReadOnlyRead: internalReadOnlyReadStatement,
       ProjectManagementRegisterHub: registerHubStatement,
       ProjectManagementPublishBinding: publishBindingStatement,
     };

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:39:54.647Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from backend-developer",
+  "body": "Task 6.6: updated getMyFollowUps/closeProject descriptions and eval cases 1 and 4 to the revised spec, added revised-wording validation to validate_manifest.py, preserved exactly 12 tools; only the four declared files changed. TDD red 4 failed / 7 passed then green 11 passed; ruff check/format, mypy --strict src (33 files), pytest 820 passed, manifest validator OK (12 tools); board review-request m-3242 posted. Remaining risk: eval execution remains deferred until the ai-agents runtime lands (m-1732).",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "0ff897d5-573c-46d9-9915-ec1e0380749b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3266"
+}

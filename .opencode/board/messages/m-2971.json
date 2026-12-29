@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:04:49.177Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "D-RULE-SCOPE-ROLES: program-manager rule maintenance scoped to oversight; role identifiers aligned to delivered role records and groups",
+  "body": "Product decisions for add-pm-assignment-and-checklists (fixes val-8 and val-9).\n\nDecision: the rule-based auto-assignment requirement now qualifies maintenance: admin is unscoped; a programManager may create, update or delete rules only whose customer is covered by its supervised PMs customer assignments and whose target is one of its supervised PMs; out-of-scope attempts are 403 (TM-3). In-scope success and out-of-scope refusal scenarios are added.\n\nDecision: spec role identifiers use the delivered role record and Cognito group names: customerProjectManager, programManager, internalReadOnly, admin (orderOperations as the non-privileged example). The identity-access delta and MODIFIED requirement replace the hyphenated role name; all new requirements and scenarios use the camelCase identifiers so tests and Cedar policies share one vocabulary.\n\nRationale: TM-3 (m-1655) scoped PGM rule CRUD to prevent a program manager steering future assignments platform-wide; the threat model verified the additive ProjectAssignmentRule permit. OM-NFR-40 makes roles configuration; aligning spec names to delivered records avoids test/policy drift.\n\nAlternatives rejected: leaving \"admins and program managers\" unscoped in the spec — contradicts the verified TM-3 fix and design; keeping hyphenated role names — drifts from delivered group names and identity_role rows; restricting template maintenance to admin only — templates are global config without a customer key (see D-FOLLOWUPS-CHECKLISTS).\n",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/identity-access/spec.md",
+    "openspec/changes/add-pm-assignment-and-checklists/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2971"
+}

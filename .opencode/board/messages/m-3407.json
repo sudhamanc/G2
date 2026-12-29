@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-27T22:57:24.290Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 11.4 AppSync Events wiring, portal bridge and hub acceptance",
+  "body": "Task 11.4 complete; touched only the five declared files: infra/lib/portal-events-stack.ts (new PortalEventsStack: Events API galaxy-dev-portal-events with namespaces projects + users; API key value written to Secrets Manager galaxy/dev/appsync/events-api-key via Fn::GetAtt and referenced only by the bridge Lambda env/role; bridge queue galaxy-eventhub-portal-events + DLQ maxReceiveCount 5 + ESM batch 10 ReportBatchItemFailures; single component-scoped hub registration sqs:portal-events / component=project-management reusing the delivered project-management-hub-registration asset), infra/bin/galaxy.ts (Galaxy-dev-PortalEvents wiring), infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py (filter + routing + AppSync Events HTTP publisher, API key read at runtime from Secrets Manager), infra/lambda/portal-events-bridge/tests/test_handler.py (21 tests), infra/test/portal-events-stack.test.ts (15 tests). Checks: infra lint/typecheck green; full @galaxy/infra suite 33 suites / 666 tests green; npm run synth (cdk-nag AwsSolutionsChecks) green; handler pytest 21 passed; ruff/mypy strict on bridge clean; direct grep confirms no events API key/secret reference in apps/** or packages/**. Risky spots: (1) bridge is stdlib-only bundled as a source asset (no pyproject.toml/uv.lock in the declared 11.4 file list) so it is not auto-discovered by root npm run test — run PYTHONPATH=infra/lambda/portal-events-bridge/src uv run pytest infra/lambda/portal-events-bridge/tests -q; (2) subscription/connection auth modes remain API_KEY in 11.4 pending task 11.5's Lambda authorizer; publish is API key only; (3) ProjectTaskStateChangeEvent contract payload has only task id + status, so the bridge routes it to /projects/{projectId} when a project id is present (payload or paired task-assignment event in the same batch, e.g. recall) and otherwise acks; bypass relies on the <=30 s fallback poll; (4) root npm run infra:check is blocked at unrelated services/identity-access ruff I001 import-order lint (unmodified working tree), so infra-workspace lint/typecheck/test/synth were run individually. Review the stack assertions and handler routing table.",
+  "refs": [
+    "infra/lib/portal-events-stack.ts",
+    "infra/test/portal-events-stack.test.ts",
+    "infra/bin/galaxy.ts",
+    "infra/lambda/portal-events-bridge/src/galaxy_portal_events_bridge/handler.py",
+    "infra/lambda/portal-events-bridge/tests/test_handler.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3407"
+}

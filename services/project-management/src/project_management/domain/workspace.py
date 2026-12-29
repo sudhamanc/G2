@@ -11,17 +11,22 @@ design D4/D8/D9).
   (``ProjectTaskAssignmentChangeEvent``) on both paths.
 - **recall / bypass / transfer** write the append-only ``project_task_action``
   log (actor + timestamp; the bypass reason is mandatory) + the delivered
-  ``transitions`` entry. Recall publishes exactly one assignment event (owner
-  null + status open + action ``recalled``, pinned m-1529); bypass is a pure
-  state change riding the delivered ``ProjectTaskStateChangeEvent``; transfer
-  publishes an assignment event (``transferred``).
+  ``transitions`` entry. Recall publishes **exactly one**
+  ``ProjectTaskAssignmentChangeEvent`` (owner null + status open + action
+  ``recalled``) **and exactly one** delivered ``ProjectTaskStateChangeEvent``
+  (status ``open``) in the same transaction (D-RECALL-EVENTS, superseding the
+  earlier single-event default m-1529); bypass is a pure state change riding
+  exactly one delivered ``ProjectTaskStateChangeEvent`` (status ``bypassed``)
+  with no assignment event; transfer publishes an assignment event
+  (``transferred``).
 - **Overdue** is derived at query time (no sweeper, no materialization — D8):
   ``due_date < now`` and status not in ``{completed, bypassed}`` (the spec's
   ``cancelled`` term is a reserved exclusion), scoped per role (PM → owned,
   PGM → supervised union, admin / internal-read-only → all).
 - **My follow-ups** is one computed read scoped to the caller (D9): owned
-  projects, open/in-progress tasks (incl. ad hoc) and open checklist items,
-  overdue flags computed at read time.
+  projects and open/in-progress tasks (incl. ad hoc) only — checklist items
+  are excluded (D-FOLLOWUPS-CHECKLISTS / m-2970) — with overdue flags computed
+  at read time.
 """
 
 from __future__ import annotations
@@ -108,12 +113,6 @@ _SELECT_OPEN_TASKS = (
     "SELECT id, customer_project_id, site_id, title, description, owner, status, "
     "due_date, transitions, created_by, created_at, updated_at FROM project_task "
     "WHERE owner = %s AND status = ANY(%s) ORDER BY due_date ASC"
-)
-_SELECT_OPEN_CHECKLIST_ITEMS = (
-    "SELECT id, project_checklist_id, template_item_id, item_key, label, mandatory, "
-    "state, assigned_to_user_id, completed_by_user_id, completed_at, created_at "
-    "FROM project_checklist_item WHERE assigned_to_user_id = %s AND state = %s "
-    "ORDER BY created_at ASC"
 )
 
 _TASK_COLUMNS = repository._TASK_COLUMNS
@@ -260,7 +259,9 @@ def recall_task(
     """Recall an open/in-progress task to the project's open pool (owner null,
     status open). A final state is 409 ``TaskFinalState``. Publishes exactly one
     ``ProjectTaskAssignmentChangeEvent`` (owner null + status open + action
-    ``recalled`` — pinned m-1529)."""
+    ``recalled``) **and** exactly one delivered ``ProjectTaskStateChangeEvent``
+    (status ``open``), both written to the outbox in the same transaction
+    (D-RECALL-EVENTS, superseding m-1529)."""
 
     def work(conn: Executor) -> tuple[dict[str, Any], list[OutboxRow]]:
         task, project = _load_task_and_project(conn, task_id)
@@ -298,7 +299,7 @@ def recall_task(
             new_owner=None,
             now=now,
         )
-        outbox = events.write_task_assignment_change_event(
+        assignment_outbox = events.write_task_assignment_change_event(
             conn,
             task_id=task_id,
             project_id=str(task["customer_project_id"]),
@@ -309,9 +310,14 @@ def recall_task(
             actor_user_id=actor,
             changed_at=now,
         )
+        # D-RECALL-EVENTS: the delivered state event rides the same transaction
+        # (exactly one of each event type).
+        state_outbox = events.write_task_state_change_event(
+            conn, row={"id": task_id, "status": "open"}
+        )
         updated = repository.get_task_by_id(conn, task_id)
         assert updated is not None  # pragma: no cover
-        return updated, [outbox]
+        return updated, [assignment_outbox, state_outbox]
 
     return db.transaction(work, provider=provider)
 
@@ -321,8 +327,9 @@ def bypass_task(
 ) -> tuple[dict[str, Any], list[OutboxRow]]:
     """Bypass an open/in-progress task with a **mandatory** reason (400
     ``BypassReasonRequired`` before the transaction). A bypassed task leaves
-    open/overdue counts and is never deleted. It rides the delivered
-    ``ProjectTaskStateChangeEvent`` (a pure state change — D4)."""
+    open/overdue counts and is never deleted. It publishes exactly one
+    delivered ``ProjectTaskStateChangeEvent`` (status ``bypassed``) and no
+    assignment event (D-RECALL-EVENTS)."""
     if not reason or not reason.strip():
         raise _bypass_reason_required()
 
@@ -523,10 +530,11 @@ def list_overdue_tasks(
 def get_my_follow_ups(
     provider: ConnectionProvider | None, *, caller_sub: str
 ) -> dict[str, list[dict[str, Any]]]:
-    """Everything the signed-in caller must act on: the projects they own, the
-    tasks assigned to them that are open/in-progress (incl. ad hoc) and the
-    checklist items they own that are not complete. Overdue flags computed at
-    read time. Unpaged (per-user cardinality is small — documented deviation)."""
+    """Everything the signed-in caller must act on: the projects they own and
+    the tasks assigned to them that are open/in-progress (incl. ad hoc).
+    Checklist items are excluded from everyone's follow-ups
+    (D-FOLLOWUPS-CHECKLISTS / m-2970). Overdue flags computed at read time.
+    Unpaged (per-user cardinality is small — documented deviation)."""
     now = datetime.now(UTC)
 
     def work(conn: Executor) -> dict[str, list[dict[str, Any]]]:
@@ -559,21 +567,6 @@ def get_my_follow_ups(
             for row in task_rows
         ]
 
-        item_rows = _rows_of(
-            conn.execute(_SELECT_OPEN_CHECKLIST_ITEMS, (caller_sub, "open"))
-        )
-        checklist_items = [
-            {
-                "id": str(row[0]),
-                "label": row[4],
-                "customerProjectId": None,  # resolved by the handler if needed
-                "mandatory": row[5],
-                "state": row[6],
-                "overdue": False,
-            }
-            for row in item_rows
-        ]
-
-        return {"projects": projects, "tasks": tasks, "checklistItems": checklist_items}
+        return {"projects": projects, "tasks": tasks}
 
     return db.transaction(work, provider=provider)

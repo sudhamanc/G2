@@ -10,7 +10,7 @@ unchanged, and the caller-scoped follow-ups.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -64,16 +64,23 @@ def _project(owner: str | None = "user-pm", state: str = "active") -> dict[str, 
     }
 
 
-def _task(owner: str | None = "user-pm", status: str = "open") -> dict[str, Any]:
+def _task(
+    owner: str | None = "user-pm",
+    status: str = "open",
+    *,
+    task_id: str = TASK_ID,
+    project_id: str = PROJECT_ID,
+    due_date: datetime | None = None,
+) -> dict[str, Any]:
     return {
-        "id": TASK_ID,
-        "customer_project_id": PROJECT_ID,
+        "id": task_id,
+        "customer_project_id": project_id,
         "site_id": None,
         "title": "Confirm access",
         "description": None,
         "owner": owner,
         "status": status,
-        "due_date": None,
+        "due_date": due_date,
         "transitions": [],
         "created_by": "user-pm",
         "created_at": NOW,
@@ -287,14 +294,16 @@ def test_unauthorized_caller_403_state_unchanged(
     assert dsql.tables["project_task"][0]["owner"] == "user-pm"
 
 
-def test_follow_ups_contain_only_the_caller_entries(
-    dsql: Any, vp: Any, pm_directory: Any
-) -> None:
+OTHER_PM = Caller(kind="user", subject="user-other", roles=("customerProjectManager",))
+
+
+def _seed_follow_up_entries(dsql: Any) -> None:
     dsql.seed(
         "project_customer_project",
         [
             _project(owner="user-pm"),
             {**_project(), "id": "other-project", "owner_user_id": "user-other"},
+            {**_project(), "id": "unassigned-project", "owner_user_id": None},
         ],
     )
     dsql.seed(
@@ -302,6 +311,16 @@ def test_follow_ups_contain_only_the_caller_entries(
         [
             _task(owner="user-pm", status="open"),
             {**_task(), "id": "other-task", "owner": "user-other", "status": "open"},
+            {
+                **_task(
+                    task_id="pool-task",
+                    project_id="unassigned-project",
+                    owner=None,
+                ),
+                "status": "open",
+            },
+            {**_task(task_id="completed-task"), "status": "completed"},
+            {**_task(task_id="bypassed-task"), "status": "bypassed"},
         ],
     )
     dsql.seed(
@@ -330,10 +349,60 @@ def test_follow_ups_contain_only_the_caller_entries(
             },
         ],
     )
+
+
+def test_follow_ups_contain_only_the_caller_entries(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    _seed_follow_up_entries(dsql)
     with use_caller(PM):
         resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
     assert resp.status == 200
+    # The response carries `projects` and `tasks` only — no checklistItems key.
+    assert set(resp.body) == {"projects", "tasks"}
+    assert "checklistItems" not in resp.body
     # Only the caller's entries.
     assert [p["id"] for p in resp.body["projects"]] == [PROJECT_ID]
     assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
-    assert [ci["id"] for ci in resp.body["checklistItems"]] == [ITEM_ID]
+
+
+def test_follow_ups_drop_completed_bypassed_and_unassigned_tasks(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    dsql.seed("identity_user", [{"user_id": "user-other", "status": "active"}])
+    dsql.seed("identity_role", [{"id": "role-pm", "name": "customerProjectManager"}])
+    dsql.seed("identity_user_role", [{"user_id": "user-other", "role_id": "role-pm"}])
+    _seed_follow_up_entries(dsql)
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    # Completed and bypassed tasks leave the caller's follow-ups.
+    assert [t["id"] for t in resp.body["tasks"]] == [TASK_ID]
+    # The owner-less task of the unassigned project appears in no one's.
+    with use_caller(OTHER_PM):
+        other = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    other_task_ids = {t["id"] for t in other.body["tasks"]}
+    assert "pool-task" not in other_task_ids
+    assert "pool-task" not in {t["id"] for t in resp.body["tasks"]}
+
+
+def test_follow_ups_overdue_flag_is_set_from_the_due_date(
+    dsql: Any, vp: Any, pm_directory: Any
+) -> None:
+    past_due = datetime.now(UTC) - timedelta(days=2)
+    future_due = datetime.now(UTC) + timedelta(days=30)
+    dsql.seed("project_customer_project", [_project(owner="user-pm")])
+    dsql.seed(
+        "project_task",
+        [
+            _task(task_id="past-task", due_date=past_due),
+            _task(task_id="future-task", due_date=future_due),
+        ],
+    )
+    with use_caller(PM):
+        resp = list_my_follow_ups(_request("GET", f"{BASE_PATH}/myFollowUps"))
+    assert resp.status == 200
+    by_id = {t["id"]: t for t in resp.body["tasks"]}
+    assert by_id["past-task"]["overdue"] is True
+    assert by_id["past-task"]["dueDate"] is not None
+    assert by_id["future-task"]["overdue"] is False

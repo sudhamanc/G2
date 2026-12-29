@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T23:00:58.732Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 11.2 pm-assignment Cedar policy-store additions (identity-stack + project-management-stack)",
+  "body": "Task 11.2 review request — files changed (only these four): infra/lib/identity-stack.ts (schema: manageProjectAssignment on ProjectRecord/ProjectAssignmentRule/ProjectChecklistTemplate/UnassignedQueue; entity types UnassignedQueue/ProjectAssignmentRule/ProjectChecklistTemplate; User.sub; readProjectData appliesTo + UnassignedQueue), infra/lib/project-management-stack.ts (programManager added to delivered readProjectData/manageProjectData role lists; six additive permits: ProjectRecord manageProjectAssignment owner/supervisor, UnassignedQueue read+claim PM/PGM/admin, ProjectAssignmentRule TM-3 scoped write, ProjectAssignmentRule unscoped admin/PGM read with target-context has-guards, ProjectChecklistTemplate admin/PGM manage, internalReadOnly read-any), infra/test/identity-stack.test.ts, infra/test/project-management-stack.test.ts. Risky spots: (1) ProjectAssignmentRule read permit excludes the write shape only via !(context has targetCustomer) && !(context has targetUserId) — writes always pass targetCustomer/targetUserId (assignment.py _authorize_rule), reads pass none; confirm no write path can omit them. (2) Owning-PM leg reads principal.sub — helper gap raised on the board (red-flag; py-common policy.py sends roles only). (3) CODE-REVIEW CHECKLIST NOTE: internalReadOnly is deny-by-absence — every FUTURE mutation permit must keep internalReadOnly out of its role list; the infra test DENY-BY-ABSENCE enforces this for the current policy set and must be extended when new mutation permits are added. (4) UnassignedQueue permit intentionally combines readProjectData + manageProjectAssignment for claim/first-assign. Checks: TDD red (10 failed / 95 passed) then green (105 passed on the two files); full infra jest 33 suites / 666 tests passed; eslint clean; tsc --noEmit clean; cdk synth exit 0 nag-clean; synthesized statements verified with real Cedar (cedarpy) 36/36 scenarios.\n",
+  "refs": [
+    "infra/lib/identity-stack.ts",
+    "infra/lib/project-management-stack.ts",
+    "infra/test/identity-stack.test.ts",
+    "infra/test/project-management-stack.test.ts"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3427"
+}

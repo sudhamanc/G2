@@ -22,9 +22,14 @@ import { ProjectManagementStack } from '../lib/project-management-stack';
  *    `verifiedpermissions:IsAuthorized` grant (the queue policy is the
  *    authorization boundary); the API role carries the five idempotency
  *    verbs + IsAuthorized + scoped GetSecretValue + DSQL and no SQS;
- *  - the five Cedar policy texts — the two PM read permits, the scoped
- *    manage permit, the named-Client registerHub grant and the named-Client
- *    publish binding pinning `sourceComponent == "project-management"` (T8);
+ *  - the eleven Cedar policy texts — the delivered five (the two PM read
+ *    permits, the scoped manage permit, the named-Client registerHub grant and
+ *    the named-Client publish binding pinning `sourceComponent ==
+ *    "project-management"` (T8)) plus the six additive pm-assignment permits
+ *    of task 11.2 (PGM role-list extensions, ProjectRecord
+ *    manageProjectAssignment, UnassignedQueue access, TM-3
+ *    ProjectAssignmentRule scoped write + unscoped read, ProjectChecklistTemplate
+ *    manage, internalReadOnly read-any with deny-by-absence);
  *  - the delivery queue + DLQ (maxReceiveCount 5, the hub-derived queue
  *    name, EventBridge-only SendMessage + SSL-only), the ESM (batch 10,
  *    ReportBatchItemFailures), the two custom resources and the outputs;
@@ -251,12 +256,207 @@ describe('ProjectManagementStack — Cedar policies (7.1/7.2, design §5, T8)', 
     expect(policy!.statementJson).not.toContain('principal is Client');
   });
 
-  test('all five policy names carry the name/ prefix (the delivered ICA fix)', () => {
+  test('all eleven policy names carry the name/ prefix (the delivered ICA fix)', () => {
+    // add-pm-assignment-and-checklists task 11.2: the five delivered policies
+    // stay and six additive ones join them (ProjectRecord manageProjectAssignment,
+    // UnassignedQueue access, ProjectAssignmentRule scoped write + unscoped
+    // read, ProjectChecklistTemplate manage, internalReadOnly read-any).
     const names = cedarPolicies().map((p) => p.name);
-    expect(names).toHaveLength(5);
+    expect(names).toHaveLength(11);
     for (const name of names) {
       expect(name).toMatch(/^name\//);
     }
+  });
+});
+
+/** The raw Cedar statement of the policy with the given VP `name/<x>` name. */
+function cedarStatement(name: string): string {
+  const policies = synthProjectManagement().findResources('AWS::VerifiedPermissions::Policy');
+  const policy = Object.values(policies).find(
+    (p) => (p.Properties as { Name?: string }).Name === `name/${name}`,
+  );
+  expect(policy).toBeDefined();
+  return (
+    (policy!.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+      ?.Statement ?? ''
+  );
+}
+
+describe('ProjectManagementStack — pm-assignment Cedar policies (11.2, design › Security and IAM › Cedar; TM-3/S8/S9)', () => {
+  test('the delivered PM read/manage role lists gain programManager (assignedCustomers condition stays)', () => {
+    // design › Security and IAM › Cedar: additive extension of the delivered
+    // readProjectData/manageProjectData role lists. A programManager inherits
+    // customer scope through the decision-time assignedCustomers union
+    // (ADR-0024 decision 3) — the condition itself is unchanged.
+    const readCollection = cedarStatement('projectManagementReadCollection');
+    expect(readCollection).toContain('principal.roles.contains("customerProjectManager")');
+    expect(readCollection).toContain('principal.roles.contains("programManager")');
+    // the collection permit still makes ONE decision; the handler row-filters
+    expect(readCollection).not.toContain('targetCustomer');
+
+    const readRecord = cedarStatement('projectManagementReadAssignedRecord');
+    expect(readRecord).toContain('principal.roles.contains("customerProjectManager")');
+    expect(readRecord).toContain('principal.roles.contains("programManager")');
+    expect(readRecord).toContain('context.assignedCustomers.contains(context.targetCustomer)');
+
+    const manage = cedarStatement('projectManagementManageRecord');
+    expect(manage).toContain('principal.roles.contains("customerProjectManager")');
+    expect(manage).toContain('principal.roles.contains("orderOperations")');
+    expect(manage).toContain('principal.roles.contains("programManager")');
+    expect(manage).toContain('context.assignedCustomers.contains(context.targetCustomer)');
+  });
+
+  test('ProjectRecord manageProjectAssignment permits the owning PM and the supervising PGM (admin rides the blanket)', () => {
+    // design › Security and IAM › Cedar + ADR-0024 decision 4: the owning PM
+    // (owner == caller subject AND customer covered) or the supervising PGM
+    // (current owner among its supervised PMs); the decision reads the CURRENT
+    // owner every request, so the previous owner loses modify rights immediately.
+    const statement = cedarStatement('projectManagementManageAssignmentRecord');
+    expect(statement).toContain('GalaxyIdentity::Action::"manageProjectAssignment"');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('resource is ProjectRecord');
+    // owning PM leg
+    expect(statement).toContain('principal.roles.contains("customerProjectManager")');
+    expect(statement).toContain('context.targetOwner == principal.sub');
+    expect(statement).toContain('context.assignedCustomers.contains(context.targetCustomer)');
+    // supervising PGM leg
+    expect(statement).toContain('principal.roles.contains("programManager")');
+    expect(statement).toContain('context.supervisedPMs.contains(context.targetOwner)');
+    // admin rides the delivered adminFullAccess blanket; no explicit admin role
+    expect(statement).not.toContain('"admin"');
+    // deny-by-absence: internalReadOnly is never listed on a mutation permit
+    expect(statement).not.toContain('internalReadOnly');
+    expect(statement).not.toContain('orderOperations');
+    expect(statement).not.toContain('principal is Client');
+  });
+
+  test('UnassignedQueue permit: queue read + claim/first-assign for PM, PGM and admin only', () => {
+    // design › Security and IAM › Cedar + ADR-0024 decision 5: the shared
+    // claim pool is deliberately not customer-scoped; the handler picks
+    // UnassignedQueue for an unassigned project (that is where claim and the
+    // first assign authorize) and the queue read uses readProjectData on it.
+    const statement = cedarStatement('projectManagementUnassignedQueueAccess');
+    expect(statement).toContain('resource is UnassignedQueue');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('GalaxyIdentity::Action::"readProjectData"');
+    expect(statement).toContain('GalaxyIdentity::Action::"manageProjectAssignment"');
+    // exact role set — customerProjectManager, programManager, admin only
+    expect(statement).toContain('principal.roles.contains("customerProjectManager")');
+    expect(statement).toContain('principal.roles.contains("programManager")');
+    expect(statement).toContain('principal.roles.contains("admin")');
+    expect(statement).not.toContain('internalReadOnly');
+    expect(statement).not.toContain('orderOperations');
+    expect(statement).not.toContain('integrationEngineer');
+    // deliberately not customer-scoped (the shared claim pool)
+    expect(statement).not.toContain('assignedCustomers');
+    expect(statement).not.toContain('targetCustomer');
+    expect(statement).not.toContain('supervisedPMs');
+  });
+
+  test('ProjectAssignmentRule write permit is scoped on both legs (customer coverage AND supervised-PM target, TM-3)', () => {
+    // design › Workflows › Rule maintenance scoping (TM-3 / m-1655): a PGM may
+    // create/update/delete rules only for supervised-coverage customers toward
+    // supervised-PM targets; out-of-scope 403 before any write; admin rides
+    // the delivered blanket.
+    const statement = cedarStatement('projectManagementAssignmentRuleScope');
+    expect(statement).toContain('GalaxyIdentity::Action::"manageProjectAssignment"');
+    expect(statement).toContain('resource is ProjectAssignmentRule');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("programManager")');
+    expect(statement).toContain('context.assignedCustomers.contains(context.targetCustomer)');
+    expect(statement).toContain('context.supervisedPMs.contains(context.targetUserId)');
+    // no other role may maintain rules
+    expect(statement).not.toContain('customerProjectManager');
+    expect(statement).not.toContain('"admin"');
+    expect(statement).not.toContain('internalReadOnly');
+    expect(statement).not.toContain('orderOperations');
+  });
+
+  test('ProjectAssignmentRule read permit is the unscoped admin/PGM collection read (accepted residual) and excludes the write shape', () => {
+    // threat-model §7 accepted residual: rule READS stay unscoped for PGMs
+    // (configuration metadata). Reads call with NO target context, so the
+    // has-guards keep an out-of-scope WRITE (which always carries
+    // targetCustomer/targetUserId) from matching this read permit.
+    const statement = cedarStatement('projectManagementAssignmentRuleRead');
+    expect(statement).toContain('GalaxyIdentity::Action::"manageProjectAssignment"');
+    expect(statement).toContain('resource is ProjectAssignmentRule');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("programManager")');
+    expect(statement).toContain('principal.roles.contains("admin")');
+    expect(statement).toContain('!(context has targetCustomer)');
+    expect(statement).toContain('!(context has targetUserId)');
+    expect(statement).not.toContain('assignedCustomers');
+    expect(statement).not.toContain('supervisedPMs');
+    expect(statement).not.toContain('customerProjectManager');
+    expect(statement).not.toContain('internalReadOnly');
+    expect(statement).not.toContain('orderOperations');
+  });
+
+  test('ProjectChecklistTemplate manageProjectAssignment permit is admin + programManager only (accepted residual)', () => {
+    // design › Security and IAM › Cedar: template maintenance is admin +
+    // programManager only, NOT oversight-scoped (recorded accepted residual);
+    // customerProjectManager and internalReadOnly are denied.
+    const statement = cedarStatement('projectManagementChecklistTemplateManage');
+    expect(statement).toContain('GalaxyIdentity::Action::"manageProjectAssignment"');
+    expect(statement).toContain('resource is ProjectChecklistTemplate');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("admin")');
+    expect(statement).toContain('principal.roles.contains("programManager")');
+    expect(statement).not.toContain('assignedCustomers');
+    expect(statement).not.toContain('supervisedPMs');
+    expect(statement).not.toContain('customerProjectManager');
+    expect(statement).not.toContain('internalReadOnly');
+    expect(statement).not.toContain('orderOperations');
+    expect(statement).not.toContain('integrationEngineer');
+  });
+
+  test('internalReadOnly read-any permit grants readProjectData across ProjectCollection/ProjectRecord with no customer condition', () => {
+    // ADR-0024 decision 6 / design › Security and IAM › Cedar: the role has no
+    // customer assignments of its own, so the read permit carries no
+    // assignedCustomers/targetCustomer condition (the read-all overdue scope
+    // and collection reads ride readProjectData on ProjectCollection/Record).
+    const statement = cedarStatement('projectManagementInternalReadOnlyRead');
+    expect(statement).toContain('GalaxyIdentity::Action::"readProjectData"');
+    expect(statement).toContain('resource is ProjectCollection');
+    expect(statement).toContain('resource is ProjectRecord');
+    expect(statement).toContain('principal is User');
+    expect(statement).toContain('principal.roles.contains("internalReadOnly")');
+    expect(statement).not.toContain('assignedCustomers');
+    expect(statement).not.toContain('targetCustomer');
+    // read only — never a mutation action
+    expect(statement).not.toContain('manageProjectData');
+    expect(statement).not.toContain('manageProjectAssignment');
+  });
+
+  test('DENY-BY-ABSENCE (code-review checklist): internalReadOnly is absent from every mutation permit', () => {
+    // threat-model S8 / ADR-0024 decision 6: "read never implies write" is a
+    // property of the policy set. This is the invariant a FUTURE mutation
+    // permit can break: every new mutation permit MUST keep internalReadOnly
+    // out of its role list (deny-by-absence fails safe only while that holds).
+    const policies = synthProjectManagement().findResources('AWS::VerifiedPermissions::Policy');
+    const byName = Object.entries(policies).map(([, p]) => ({
+      name: (p.Properties as { Name?: string }).Name ?? '',
+      statement:
+        (p.Properties as { Definition?: { Static?: { Statement?: string } } }).Definition?.Static
+          ?.Statement ?? '',
+    }));
+    // internalReadOnly appears in exactly ONE permit — the read-any permit.
+    const mentioning = byName.filter((p) => p.statement.includes('internalReadOnly'));
+    expect(mentioning).toHaveLength(1);
+    expect(mentioning[0].name).toBe('name/projectManagementInternalReadOnlyRead');
+    // No mutation statement lists the role...
+    const mutationStatements = byName.filter(
+      (p) =>
+        p.statement.includes('manageProjectData') || p.statement.includes('manageProjectAssignment'),
+    );
+    expect(mutationStatements.length).toBeGreaterThan(0);
+    for (const p of mutationStatements) {
+      expect(p.statement).not.toContain('internalReadOnly');
+    }
+    // ...and the queue permit (read + claim) never lists the role either.
+    const queue = byName.find((p) => p.name === 'name/projectManagementUnassignedQueueAccess');
+    expect(queue).toBeDefined();
+    expect(queue!.statement).not.toContain('internalReadOnly');
   });
 });
 
@@ -1048,13 +1248,16 @@ describe('ProjectManagementStack — flowback queue + consumer + second registra
   test('NO new Cedar policy for the flowback registration (the delivered registerHub grant covers it)', () => {
     // design › Security and IAM: the `projectManagementRegisterHub` Cedar
     // grant already covers the registerHub action for this client — the second
-    // registration needs NO new policy. The stack still has exactly the five
-    // delivered Cedar policies.
+    // registration needs NO new policy. The stack now carries eleven policies:
+    // the five delivered ones plus the six additive pm-assignment permits of
+    // task 11.2 (all asserted in the pm-assignment block above); still exactly
+    // ONE registerHub permit.
     const policies = cedarPolicies();
-    expect(policies).toHaveLength(5);
-    const registerHub = policies.find((p) => p.name === 'name/projectManagementRegisterHub');
-    expect(registerHub).toBeDefined();
-    expect(registerHub!.statementJson).toContain('project-management-m2m-id-9012');
-    expect(registerHub!.statementJson).toContain('registerHub');
+    expect(policies).toHaveLength(11);
+    const registerHubPolicies = policies.filter((p) => p.statementJson.includes('registerHub'));
+    expect(registerHubPolicies).toHaveLength(1);
+    const registerHub = registerHubPolicies[0];
+    expect(registerHub.name).toBe('name/projectManagementRegisterHub');
+    expect(registerHub.statementJson).toContain('project-management-m2m-id-9012');
   });
 });

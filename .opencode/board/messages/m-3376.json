@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:41:07.962Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-pm-assignment-and-checklists: build PASS from devops-engineer",
+  "body": "Task 11.7: API-created idempotent seed (templates incl. mandatory customerAcceptance closure item, 3 rules, supervision, demo users/roles) and smoke covering all revised-spec legs; both --self-check exit 0 (seed second run 0 creates); ruff/format/mypy --strict clean; only the two declared scripts changed. Live dev run is the 13.4 human-approved operator gate, not run. Risk: MissingCustomerAcceptance live precondition uses a DSQL legacy insert; live AppSync WebSocket code unexercised.",
+  "refs": [],
+  "to": [],
+  "change": "add-pm-assignment-and-checklists",
+  "run": "08f14ff9-8587-42eb-8c47-646c5be07369",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3376"
+}
