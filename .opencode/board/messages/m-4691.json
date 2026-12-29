@@ -1,0 +1,22 @@
+{
+  "ts": "2026-12-29T22:11:04.716Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "DEPLOY-09-SMOKE claim guard order in smoke fake for review",
+  "body": "Only scripts/smoke_pm_assignment_and_checklists.py changed (+77/-4). FakeSmokeApi._claim_project reordered to role 403 -> closed 409 ProjectClosed -> caller coverage 400 InvalidTarget -> owned 409 AlreadyClaimed -> 200, matching design Claim rule on an owned row (DEPLOY-09/m-4680). Self-check adds six assertions: unassigned covering PM claim 200, covering non-owner PM on owned 409 AlreadyClaimed, non-covering PM/PGM/admin-not-covering on owned 400 InvalidTarget, non-queue role 403. TDD red: non-covering/PGM/admin got 409; green --self-check exit 0 smoke checks PASS; ruff check/format and py_compile clean; existing race/self-check cases unchanged.",
+  "refs": [],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4691"
+}

@@ -1351,19 +1351,21 @@ class FakeSmokeApi:
     def _claim_project(
         self, actor: dict[str, Any], project: dict[str, Any]
     ) -> tuple[int, Any]:
+        # Delivered guard order (DEPLOY-09; design › Claim rule on an owned
+        # row): Cedar-equivalent role, closed, caller coverage, owned, claim.
         if not (actor["roles"] & {"customerProjectManager", "programManager", "admin"}):
             return self._auth_error(403, "Forbidden")
         if project["state"] == "closed":
             return self._auth_error(409, "ProjectClosed")
-        if project.get("ownerUserId") is not None:
-            return self._auth_error(
-                409, "AlreadyClaimed", "the project already has an owner"
-            )
         if not self._is_pm(actor) or not self._covers(
             actor, str(project["customerExternalId"])
         ):
             return self._auth_error(
                 400, "InvalidTarget", "caller does not cover the customer"
+            )
+        if project.get("ownerUserId") is not None:
+            return self._auth_error(
+                409, "AlreadyClaimed", "the project already has an owner"
             )
         project["ownerUserId"] = actor["sub"]
         project["lastUpdated"] = _iso_now()
@@ -3543,6 +3545,77 @@ def self_check() -> int:
         "self-check: leg 3 passes when the recall carries only the assignment event (m-3409)",
         assignment_only_code == 0,
         f"run_smoke={assignment_only_code}",
+    )
+
+    claim_api = FakeSmokeApi()
+    claim_api.tokens["tok-pm-nocover"] = {
+        "sub": "sub-pm-nocover",
+        "roles": {"customerProjectManager"},
+        "customers": {"customer-b"},
+    }
+    claim_api.users["sub-pm-nocover"] = {"id": "sub-pm-nocover", "status": "active"}
+
+    def create_claim_project(name: str) -> str:
+        status, body = claim_api.request(
+            "POST",
+            "/customerProject",
+            token="tok-admin",
+            body={"customerExternalId": "customer-a", "name": name},
+            idempotency_key=_new_idem("claim-project"),
+        )
+        return str(body["id"]) if status == 201 and isinstance(body, dict) else ""
+
+    owned_project_id = create_claim_project("Claim guard owned project")
+    status, owner_response = claim_api.request(
+        "POST",
+        f"/customerProject/{owned_project_id}/claim",
+        token="tok-pm1",
+        idempotency_key=_new_idem("claim-guard-owner"),
+    )
+    check(
+        "self-check: unassigned covering PM claim succeeds (200)",
+        status == 200
+        and isinstance(owner_response, dict)
+        and owner_response.get("ownerUserId") == "sub-pm-1",
+        f"status={status}",
+    )
+    status, covering_loser = claim_api.request(
+        "POST",
+        f"/customerProject/{owned_project_id}/claim",
+        token="tok-pm2",
+        idempotency_key=_new_idem("claim-guard-covering"),
+    )
+    check(
+        "self-check: covering non-owner PM claiming an owned project gets 409 AlreadyClaimed",
+        status == 409 and _reason(covering_loser) == "AlreadyClaimed",
+        f"status={status} reason={_reason(covering_loser)}",
+    )
+    for label, token in (
+        ("non-covering PM", "tok-pm-nocover"),
+        ("programManager not also an active covering PM", "tok-pgm"),
+        ("admin not also an active covering PM", "tok-admin"),
+    ):
+        status, refusal = claim_api.request(
+            "POST",
+            f"/customerProject/{owned_project_id}/claim",
+            token=token,
+            idempotency_key=_new_idem("claim-guard-invalid"),
+        )
+        check(
+            f"self-check: {label} claiming an owned project gets 400 InvalidTarget (not 409/403)",
+            status == 400 and _reason(refusal) == "InvalidTarget",
+            f"status={status} reason={_reason(refusal)}",
+        )
+    status, ro_refusal = claim_api.request(
+        "POST",
+        f"/customerProject/{owned_project_id}/claim",
+        token="tok-ro",
+        idempotency_key=_new_idem("claim-guard-ro"),
+    )
+    check(
+        "self-check: non-queue role claim gets 403 Forbidden",
+        status == 403 and _reason(ro_refusal) == "Forbidden",
+        f"status={status} reason={_reason(ro_refusal)}",
     )
     if failures:
         print(f"smoke self-check FAILED ({len(failures)} failures)")
