@@ -61,6 +61,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from lambda_functions import list_functions
 
 #: Every product specification must declare an archetype and all its modifiers
 #: (add-archetype-registry). ``pure-service`` has the fewest.
@@ -1717,7 +1718,7 @@ def test_product_ordering_dev__redelivered_report__no_change_no_second_event(
 def _api_function_name(aws_clients: dict[str, Any]) -> str:
     """Resolve the deployed product-ordering API function name (tagged
     ``component=product-ordering``)."""
-    resp = aws_clients["lambda"].list_functions()
+    resp = list_functions(aws_clients["lambda"])
     names = [
         f["FunctionName"]
         for f in resp.get("Functions", [])

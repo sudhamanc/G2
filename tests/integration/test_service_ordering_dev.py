@@ -72,6 +72,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from lambda_functions import list_functions
 
 #: Every product specification must declare an archetype and all its modifiers
 #: (add-archetype-registry). ``pure-service`` has the fewest.
@@ -918,6 +919,12 @@ def seeded(
     )
     if status != 200:
         raise IntegrationError(f"PUT /config channel returned HTTP {status}")
+    # The scenario is global: an earlier run may have left another one selected.
+    status, _, _ = sim_call(
+        cfg, "PUT", "/scenario", token=admin_token, body={"scenario": "happy"}
+    )
+    if status != 200:
+        raise IntegrationError(f"PUT /scenario happy returned HTTP {status}")
 
     yield {
         "product_spec": product_spec,
@@ -2519,7 +2526,7 @@ def test_so_dev__held_order__frozen_until_resumed(
 
 def _function_name(aws_clients: dict[str, Any], substring: str) -> str:
     """Resolve a deployed function name by a unique substring of its name."""
-    resp = aws_clients["lambda"].list_functions()
+    resp = list_functions(aws_clients["lambda"])
     names = [
         f["FunctionName"]
         for f in resp.get("Functions", [])
