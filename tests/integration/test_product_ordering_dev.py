@@ -61,6 +61,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from lambda_functions import list_functions
+
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
 
 pytestmark = pytest.mark.cloud
 
@@ -451,7 +464,7 @@ def _seed_spec(
         token=admin_token,
         idempotency_key=str(uuid.uuid4()),
         body={
-            "name": name,
+            **ARCHETYPE_DECLARATION, "name": name,
             "familyName": f"{name} ({run})",
             "description": "task 8.4 real-AWS integration seed.",
             "characteristics": [
@@ -1705,7 +1718,7 @@ def test_product_ordering_dev__redelivered_report__no_change_no_second_event(
 def _api_function_name(aws_clients: dict[str, Any]) -> str:
     """Resolve the deployed product-ordering API function name (tagged
     ``component=product-ordering``)."""
-    resp = aws_clients["lambda"].list_functions()
+    resp = list_functions(aws_clients["lambda"])
     names = [
         f["FunctionName"]
         for f in resp.get("Functions", [])

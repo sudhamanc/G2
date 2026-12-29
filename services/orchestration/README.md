@@ -45,9 +45,9 @@ Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orch
 1.2.0 (the API) and [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml)
 1.1.0 (the ten produced + six consumed event types). Spec deltas:
 [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md)
-and [`openspec/changes/add-four-date-model/specs/orchestration/spec.md`](../../openspec/changes/add-four-date-model/specs/orchestration/spec.md).
+and [`openspec/changes/archive/2026-12-28-add-four-date-model/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-28-add-four-date-model/specs/orchestration/spec.md).
 Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md)
-and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md).
+and [`openspec/changes/archive/2026-12-28-add-four-date-model/design.md`](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md)
 (the plan-item durable execution) and [`docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`](../../docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md)
 – [`docs/adr/0043-jeopardy-as-or-of-reason-sources.md`](../../docs/adr/0043-jeopardy-as-or-of-reason-sources.md)
@@ -60,9 +60,9 @@ Contracts: [`contracts/openapi/orchestration.yaml`](../../contracts/openapi/orch
 fields). Spec deltas:
 [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md)
 and
-[`openspec/changes/add-capability-registry/specs/orchestration/spec.md`](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md).
+[`openspec/changes/archive/2026-12-29-add-capability-registry/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-29-add-capability-registry/specs/orchestration/spec.md).
 Designs: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md),
-[`openspec/changes/add-capability-registry/design.md`](../../openspec/changes/add-capability-registry/design.md).
+[`openspec/changes/archive/2026-12-29-add-capability-registry/design.md`](../../openspec/changes/archive/2026-12-29-add-capability-registry/design.md).
 ADRs: [`docs/adr/0020-plan-item-durable-execution-lifecycle.md`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md),
 [`docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md).
 Demo: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md),
@@ -430,7 +430,7 @@ Every plan item now carries the four dates and the SLA basis with its
 derivation; the rules live in one shared pure module, `galaxy_common.scheduling`
 (packages/py-common, ADR-0040), used by both orchestration and
 project-management so the two components can never disagree. Design:
-`openspec/changes/add-four-date-model/design.md`.
+`openspec/changes/archive/2026-12-28-add-four-date-model/design.md`.
 
 ### Four dates and the SLA basis
 
@@ -871,9 +871,9 @@ capability-routing deploy smoke and performance harness is
   `contracts/asyncapi/orchestration.yaml` (1.1.0),
   `contracts/openapi/project-management.yaml` (1.5.0),
   `contracts/asyncapi/project-management.yaml` (1.3.0)
-- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/add-capability-registry/specs/orchestration/spec.md)
-- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/add-capability-registry/design.md)
+- Spec deltas: [`openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/specs/orchestration/spec.md) · [`add-entity-audit-trail` audit delta](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/orchestration/spec.md) · [`add-capability-registry` delta](../../openspec/changes/archive/2026-12-29-add-capability-registry/specs/orchestration/spec.md)
+- Design: [`openspec/changes/archive/2026-12-12-add-orchestration/design.md`](../../openspec/changes/archive/2026-12-12-add-orchestration/design.md) · [`add-entity-audit-trail` audit design](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`add-capability-registry` design](../../openspec/changes/archive/2026-12-29-add-capability-registry/design.md)
 - ADRs: [`0020`](../../docs/adr/0020-plan-item-durable-execution-lifecycle.md) (the plan-item durable execution), [`0021`](../../docs/adr/0021-per-component-transactional-audit-trail.md) (the per-component transactional audit trail), [`0038`](../../docs/adr/0038-orchestration-pins-capability-routing-manual-task-completion.md) (capability resolution pinning and manual-task completion)
-- `add-four-date-model`: [proposal and design](../../openspec/changes/add-four-date-model/design.md) · ADRs 0039–0043 in [`docs/adr/`](../../docs/adr/)
+- `add-four-date-model`: [proposal and design](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md) · ADRs 0039–0043 in [`docs/adr/`](../../docs/adr/)
 - Demo notes: [`docs/demo/add-orchestration.md`](../../docs/demo/add-orchestration.md), [`docs/demo/add-entity-audit-trail.md`](../../docs/demo/add-entity-audit-trail.md)
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)

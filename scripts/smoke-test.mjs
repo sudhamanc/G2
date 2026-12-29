@@ -785,5 +785,45 @@ async function runAgreementChecks() {
   console.log('smoke test: all add-intake-routing-and-agreement checks passed ✓');
 }
 
-await runAgreementChecks();
+// These drive the deployed simulator, so a local stub run must not start them.
+if (!allowUrl) await runAgreementChecks();
+
+/**
+ * The hosted web apps (add-web-hosting): each serves its page, its own settings
+ * and its API paths, and the constants the sign-in client uses still match.
+ */
+async function runWebHostingChecks() {
+  const hosting = outputs?.['Galaxy-dev-WebHosting'];
+  if (!hosting) return console.log('smoke test: skipping the web apps (Galaxy-dev-WebHosting is not deployed)');
+  const constants = readFileSync(path.join(ROOT, 'infra', 'lib', 'web-origins.ts'), 'utf8');
+  const get = (url) => fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const apps = [
+    ['Studio', hosting.StudioUrl, 'STUDIO_ORIGIN', '/operations/orders', '/tmf-api/processFlowManagement/v4/processFlow'],
+    ['Portal', hosting.PortalUrl, 'PORTAL_ORIGIN', '/projects/demo', '/tmf-api/projectManagement/v5/customerProject'],
+  ];
+  const failures = [];
+  for (const [name, url, constant, deepLink, api] of apps) {
+    const check = (ok, what) => {
+      if (!ok) failures.push(`${name}: ${what}`);
+      else console.log(`smoke test: ${name} ${what} ✓`);
+    };
+    const page = await get(url + deepLink);
+    const html = await page.text();
+    check(page.status === 200 && html.includes('<div id="root">'), 'serves the app at a deep link');
+    check(/frame-ancestors 'none'/.test(page.headers.get('content-security-policy') ?? ''), 'sends its security headers');
+    const script = /src="(\/assets\/[^"]+)"/.exec(html)?.[1];
+    check(script && (await get(url + script)).status === 200, 'serves its script');
+    const config = await (await get(`${url}/runtime-config.js`)).text();
+    check(config.includes(outputs['Galaxy-dev-Identity'].UserPoolClientId), 'has its sign-in settings');
+    const denied = await get(url + api);
+    check(denied.status === 401, `passes API calls through (HTTP ${denied.status} without a token)`);
+    check(constants.includes(`${constant}: string | null = '${url}'`), `address matches ${constant} in infra/lib/web-origins.ts`);
+  }
+  if (failures.length) {
+    for (const f of failures) console.error(`smoke test: FAILED ${f}`);
+    process.exit(1);
+  }
+}
+
+if (!allowUrl) await runWebHostingChecks();
 process.exit(0);

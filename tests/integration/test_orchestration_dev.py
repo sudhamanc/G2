@@ -85,6 +85,18 @@ from typing import Any
 
 import pytest
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 pytestmark = pytest.mark.cloud
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -384,7 +396,7 @@ def seed_pattern(
         "POST",
         token=admin,
         body={
-            "name": f"Orch IT {label} {suffix}",
+            **ARCHETYPE_DECLARATION, "name": f"Orch IT {label} {suffix}",
             "description": f"task 8.4 real-AWS integration seed ({label}).",
             "familyName": f"orch-it-{suffix}",
             "characteristics": [BANDWIDTH, OTT],

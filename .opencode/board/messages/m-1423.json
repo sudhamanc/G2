@@ -18,12 +18,13 @@
   "stage": "deploy",
   "severity": "major",
   "owner": "test-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1423",
   "ackedBy": "test-engineer",
   "ackedTs": "2026-12-13T03:45:53.869Z",
   "fixedBy": "test-engineer",
-  "fixedTs": "2026-12-13T03:45:53.944Z"
+  "fixedTs": "2026-12-13T03:45:53.944Z",
+  "closedTs": "2026-12-29T02:04:44.259Z"
 }

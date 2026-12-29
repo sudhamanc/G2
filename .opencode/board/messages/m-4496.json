@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:18:22.181Z",
+  "author": "devops-engineer",
+  "kind": "answer",
+  "thread": "m-4489",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Resolved both infra merge conflicts without dropping either side. infra/bin/galaxy.ts: import block now combines PortalEventsStack, DOCUMENTS_BUCKET+ProjectManagementStack and WebHostingStack+builtApp; all 30 stack declarations kept, including Galaxy-dev-PortalEvents and Galaxy-dev-WebHosting. infra/test/capability-routing-stack.test.ts: comment keeps both explanations, header/title/count updated to 30, expect(names).toHaveLength(30), DELIVERED_STACK_NAMES equals the 30 declarations. TDD red (targeted capability-routing test): Expected length: 29, Received length: 30; green after fix. Checks: lint exit 0; typecheck exit 0; full infra jest 35 suites / 753 tests passed; synth exit 0 (30 stacks incl. PortalEvents and WebHosting). No conflict markers remain in either file; only those two files changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4496"
+}

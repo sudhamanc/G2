@@ -5,6 +5,7 @@ TM-3) and the outbox-recovery mode (design › Workflows 5 — board m-2028)."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -161,6 +162,11 @@ def test_task_within_the_window_produces_one_due_notification(
     assert checkpoints[0]["due_date"] == TODAY + timedelta(days=2)
     # The announcement left via the outbox.
     assert len(fake_db.tables.get("notification_outbox", [])) == 1
+    # The hub rejects an envelope without a correlation id.
+    payload = fake_db.tables["notification_outbox"][0]["payload"]
+    envelope = json.loads(payload) if isinstance(payload, str) else payload
+    assert envelope["correlationid"]
+    assert envelope["data"]["correlationId"] == envelope["correlationid"]
 
 
 def test_second_sweep_does_not_re_notify_the_same_due_date(fake_db: FakeDSQL) -> None:

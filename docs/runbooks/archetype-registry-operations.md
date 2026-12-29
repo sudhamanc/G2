@@ -27,7 +27,7 @@ path.
 > `/galaxy/<env>/service-catalog/api-endpoint` and the Cedar policy
 > `name/serviceCatalogManageArchetypeRegistry`; `Galaxy-dev-ProductCatalog`
 > carries migrations `0030`–`0033`. See the change's
-> `openspec/changes/add-archetype-registry/factory/log.md` for stage status.
+> `openspec/changes/archive/2026-12-28-add-archetype-registry/factory/log.md` for stage status.
 
 ## 0. Prerequisites
 
@@ -455,7 +455,7 @@ the component's dedicated M2M client.
 
 ## Links
 
-- Change: `openspec/changes/add-archetype-registry/` (proposal, design,
+- Change: `openspec/changes/archive/2026-12-28-add-archetype-registry/` (proposal, design,
   tasks, `factory/threat-model.md`)
 - ADRs: `docs/adr/0034-archetype-and-modifier-registry-service-catalog.md`,
   `docs/adr/0035-catalog-registry-validation-edges-forwarded-token.md`

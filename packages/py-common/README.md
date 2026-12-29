@@ -1162,12 +1162,12 @@ direction) rather than leaking.
   `refactor-shared-outbox-sweeper` (roadmap #25): ADR-0032
   `docs/adr/0032-shared-outbox-publish-tail-galaxy-common.md`, ADR-0033
   `docs/adr/0033-validated-sql-composition-and-fstring-sql-guard.md`;
-  proposal `openspec/changes/refactor-shared-outbox-sweeper/proposal.md`;
-  design `openspec/changes/refactor-shared-outbox-sweeper/design.md` (§A shared
+  proposal `openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/proposal.md`;
+  design `openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/design.md` (§A shared
   tail, §B SQL composition, §G convergences, §F guard); spec delta
-  `openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md`
+  `openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/specs/py-common/spec.md`
   (5 requirements / 16 scenarios); threat model
-  `openspec/changes/refactor-shared-outbox-sweeper/factory/threat-model.md`;
+  `openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/factory/threat-model.md`;
   release notes and demo
   `docs/demo/refactor-shared-outbox-sweeper.md`. The repository SQL-safety guard
   is `tests/repo/test_no_fstring_sql.py` (test-stage tasks 4.1–4.3); the
@@ -1176,7 +1176,7 @@ direction) rather than leaking.
 - `galaxy_common.scheduling` (ADR-0040) and `galaxy_common.scheduling_config`
   (ADR-0039), plus the shared fixture set and `scheduling_cases()`, were added
   by `add-four-date-model`
-  (`openspec/changes/add-four-date-model/design.md` › Workflows and
+  (`openspec/changes/archive/2026-12-28-add-four-date-model/design.md` › Workflows and
   Configuration; ADRs
   `docs/adr/0039-shared-scheduling-defaults-ssm-parameter.md`,
   `docs/adr/0040-shared-four-date-derivation-rules.md`,

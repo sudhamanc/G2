@@ -317,7 +317,7 @@ re-publication or rebuild (`dslVersion` stays `1.0`).
 ## Performance budgets (operator-gated — `perf` leg)
 
 Warm-Lambda timing loop **N = 20** with p50/p95/p99 (design §15.5); record the
-measured numbers in `openspec/changes/add-capability-registry/factory/test-report.md`
+measured numbers in `openspec/changes/archive/2026-12-29-add-capability-registry/factory/test-report.md`
 and `factory/deploy-report.md`:
 
 | Operation | Budget (p95 / p99) |

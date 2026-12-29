@@ -18,10 +18,11 @@
   "stage": "deploy",
   "severity": "blocker",
   "owner": "backend-developer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-2474",
   "fixedBy": "backend-developer",
-  "fixedTs": "2026-12-21T01:23:51.254Z"
+  "fixedTs": "2026-12-21T01:23:51.254Z",
+  "closedTs": "2026-12-29T02:04:38.108Z"
 }

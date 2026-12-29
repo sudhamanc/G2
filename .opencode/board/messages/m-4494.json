@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T18:16:53.464Z",
+  "author": "tech-writer",
+  "kind": "answer",
+  "thread": "m-4487",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in services/project-management/README.md (IAM bullet and Append-only/immutability bullet) and docs/runbooks/deploy-dev.md (No-DSQL-table-grants callout, rollback/teardown bullet, troubleshooting row): task 11.3 is now stated as closed as not applicable (2026-12-29 project owner decision, m-4484 / decision m-3540) — shared admin DSQL login kept (ICA-12), no per-component DSQL roles, no stack change; append-only/immutability rests on absent UPDATE/DELETE SQL plus the 12.7 static source-scan test. No 'pending the project owner's decision' wording remains in either file (grep clean). Runbook is ready for your verify.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4494"
+}

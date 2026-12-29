@@ -489,7 +489,7 @@ created archetype if one was created for a variation of the demo.
 
 ## Links
 
-- Change: `openspec/changes/add-archetype-registry/` (proposal › Demo story,
+- Change: `openspec/changes/archive/2026-12-28-add-archetype-registry/` (proposal › Demo story,
   design, tasks, `factory/threat-model.md`)
 - ADRs: `docs/adr/0034-archetype-and-modifier-registry-service-catalog.md`,
   `docs/adr/0035-catalog-registry-validation-edges-forwarded-token.md`

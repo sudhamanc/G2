@@ -145,7 +145,7 @@ database schema or migration, no UI, agent, MCP tool or simulator, and no
 `GALAXY_HUB_PUBLISH_URL`, `POWERTOOLS_METRICS_NAMESPACE` wiring stay as
 deployed). Documentation: `packages/py-common/README.md` documents the shared
 tail, the publish-tail contract and the SQL-composition guard; the `py-common`
-spec delta (`openspec/changes/refactor-shared-outbox-sweeper/specs/py-common/spec.md`,
+spec delta (`openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/specs/py-common/spec.md`,
 5 requirements / 16 scenarios) syncs into `openspec/specs/py-common/spec.md` at
 archive (board decision m-2886).
 
@@ -154,7 +154,7 @@ archive (board decision m-2886).
 ## Setup (before the demo)
 
 - The touched stacks are deployed to `dev` with this change's code (the
-  human-executed operator gate in `openspec/changes/refactor-shared-outbox-sweeper/tasks.md`
+  human-executed operator gate in `openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/tasks.md`
   §7 — `stages.deploy` is false, so there is no factory deploy task). The demo
   uses these already-deployed stacks: Foundation, Identity, EventHub,
   ProductCatalog, CpqSimulator, ProductOrdering (the shared library change
@@ -492,7 +492,7 @@ reports zero violations. Reintroducing one f-string-built SQL under
 `path:line [kind] snippet` and the remediation pointer (compose via the
 `galaxy_common.db` helpers, or allow-list with rationale + review); task 4.3
 records that negative demonstration in the change's test report
-(`openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md`).
+(`openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/factory/test-report.md`).
 Talking point: the guard's allow-list is exactly two commented entries — the
 helper module itself and the event-hub sweeper (its `{table}` interpolations
 are regex-validated and the sweeper is the recovery owner, out of scope); the
@@ -556,7 +556,7 @@ applied at most once).
    validated helper.** The sweeper is the recovery owner and out of scope here
    (board m-1483 D1); it sits on the guard allow-list with a rationale. Doing
    it would shrink the allow-list to the helper module alone. Pointers:
-   `openspec/changes/refactor-shared-outbox-sweeper/design.md` › Open
+   `openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/design.md` › Open
    Questions item 1; `docs/adr/0033-validated-sql-composition-and-fstring-sql-guard.md`
    › Alternatives; `tasks.md` › Global constraints (allow-list policy).
 2. **Normalize statically-constant concatenation to helper calls.**
@@ -596,7 +596,7 @@ and the SQL goldens green) and the test stage — the repository guard
 exactly the helper module and the event-hub sweeper), the cross-component
 suite `tests/integration/test_shared_outbox_tail_contract.py` (task 5.3;
 7 tests passing) and the spec-scenario traceability matrix in
-`openspec/changes/refactor-shared-outbox-sweeper/factory/test-report.md`.
+`openspec/changes/archive/2026-12-28-refactor-shared-outbox-sweeper/factory/test-report.md`.
 **Still not claimable:** the human-operated dev release and smoke checks
 (tasks §7; `stages.deploy: false`), reported separately from the delivered
 behavior above.*

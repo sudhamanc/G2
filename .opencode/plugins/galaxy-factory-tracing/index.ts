@@ -32,9 +32,16 @@
  */
 import { Plugin } from "@opencode/plugin";
 
+import { depsModule, recordState } from "./install.ts";
 import { logError, logInfo, logWarn } from "./log.ts";
 
 const PLUGIN_ID = "galaxy-factory-tracing";
+
+/** The span processor every checkout in this process shares. */
+const EXPORTER = Symbol.for("galaxy-factory-tracing.exporter");
+interface Exporter {
+  forceFlush(): Promise<void>;
+}
 
 /** Structural view of an OTel span context (the deterministic-trace-id seam). */
 interface SpanContextLike {
@@ -89,11 +96,13 @@ export default Plugin.define({
     // 1. env switch, checked first (before any credential work)
     if (process.env.GALAXY_FACTORY_TRACING_DISABLED === "1") {
       logInfo("disabled via GALAXY_FACTORY_TRACING_DISABLED=1; emitting nothing");
+      recordState(false, "switched off with GALAXY_FACTORY_TRACING_DISABLED=1");
       return () => {};
     }
     // 2. plugin option (object form in opencode.jsonc)
     if ((ctx.options as { enabled?: unknown }).enabled === false) {
       logInfo("disabled via plugin option enabled=false; emitting nothing");
+      recordState(false, "switched off in the plugin options");
       return () => {};
     }
     // 3. opencode plugin control (-galaxy-factory-tracing) — handled by
@@ -102,26 +111,23 @@ export default Plugin.define({
     // ---- Dynamic imports under try/catch (fail-open) -------------------------
     let deps: PluginDeps;
     try {
-      const [{ resolveCredentials }, { mask }, { createRunTracer }, otel, tracing, sdkNode] =
-        await Promise.all([
-          import("./credentials.ts"),
-          import("./masking.ts"),
-          import("./runs.ts"),
-          import("@langfuse/otel"),
-          import("@langfuse/tracing"),
-          import("@opentelemetry/sdk-node"),
-        ]);
+      const [packages, { mask }, { createRunTracer }] = await Promise.all([
+        import(depsModule()) as Promise<typeof import("./deps.ts")>,
+        import("./masking.ts"),
+        import("./runs.ts"),
+      ]);
       deps = {
-        resolveCredentials,
+        resolveCredentials: packages.resolveCredentials,
         mask,
         createRunTracer,
-        LangfuseSpanProcessor: otel.LangfuseSpanProcessor,
-        startObservation: tracing.startObservation as unknown as StartObservationFn,
-        createTraceId: tracing.createTraceId,
-        NodeSDK: sdkNode.NodeSDK,
+        LangfuseSpanProcessor: packages.LangfuseSpanProcessor,
+        startObservation: packages.startObservation as unknown as StartObservationFn,
+        createTraceId: packages.createTraceId,
+        NodeSDK: packages.NodeSDK,
       };
     } catch (error) {
       logWarn(`tracing dependencies unavailable; plugin disabled for this session (${describe(error)})`);
+      recordState(false, describe(error));
       return () => {};
     }
 
@@ -130,29 +136,38 @@ export default Plugin.define({
     if (!credentials) {
       // resolveCredentials already logged one value-free WARNING.
       logInfo("credentials unavailable; plugin disabled for this session");
+      recordState(false, "the galaxy/langfuse secret could not be read; the AWS session may have expired");
       return () => {};
     }
 
     // ---- Langfuse SDK setup ---------------------------------------------------
     const environment = process.env.GALAXY_FACTORY_TRACING_ENV ?? "dev";
-    let sdk: InstanceType<typeof deps.NodeSDK>;
+    // OpenTelemetry keeps one tracer provider per process, and one OpenCode
+    // server loads this plugin for every checkout. So all of them share the
+    // first exporter, and none shuts it down: that would silence the others.
+    const shared = globalThis as { [EXPORTER]?: Exporter };
     try {
-      const spanProcessor = new deps.LangfuseSpanProcessor({
-        // Credentials passed explicitly (never via LANGFUSE_* env — design).
-        publicKey: credentials.publicKey,
-        secretKey: credentials.secretKey,
-        baseUrl: credentials.baseUrl,
-        environment,
-        // The mask callback is fail-closed (masking.ts) and is deliberately
-        // NOT wrapped in a try/catch here — TM-LF-01.
-        mask: ({ data }: { data: unknown }) => deps.mask(data),
-      });
-      sdk = new deps.NodeSDK({ spanProcessors: [spanProcessor] });
-      sdk.start();
+      if (!shared[EXPORTER]) {
+        const spanProcessor = new deps.LangfuseSpanProcessor({
+          // Credentials passed explicitly (never via LANGFUSE_* env — design).
+          publicKey: credentials.publicKey,
+          secretKey: credentials.secretKey,
+          baseUrl: credentials.baseUrl,
+          environment,
+          // The mask callback is fail-closed (masking.ts) and is deliberately
+          // NOT wrapped in a try/catch here — TM-LF-01.
+          mask: ({ data }: { data: unknown }) => deps.mask(data),
+        });
+        new deps.NodeSDK({ spanProcessors: [spanProcessor] }).start();
+        shared[EXPORTER] = spanProcessor;
+      }
     } catch (error) {
       logWarn(`Langfuse SDK init failed; plugin disabled for this session (${describe(error)})`);
+      recordState(false, describe(error));
       return () => {};
     }
+
+    recordState(true, "");
 
     // ---- Run/stage state machine ---------------------------------------------
     const factory = new LangfuseObservationFactory(deps.startObservation);
@@ -271,9 +286,9 @@ export default Plugin.define({
         logError("run tracer shutdown error", error);
       }
       try {
-        await sdk.shutdown();
+        await shared[EXPORTER]?.forceFlush();
       } catch (error) {
-        logError("SDK shutdown error", error);
+        logError("trace flush error", error);
       }
       logInfo("plugin unloaded; traces flushed");
     };
@@ -298,10 +313,10 @@ interface PluginDeps {
   resolveCredentials: (typeof import("./credentials.ts"))["resolveCredentials"];
   mask: (typeof import("./masking.ts"))["mask"];
   createRunTracer: (typeof import("./runs.ts"))["createRunTracer"];
-  LangfuseSpanProcessor: new (params: Record<string, unknown>) => unknown;
+  LangfuseSpanProcessor: new (params: Record<string, unknown>) => Exporter;
   startObservation: StartObservationFn;
   createTraceId: (seed?: string) => Promise<string>;
-  NodeSDK: new (params: Record<string, unknown>) => { start(): void; shutdown(): Promise<void> };
+  NodeSDK: new (params: Record<string, unknown>) => { start(): void };
 }
 
 function describe(error: unknown): string {

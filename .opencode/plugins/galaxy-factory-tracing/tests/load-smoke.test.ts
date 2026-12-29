@@ -24,7 +24,7 @@ import { describe, expect, it } from "vitest";
 const execFileAsync = promisify(execFile);
 
 /** Every module the plugin ships (the entry plus its static/dynamic graph). */
-const MODULES = ["index.ts", "credentials.ts", "masking.ts", "runs.ts", "handoff.ts", "log.ts"];
+const MODULES = ["index.ts", "credentials.ts", "masking.ts", "runs.ts", "handoff.ts", "log.ts", "install.ts", "deps.ts"];
 
 describe("strip-only load (m-0983: opencode's TS loader is strip-only)", () => {
   it("every plugin module loads under plain node (type stripping, no transformer)", async () => {

@@ -25,6 +25,7 @@ import type { paths as PoPaths } from '@galaxy/api-clients/generated/product-ord
 import type { components as PoComponents } from '@galaxy/api-clients/generated/product-ordering';
 import { DataTable, EmptyState, StatusBadge, type ColumnDef } from '@galaxy/ui-kit';
 import { useAuth } from '@/lib/auth/AuthProvider';
+import { appEnv } from '@/lib/auth/config';
 import { hasAnyRole, ROLES } from '@/lib/roles';
 import { ApiError, parseTmfError } from '@/lib/api/errors';
 
@@ -204,7 +205,7 @@ function createWebSocketTransport(opts: {
 // -------------------------------------------------------- client + helpers
 
 function resolveOrderingBaseUrl(): string {
-  const env = import.meta.env as Record<string, string | undefined>;
+  const env = appEnv();
   const rawBase = (env.VITE_PRODUCT_ORDERING_API_BASE_URL ?? '').replace(/\/+$/, '');
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const absoluteBase = /^https?:\/\//.test(rawBase) ? rawBase : `${origin}${rawBase}`;
@@ -402,7 +403,7 @@ function CockpitContent(props: UmbrellaCockpitScreenProps) {
   );
 
   const eventsUrl =
-    eventsEndpoint ?? (import.meta.env as Record<string, string | undefined>).VITE_APPSYNC_EVENTS_URL ?? null;
+    eventsEndpoint ?? appEnv().VITE_APPSYNC_EVENTS_URL ?? null;
   const transport = useMemo(() => {
     if (injectedTransport) return injectedTransport;
     if (!eventsUrl) return null;

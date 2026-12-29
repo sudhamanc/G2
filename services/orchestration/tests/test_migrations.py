@@ -530,15 +530,12 @@ def test_plan_item_capability_columns_are_one_nullable_alter_without_backfill() 
     ), body
     for fragment in (
         "add column capability_name text",
-        ("add column adapter_kind text check (adapter_kind in ('automated','manual'))"),
+        "add column adapter_kind text",
         "add column adapter_id uuid",
         "add column routing_rule_id uuid",
         "add column resolved_system_id text",
         "add column resolved_operation text",
-        (
-            "add column resolved_completion_mode text "
-            "check (resolved_completion_mode in ('sync','callback','poll'))"
-        ),
+        "add column resolved_completion_mode text",
         "add column resolved_at timestamptz",
         "add column manual_task_id uuid",
         "add column completion_data jsonb",
@@ -547,12 +544,31 @@ def test_plan_item_capability_columns_are_one_nullable_alter_without_backfill() 
     # Nullable, no backfill: existing rows read NULL, fixed-system behavior.
     assert "default" not in body, "0025 must not backfill with a DEFAULT"
     assert "not null" not in body, "0025 columns must be nullable"
+    # DSQL rejects a constraint inside ADD COLUMN; 0045-0048 add the CHECKs.
+    assert "check" not in body, "0025 must not constrain an added column"
     # Every added column is ADD COLUMN (all ten present as ADD COLUMN clauses).
     assert body.count("add column ") == len(CAPABILITY_ITEM_COLUMNS)
     # The columns are added by ALTER, not present in the delivered CREATE TABLE.
     for column in CAPABILITY_ITEM_COLUMNS:
         assert f"{column} " not in item, (
             f"{column} is added by 0025 ALTER, not the CREATE TABLE"
+        )
+
+
+def test_plan_item_capability_checks_are_added_not_valid_then_validated() -> None:
+    """0045-0048: the two capability enum CHECKs, each added NOT VALID and then
+    validated asynchronously (NULL legacy rows pass)."""
+    for number, column, values in (
+        (45, "adapter_kind", "'automated','manual'"),
+        (47, "resolved_completion_mode", "'sync','callback','poll'"),
+    ):
+        name = f"ck_orchestration_plan_item_{column}"
+        assert _flattened_migration(f"{number:04d}_{name}.sql") == (
+            f"alter table orchestration_plan_item add constraint {name} "
+            f"check ({column} in ({values})) not valid"
+        )
+        assert _flattened_migration(f"{number + 1:04d}_validate_{name}.sql") == (
+            f"alter table async orchestration_plan_item validate constraint {name}"
         )
 
 
@@ -809,8 +825,7 @@ def test_migrations_are_applied_in_version_order() -> None:
 # add-four-date-model (task 3.1): the four-date column sets on
 # orchestration_plan and orchestration_plan_item, the NOT VALID CHECK enums
 # validated asynchronously, and the three date / derived-status /
-# product-order-item indexes (migrations 0034–0044, allocated range
-# 0034–0054, next free 0055).
+# product-order-item indexes (migrations 0034–0044).
 # ---------------------------------------------------------------------------
 
 FOUR_DATE_MIGRATIONS = [
@@ -863,16 +878,14 @@ def _flattened_migration(name: str) -> str:
 
 def test_four_date_migrations_apply_in_order_within_the_allocated_range() -> None:
     """Task 3.1 verify: the eleven files apply through the delivered runner in
-    version order, numbered inside the allocated range 0034–0054 (next free
-    0055), one DDL per file, no CREATE TYPE, no jsonb index and no TTL."""
+    version order as 0034–0044, one DDL per file, no CREATE TYPE, no jsonb
+    index and no TTL."""
     files = sorted(
-        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 34 <= int(p.name[:4]) <= 54
+        p.name for p in MIGRATIONS_DIR.glob("*.sql") if 34 <= int(p.name[:4]) <= 44
     )
     assert files == FOUR_DATE_MIGRATIONS
     assert len(files) == 11
     for name in FOUR_DATE_MIGRATIONS:
-        number = int(name[:4])
-        assert 34 <= number <= 54, f"{name} outside the 0034–0054 allocation"
         stmt = _flattened_migration(name)
         assert "create type" not in stmt
         if stmt.startswith(("create index async", "create unique index async")):

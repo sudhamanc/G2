@@ -20,12 +20,13 @@
   "stage": "build",
   "severity": "major",
   "owner": "delivery-planner",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-4154",
   "ackedBy": "delivery-planner",
   "ackedTs": "2026-12-28T20:25:35.465Z",
   "fixedBy": "delivery-planner",
-  "fixedTs": "2026-12-28T20:25:40.539Z"
+  "fixedTs": "2026-12-28T20:25:40.539Z",
+  "closedTs": "2026-12-29T02:04:42.852Z"
 }

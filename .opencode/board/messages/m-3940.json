@@ -23,12 +23,13 @@
   "stage": "build",
   "severity": "minor",
   "owner": "devops-engineer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-3940",
   "ackedBy": "test-engineer",
   "ackedTs": "2026-12-28T03:41:51.900Z",
   "fixedBy": "test-engineer",
-  "fixedTs": "2026-12-28T03:45:12.773Z"
+  "fixedTs": "2026-12-28T03:45:12.773Z",
+  "closedTs": "2026-12-29T02:04:42.807Z"
 }

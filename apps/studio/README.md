@@ -22,8 +22,8 @@ Contracts consumed unchanged: [`contracts/openapi/orchestration.yaml`](../../con
 [`contracts/openapi/service-catalog.yaml`](../../contracts/openapi/service-catalog.yaml),
 [`contracts/asyncapi/orchestration.yaml`](../../contracts/asyncapi/orchestration.yaml).
 Specs: [`openspec/specs/studio/spec.md`](../../openspec/specs/studio/spec.md) and
-the delta of [`openspec/changes/add-vertical-slice-ui/specs/studio/spec.md`](../../openspec/changes/add-vertical-slice-ui/specs/studio/spec.md).
-Design: [`openspec/changes/add-vertical-slice-ui/design.md`](../../openspec/changes/add-vertical-slice-ui/design.md).
+the delta of [`openspec/changes/archive/2026-12-29-add-vertical-slice-ui/specs/studio/spec.md`](../../openspec/changes/archive/2026-12-29-add-vertical-slice-ui/specs/studio/spec.md).
+Design: [`openspec/changes/archive/2026-12-29-add-vertical-slice-ui/design.md`](../../openspec/changes/archive/2026-12-29-add-vertical-slice-ui/design.md).
 ADR for the live channel: [`docs/adr/0047-live-channel-interface-and-authorization.md`](../../docs/adr/0047-live-channel-interface-and-authorization.md).
 System brief: [`docs/architecture/architecture-brief.md`](../../docs/architecture/architecture-brief.md).
 Demo: [`docs/demo/add-vertical-slice-ui.md`](../../docs/demo/add-vertical-slice-ui.md).

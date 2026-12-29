@@ -178,6 +178,8 @@ async function checkSource() {
 }
 
 async function plan(out) {
+  console.log('Building the web apps...');
+  await run('npm', ['run', 'build', '-w', '@galaxy/studio', '-w', '@galaxy/project-portal']);
   console.log('Synthesizing the stacks...');
   await run(CDK, ['synth', '--quiet', '--profile', PROFILE, '--output', out], INFRA);
   const manifest = JSON.parse(readFileSync(path.join(out, 'manifest.json'), 'utf8'));
@@ -218,6 +220,10 @@ async function deploy(stack, isNew, out) {
     if (/ChangeSetNotFound/.test(String(e.stderr))) return console.log(`${stack}: nothing to change`);
     throw e;
   }
+  if (isEmptyChangeSet(set)) {
+    await aws('cloudformation', 'delete-change-set', ...id);
+    return console.log(`${stack}: nothing to change`);
+  }
   if (set.ExecutionStatus !== 'AVAILABLE') throw Error(`${stack}: change set is ${set.Status} (${set.StatusReason ?? 'no reason given'})`);
   const unsafe = unsafeChanges(stack, set.Changes ?? []);
   if (unsafe.length) {
@@ -228,6 +234,12 @@ async function deploy(stack, isNew, out) {
   await aws('cloudformation', 'execute-change-set', ...id);
   await aws('cloudformation', 'wait', isNew ? 'stack-create-complete' : 'stack-update-complete', '--stack-name', stack);
   console.log(`${stack}: done`);
+}
+
+/** CloudFormation reports a change set for an up-to-date stack as FAILED. */
+export function isEmptyChangeSet(set) {
+  return set.Status === 'FAILED' && !set.Changes?.length
+    && /didn't contain changes|No updates are to be performed/.test(set.StatusReason ?? '');
 }
 
 /** Changed stacks in dependency order, as CDK recorded it. */

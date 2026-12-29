@@ -18,10 +18,11 @@
   "stage": "deploy",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-2079",
   "ackedBy": "test-engineer",
-  "ackedTs": "2026-12-17T15:40:35.044Z"
+  "ackedTs": "2026-12-17T15:40:35.044Z",
+  "closedTs": "2026-12-29T02:04:43.377Z"
 }

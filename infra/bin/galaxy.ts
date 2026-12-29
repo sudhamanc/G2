@@ -25,7 +25,8 @@ import { OrderIntakeStubStack } from '../lib/order-intake-stub-stack';
 import { PartyAccountStack } from '../lib/party-account-stack';
 import { PartySimulatorStack } from '../lib/party-simulator-stack';
 import { PortalEventsStack } from '../lib/portal-events-stack';
-import { ProjectManagementStack } from '../lib/project-management-stack';
+import { DOCUMENTS_BUCKET, ProjectManagementStack } from '../lib/project-management-stack';
+import { WebHostingStack, builtApp } from '../lib/web-hosting-stack';
 import { ProductCatalogStack } from '../lib/product-catalog-stack';
 import { ProductOrderingStack } from '../lib/product-ordering-stack';
 import { ServiceCatalogStack } from '../lib/service-catalog-stack';
@@ -852,7 +853,7 @@ new NrmSimulatorStack(app, 'Galaxy-dev-NrmSimulator', {
 // reference would close a CFN cycle: this stack consumes the hub's API
 // endpoint as GALAXY_HUB_URL). Deploy order: Foundation → Identity →
 // ComponentIdentities → EventHub → IntegrationHub → **Orchestration** (last).
-new OrchestrationStack(app, 'Galaxy-dev-Orchestration', {
+const orchestration = new OrchestrationStack(app, 'Galaxy-dev-Orchestration', {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
   dsqlClusterEndpoint: foundation.cluster.attrEndpoint,
   dsqlClusterArn: foundation.cluster.attrResourceArn,
@@ -986,6 +987,26 @@ new FulfillmentSimulatorStack(app, 'Galaxy-dev-OsoSimulator', {
   systemId: 'oso',
   userPoolId: identity.userPoolId,
   webClientClientId: identity.webClientClientId,
+});
+
+// 4z. Hosting for the two web apps (add-web-hosting, ADR-0048): a private bucket
+// and a CloudFront distribution each, one web ACL, and the API paths each app
+// calls. Depends on those API stacks, so nothing may depend on it: Identity and
+// ProjectManagement take the app addresses from lib/web-origins.ts.
+new WebHostingStack(app, 'Galaxy-dev-WebHosting', {
+  env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: 'us-east-2' },
+  apis: {
+    projectManagement: projectManagement.apiEndpoint,
+    identityAccess: identityAccess.apiEndpoint,
+    productOrdering: productOrdering.apiEndpoint,
+    orchestration: orchestration.apiEndpoint,
+    productCatalog: productCatalog.apiEndpoint,
+    serviceCatalog: serviceCatalog.apiEndpoint,
+  },
+  webClientClientId: identity.webClientClientId,
+  documentsBucketName: DOCUMENTS_BUCKET,
+  studioDist: builtApp('studio'),
+  portalDist: builtApp('project-portal'),
 });
 
 // 5. Acknowledged suppressions. design.md §Nag predicted exactly one

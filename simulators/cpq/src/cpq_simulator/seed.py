@@ -558,6 +558,12 @@ SEED_TEMPLATES: dict[str, dict[str, Any]] = {
                     "action": "modify",
                     "quantity": 1,
                     "product": _product("DIA upgrade", "ps-dia", 2000),
+                    # Order intake refuses a modify item that names no
+                    # installed-base entry.
+                    "installedBaseReference": {
+                        "id": DEMO_INSTALLED_BASE_ACTIVE_ENTRY_ID,
+                        "inventoryType": "service",
+                    },
                 }
             ],
             "orderRelationship": [

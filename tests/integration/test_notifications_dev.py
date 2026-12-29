@@ -86,6 +86,18 @@ from typing import Any
 
 import pytest
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 pytestmark = pytest.mark.cloud
 
 # The boto3 clients honour the repo's AWS profile (aws-toolkit); set it before
@@ -672,7 +684,7 @@ def fixture_order(notif_cfg: dict[str, str], admin_token: str, run_id: str) -> s
         f"{BASE_CATALOG}/productSpecification",
         token=admin_token,
         body={
-            "name": f"notif-fixture-{run_id}",
+            **ARCHETYPE_DECLARATION, "name": f"notif-fixture-{run_id}",
             "familyName": f"notif-fixture ({run_id})",
             "description": "task 9.3 notifications fixture order seed.",
             "characteristics": [

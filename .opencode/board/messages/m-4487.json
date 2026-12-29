@@ -17,8 +17,12 @@
   "stage": "plan",
   "severity": "minor",
   "owner": "tech-writer",
-  "status": "open",
+  "status": "fixed",
   "resolved": false,
   "resolvedBy": null,
-  "id": "m-4487"
+  "id": "m-4487",
+  "ackedBy": "tech-writer",
+  "ackedTs": "2026-12-29T18:16:53.260Z",
+  "fixedBy": "tech-writer",
+  "fixedTs": "2026-12-29T18:16:53.682Z"
 }

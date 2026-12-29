@@ -4,7 +4,7 @@
 This script is **not** run during the build stage (automatic deployment is OFF).
 A human operator runs it against the deployed dev environment in ``us-east-2``
 with ``AWS_PROFILE=aws-toolkit`` after the approval-gated release, recording the
-``p50/p95/p99`` numbers in ``openspec/changes/add-capability-registry/factory/
+``p50/p95/p99`` numbers in ``openspec/changes/archive/2026-12-29-add-capability-registry/factory/
 test-report.md``.
 
 Design mapping (source maps every row/budget to an assertion):
@@ -79,6 +79,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
+
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUTS = ROOT / "infra" / "cdk-outputs.dev.json"
@@ -854,13 +866,14 @@ def resolve_system(
 
 
 def discover_systems(
-    cfg: Config, admin_token: str, args: argparse.Namespace
+    cfg: Config, admin_token: str, args: argparse.Namespace, *, needs_simulators: bool
 ) -> dict[str, RegisteredSystem]:
     sys_a = resolve_system(cfg, admin_token, args.system_a, args.operation_a)
     sys_b = resolve_system(cfg, admin_token, args.system_b, args.operation_b)
     if sys_a.system_id == sys_b.system_id:
         raise SmokeBlocked("--system-a and --system-b must be two distinct registered systems")
-    for system_id in (sys_a.system_id, sys_b.system_id):
+    # Only legs 5 and perf run orders and count the simulators' work records.
+    for system_id in (sys_a.system_id, sys_b.system_id) if needs_simulators else ():
         if system_id not in cfg.sim_control_bases:
             raise SmokeBlocked(
                 f"no simulator control base is available for system '{system_id}' — the "
@@ -1003,7 +1016,7 @@ def seed_fulfillment_pattern(
             f"{cfg.pc_base}/productSpecification",
             token=admin_token,
             body={
-                "name": f"Capability Routing Smoke {label} {suffix}",
+                **ARCHETYPE_DECLARATION, "name": f"Capability Routing Smoke {label} {suffix}",
                 "description": f"task 4.4 operator smoke seed ({label}).",
                 "familyName": f"cap-routing-smoke-{suffix}",
                 "characteristics": list(DEFAULT_CHARACTERISTIC_DEFS),
@@ -3235,7 +3248,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"BLOCKED: {exc}", file=sys.stderr)
             return 2
         tokens = prepare_tokens(cfg, run, created_users)
-        systems = discover_systems(cfg, tokens["admin"], args)
+        systems = discover_systems(
+            cfg,
+            tokens["admin"],
+            args,
+            needs_simulators=bool({"5", "perf"} & set(selected_legs)),
+        )
 
         state: dict[str, Any] = {"run": run}
         runners: dict[str, Callable[[Config, dict[str, str], dict[str, RegisteredSystem], str, dict[str, Any]], None]] = {

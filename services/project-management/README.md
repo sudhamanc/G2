@@ -73,13 +73,13 @@ and
 and
 [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/specs/project-management/spec.md)
 and
-[`openspec/changes/add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md)
+[`openspec/changes/archive/2026-12-28-add-four-date-model/specs/project-management/spec.md`](../../openspec/changes/archive/2026-12-28-add-four-date-model/specs/project-management/spec.md)
 and
 [`openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md`](../../openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md).
 Designs: [`openspec/changes/archive/2026-12-10-add-project-management-core/design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md)
 and [`openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md`](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md)
 and [`openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md`](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md)
-and [`openspec/changes/add-four-date-model/design.md`](../../openspec/changes/add-four-date-model/design.md)
+and [`openspec/changes/archive/2026-12-28-add-four-date-model/design.md`](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md)
 and [`openspec/changes/add-pm-assignment-and-checklists/design.md`](../../openspec/changes/add-pm-assignment-and-checklists/design.md).
 
 ## Resources — the 91-operation API surface
@@ -683,7 +683,7 @@ exactly at request time from the stored facts, the clock and the live at-risk
 window with the shared pure module `galaxy_common.scheduling` (ADR-0040),
 writing nothing; the persisted columns back the milestone `derivedStatus`
 filter and transition detection (they trail a time boundary by at most one
-5-minute evaluation). Design: `openspec/changes/add-four-date-model/design.md`;
+5-minute evaluation). Design: `openspec/changes/archive/2026-12-28-add-four-date-model/design.md`;
 ADRs 0039–0043.
 
 - **Lead time (snapshotted) and at-risk window (live)** — the platform default
@@ -1340,14 +1340,15 @@ Every rejection is a TMF `Error` with non-empty `code` and `reason`.
 - **IAM — no new execution roles and no table-level DSQL grants.** Every
   component Lambda on the shared Foundation cluster connects as the built-in
   DSQL `admin` role (ICA-12); table-level `GRANT`s are not expressible on that
-  posture and task 11.3's grant leg is withdrawn / pending the project owner's
-  decision (m-3470, decision m-3540). **Append-only and immutability rest on
-  code:** no `UPDATE` or `DELETE` SQL statement exists for
-  `project_assignment_history`, `project_task_action` or
-  `project_customer_acceptance` (the acceptance archive has a single `INSERT`
-  in the reserved-item completion path); a static source-scan test enforces
-  this, alongside the always-409 contract routes, the second-capture 409 and
-  the Cedar permits.
+  posture. Task 11.3 (DSQL table grants) is **closed as not applicable**
+  (2026-12-29 project owner decision, m-4484 / decision m-3540): the shared
+  admin DSQL login is kept, there are no per-component DSQL roles and no stack
+  change. **Append-only and immutability rest on code:** no `UPDATE` or
+  `DELETE` SQL statement exists for `project_assignment_history`,
+  `project_task_action` or `project_customer_acceptance` (the acceptance
+  archive has a single `INSERT` in the reserved-item completion path); a static
+  source-scan test enforces this, alongside the always-409 contract routes, the
+  second-capture 409 and the Cedar permits.
 - **Data (migrations `0029`–`0051`, 23 files):** three ALTERs — `owner_user_id`
   + `execution_readiness` on `project_customer_project`, `project_task` status
   CHECK extended with `bypassed` and `owner` made nullable; eight new tables —
@@ -1782,9 +1783,11 @@ DDL statement per file, inside the factory's 0029–0059 allocation):
   `project_customer_acceptance`; the acceptance row's only write is the single
   `INSERT` in the reserved-item completion transaction. No table-level DSQL
   grants exist — every Lambda connects as the built-in `admin` role on the
-  shared cluster (ICA-12), so the control is code-level plus a static
-  source-scan test (m-3470 / decision m-3540; task 11.3 pending the project
-  owner's decision).
+  shared cluster (ICA-12). Task 11.3 (DSQL table grants) is **closed as not
+  applicable** (2026-12-29 project owner decision, m-4484 / decision m-3540):
+  the shared admin DSQL login is kept, there are no per-component DSQL roles
+  and no stack change, so the control is code-level plus the 12.7 static
+  source-scan test.
 - **identity-access** (separate directory): migrations `0013`/`0014` add
   `identity_program_assignment` (unique `(program_manager_user_id,
   project_manager_user_id)`, no FK) and its async index on
@@ -1976,9 +1979,9 @@ Demo notes: `docs/demo/add-project-management-core.md`,
 - Spec delta (audit trail): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/specs/project-management/spec.md)
 - Spec delta (flowback): [`specs/project-management`](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/specs/project-management/spec.md)
 - Spec delta (documents + notes): [`specs/project-management`](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/specs/project-management/spec.md) · [`specs/project-portal`](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/specs/project-portal/spec.md)
-- Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/add-four-date-model/specs/project-management/spec.md)
+- Spec delta (four-date model): [`specs/project-management`](../../openspec/changes/archive/2026-12-28-add-four-date-model/specs/project-management/spec.md)
 - Spec delta (PM assignment + checklists): [`specs/project-management`](../../openspec/changes/add-pm-assignment-and-checklists/specs/project-management/spec.md) · [`specs/identity-access`](../../openspec/changes/add-pm-assignment-and-checklists/specs/identity-access/spec.md) · [`specs/project-portal`](../../openspec/changes/add-pm-assignment-and-checklists/specs/project-portal/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md) · [`design.md` (PM assignment + checklists)](../../openspec/changes/add-pm-assignment-and-checklists/design.md)
+- Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-10-add-project-management-core/design.md) · [`design.md` (#7)](../../openspec/changes/archive/2026-12-11-add-project-reporting-and-appointments/design.md) · [`design.md` (audit)](../../openspec/changes/archive/2026-12-23-add-entity-audit-trail/design.md) · [`design.md` (flowback)](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md) · [`design.md` (documents + notes)](../../openspec/changes/archive/2026-12-23-add-project-documents-and-notes/design.md) · [`design.md` (four-date model)](../../openspec/changes/archive/2026-12-28-add-four-date-model/design.md) · [`design.md` (hierarchy)](../../openspec/changes/archive/2026-12-29-add-project-hierarchy-model/design.md) · [`design.md` (PM assignment + checklists)](../../openspec/changes/add-pm-assignment-and-checklists/design.md)
 - API contract: [`contracts/openapi/project-management.yaml`](../../contracts/openapi/project-management.yaml) (1.5.0 — four dates, SLA basis, derived status, `derivedStatus` filter, forecast-override operations, and the 29 PM-workspace operations: unassigned queue, assignment commands, rules, task actions, checklist templates/instances, acceptance, overdue, follow-ups)
 - Event contract: [`contracts/asyncapi/project-management.yaml`](../../contracts/asyncapi/project-management.yaml) (1.3.0 — includes `SiteStateChangeEvent`, the expanded `MilestoneStateChangeEvent`, the three PM-workspace assignment/checklist events and the recall/bypass `ProjectTaskStateChangeEvent` usage)
 - Contracts touched by `add-four-date-model`:

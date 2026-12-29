@@ -380,7 +380,7 @@ record.
 
 ## Links
 
-- Change: `openspec/changes/add-archetype-registry/` (proposal, design, tasks,
+- Change: `openspec/changes/archive/2026-12-28-add-archetype-registry/` (proposal, design, tasks,
   `factory/threat-model.md`, `factory/review-code.md`, `factory/test-report.md`)
 - ADRs: `docs/adr/0034-archetype-and-modifier-registry-service-catalog.md`,
   `docs/adr/0035-catalog-registry-validation-edges-forwarded-token.md`

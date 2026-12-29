@@ -18,10 +18,11 @@
   "stage": "plan",
   "severity": null,
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1327",
   "ackedBy": "tech-writer",
-  "ackedTs": "2026-12-13T02:14:13.252Z"
+  "ackedTs": "2026-12-13T02:14:13.252Z",
+  "closedTs": "2026-12-29T02:04:38.390Z"
 }

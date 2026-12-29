@@ -3,15 +3,37 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Roadmap and release records (2026-12-29)
+
+### Changed
+
+- **add-capability-registry** is archived. Its last check, routing a real order by
+  capability, moved to `wire-walking-skeleton-demo`.
+- **add-vertical-slice-ui** is archived. Both apps are live in dev and passed the
+  sign-in check.
+- **Roadmap:** three changes are planned. `scope-order-reads-to-assigned-customers`
+  stops project managers reading other customers' orders through the API.
+  `add-customer-order-search` and `show-order-items` follow it.
+
+## add-web-hosting (2026-12-28)
+
+### Added
+
+- **studio, project-portal:** both apps have a public address in dev, with sign-in.
+  Studio is at https://d3ilccxboutahx.cloudfront.net and the Project Portal at
+  https://d1c89ifg7dyng9.cloudfront.net. Each address also serves the API paths its
+  app calls, behind one web firewall (about 8 USD a month). See ADR-0048.
+
 ## Reconciliation of the parallel features (2026-12-28)
 
 ### Changed
 
-- **Dashboard cost:** `node scripts/factory-dashboard.mjs` starts the Factory
-  dashboard with every agent session priced at OpenRouter's current list price
-  for its model. The local models report $0, and sub-agent sessions record no
-  model, so it reads the model from the session's messages.
-- **Factory:** pinned to the shared Factory revision `9edbfc8` and regenerated.
+- **Dashboard:** the redesigned Factory dashboard, with Home, Features, Agents,
+  Threads and Costs views, and stale items folded away. Start it with
+  `node scripts/factory-dashboard.mjs`. Factory now estimates cost at OpenRouter
+  prices. The script fills in what it needs for Galaxy: the model of sub-agent
+  sessions, the local `cmaclab` provider and missing cache prices.
+- **Factory:** pinned to the shared Factory revision `3233c44` and regenerated.
   Every finished feature branch is merged to `main`. Only
   `add-pm-assignment-and-checklists` is still being built.
 - **ADR numbers:** parallel branches had taken the same numbers. The capability
@@ -30,6 +52,25 @@ spec folders (AGENTS.md §2.1).
 
 ### Fixed
 
+- **Release script:** a stack that is already up to date no longer stops the
+  release, so a release that failed part-way can be run again.
+- **project-management:** `GET /auditRecord` answered 500 in dev, because a
+  database UUID went into the JSON response unconverted.
+- **Smoke scripts:** the dev smokes and integration tests declare the archetype
+  that every product specification now needs. The local smoke-script tests no
+  longer run live checks against dev.
+- **Factory tracing:** runs in worktrees reach Langfuse again. The plugin's packages
+  were only installed in the main checkout, so it had switched itself off in every
+  worktree since 24 December. The dashboard now warns when tracing is off.
+- **CPQ simulator:** the revision scenario names an installed-base entry. Order
+  intake has refused change items without one since installed-base validation.
+- **notifications:** deadline-sweep notifications carry a correlation id. The
+  event hub rejected them without one, and recovery retried the same rows every
+  minute. Migration 0019 repairs the rows already stuck.
+- **orchestration:** migration 0025 no longer puts a `CHECK` inside
+  `ADD COLUMN`, which Aurora DSQL rejects. Migrations 0045–0048 add and
+  validate the two checks. A repository test now covers every component's
+  migrations.
 - **orchestration:** completing a manual task now records the item's actual
   date, clears its jeopardy and publishes the same events as an automated
   completion. Neither the capability registry nor the four-date model covered

@@ -76,6 +76,18 @@ from typing import Any
 
 import pytest
 
+#: Every product specification must declare an archetype and all its modifiers
+#: (add-archetype-registry). ``pure-service`` has the fewest.
+ARCHETYPE_DECLARATION = {
+    "archetype": "pure-service",
+    "modifiers": [
+        {"modifier": "billingModel", "value": "flatRecurring"},
+        {"modifier": "quantitySeat", "minimum": 1, "maximum": 50},
+        {"modifier": "highAvailability", "value": "no"},
+    ],
+}
+
+
 # --- test-env defensive shim (psycopg __version__ under venv-metadata corruption) ---
 # The dev .venv was found CORRUPTED: the METADATA/RECORD/WHEEL files had been
 # stripped from ~50 of 74 dist-info dirs, so ``importlib.metadata.version()``
@@ -658,7 +670,9 @@ def _jeopardy_envelope(
         "specversion": "1.0",
         "id": event_id,
         "source": "urn:galaxy:orchestration",
-        "type": "galaxy.orchestration.PlanItemJeopardySignal",
+        # The queue takes `galaxy.orchestration.*` events only from their own
+        # registration; this legacy signal carries no component prefix.
+        "type": "PlanItemJeopardySignal",
         "subject": order_item_id,
         "datacontenttype": "application/json",
         "correlationid": correlation,
@@ -694,7 +708,7 @@ def _seed_spec(cfg: dict[str, str], admin_token: str, run: str, *, name: str) ->
         token=admin_token,
         idempotency_key=str(uuid.uuid4()),
         body={
-            "name": name,
+            **ARCHETYPE_DECLARATION, "name": name,
             "familyName": f"{name} ({run})",
             "description": "task 8.3 real-AWS integration seed.",
             "characteristics": [
@@ -802,6 +816,12 @@ def _submit_cpq(cfg: dict[str, str], admin_token: str) -> str:
     order id. The scenario is set explicitly first (self-contained — the
     product-ordering precedent), so the run does not depend on the simulator's
     leftover scenario state."""
+    status, _, _ = cpq_call(
+        cfg, "PUT", "/scenario", token=admin_token, body={"scenario": "happy"}
+    )
+    if status != 200:
+        raise IntegrationError(f"PUT /scenario happy returned HTTP {status}")
+    # The scenario is global: an earlier run may have left another one selected.
     status, _, _ = cpq_call(
         cfg, "PUT", "/scenario", token=admin_token, body={"scenario": "happy"}
     )
@@ -1549,6 +1569,46 @@ def _delete_seeded_project_rows() -> None:
             # #7 rows first (FK: appointment → project + site; report →
             # project) so the project/site deletes below never violate an FK.
             conn.execute(
+                "DELETE FROM project_document_version WHERE document_id IN "
+                "(SELECT id FROM project_document WHERE customer_project_id = %s)",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_document WHERE customer_project_id = %s",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_note WHERE customer_project_id = %s",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_task_action WHERE project_task_id IN "
+                "(SELECT id FROM project_task WHERE customer_project_id = %s)",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_checklist_item WHERE project_checklist_id IN "
+                "(SELECT id FROM project_checklist WHERE customer_project_id = %s)",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_checklist WHERE customer_project_id = %s",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_customer_acceptance WHERE customer_project_id = %s",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_assignment_history WHERE customer_project_id = %s",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_release_site WHERE release_id IN "
+                "(SELECT id FROM project_release WHERE customer_project_id = %s)",
+                (project_id,),
+            )
+            conn.execute(
                 "DELETE FROM project_appointment WHERE customer_project_id = %s",
                 (project_id,),
             )
@@ -1583,6 +1643,14 @@ def _delete_seeded_project_rows() -> None:
             )
             conn.execute(
                 "DELETE FROM project_site WHERE customer_project_id = %s", (project_id,)
+            )
+            conn.execute(
+                "DELETE FROM project_release WHERE customer_project_id = %s",
+                (project_id,),
+            )
+            conn.execute(
+                "DELETE FROM project_rollout_group WHERE customer_project_id = %s",
+                (project_id,),
             )
             conn.execute(
                 "DELETE FROM project_outbox WHERE aggregate_id = %s", (project_id,)

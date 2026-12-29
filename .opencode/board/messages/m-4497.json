@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-29T18:18:25.180Z",
+  "author": "devops-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: infra merge-conflict resolution for m-4489 (galaxy.ts imports + capability-routing stack count 30)",
+  "body": "Files changed: infra/bin/galaxy.ts (import block combines PortalEventsStack with DOCUMENTS_BUCKET+ProjectManagementStack and WebHostingStack+builtApp; Galaxy-dev-PortalEvents and Galaxy-dev-WebHosting declarations both retained; 30 stacks declared) and infra/test/capability-routing-stack.test.ts (comment combines both explanations; header/title/count updated to 30; DELIVERED_STACK_NAMES has the same 30 names; expect(names).toHaveLength(30)). Risky spots to check: stack-count assertion vs declarations; DELIVERED_STACK_NAMES set equality; PortalEvents and WebHosting present in synth. Evidence: lint exit 0; typecheck exit 0; full infra jest 35 suites / 753 tests passed; synth exit 0 with 30 stacks incl. PortalEvents and WebHosting; TDD red Expected length: 29 / Received length: 30 then green. Remaining unmerged path services/project-management/README.md belongs to tech-writer m-4490; no merge commit created (director commits).",
+  "refs": [
+    "infra/bin/galaxy.ts",
+    "infra/test/capability-routing-stack.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4497"
+}

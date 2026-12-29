@@ -13,10 +13,11 @@
   "stage": "build",
   "severity": "minor",
   "owner": null,
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-1731",
   "ackedBy": "backend-developer",
-  "ackedTs": "2026-12-16T06:09:51.942Z"
+  "ackedTs": "2026-12-16T06:09:51.942Z",
+  "closedTs": "2026-12-29T02:04:40.067Z"
 }

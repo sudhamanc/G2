@@ -557,6 +557,17 @@ def test_pm_reads_their_site_history(
     assert headers["x-result-count"] == "2"
 
 
+def test_audit_resource_with_a_database_uuid_is_json_serializable() -> None:
+    """DSQL returns ``id`` as a ``uuid.UUID``; the in-memory fake returns text,
+    so the deployed read answered 500 while the suite passed."""
+    row = _audit_row(
+        entity_id="s-1", recorded_at="2027-01-03T00:00:00+00:00", actor_id="pm-9"
+    )
+    entry_id = uuid.UUID("5adec38f-2ee4-42ee-9092-97c7a3a991fe")
+    body = json.loads(json.dumps(reads.audit_to_resource({**row, "id": entry_id})))
+    assert body["id"] == str(entry_id)
+
+
 def test_another_customer_history_is_not_disclosed(
     as_caller: Any, vp: Any, dsql: Any, audit_seeded: Any, publisher: Any
 ) -> None:

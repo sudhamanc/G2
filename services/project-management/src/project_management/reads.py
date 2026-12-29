@@ -1990,7 +1990,7 @@ def audit_to_resource(row: dict[str, Any]) -> dict[str, Any]:
     contract owner)."""
     recorded_at = row["recorded_at"]
     body: dict[str, Any] = {
-        "id": row["id"],
+        "id": str(row["id"]),
         "href": f"{BASE_PATH}/auditRecord/{row['id']}",
         "@type": "AuditRecord",
         "entityType": row["entity_type"],

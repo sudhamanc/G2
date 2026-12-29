@@ -8,18 +8,18 @@
 -- pinned routing written only by the plan-item insert path (plan build and
 -- amendment-add) and never recomputed; ``manual_task_id`` is the job read's
 -- pointer written only by the ``create-manual-task`` transition; both enum
--- columns are text + CHECK (DSQL has no CREATE TYPE). ``completion_data`` is
+-- columns are text, and 0045-0048 add their CHECKs, because DSQL rejects a
+-- constraint inside ADD COLUMN. ``completion_data`` is
 -- jsonb (never indexed, filtered or sorted) and is written only by the
 -- completion command's guarded UPDATE — it exists only on this table.
 ALTER TABLE orchestration_plan_item
   ADD COLUMN capability_name text,
-  ADD COLUMN adapter_kind text CHECK (adapter_kind IN ('automated','manual')),
+  ADD COLUMN adapter_kind text,
   ADD COLUMN adapter_id uuid,
   ADD COLUMN routing_rule_id uuid,
   ADD COLUMN resolved_system_id text,
   ADD COLUMN resolved_operation text,
-  ADD COLUMN resolved_completion_mode text
-    CHECK (resolved_completion_mode IN ('sync','callback','poll')),
+  ADD COLUMN resolved_completion_mode text,
   ADD COLUMN resolved_at timestamptz,
   ADD COLUMN manual_task_id uuid,
   ADD COLUMN completion_data jsonb;

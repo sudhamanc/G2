@@ -38,6 +38,7 @@ import { DataTable, EmptyState, ErrorState, Skeleton, StatusBadge, type ColumnDe
 import type { components } from '@galaxy/api-clients/generated/project-management';
 import type { components as ProductOrderingComponents } from '@galaxy/api-clients/generated/product-ordering';
 import { useAuth } from '@/lib/auth/AuthProvider';
+import { appEnv } from '@/lib/auth/config';
 import { useApi } from '@/lib/api/clients';
 import { ApiError, parseTmfError } from '@/lib/api/errors';
 import { FALLBACK_POLL_MS } from '@/lib/events/invalidation';
@@ -64,7 +65,7 @@ function correlationIdOf(error: unknown): string | null {
  * request to the wrong host.
  */
 function resolveOrderingBaseUrl(): string | null {
-  const env = import.meta.env as Record<string, string | undefined>;
+  const env = appEnv();
   const raw = (env.VITE_PRODUCT_ORDERING_API_BASE_URL ?? '').trim();
   if (raw.length === 0) return null;
   const trimmed = raw.replace(/\/+$/, '');

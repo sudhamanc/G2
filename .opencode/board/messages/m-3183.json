@@ -17,10 +17,11 @@
   "stage": "build",
   "severity": "minor",
   "owner": "technical-designer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-3183",
   "fixedBy": "technical-designer",
-  "fixedTs": "2026-12-27T00:00:01.469Z"
+  "fixedTs": "2026-12-27T00:00:01.469Z",
+  "closedTs": "2026-12-29T02:04:39.520Z"
 }

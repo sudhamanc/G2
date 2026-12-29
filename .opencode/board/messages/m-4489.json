@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-29T18:15:17.397Z",
+  "author": "factory",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@devops-engineer: merge conflict in infra/bin/galaxy.ts and infra/test/capability-routing-stack.test.ts (origin/main merged into change/add-pm-assignment-and-checklists)",
+  "body": "Merging origin/main into this branch hit two infra conflicts: (1) infra/bin/galaxy.ts import block — HEAD adds PortalEventsStack, origin/main replaced the ProjectManagementStack import with 'import { DOCUMENTS_BUCKET, ProjectManagementStack } from ../lib/project-management-stack' plus 'import { WebHostingStack, builtApp } from ../lib/web-hosting-stack'; combine all three imports (PortalEventsStack, DOCUMENTS_BUCKET+ProjectManagementStack, WebHostingStack+builtApp) and keep both the Galaxy-dev-PortalEvents and Galaxy-dev-WebHosting stack declarations (merged galaxy.ts now declares 30 stacks). (2) infra/test/capability-routing-stack.test.ts comment conflict around the no-new-stack test — keep both explanations and set expect(names).toHaveLength(30); the DELIVERED_STACK_NAMES list in the merged file already carries both Galaxy-dev-PortalEvents and Galaxy-dev-WebHosting (30 names) — verify it equals the 30 declarations in galaxy.ts. Remove all conflict markers, run npm run lint/typecheck/test -w @galaxy/infra (34 suites green) and npm run synth -w @galaxy/infra, then report.",
+  "refs": [
+    "infra/bin/galaxy.ts",
+    "infra/test/capability-routing-stack.test.ts"
+  ],
+  "to": [
+    "devops-engineer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "major",
+  "owner": "devops-engineer",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4489",
+  "fixedBy": "devops-engineer",
+  "fixedTs": "2026-12-29T18:18:22.390Z"
+}

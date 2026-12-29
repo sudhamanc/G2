@@ -19,12 +19,13 @@
   "stage": "test",
   "severity": "minor",
   "owner": "code-reviewer",
-  "status": "fixed",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-3965",
   "ackedBy": "code-reviewer",
   "ackedTs": "2026-12-28T03:56:00.914Z",
   "fixedBy": "code-reviewer",
-  "fixedTs": "2026-12-28T03:56:01.220Z"
+  "fixedTs": "2026-12-28T03:56:01.220Z",
+  "closedTs": "2026-12-29T02:04:53.259Z"
 }

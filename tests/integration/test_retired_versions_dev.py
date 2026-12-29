@@ -54,6 +54,7 @@ import uuid
 from typing import Any
 
 import pytest
+from lambda_functions import list_functions
 
 pytestmark = pytest.mark.cloud
 
@@ -240,7 +241,7 @@ def _consumer_function_name(aws_clients: dict[str, Any]) -> str:
     """Resolve the deployed intake-consumer function name (tagged
     ``component=product-ordering``; the same resolution the delivered suite
     uses for the API function)."""
-    resp = aws_clients["lambda"].list_functions()
+    resp = list_functions(aws_clients["lambda"])
     names = [
         f["FunctionName"]
         for f in resp.get("Functions", [])

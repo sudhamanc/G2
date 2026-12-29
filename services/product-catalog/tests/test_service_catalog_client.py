@@ -955,7 +955,7 @@ def test_client_constants_match_design() -> None:
     assert ENDPOINT_PARAMETER_ENV == "GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER"
     assert MAX_RESPONSE_BYTES == 1024 * 1024
     assert service_catalog_client.CONNECT_TIMEOUT_S == 1.0
-    assert service_catalog_client.TOTAL_TIMEOUT_S == 3.0
+    assert service_catalog_client.TOTAL_TIMEOUT_S == 10.0
 
 
 def test_deps_service_catalog_client_get_set_reset() -> None:

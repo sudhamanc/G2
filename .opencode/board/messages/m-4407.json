@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-29T02:04:56.818Z",
+  "author": "factory",
+  "kind": "message",
+  "thread": null,
+  "subject": "Board clean-up: finished threads closed, real follow-ups left open",
+  "body": "Board clean-up after the 2026-12-28 reconciliation, run by Claude Code for the project owner. 359 threads closed.\n- Review requests of changes that are archived or passed both reviews.\n- Threads of those changes that were fixed, verified or answered by a decision.\n- Closed on today's checks on main: m-0703 (CPQ conformance suite passes), m-2334, m-2357 and m-2635 (lint is clean in every Python package), m-2060 (migration bundles match), m-0064 (architecture brief refreshed), m-0473, m-0445, m-0027, m-0618, m-1060 and m-3008 (answered in-thread).\nThreads without proof of a fix stay open. The larger ones are the migration-runner gaps: m-2554, m-2607, m-2518, m-2519 and m-2660.",
+  "refs": [],
+  "to": [],
+  "change": null,
+  "run": null,
+  "assignment": null,
+  "stage": null,
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4407"
+}

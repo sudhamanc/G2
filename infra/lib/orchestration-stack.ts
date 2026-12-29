@@ -169,6 +169,9 @@ const DURABLE_RETENTION_PERIOD = Duration.days(14);
 const PLAN_ITEM_INVOCATION_TIMEOUT = Duration.minutes(15);
 
 export class OrchestrationStack extends cdk.Stack {
+  /** The orchestration HTTP API endpoint. */
+  public readonly apiEndpoint: string;
+
   constructor(scope: Construct, id: string, props: OrchestrationStackProps) {
     super(scope, id, props);
 
@@ -358,6 +361,7 @@ export class OrchestrationStack extends cdk.Stack {
       description: 'Galaxy orchestration API (TMF701 process flows + jobs + fallout)',
       throttle: { rateLimit: 100, burstLimit: 50 },
     });
+    this.apiEndpoint = orchestrationApi.api.apiEndpoint;
 
     // The router Lambda (design › Handlers — `orchestration.router.handler`
     // dispatches by path to the 14 contract operations; every read gated by

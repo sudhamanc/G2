@@ -8,6 +8,7 @@ import { CfnOutput, Duration, RemovalPolicy, Tags, Validations } from 'aws-cdk-l
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
 import { bundledContentHash } from './cr-trigger';
 import type { Construct } from 'constructs';
+import { PORTAL_ORIGIN, STUDIO_ORIGIN, webOrigins } from './web-origins';
 
 /**
  * The identity stack (design › CDK construct design — `Galaxy-dev-Identity`):
@@ -147,7 +148,8 @@ export class IdentityStack extends cdk.Stack {
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
-        callbackUrls: [DEMO_CALLBACK_URL],
+        // The hosted apps send people back to their own root (add-web-hosting).
+        callbackUrls: [DEMO_CALLBACK_URL, ...webOrigins(STUDIO_ORIGIN, PORTAL_ORIGIN).map((o) => `${o}/`)],
       },
       preventUserExistenceErrors: true,
       // ExplicitAuthFlows = [ALLOW_USER_PASSWORD_AUTH, ALLOW_USER_SRP_AUTH,

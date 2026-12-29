@@ -40,10 +40,10 @@ def _normalize(sql: str) -> str:
 
 
 def test_migrations_apply_cleanly() -> None:
-    """The 18 migrations apply via the platform runner (idempotent re-run)."""
+    """The 19 migrations apply via the platform runner (idempotent re-run)."""
     conn = FakeExecutor()
     applied = migrate(conn, MIGRATIONS_DIR)
-    assert len(applied) == 18
+    assert len(applied) == 19
     # A re-run is a no-op (the schema_migrations ledger).
     assert migrate(conn, MIGRATIONS_DIR) == []
 

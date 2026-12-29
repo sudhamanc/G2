@@ -10,6 +10,8 @@
     "openspec/changes/add-event-hub/design.md",
     "packages/py-common/src/galaxy_common/events.py"
   ],
-  "resolved": false,
-  "resolvedBy": null
+  "resolved": true,
+  "resolvedBy": "factory",
+  "status": "closed",
+  "closedTs": "2026-12-29T02:04:56.778Z"
 }

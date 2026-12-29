@@ -21,8 +21,9 @@
   "stage": "docs",
   "severity": "minor",
   "owner": "test-engineer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-3815"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-3815",
+  "closedTs": "2026-12-29T02:04:36.350Z"
 }

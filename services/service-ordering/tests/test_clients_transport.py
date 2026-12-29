@@ -22,6 +22,7 @@ from __future__ import annotations
 import http.server
 import json
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -46,6 +47,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         self.server.request_body = self.rfile.read(length) if length else b""
         self.server.request_headers = dict(self.headers)
+        time.sleep(getattr(self.server, "response_delay", 0))
         body = getattr(self.server, "response_body", b"")
         status = getattr(self.server, "response_status", 200)
         self.send_response(status)
@@ -290,3 +292,25 @@ def test_sc_client_reset_cache_drops_the_spec_cache(server: Any) -> None:
     third = client.get_specification(spec_id)
     assert third["id"] == spec_id
     assert server.request_headers != {}, "the reset forced a fresh read"
+
+
+@pytest.mark.parametrize("cls", [POTransport, SCTransport])
+def test_slow_first_byte_is_not_cut_at_the_connect_timeout(
+    server: Any, cls: Any
+) -> None:
+    """The first byte has the read budget: an idle upstream answers slowly."""
+    server.response_body = b"{}"
+    server.response_delay = 0.6
+    transport = cls(
+        host="127.0.0.1",
+        port=server.server_address[1],
+        secure=False,
+        connect_timeout_s=0.2,
+        read_timeout_s=5.0,
+        max_bytes=1024,
+    )
+    if cls is POTransport:
+        result = transport.get(path="/x", headers={})
+    else:
+        result = transport.request(method="GET", path="/x", headers={})
+    assert result == (200, b"{}")

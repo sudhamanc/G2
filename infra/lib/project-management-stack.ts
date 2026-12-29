@@ -16,6 +16,7 @@ import { GalaxyHttpApi } from './constructs/galaxy-http-api';
 import { GalaxyPythonFunction } from './constructs/galaxy-python-function';
 import { bundledContentHash } from './cr-trigger';
 import type { Construct } from 'constructs';
+import { PORTAL_ORIGIN, webOrigins } from './web-origins';
 
 /**
  * The project-management stack (add-project-management-core task 7.2; design ›
@@ -267,7 +268,7 @@ const COMMANDS_QUEUE_NAME = 'project-management-commands';
  * documents bucket, so this stack creates it (design › §8: "this stack
  * (documents bucket output)"); later components consume it via the
  * `DocumentsBucketName` output. */
-const DOCUMENTS_BUCKET = 'galaxy-dev-project-management-documents';
+export const DOCUMENTS_BUCKET = 'galaxy-dev-project-management-documents';
 /** The presigned-URL TTL default (design › §8, threat-model R5): 15 minutes. */
 const REPORT_DOWNLOAD_TTL_SECONDS = '900';
 /** The deploy-free upload policy parameter (add-project-documents-and-notes
@@ -738,6 +739,13 @@ export class ProjectManagementStack extends cdk.Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       versioned: false,
+      // The portal uploads and downloads from the browser with presigned requests.
+      cors: webOrigins(PORTAL_ORIGIN).map((origin) => ({
+        allowedOrigins: [origin],
+        allowedMethods: [s3.HttpMethods.GET, s3.HttpMethods.PUT],
+        allowedHeaders: ['*'],
+        maxAge: 3600,
+      })),
       removalPolicy: RemovalPolicy.DESTROY,
       // Dev: destroy on stack delete (galaxy-aws-deploy skill).
       autoDeleteObjects: true,

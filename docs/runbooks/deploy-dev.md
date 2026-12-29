@@ -2661,9 +2661,11 @@ goes **after** ProjectManagement):
 > **No DSQL table grants.** Table-level `GRANT`s are **withdrawn / not
 > applicable** on the shared Foundation cluster: every component Lambda
 > connects as the built-in DSQL `admin` role (ICA-12), so table-level grants
-> are not expressible (m-3470 / decision m-3540). Task **11.3's grant leg is
-> pending the project owner's decision** and is not part of this release. The
-> operator must **not** claim that table grants were applied. Append-only and
+> are not expressible (m-3470 / decision m-3540). Task **11.3 is closed as not
+> applicable** (2026-12-29 project owner decision, m-4484 / decision m-3540):
+> the shared admin DSQL login is kept (ICA-12), there are no per-component
+> DSQL roles and no stack change; it is not part of this release. The operator
+> must **not** claim that table grants were applied. Append-only and
 > acceptance immutability rest on the code-level control: no `UPDATE`/`DELETE`
 > SQL exists for `project_assignment_history`, `project_task_action` or
 > `project_customer_acceptance` (the acceptance archive has a single `INSERT`),
@@ -2852,7 +2854,8 @@ their new nullable columns, which the rolled-back code ignores):
   addenda), `Galaxy-dev-IdentityAccess` (the `programAssignment` routes) and
   `Galaxy-dev-ProjectManagement` (the additive Cedar permits including
   `ProjectManagementOwnFollowUpsRead`). There are **no DSQL table grants to
-  revert** (withdrawn — see above): the grant leg was never applied. The
+  revert** (task 11.3 closed as not applicable — see above): the grant leg
+  was never applied. The
   migration ledger entries for `0029`–`0051` remain harmless to the
   rolled-back code; do **not** drop tables to roll back without an explicit
   human decision (dropping the tables is destructive; the additive columns
@@ -2884,7 +2887,7 @@ their new nullable columns, which the rolled-back code ignores):
 | Smoke fails at a real-Cedar leg with `403` for the owning PM | `packages/py-common` policy helper does not carry the inline `User` `sub` attribute (m-3425) in the deployed code | Confirm the deployed PM API bundle includes the py-common fix (task 3.3) and redeploy `Galaxy-dev-ProjectManagement` |
 | Smoke fails at leg 4/9 for `orderOperations`/`integrationEngineer`/role-less callers | `MyFollowUps` permit/schema or the `list_my_follow_ups` resource change (tasks 6.7/11.8) missing from the deployed stacks | Confirm 11.8 is in `Galaxy-dev-Identity` + `Galaxy-dev-ProjectManagement`, task 6.7 in the PM API bundle; redeploy |
 | Smoke fails at leg 10 (AppSync) | The PortalEvents stack (Events API + authorizer) is not deployed, or the events URL output is missing | Deploy `Galaxy-dev-PortalEvents`; pass `--events-url wss://<api-id>.appsync-realtime-api.us-east-2.amazonaws.com/event/realtime` |
-| Operator asks whether table grants were applied | Task 11.3 is pending the project owner's decision; table-level grants are withdrawn on the shared cluster (ICA-12, m-3470 / decision m-3540) | Record "not applied / not applicable"; do not claim grants; do not hand-write grants |
+| Operator asks whether table grants were applied | Task 11.3 is closed as not applicable (2026-12-29 project owner decision, m-4484 / decision m-3540): the shared admin DSQL login is kept (ICA-12), no per-component DSQL roles, no stack change | Record "not applied / not applicable"; do not claim grants; do not hand-write grants |
 
 ## 4. Smoke test, then idempotency re-run
 
@@ -2908,6 +2911,21 @@ npx cdk deploy Galaxy-dev-Baseline --profile aws-toolkit \
 ```
 
 It must report **no changes** (idempotent re-deployment).
+
+## 4a. Web apps (add-web-hosting)
+
+`scripts/release.mjs` builds Studio and the Project Portal and publishes them with
+the stacks. The addresses are the `StudioUrl` and `PortalUrl` outputs of
+`Galaxy-dev-WebHosting`. The smoke test checks both apps.
+
+- **Smoke test says an address does not match `infra/lib/web-origins.ts`:** the
+  distribution is new. Copy the output into that file, commit and release again.
+  Until then sign-in fails with `redirect_mismatch`.
+- **An app shows "not built":** the stack was synthesized without a build. Release
+  through the script.
+- **An API call returns an HTML 403:** the web firewall blocked it. Look at the
+  sampled requests of the `galaxy-dev-web` ACL in the WAF console (CloudFront scope).
+- **A screen needs a new API:** add its path to `infra/lib/web-hosting-stack.ts`.
 
 ## 5. Rollback and teardown
 

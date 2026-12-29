@@ -133,7 +133,8 @@ _MANAGED_HARDWARE_DECLARATION: dict[str, Any] = {
 #: TM-03 URL guard (same policy as scripts/smoke-test.mjs and the demo script).
 ALLOWED_HOST_SUFFIX = "execute-api.us-east-2.amazonaws.com"
 
-REQUEST_TIMEOUT_S = 20
+#: The API answers within 30 s; a listener registration alone may take over 20 s.
+REQUEST_TIMEOUT_S = 35
 
 #: The event leg's rule-activation probe: a freshly-registered listener's
 #: EventBridge rule only matches events published *after* it activates, and
@@ -1474,11 +1475,20 @@ def test_event_leg_listener_receives_one_envelope_per_transition(
     watched_spec_id = _create_spec(cfg, sd_token, f"IT Event Leg Spec {run}", "CFS")
 
     # 2. Register the hub listener (source-prefix query).
-    consumer_id = f"{LISTENER_CONSUMER_PREFIX}-{run}"
+    #    EventBridge sometimes takes longer than the hub waits to activate a
+    #    rule. SQS blocks a deleted queue name for 60 s, so each attempt needs
+    #    a new consumer name.
+    for attempt in range(4):
+        consumer_id = f"{LISTENER_CONSUMER_PREFIX}-{run}-{attempt}"
+        try:
+            subscription_id = _register_listener(
+                cfg, admin_token, consumer_id, "component=service-catalog"
+            )
+            break
+        except IntegrationError:
+            if attempt == 3:
+                raise
     queue_name = f"galaxy-eventhub-{consumer_id}"
-    subscription_id = _register_listener(
-        cfg, admin_token, consumer_id, "component=service-catalog"
-    )
     try:
         queue_url = sqs.get_queue_url(QueueName=queue_name)["QueueUrl"]
 

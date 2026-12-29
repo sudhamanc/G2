@@ -10,7 +10,7 @@ exact v5 service-catalog base path. Anything else fails closed as
 ``503 UpstreamUnavailable`` naming the archetype and modifier registry with no
 outbound request.
 
-The transport is stdlib ``http.client``: 1 s connect / 3 s total, 1 MiB cap,
+The transport is stdlib ``http.client``: 1 s connect / 10 s total, 1 MiB cap,
 no redirects, no retries, header sanitisation, canonical code validation before
 URL construction. Every failure is mapped to a fixed TMF 503 whose message
 names only the registry and status class; the bearer token is never logged,
@@ -56,7 +56,8 @@ BASE_PATH = "/tmf-api/serviceCatalogManagement/v5"
 #: Response cap per GET (1 MiB).
 MAX_RESPONSE_BYTES = 1024 * 1024
 CONNECT_TIMEOUT_S = 1.0
-TOTAL_TIMEOUT_S = 3.0
+#: A service that has been idle needs over 3 s for its first response.
+TOTAL_TIMEOUT_S = 10.0
 
 #: The pinned deployment-fixed API Gateway host (us-east-2) and base path.
 _ALLOWED_HOST = re.compile(r"[a-z0-9]+\.execute-api\.us-east-2\.amazonaws\.com")

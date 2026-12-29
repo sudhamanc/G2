@@ -16,7 +16,7 @@ client.
 
 - **No cache:** the handler reads the **current** order (D3 — an event can be
   stale); caching the order read would defeat the state gate.
-- **Timeouts and retries:** connect 2 s / read 5 s; **no retries in the request
+- **Timeouts and retries:** connect 2 s / read 10 s; **no retries in the request
   path** (retry ownership is layered, AGENTS.md §2.4).
 - **503 mapping:** connection error, timeout, 5xx, or an unexpected status
   (including 401/403 — our own token misconfiguration, treated as
@@ -42,7 +42,7 @@ __all__ = ["ProductOrderClient", "ProductOrderTransport"]
 logger = logging.getLogger(__name__)
 
 _CONNECT_TIMEOUT_S = 2.0
-_READ_TIMEOUT_S = 5.0
+_READ_TIMEOUT_S = 10.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 
 
@@ -176,7 +176,7 @@ def _unavailable() -> TmfApiError:
 
 
 class _BoundedTransport:
-    """The default ``http.client`` transport (connect 2 s / read 5 s, bounded
+    """The default ``http.client`` transport (connect 2 s / read 10 s, bounded
     response, no retries)."""
 
     def __init__(
@@ -203,6 +203,10 @@ class _BoundedTransport:
         conn = cls(self._host, self._port, timeout=self._connect)
         try:
             conn.request("GET", path, headers=headers)
+            if conn.sock is not None:
+                # A service that has been idle needs seconds before the first byte,
+                # so the header wait has the read budget, not the connect timeout.
+                conn.sock.settimeout(self._read)
             response = conn.getresponse()
             status = response.status
             if status != 200:

@@ -8,7 +8,7 @@ that it can never leak:
 * the base URL is fixed configuration — never derived from request data;
 * the product specification id must be a **canonical UUID** (rejected *without*
   an upstream call otherwise) and is percent-encoded into the path;
-* stdlib ``http.client`` only: 1 s connect / 3 s total, **no retry, no redirects**,
+* stdlib ``http.client`` only: 1 s connect / 10 s total, **no retry, no redirects**,
   responses capped at 1 MiB;
 * every failure is mapped to a fixed TMF error whose message names only the
   upstream *status class*, and is raised ``from None`` so no exception chain can
@@ -47,7 +47,8 @@ logger = logging.getLogger(__name__)
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 _CONNECT_TIMEOUT_S = 1.0
-_TOTAL_TIMEOUT_S = 3.0
+#: A service that has been idle needs over 3 s for its first response.
+_TOTAL_TIMEOUT_S = 10.0
 _STATES = ("draft", "test", "active", "retired")
 _ROLES = ("CFS", "RFS")
 #: The guard collection read (design › Integration): ≤ 10 pages of 100 items.

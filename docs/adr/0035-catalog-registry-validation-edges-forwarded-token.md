@@ -67,7 +67,8 @@ Constraints:
    parameter fails closed as 503 naming the registry.
 3. **Bounded client discipline on both sides.** The new `ServiceCatalogClient`
    in product-catalog mirrors the delivered backend client: fixed base URL from
-   configuration, canonical-UUID path ids, 1 s connect / 3 s total timeout,
+   configuration, canonical-UUID path ids, 1 s connect / 10 s total timeout
+   (raised from 3 s on 2026-12-29: an idle peer needs over 3 s to answer first),
    response size cap, no redirects, no retries, header sanitisation, closed
    parsing and the token never logged. Any transport, timeout, 5xx, malformed or
    oversize response is mapped to a TMF-shaped 503 naming the unavailable

@@ -15,8 +15,9 @@
   "stage": "deploy",
   "severity": "minor",
   "owner": null,
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-2467"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-2467",
+  "closedTs": "2026-12-29T02:04:45.729Z"
 }

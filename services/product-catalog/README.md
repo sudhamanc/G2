@@ -27,12 +27,12 @@ Contracts: [`contracts/openapi/product-catalog.yaml`](../../contracts/openapi/pr
 (8 requirements / 28 scenarios), plus the reference-data delta
 [`openspec/changes/archive/2026-12-28-add-reference-data-management/specs/product-catalog/spec.md`](../../openspec/changes/archive/2026-12-28-add-reference-data-management/specs/product-catalog/spec.md)
 (10 requirements / 27 scenarios) and the archetype-declaration delta
-[`openspec/changes/add-archetype-registry/specs/product-catalog/spec.md`](../../openspec/changes/add-archetype-registry/specs/product-catalog/spec.md).
+[`openspec/changes/archive/2026-12-28-add-archetype-registry/specs/product-catalog/spec.md`](../../openspec/changes/archive/2026-12-28-add-archetype-registry/specs/product-catalog/spec.md).
 Design:
 [`openspec/changes/archive/2026-12-06-add-product-catalog/design.md`](../../openspec/changes/archive/2026-12-06-add-product-catalog/design.md),
 [`openspec/changes/archive/2026-12-28-add-reference-data-management/design.md`](../../openspec/changes/archive/2026-12-28-add-reference-data-management/design.md)
 and
-[`openspec/changes/add-archetype-registry/design.md`](../../openspec/changes/add-archetype-registry/design.md).
+[`openspec/changes/archive/2026-12-28-add-archetype-registry/design.md`](../../openspec/changes/archive/2026-12-28-add-archetype-registry/design.md).
 
 ## Resources
 
@@ -326,7 +326,7 @@ demo script
 - **Inbound peer read:** validation reads the registry with the caller's own
   forwarded bearer token plus `X-Correlation-Id`/`traceparent` — at most two
   bounded GETs (`GET /archetype?code=<code>&limit=1` and
-  `GET /modifier?status=active&limit=1000`), 1 s connect / 3 s total, 1 MiB
+  `GET /modifier?status=active&limit=1000`), 1 s connect / 10 s total, 1 MiB
   cap, no redirects, no retries, token never logged. An unreachable or
   invalid registry is **fail closed**: `503 UpstreamUnavailable` naming the
   archetype and modifier registry, nothing stored/changed/audited, no event.
@@ -582,7 +582,7 @@ recovered by the sweeper.
   standalone `ServiceCatalogClient` reads archetypes and active modifier
   definitions with the caller's forwarded bearer token (`Authorization`,
   `X-Correlation-Id`, `traceparent`) — at most two bounded GETs per
-  validation, 1 s connect / 3 s total, 1 MiB cap, no redirects, no retries,
+  validation, 1 s connect / 10 s total, 1 MiB cap, no redirects, no retries,
   token never logged. The base URL is fixed configuration resolved at runtime
   from the SSM parameter named by `GALAXY_SERVICE_CATALOG_ENDPOINT_PARAMETER`
   (`/galaxy/<env>/service-catalog/api-endpoint`), read once per execution
@@ -694,14 +694,14 @@ Demo notes: `docs/demo/add-product-catalog.md`.
   effective-dates/promotion/audit delta:
   `openspec/changes/archive/2026-12-21-add-catalog-effective-dates-and-promotion/specs/product-catalog/spec.md`;
   archetype-declaration delta:
-  `openspec/changes/add-archetype-registry/specs/product-catalog/spec.md`
+  `openspec/changes/archive/2026-12-28-add-archetype-registry/specs/product-catalog/spec.md`
 - Change: `openspec/changes/archive/2026-12-06-add-product-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/archive/2026-12-28-add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/archive/2026-12-23-allow-retired-versions-for-lifecycle-orders/` (the
   lifecycle-demo seed spec + the per-state reference rule, spec text only);
-  `openspec/changes/add-archetype-registry/` (the archetype + modifier
+  `openspec/changes/archive/2026-12-28-add-archetype-registry/` (the archetype + modifier
   declaration, proposal/design/tasks/threat model)
 - ADRs: `docs/adr/0021-reference-data-registry-per-component-tmf630.md` (the
   registry lives per component, TMF630-style),

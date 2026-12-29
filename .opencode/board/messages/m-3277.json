@@ -18,8 +18,9 @@
   "stage": "build",
   "severity": "minor",
   "owner": "code-reviewer",
-  "status": "open",
-  "resolved": false,
-  "resolvedBy": null,
-  "id": "m-3277"
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
+  "id": "m-3277",
+  "closedTs": "2026-12-29T02:04:50.337Z"
 }

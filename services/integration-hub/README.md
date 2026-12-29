@@ -52,13 +52,13 @@ and
 (3 ADDED requirements / 8 scenarios — the notification ingress) and
 [`openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/integration-hub/spec.md`](../../openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/integration-hub/spec.md)
 (1 ADDED requirement / 6 scenarios — query-parameter substitution) and
-[`openspec/changes/add-capability-registry/specs/integration-hub/spec.md`](../../openspec/changes/add-capability-registry/specs/integration-hub/spec.md)
+[`openspec/changes/archive/2026-12-29-add-capability-registry/specs/integration-hub/spec.md`](../../openspec/changes/archive/2026-12-29-add-capability-registry/specs/integration-hub/spec.md)
 (the capability routing registry — ADDED requirements only). Designs:
 [`openspec/changes/archive/2026-12-08-add-integration-hub/design.md`](../../openspec/changes/archive/2026-12-08-add-integration-hub/design.md)
 and
 [`openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md`](../../openspec/changes/archive/2026-12-28-add-appointment-flowback/design.md)
 and
-[`openspec/changes/add-capability-registry/design.md`](../../openspec/changes/add-capability-registry/design.md).
+[`openspec/changes/archive/2026-12-29-add-capability-registry/design.md`](../../openspec/changes/archive/2026-12-29-add-capability-registry/design.md).
 ADRs:
 [0016 — the GALAXY_HUB_SEAM contract](../../docs/adr/0016-galaxy-hub-seam-contract.md),
 [0017 — callback completion routing](../../docs/adr/0017-hub-callback-completion-routing.md),
@@ -955,13 +955,13 @@ Gateway without rework. When that agent lands:
   `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/specs/integration-hub/spec.md`,
   `openspec/changes/archive/2026-12-28-add-appointment-flowback/specs/integration-hub/spec.md`,
   `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/integration-hub/spec.md`,
-  `openspec/changes/add-capability-registry/specs/integration-hub/spec.md`
+  `openspec/changes/archive/2026-12-29-add-capability-registry/specs/integration-hub/spec.md`
 - Changes: `openspec/changes/archive/2026-12-08-add-integration-hub/`,
   `openspec/changes/archive/2026-12-13-add-intake-routing-and-agreement/`,
   `openspec/changes/archive/2026-12-28-add-appointment-flowback/` (proposal, design,
   tasks, `factory/threat-model.md`, `factory/test-report.md`),
   `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/`,
-  `openspec/changes/add-capability-registry/` (proposal, design, tasks,
+  `openspec/changes/archive/2026-12-29-add-capability-registry/` (proposal, design, tasks,
   `factory/threat-model.md`)
 - ADRs: `docs/adr/0016-galaxy-hub-seam-contract.md`,
   `docs/adr/0017-hub-callback-completion-routing.md`,

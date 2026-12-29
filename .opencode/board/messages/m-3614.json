@@ -19,10 +19,11 @@
   "stage": "test",
   "severity": "minor",
   "owner": "security-reviewer",
-  "status": "acked",
-  "resolved": false,
-  "resolvedBy": null,
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "factory",
   "id": "m-3614",
   "ackedBy": "security-reviewer",
-  "ackedTs": "2026-12-28T01:22:24.584Z"
+  "ackedTs": "2026-12-28T01:22:24.584Z",
+  "closedTs": "2026-12-29T02:04:36.079Z"
 }

@@ -18,8 +18,8 @@ Contracts consumed unchanged: [`contracts/openapi/project-management.yaml`](../.
 and (for the order events routed to the project channel)
 [`contracts/asyncapi/product-ordering.yaml`](../../contracts/asyncapi/product-ordering.yaml).
 Specs: [`openspec/specs/project-portal/spec.md`](../../openspec/specs/project-portal/spec.md)
-and the delta of [`openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md`](../../openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md).
-Design: [`openspec/changes/add-vertical-slice-ui/design.md`](../../openspec/changes/add-vertical-slice-ui/design.md).
+and the delta of [`openspec/changes/archive/2026-12-29-add-vertical-slice-ui/specs/project-portal/spec.md`](../../openspec/changes/archive/2026-12-29-add-vertical-slice-ui/specs/project-portal/spec.md).
+Design: [`openspec/changes/archive/2026-12-29-add-vertical-slice-ui/design.md`](../../openspec/changes/archive/2026-12-29-add-vertical-slice-ui/design.md).
 ADR for the live channel: [`docs/adr/0047-live-channel-interface-and-authorization.md`](../../docs/adr/0047-live-channel-interface-and-authorization.md).
 System brief: [`docs/architecture/architecture-brief.md`](../../docs/architecture/architecture-brief.md).
 Demo: [`docs/demo/add-vertical-slice-ui.md`](../../docs/demo/add-vertical-slice-ui.md).
