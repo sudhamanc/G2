@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-29T21:05:58.812Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Test cycle 7 refresh: DEPLOY-02 smoke repoint fix verified (self-check green), fresh digest for re-review",
+  "body": "Test cycle 7 refresh on HEAD f9a27229 (DEPLOY-02/03 commit on top of cycle-6 tree). Only delta since cycle 6: scripts/smoke_pm_assignment_and_checklists.py (+156: begin_order_intake/restore_order_intake, LiveSmokeApi resolves Galaxy-dev-ProductOrdering.ApiEndpoint from cdk outputs and repoints/restores /_sim/cpq/config targetUrl in finally even on failure, FakeSmokeApi mirrors GET/PUT config, accept_order refuses unless targetUrl is ProductOrdering, 3 new self-check assertions) and two runbook notes (deploy-dev.md §3u, pm-assignment-and-checklists.md §7). No service, contract, handler, UI, client, infra or test-code change. Report: openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md; digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79; validationRun 0a9cc335-c6b4-4386-93eb-aad2c1062572:1; testRun 9f35ab9c-84c6-4cac-9801-ed165a5a77b2:1. Re-run: smoke --self-check exit 0 smoke checks PASS with 3 new CPQ config PASS assertions; seed --self-check exit 0; ruff check/format and py_compile clean; infra 36 suites/770 tests unchanged; runbook notes match script. Carried from cycle 6: route parity 25=25, contract 345, security 53, integration 26, portal 198, ui-kit 122, api-clients 8, codegen freshness, pytest harnesses, openspec strict valid; SKIPs: combined security 16 pre-existing (14 m-0200 + 2 MAIN-SEC-01/m-4503), pillow DEF-PM-07, Playwright dev-env 8 skipped. DEPLOY-02/m-4595 and DEPLOY-03 recorded RESOLVED/verified. Re-review requested: verify the targetUrl repoint/restore logic and the runbook notes at the new digest.",
+  "refs": [
+    "openspec/changes/add-pm-assignment-and-checklists/factory/test-report.md",
+    "scripts/smoke_pm_assignment_and_checklists.py",
+    "docs/runbooks/deploy-dev.md"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "open",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4605"
+}

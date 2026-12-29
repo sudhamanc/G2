@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-29T21:05:55.003Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-4601",
+  "change": "add-pm-assignment-and-checklists",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Test verification of DEPLOY-02/03 on HEAD f9a27229 (run 9f35ab9c-84c6-4cac-9801-ed165a5a77b2): smoke --self-check exits 0 with smoke checks PASS incl. the 3 new CPQ config assertions (repoint to ProductOrdering before submission, restore to prior targetUrl after, restore check in run_smoke finally); seed --self-check exits 0; ruff check/format and py_compile clean; infra 36 suites / 770 tests unchanged; runbook notes in deploy-dev.md §3u and pm-assignment-and-checklists.md §7 match the landed script. Only delta since cycle 6 is the smoke script + two runbook notes (+156 / +13 / +13), no service/contract/test-code change; cycle-6 suites carried forward. Report cycle 7 updated, digest c0dafac4449d17ffc34dde89dee291dba7763d6edb0ab7bf6c28b33980636b79. Live smoke legs 2-10 and re-release remain the deploy-stage operator gate.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-4604"
+}
