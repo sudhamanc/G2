@@ -284,5 +284,5 @@ with a PM token — external rows carry `source: "external"`, `sourceSystemId`,
 - Sweeper + quarantine: `services/event-hub/README.md` › Outbox sweeper;
   alarm construction `infra/lib/event-hub-stack.ts` (tm-4 comment)
 - Demo: `docs/demo/add-appointment-flowback.md`
-- Change: `openspec/changes/add-appointment-flowback/` (proposal, design
+- Change: `openspec/changes/archive/2026-12-28-add-appointment-flowback/` (proposal, design
   D1–D12, `factory/test-report.md`, `factory/review-code.md`)

@@ -171,7 +171,7 @@ sweeper recovers unpublished rows via the `GALAXY_OUTBOX_TABLES` registry
 - Mass assignment closed by the explicit merge-patch allowlist (TM-01);
   `X-Correlation-Id` bounded at 128 characters (TM-03); parameterized SQL only;
   no caller-supplied URL is ever fetched (no SSRF surface).
-- Full detail: `openspec/changes/add-product-catalog/factory/threat-model.md`.
+- Full detail: `openspec/changes/archive/2026-12-06-add-product-catalog/factory/threat-model.md`.
 
 ## Seams (deliberately not built here)
 
@@ -188,7 +188,7 @@ sweeper recovers unpublished rows via the `GALAXY_OUTBOX_TABLES` registry
   ([`docs/adr/0003-per-component-m2m-publisher-identity.md`](../adr/0003-per-component-m2m-publisher-identity.md))
 - ADR-0001 — hub-boundary publish API (the boundary this component calls)
   ([`docs/adr/0001-hub-boundary-publish-api.md`](../adr/0001-hub-boundary-publish-api.md))
-- Design (HLD + LLD): `openspec/changes/add-product-catalog/design.md`
-- Spec delta: `openspec/changes/add-product-catalog/specs/product-catalog/spec.md`
+- Design (HLD + LLD): `openspec/changes/archive/2026-12-06-add-product-catalog/design.md`
+- Spec delta: `openspec/changes/archive/2026-12-06-add-product-catalog/specs/product-catalog/spec.md`
 - Deploy/teardown runbook: [`docs/runbooks/deploy-dev.md`](../runbooks/deploy-dev.md) (§3e, §5)
 - Demo notes: [`docs/demo/add-product-catalog.md`](../demo/add-product-catalog.md)

@@ -21,13 +21,13 @@ decomposes and fulfills orders from the data this component stores.
 Contracts: [`contracts/openapi/service-catalog.yaml`](../../contracts/openapi/service-catalog.yaml)
 (the API, 1.2.0) and [`contracts/asyncapi/service-catalog.yaml`](../../contracts/asyncapi/service-catalog.yaml)
 (the state-change events, 1.1.0). Specs:
-[`specs/service-catalog`](../../openspec/changes/add-service-catalog/specs/service-catalog/spec.md)
-and [`specs/fulfillment-patterns`](../../openspec/changes/add-service-catalog/specs/fulfillment-patterns/spec.md),
+[`specs/service-catalog`](../../openspec/changes/archive/2026-12-06-add-service-catalog/specs/service-catalog/spec.md)
+and [`specs/fulfillment-patterns`](../../openspec/changes/archive/2026-12-06-add-service-catalog/specs/fulfillment-patterns/spec.md),
 plus the reference-data delta
-[`openspec/changes/add-reference-data-management/specs/service-catalog/spec.md`](../../openspec/changes/add-reference-data-management/specs/service-catalog/spec.md)
+[`openspec/changes/archive/2026-12-28-add-reference-data-management/specs/service-catalog/spec.md`](../../openspec/changes/archive/2026-12-28-add-reference-data-management/specs/service-catalog/spec.md)
 (10 requirements / 27 scenarios). Design:
-[`openspec/changes/add-service-catalog/design.md`](../../openspec/changes/add-service-catalog/design.md)
-and [`openspec/changes/add-reference-data-management/design.md`](../../openspec/changes/add-reference-data-management/design.md).
+[`openspec/changes/archive/2026-12-06-add-service-catalog/design.md`](../../openspec/changes/archive/2026-12-06-add-service-catalog/design.md)
+and [`openspec/changes/archive/2026-12-28-add-reference-data-management/design.md`](../../openspec/changes/archive/2026-12-28-add-reference-data-management/design.md).
 Pure DSL logic (models, validator, expander, evaluator) lives in the shared
 library [`packages/fulfillment-dsl`](../../packages/fulfillment-dsl) — this
 component imports it; service-ordering and orchestration will import the same
@@ -700,7 +700,7 @@ workspaces). Contract tests (Schemathesis against the OpenAPI contract), the
 concurrency suite (CT-1..CT-7) and the real-AWS integration suite
 (`tests/integration/test_service_catalog_dev.py`, run after the deploy) are
 delivered — see
-`openspec/changes/add-reference-data-management/factory/test-report.md`. The
+`openspec/changes/archive/2026-12-28-add-reference-data-management/factory/test-report.md`. The
 registry contract/integration suites for `add-archetype-registry` (task 8.1+)
 land with the change's test stage.
 
@@ -712,20 +712,20 @@ Demo notes: `docs/demo/add-service-catalog.md`.
 - Contracts: `contracts/openapi/service-catalog.yaml` (1.2.0 — documents both
   `callSystem` target forms and `PlanPreviewItem.capability`),
   `contracts/asyncapi/service-catalog.yaml`
-- Specs: `openspec/changes/add-service-catalog/specs/service-catalog/spec.md`,
-  `openspec/changes/add-service-catalog/specs/fulfillment-patterns/spec.md`;
+- Specs: `openspec/changes/archive/2026-12-06-add-service-catalog/specs/service-catalog/spec.md`,
+  `openspec/changes/archive/2026-12-06-add-service-catalog/specs/fulfillment-patterns/spec.md`;
   reference-data delta:
-  `openspec/changes/add-reference-data-management/specs/service-catalog/spec.md`;
+  `openspec/changes/archive/2026-12-28-add-reference-data-management/specs/service-catalog/spec.md`;
   effective-dates/promotion/audit delta:
-  `openspec/changes/add-catalog-effective-dates-and-promotion/specs/service-catalog/spec.md`;
+  `openspec/changes/archive/2026-12-21-add-catalog-effective-dates-and-promotion/specs/service-catalog/spec.md`;
   archetype-registry deltas:
   `openspec/changes/add-archetype-registry/specs/service-catalog/spec.md`,
   `openspec/changes/add-archetype-registry/specs/fulfillment-patterns/spec.md`,
   capability-target call-step delta:
   `openspec/changes/add-capability-registry/specs/fulfillment-patterns/spec.md`
-- Change: `openspec/changes/add-service-catalog/` (proposal, design, tasks,
+- Change: `openspec/changes/archive/2026-12-06-add-service-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
-  `openspec/changes/add-reference-data-management/` (proposal, design, tasks,
+  `openspec/changes/archive/2026-12-28-add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
   `openspec/changes/add-archetype-registry/` (proposal, design, tasks,
   `openspec/changes/add-capability-registry/` (proposal, design, tasks,

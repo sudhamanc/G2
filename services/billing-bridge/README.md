@@ -19,7 +19,7 @@ style (no TMF API defines charge start/stop instructions — the delivered
 Contracts: [`contracts/openapi/billing-bridge.yaml`](../../contracts/openapi/billing-bridge.yaml)
 (the API) and [`contracts/asyncapi/billing-bridge.yaml`](../../contracts/asyncapi/billing-bridge.yaml)
 (the two event types). Spec: `openspec/specs/billing-bridge/spec.md`. Design:
-`openspec/changes/add-nrm-simulator-and-billing-bridge/design.md`.
+`openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge/design.md`.
 
 ## The 10-operation API surface
 
@@ -247,7 +247,7 @@ walkthrough: `docs/runbooks/deploy-dev.md` §3n and
 ## Links
 
 - Spec: `openspec/specs/billing-bridge/spec.md` · change:
-  `openspec/changes/add-nrm-simulator-and-billing-bridge/` (design,
+  `openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge/` (design,
   `factory/threat-model.md`, `factory/test-report.md`,
   `factory/deploy-report.md`)
 - Contracts: `contracts/openapi/billing-bridge.yaml`,

@@ -23,9 +23,9 @@ recipient resolution reads them live over the component's M2M identity
 Contracts: [`contracts/openapi/notifications.yaml`](../../contracts/openapi/notifications.yaml)
 (the API) and [`contracts/asyncapi/notifications.yaml`](../../contracts/asyncapi/notifications.yaml)
 (the two produced events + the seven consumed types). Spec:
-[`openspec/changes/add-notification-service/specs/notifications/spec.md`](../../openspec/changes/add-notification-service/specs/notifications/spec.md)
+[`openspec/changes/archive/2026-12-25-add-notification-service/specs/notifications/spec.md`](../../openspec/changes/archive/2026-12-25-add-notification-service/specs/notifications/spec.md)
 (9 requirements, 30 scenarios). Design:
-[`openspec/changes/add-notification-service/design.md`](../../openspec/changes/add-notification-service/design.md).
+[`openspec/changes/archive/2026-12-25-add-notification-service/design.md`](../../openspec/changes/archive/2026-12-25-add-notification-service/design.md).
 
 ## API surface — 12 operations
 
@@ -460,11 +460,11 @@ Demo notes: `docs/demo/add-notification-service.md`.
 
 ## Links
 
-- Spec: [`specs/notifications`](../../openspec/changes/add-notification-service/specs/notifications/spec.md)
-- Design (HLD + LLD): [`design.md`](../../openspec/changes/add-notification-service/design.md)
+- Spec: [`specs/notifications`](../../openspec/changes/archive/2026-12-25-add-notification-service/specs/notifications/spec.md)
+- Design (HLD + LLD): [`design.md`](../../openspec/changes/archive/2026-12-25-add-notification-service/design.md)
 - API contract: [`contracts/openapi/notifications.yaml`](../../contracts/openapi/notifications.yaml)
 - Event contract: [`contracts/asyncapi/notifications.yaml`](../../contracts/asyncapi/notifications.yaml)
 - Simulator contract: [`contracts/openapi/simulators/email-capture.yaml`](../../contracts/openapi/simulators/email-capture.yaml)
-- Threat model: [`factory/threat-model.md`](../../openspec/changes/add-notification-service/factory/threat-model.md)
+- Threat model: [`factory/threat-model.md`](../../openspec/changes/archive/2026-12-25-add-notification-service/factory/threat-model.md)
 - Runbook: [`docs/runbooks/deploy-dev.md`](../../docs/runbooks/deploy-dev.md)
 - Demo: [`docs/demo/add-notification-service.md`](../../docs/demo/add-notification-service.md)

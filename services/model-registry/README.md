@@ -8,7 +8,7 @@ platform operator chooses, referenced by a **profile name** (for example
 
 **Status: delivered and deployed to dev** (`Galaxy-dev-ModelRegistry`,
 us-east-2; deploy report
-`openspec/changes/add-model-registry/factory/deploy-report.md`).
+`openspec/changes/archive/2026-12-08-add-model-registry/factory/deploy-report.md`).
 
 ## What it does
 
@@ -223,10 +223,10 @@ uv run --with cedarpy pytest tests/security/test_model_registry_security.py -q
 ## Links
 
 - Spec: `openspec/specs/model-registry/` (change deltas:
-  `openspec/changes/add-model-registry/specs/model-registry/spec.md`)
-- Design: `openspec/changes/add-model-registry/design.md` (§3 resolution, §4
+  `openspec/changes/archive/2026-12-08-add-model-registry/specs/model-registry/spec.md`)
+- Design: `openspec/changes/archive/2026-12-08-add-model-registry/design.md` (§3 resolution, §4
   fallbacks, §5 connectivity test, §7 events, §11 configuration, §12 error model)
-- Threat model: `openspec/changes/add-model-registry/factory/threat-model.md`
+- Threat model: `openspec/changes/archive/2026-12-08-add-model-registry/factory/threat-model.md`
   (R2/T-2 the connectivity probe, R3/T-3 resolution grants, T-6 no secret in
   events/audit)
 - Contracts: `contracts/openapi/model-registry.yaml`,

@@ -375,5 +375,5 @@ curl -s -X POST "$HUB_URL/notifications/no-such-system" \
 - Contracts: `contracts/openapi/integration-hub.yaml` (1.2.0),
   `contracts/asyncapi/integration-hub.yaml`,
   `contracts/openapi/project-management.yaml` (1.4.0)
-- Change: `openspec/changes/add-appointment-flowback/` (proposal Demo story,
+- Change: `openspec/changes/archive/2026-12-28-add-appointment-flowback/` (proposal Demo story,
   design D1–D12, `factory/test-report.md`)

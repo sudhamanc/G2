@@ -70,6 +70,7 @@ Each component is a deployable unit with **REST API (OpenAPI) + events + MCP too
 | `party-account` | Customer, party, billing-account references | TMF629, TMF632, TMF666 | `party-account` |
 | `billing-bridge` | NRM integration: billing account, product activation, charge start/stop | TMF666 / TMF678 shapes | `billing-bridge` |
 | `project-management` | Customer projects, sites, milestones, RAID, tasks, appointments, status reports | TMF701, TMF697, TMF646 + custom `customerProject` | `project-management` |
+| `notifications` | Templated in-app and email notifications from platform events, driven by rules held as data (ADR-0026, ADR-0027, ADR-0028) | internal | `notifications` |
 | `event-hub` | TMF688 hub/listener registration, event bus, outbox sweeper, DLQ redrive | TMF688 | `event-hub` |
 | `model-registry` | Bring-your-own-model profiles, secret references, agent-to-profile bindings | internal | `model-registry` |
 | `identity-access` | Cognito, roles, Verified Permissions (Cedar) policies, PM-to-customer assignment | TMF672 | `identity-access` |
@@ -300,12 +301,15 @@ apps/
 packages/
   ui-kit/                  shared design system (TS)
   api-clients/             TS clients generated from contracts/
+  fulfillment-dsl/         fulfillment-pattern DSL
+  fulfillment-core/        shared engine of the Cosmos and OSO simulators
+  agent-tracing/           Langfuse tracing foundation for agents
   py-common/               galaxy_common: Powertools setup, TMF base models, DSQL access,
                            outbox/events, idempotency, error model, correlation ids
 services/<component>/      one folder per component in §2.1 (Python Lambdas)
   src/<package>/  tests/  pyproject.toml  README.md
 agents/<agent>/            ADK agents (src/, evals/, README.md)
-simulators/<system>/       cpq, cosmos, oso, nrm, inventories
+simulators/<system>/       cpq, cosmos, oso, nrm, inventory, party, email-capture
 contracts/
   openapi/                 OpenAPI 3.1 (TMF-conformant) per component and per simulator
   asyncapi/                AsyncAPI 3.0 event contracts

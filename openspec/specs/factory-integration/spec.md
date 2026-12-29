@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change migrate-shared-factory. Update Purpose after archive.
+How Galaxy consumes the shared software factory: a pinned release, agents and commands generated from project-owned configuration and guidance, independent validation of requirements, and existing project records that stay readable across upgrades.
 
 ## Requirements
 

@@ -104,8 +104,8 @@ npm test && npm run typecheck
 
 ## Links
 
-- Spec: `openspec/changes/add-langfuse-observability/specs/factory-observability/spec.md`
-- Design: `openspec/changes/add-langfuse-observability/design.md` (§ Factory
+- Spec: `openspec/changes/archive/2026-12-11-add-langfuse-observability/specs/factory-observability/spec.md`
+- Design: `openspec/changes/archive/2026-12-11-add-langfuse-observability/design.md` (§ Factory
   plugin, § Secrets Manager secret)
 - ADRs: 0016, 0017
 - Python foundation README:

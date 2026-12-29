@@ -7,7 +7,7 @@ Galaxy-extended resources, all TMF630-conformant. One component folder, one
 HTTP API (design › Handlers / service layout).
 
 Contract: [`contracts/openapi/identity-access.yaml`](../../contracts/openapi/identity-access.yaml).
-Spec: [`openspec/changes/add-identity-access/specs/identity-access/spec.md`](../../openspec/changes/add-identity-access/specs/identity-access/spec.md)
+Spec: [`openspec/changes/archive/2026-12-04-add-identity-access/specs/identity-access/spec.md`](../../openspec/changes/archive/2026-12-04-add-identity-access/specs/identity-access/spec.md)
 (8 requirements / 30 scenarios).
 
 ## Resources
@@ -142,8 +142,8 @@ The demo script that plays Act 3 against a deployed environment:
 ## Links
 
 - Contract: `contracts/openapi/identity-access.yaml`
-- Spec: `openspec/changes/add-identity-access/specs/identity-access/spec.md`
-- Change: `openspec/changes/add-identity-access/` (proposal, design, tasks,
+- Spec: `openspec/changes/archive/2026-12-04-add-identity-access/specs/identity-access/spec.md`
+- Change: `openspec/changes/archive/2026-12-04-add-identity-access/` (proposal, design, tasks,
   `factory/threat-model.md`, `factory/test-report.md`)
 - Deploy/teardown runbook: `docs/runbooks/deploy-dev.md`
 - Demo script: `docs/demo/add-identity-access.md`

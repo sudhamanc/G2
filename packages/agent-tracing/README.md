@@ -132,10 +132,10 @@ fake export — no network, no credentials.
 
 ## Links
 
-- Spec: `openspec/changes/add-langfuse-observability/specs/ai-agents/spec.md`
+- Spec: `openspec/changes/archive/2026-12-11-add-langfuse-observability/specs/ai-agents/spec.md`
   (observability requirements; the `factory-observability` capability covers
   the plugin side)
-- Design: `openspec/changes/add-langfuse-observability/design.md` (§ Shared
+- Design: `openspec/changes/archive/2026-12-11-add-langfuse-observability/design.md` (§ Shared
   contract, § packages/agent-tracing, § Masking)
 - ADRs: 0016 (Langfuse as the agent observability platform), 0017 (dedicated
   package, not `py-common`)

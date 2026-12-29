@@ -20,8 +20,8 @@ voice.
 - Contract: `contracts/openapi/simulators/oso.yaml` (13 operations — 4 vendor
   + 9 control)
 - Spec: `openspec/specs/simulators/` (delta:
-  `openspec/changes/add-fulfillment-simulators/specs/simulators/spec.md`)
-- Design: `openspec/changes/add-fulfillment-simulators/design.md` (§3
+  `openspec/changes/archive/2026-12-23-add-fulfillment-simulators/specs/simulators/spec.md`)
+- Design: `openspec/changes/archive/2026-12-23-add-fulfillment-simulators/design.md` (§3
   scenarios, §5 delivery, §7 seed/reset, §8 config, §9 stack, §16 env)
 - Stack: `Galaxy-dev-OsoSimulator` (`infra/lib/fulfillment-simulator-stack.ts`)
 - Deploy runbook: `docs/runbooks/deploy-dev.md` §3r · demo:

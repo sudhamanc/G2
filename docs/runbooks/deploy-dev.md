@@ -342,7 +342,7 @@ curl -si -X POST "$BASE/productSpecification" \
 ```
 
 Record the results (endpoints, smoke outcomes, the Cedar proof, the command
-check) in `openspec/changes/add-product-catalog/factory/deploy-report.md`.
+check) in `openspec/changes/archive/2026-12-06-add-product-catalog/factory/deploy-report.md`.
 
 ### Common failures
 
@@ -457,7 +457,7 @@ curl -si -X POST "$BASE/serviceSpecification" \
 ```
 
 Record the results (endpoints, smoke outcomes, the Cedar proof, the command
-check) in `openspec/changes/add-service-catalog/factory/deploy-report.md`,
+check) in `openspec/changes/archive/2026-12-06-add-service-catalog/factory/deploy-report.md`,
 then run the real-AWS integration suite (task 7.7,
 `tests/integration/test_service_catalog_dev.py`). The demo walkthrough is
 `docs/demo/add-service-catalog.md`.
@@ -545,7 +545,7 @@ Then the smoke checks (each maps to a Migration Plan step-4 item):
 
 Record the results (endpoints, smoke outcomes, the cost check — no
 hourly-charged service is added) in
-`openspec/changes/add-cpq-simulator/factory/deploy-report.md`, then run the
+`openspec/changes/archive/2026-12-06-add-cpq-simulator/factory/deploy-report.md`, then run the
 real-AWS integration suite (task 7.5,
 `tests/integration/test_cpq_simulator_dev.py`). The demo walkthrough is
 `docs/demo/add-cpq-simulator.md`.
@@ -655,7 +655,7 @@ curl -si -X POST "$BASE/productOrder" \
 
 Record the results (endpoints, smoke outcomes, the cost check — no
 hourly-charged service is added; one Secrets Manager secret ~$0.40/month) in
-`openspec/changes/add-product-ordering/factory/deploy-report.md`, then run the
+`openspec/changes/archive/2026-12-06-add-product-ordering/factory/deploy-report.md`, then run the
 real-AWS integration suite (task 8.4,
 `tests/integration/test_product_ordering_dev.py`). The demo walkthrough is
 `docs/demo/add-product-ordering.md`.
@@ -799,7 +799,7 @@ curl -si -X POST "$BASE/decomposition" \
 
 Record the results (endpoints, smoke outcomes, the cost check — no
 hourly-charged service is added; one Secrets Manager secret ~$0.40/month) in
-`openspec/changes/add-service-ordering/factory/deploy-report.md`, then run the
+`openspec/changes/archive/2026-12-08-add-service-ordering/factory/deploy-report.md`, then run the
 real-AWS integration suite (task 8.3,
 `tests/integration/test_service_ordering_dev.py`). The demo walkthrough is
 `docs/demo/add-service-ordering.md`.
@@ -965,7 +965,7 @@ curl -s -X POST "$EXT/resolvePartyContext" \
 
 Record the results (endpoints, smoke outcomes, the cost check — no
 hourly-charged service is added; one Secrets Manager secret ~$0.40/month) in
-`openspec/changes/add-party-account/factory/deploy-report.md`, then run the
+`openspec/changes/archive/2026-12-08-add-party-account/factory/deploy-report.md`, then run the
 real-AWS integration suite (task 9.3,
 `tests/integration/test_party_account_dev.py`, `GALAXY_RUN_CLOUD_TESTS=1`).
 The demo walkthrough is `docs/demo/add-party-account.md`.
@@ -1244,7 +1244,7 @@ curl -si -X POST "$BASE/inventoryUpdate" \
 
 Record the results (endpoints, smoke outcomes, the cost check — no
 hourly-charged service is added; four Secrets Manager secrets ≈ $1.60/month)
-in `openspec/changes/add-inventory-sync/factory/deploy-report.md`, then run
+in `openspec/changes/archive/2026-12-08-add-inventory-sync/factory/deploy-report.md`, then run
 the real-AWS integration suite (task 9.3,
 `tests/integration/test_inventory_sync_dev.py`). The demo walkthrough is
 `docs/demo/add-inventory-sync.md`.
@@ -1532,7 +1532,7 @@ curl -si -X POST "$BASE/billingInstruction" \
 
 Record the results (endpoints, smoke outcomes, the cost check — no
 hourly-charged service is added; the new Secrets Manager secrets ≈ $1.60/month)
-in `openspec/changes/add-nrm-simulator-and-billing-bridge/factory/deploy-report.md`,
+in `openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge/factory/deploy-report.md`,
 then run the real-AWS integration suite (task 9.3). The demo walkthrough is
 `docs/demo/add-nrm-simulator-and-billing-bridge.md`.
 
@@ -2396,7 +2396,7 @@ ADMIN_TOKEN=<admin access token>
 
 Record the results (endpoints, smoke outcomes, the per-function env wiring
 check, the cost check — no hourly-charged service is added; no new secret) in
-`openspec/changes/add-installed-base-read-and-adopt/factory/deploy-report.md`,
+`openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/factory/deploy-report.md`,
 then run the real-AWS integration suite
 (`tests/integration/test_installed_base_dev.py`, `GALAXY_RUN_CLOUD_TESTS=1`).
 The demo walkthrough is `docs/demo/add-installed-base-read-and-adopt.md`.

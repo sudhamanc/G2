@@ -21,13 +21,13 @@ Contract: [`contracts/openapi/simulators/inventory.yaml`](../../contracts/openap
 1.1.0 (inventory + control APIs). **No AsyncAPI** — the simulator publishes **no hub
 events** (CPQ precedent); confirmations go through the response or the signed
 callback only. Spec deltas:
-[`openspec/changes/add-inventory-sync/specs/simulators/spec.md`](../../openspec/changes/add-inventory-sync/specs/simulators/spec.md)
+[`openspec/changes/archive/2026-12-08-add-inventory-sync/specs/simulators/spec.md`](../../openspec/changes/archive/2026-12-08-add-inventory-sync/specs/simulators/spec.md)
 (18 scenarios) and
-[`openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md`](../../openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md)
+[`openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/simulators/spec.md`](../../openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/simulators/spec.md)
 (4 scenarios — the read surface). Designs:
-[`openspec/changes/add-inventory-sync/design.md`](../../openspec/changes/add-inventory-sync/design.md)
+[`openspec/changes/archive/2026-12-08-add-inventory-sync/design.md`](../../openspec/changes/archive/2026-12-08-add-inventory-sync/design.md)
 §9 and
-[`openspec/changes/add-installed-base-read-and-adopt/design.md`](../../openspec/changes/add-installed-base-read-and-adopt/design.md)
+[`openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/design.md`](../../openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/design.md)
 › Simulator read surface.
 
 ## Inventory endpoints (the hub's call target)
@@ -181,8 +181,8 @@ The contract suite (Schemathesis against
 `contracts/openapi/simulators/inventory.yaml`) and the security suite
 (url_guard ranges, fail-closed behavior, control-API authz, constant-time
 API-key compare) live in the repo-root `tests/` tree; see
-`openspec/changes/add-inventory-sync/factory/test-report.md` and
-`openspec/changes/add-installed-base-read-and-adopt/factory/test-report.md`.
+`openspec/changes/archive/2026-12-08-add-inventory-sync/factory/test-report.md` and
+`openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/factory/test-report.md`.
 
 Deploy/teardown procedure: `docs/runbooks/deploy-dev.md` (§3m, §3s, §5).
 Demo notes: `docs/demo/add-inventory-sync.md`,
@@ -191,11 +191,11 @@ Demo notes: `docs/demo/add-inventory-sync.md`,
 ## Links
 
 - Contract: `contracts/openapi/simulators/inventory.yaml` (1.1.0)
-- Spec deltas: `openspec/changes/add-inventory-sync/specs/simulators/spec.md`,
-  `openspec/changes/add-installed-base-read-and-adopt/specs/simulators/spec.md`
-- Changes: `openspec/changes/add-inventory-sync/` (proposal, design §9, tasks,
+- Spec deltas: `openspec/changes/archive/2026-12-08-add-inventory-sync/specs/simulators/spec.md`,
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/specs/simulators/spec.md`
+- Changes: `openspec/changes/archive/2026-12-08-add-inventory-sync/` (proposal, design §9, tasks,
   `factory/threat-model.md`),
-  `openspec/changes/add-installed-base-read-and-adopt/` (proposal, design,
+  `openspec/changes/archive/2026-12-23-add-installed-base-read-and-adopt/` (proposal, design,
   tasks, `factory/threat-model.md`, `factory/test-report.md`)
 - ADR: `docs/adr/0008-simulator-deployment-and-run-state.md`;
   `docs/adr/0025-hub-invoke-query-parameter-substitution.md` (the read

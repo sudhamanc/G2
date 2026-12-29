@@ -16,8 +16,8 @@ project-management (change 6) and the UIs that follow.
 Contracts: [`contracts/openapi/party-account.yaml`](../../contracts/openapi/party-account.yaml)
 (the API) and [`contracts/asyncapi/party-account.yaml`](../../contracts/asyncapi/party-account.yaml)
 (the two party-role event types). Spec delta:
-[`openspec/changes/add-party-account/specs/party-account/spec.md`](../../openspec/changes/add-party-account/specs/party-account/spec.md).
-Design: [`openspec/changes/add-party-account/design.md`](../../openspec/changes/add-party-account/design.md).
+[`openspec/changes/archive/2026-12-08-add-party-account/specs/party-account/spec.md`](../../openspec/changes/archive/2026-12-08-add-party-account/specs/party-account/spec.md).
+Design: [`openspec/changes/archive/2026-12-08-add-party-account/design.md`](../../openspec/changes/archive/2026-12-08-add-party-account/design.md).
 
 ## Resources — the 13-operation API surface
 
@@ -223,8 +223,8 @@ them as such (prompt-injection safe, no side effects without the
 
 ## Links
 
-- Spec delta: [`specs/party-account`](../../openspec/changes/add-party-account/specs/party-account/spec.md)
-- Design (LLD): [`design.md`](../../openspec/changes/add-party-account/design.md)
+- Spec delta: [`specs/party-account`](../../openspec/changes/archive/2026-12-08-add-party-account/specs/party-account/spec.md)
+- Design (LLD): [`design.md`](../../openspec/changes/archive/2026-12-08-add-party-account/design.md)
 - API contract: [`contracts/openapi/party-account.yaml`](../../contracts/openapi/party-account.yaml)
 - Event contract: [`contracts/asyncapi/party-account.yaml`](../../contracts/asyncapi/party-account.yaml)
 - Simulator: [`simulators/party`](../../simulators/party/README.md)

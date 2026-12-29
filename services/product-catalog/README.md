@@ -23,14 +23,14 @@ Contracts: [`contracts/openapi/product-catalog.yaml`](../../contracts/openapi/pr
 (the API, 1.2.0) and [`contracts/asyncapi/product-catalog.yaml`](../../contracts/asyncapi/product-catalog.yaml)
 (the `ProductSpecificationStateChangeEvent` and the
 `ReferenceDataStateChangeEvent`; unchanged by `add-archetype-registry`). Spec:
-[`openspec/changes/add-product-catalog/specs/product-catalog/spec.md`](../../openspec/changes/add-product-catalog/specs/product-catalog/spec.md)
+[`openspec/changes/archive/2026-12-06-add-product-catalog/specs/product-catalog/spec.md`](../../openspec/changes/archive/2026-12-06-add-product-catalog/specs/product-catalog/spec.md)
 (8 requirements / 28 scenarios), plus the reference-data delta
-[`openspec/changes/add-reference-data-management/specs/product-catalog/spec.md`](../../openspec/changes/add-reference-data-management/specs/product-catalog/spec.md)
+[`openspec/changes/archive/2026-12-28-add-reference-data-management/specs/product-catalog/spec.md`](../../openspec/changes/archive/2026-12-28-add-reference-data-management/specs/product-catalog/spec.md)
 (10 requirements / 27 scenarios) and the archetype-declaration delta
 [`openspec/changes/add-archetype-registry/specs/product-catalog/spec.md`](../../openspec/changes/add-archetype-registry/specs/product-catalog/spec.md).
 Design:
-[`openspec/changes/add-product-catalog/design.md`](../../openspec/changes/add-product-catalog/design.md),
-[`openspec/changes/add-reference-data-management/design.md`](../../openspec/changes/add-reference-data-management/design.md)
+[`openspec/changes/archive/2026-12-06-add-product-catalog/design.md`](../../openspec/changes/archive/2026-12-06-add-product-catalog/design.md),
+[`openspec/changes/archive/2026-12-28-add-reference-data-management/design.md`](../../openspec/changes/archive/2026-12-28-add-reference-data-management/design.md)
 and
 [`openspec/changes/add-archetype-registry/design.md`](../../openspec/changes/add-archetype-registry/design.md).
 
@@ -182,7 +182,7 @@ Demo script:
 
 Catalog governance: when a version is sellable, which environment it belongs
 to, the only audited path into `test`/`prod`, and who changed what. Design:
-[`design.md`](../../openspec/changes/add-catalog-effective-dates-and-promotion/design.md);
+[`design.md`](../../openspec/changes/archive/2026-12-21-add-catalog-effective-dates-and-promotion/design.md);
 ADRs [`0026`](../../docs/adr/0026-catalog-environments-and-approved-promotion.md)
 (environments + approved promotion) and
 [`0027`](../../docs/adr/0027-catalog-expiry-sweep-scheduled-retirement.md)
@@ -677,7 +677,7 @@ workspaces). Contract tests (Schemathesis against the OpenAPI contract,
 `tests/contract/test_product_catalog_contract.py`) and the real-AWS
 integration suite (`GALAXY_RUN_CLOUD_TESTS=1`, run after the deploy) are
 delivered — see
-`openspec/changes/add-reference-data-management/factory/test-report.md`. The
+`openspec/changes/archive/2026-12-28-add-reference-data-management/factory/test-report.md`. The
 declaration contract/integration suites for `add-archetype-registry` (task
 8.1+) land with the change's test stage.
 
@@ -688,18 +688,18 @@ Demo notes: `docs/demo/add-product-catalog.md`.
 
 - Contracts: `contracts/openapi/product-catalog.yaml`,
   `contracts/asyncapi/product-catalog.yaml`
-- Spec: `openspec/changes/add-product-catalog/specs/product-catalog/spec.md`;
+- Spec: `openspec/changes/archive/2026-12-06-add-product-catalog/specs/product-catalog/spec.md`;
   reference-data delta:
-  `openspec/changes/add-reference-data-management/specs/product-catalog/spec.md`;
+  `openspec/changes/archive/2026-12-28-add-reference-data-management/specs/product-catalog/spec.md`;
   effective-dates/promotion/audit delta:
-  `openspec/changes/add-catalog-effective-dates-and-promotion/specs/product-catalog/spec.md`;
+  `openspec/changes/archive/2026-12-21-add-catalog-effective-dates-and-promotion/specs/product-catalog/spec.md`;
   archetype-declaration delta:
   `openspec/changes/add-archetype-registry/specs/product-catalog/spec.md`
-- Change: `openspec/changes/add-product-catalog/` (proposal, design, tasks,
+- Change: `openspec/changes/archive/2026-12-06-add-product-catalog/` (proposal, design, tasks,
   `factory/threat-model.md`);
-  `openspec/changes/add-reference-data-management/` (proposal, design, tasks,
+  `openspec/changes/archive/2026-12-28-add-reference-data-management/` (proposal, design, tasks,
   `factory/threat-model.md`);
-  `openspec/changes/allow-retired-versions-for-lifecycle-orders/` (the
+  `openspec/changes/archive/2026-12-23-allow-retired-versions-for-lifecycle-orders/` (the
   lifecycle-demo seed spec + the per-state reference rule, spec text only);
   `openspec/changes/add-archetype-registry/` (the archetype + modifier
   declaration, proposal/design/tasks/threat model)

@@ -3,6 +3,153 @@
 One entry per change, newest first. Capability names follow the OpenSpec
 spec folders (AGENTS.md §2.1).
 
+## Reconciliation of the parallel features (2026-12-28)
+
+### Changed
+
+- **Factory:** pinned to the shared Factory revision `9edbfc8` and regenerated.
+  Every finished feature branch is merged to `main`. Only
+  `add-pm-assignment-and-checklists` is still being built.
+- **ADR numbers:** parallel branches had taken the same numbers. The capability
+  registry's 0034–0036 became 0036–0038, the four-date model's 0034–0038 became
+  0039–0043, the project hierarchy's 0034–0036 became 0044–0046, and the
+  vertical-slice UI's 0034 became 0047. The archetype registry keeps 0034–0035.
+  Factory records and board messages written before the merge keep the old
+  numbers.
+- **Migration numbers:** the four-date model's orchestration migrations
+  0025–0035 became 0034–0044. The project hierarchy's product-ordering
+  migrations 0026–0034 became 0028–0036, and its project-management migrations
+  0123–0137 became 0145–0159. None of the renumbered files had run anywhere.
+- **Studio routes:** the orders list stays at `/operations/orders`. The
+  umbrella-order cockpit moved to `/operations/umbrella-orders` with its own
+  navigation link.
+
+### Fixed
+
+- **orchestration:** completing a manual task now records the item's actual
+  date, clears its jeopardy and publishes the same events as an automated
+  completion. Neither the capability registry nor the four-date model covered
+  that combination on its own.
+- **project-management:** an umbrella order's milestone forecast follows its
+  child orders. Before the merge it was computed from the umbrella's own items,
+  which are never fulfilled.
+
+## add-vertical-slice-ui (2026-12-28)
+
+Built, tested and reviewed. The apps are not hosted yet, see
+[order walking skeleton](docs/roadmap/order-walking-skeleton.md) row 8b.
+
+### Added
+
+- **studio:** order operations for `orderOperations` and `admin`: an orders list
+  with open-by-identifier, an order detail with the live plan graph (states,
+  dependencies, PONR, jeopardy) and a fallout queue with confirmed retry, skip
+  and compensate.
+- **project-portal:** a project status view with sites, the services at each
+  site and milestones with jeopardy reasons.
+- Both read event-fed projections only and update in place from AppSync Events.
+  Without a live connection they show a stale banner and poll every 30 seconds
+  (ADR-0047).
+
+## add-project-hierarchy-model (2026-12-28)
+
+### Added
+
+- **product-ordering:** an agreement-path order without a parent or project
+  reference is an **umbrella order**. It is not fulfilled itself, and its state
+  rolls up from its child orders in the same transaction (ADR-0044). A child
+  order must carry its parent, agreement and project references, all validated at
+  intake (ADR-0045).
+- **project-management:** **rollout groups** (sub-projects with an optional own
+  project manager) and **releases** (batches of sites released atomically), a
+  release state on every site and the derived change path (ADR-0046).
+  Transactional-path orders release their sites automatically. Five new events.
+- **studio / project-portal:** the umbrella-order cockpit, and the project's
+  hierarchy panel with release state per site.
+
+## add-four-date-model (2026-12-28)
+
+### Added
+
+- **orchestration:** requested, committed, forecast and actual dates on every
+  plan item. The SLA basis is the committed date, or acceptance plus the
+  product's lead time until one is set (platform default 14 days, configurable
+  without a deploy, ADR-0039). A late completion recomputes every downstream
+  forecast. Derived **At-Risk** and **Overdue** raise and clear jeopardy
+  (ADR-0040, ADR-0043).
+- **product-ordering:** `expectedCompletionDate` (the FOC) can be set by order
+  operations through its own Cedar action (ADR-0041) and publishes
+  `ProductOrderAttributeValueChangeEvent`.
+- **project-management:** the four dates, SLA basis and derived status on site
+  services and milestones, an audited project-manager forecast override, and
+  `SiteStateChangeEvent`.
+
+## add-capability-registry (2026-12-28)
+
+### Added
+
+- **integration-hub:** a capability vocabulary, adapters that bind a capability
+  to a registered system's operation, and effective-dated routing rules over
+  vendor, product, region and customer. Resolution is deterministic and falls
+  back to a manual adapter (ADR-0037).
+- **fulfillment-patterns:** a `callSystem` step can name a capability instead of
+  a fixed system operation (ADR-0036).
+- **orchestration:** routing is resolved when a plan item is created and pinned
+  for its lifetime. A manual resolution becomes a `manualTask`, and completing
+  it continues the workflow (ADR-0038).
+
+## add-archetype-registry (2026-12-28)
+
+### Added
+
+- **service-catalog:** six seeded fulfillment archetypes and eight modifiers.
+  Each archetype maps modifier combinations to published pattern variants and
+  sets the soft-PONR milestone (ADR-0034).
+- **product-catalog:** a product specification version must declare one active
+  archetype and a value for each modifier that applies, checked against the
+  registry (ADR-0035).
+
+## refactor-shared-outbox-sweeper (2026-12-28)
+
+### Changed
+
+- **py-common:** one shared outbox publish tail replaces ten component copies,
+  and one helper composes SQL from validated identifiers. A repository check
+  rejects SQL built with f-strings or concatenation.
+- **orchestration** now emits the publish-failure metric like the other
+  components. No API, event or schema change.
+
+## add-factory-command-center (2026-12-28)
+
+### Added
+
+- One connected factory dashboard at http://localhost:4711: Overview, Kanban,
+  Project Plan, Threads, Agents and Insights, with audited pause, resume and
+  retry. See the [runbook](docs/runbooks/factory-command-center.md).
+
+## Shared Factory migration and upgrade (2026-12-25)
+
+### Changed
+
+- `migrate-shared-factory` replaced the in-repo factory with the pinned shared
+  Factory. `upgrade-shared-factory` added the independent, read-only spec
+  validator and project-local review lessons.
+
+## allow-retired-versions-for-lifecycle-orders (2026-12-23)
+
+### Changed
+
+- **product-ordering:** `modify` and `delete` items may reference a `retired`
+  product specification version. `add` and `noChange` items still may not.
+
+## identity-access-migration-fix (2026-12-23)
+
+### Fixed
+
+- **identity-access:** a migration defect found while deploying to dev. The
+  record is in the
+  [archived change](openspec/changes/archive/2026-12-23-identity-access-migration-fix/).
+
 ## add-project-documents-and-notes (2026-12-21)
 
 ### Added

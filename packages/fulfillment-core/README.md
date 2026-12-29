@@ -15,9 +15,9 @@ Lambda bundler (`GalaxyPythonFunction` → `UvLocalBundling` →
 declare `galaxy-fulfillment-core = { path = "../../packages/fulfillment-core" }`.
 
 - Package: `galaxy-fulfillment-core` · import name: `fulfillment_core`
-- Spec: `openspec/specs/simulators/` (delta: `openspec/changes/add-fulfillment-simulators/specs/simulators/spec.md`)
+- Spec: `openspec/specs/simulators/` (delta: `openspec/changes/archive/2026-12-23-add-fulfillment-simulators/specs/simulators/spec.md`)
 - Contracts: `contracts/openapi/simulators/cosmos.yaml`, `contracts/openapi/simulators/oso.yaml`
-- Design: `openspec/changes/add-fulfillment-simulators/design.md` (§3 scenarios, §4 profile, §5 delivery, §6 materialization, §8 config bounds, §17 errors)
+- Design: `openspec/changes/archive/2026-12-23-add-fulfillment-simulators/design.md` (§3 scenarios, §4 profile, §5 delivery, §6 materialization, §8 config bounds, §17 errors)
 
 ## Modules
 

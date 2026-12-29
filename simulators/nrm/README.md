@@ -15,7 +15,7 @@ confirmations go through the response or the signed callback only.
 
 Contract: [`contracts/openapi/simulators/nrm.yaml`](../../contracts/openapi/simulators/nrm.yaml).
 Spec: `openspec/specs/simulators/spec.md`. Design:
-`openspec/changes/add-nrm-simulator-and-billing-bridge/design.md` §9.
+`openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge/design.md` §9.
 
 ## Two surfaces
 
@@ -135,6 +135,6 @@ The local WSGI harness for the contract suite is
 
 - Contract: `contracts/openapi/simulators/nrm.yaml`
 - Spec: `openspec/specs/simulators/spec.md` · change:
-  `openspec/changes/add-nrm-simulator-and-billing-bridge/`
+  `openspec/changes/archive/2026-12-12-add-nrm-simulator-and-billing-bridge/`
 - Registry registration: `scripts/register-nrm-simulator.py`
 - Consumer: [`services/billing-bridge/README.md`](../../services/billing-bridge/README.md)

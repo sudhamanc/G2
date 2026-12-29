@@ -5,7 +5,7 @@ Covers the governance surface delivered by
 **service-catalog** (identical mechanics; service-catalog adds the
 `sourceType: decompositionRule` source and the sweep reference-guard).
 
-- Design: [`design.md`](../../openspec/changes/add-catalog-effective-dates-and-promotion/design.md)
+- Design: [`design.md`](../../openspec/changes/archive/2026-12-21-add-catalog-effective-dates-and-promotion/design.md)
   › Workflows A/B/C, › Error model, › Configuration
 - ADRs: [0026](../adr/0026-catalog-environments-and-approved-promotion.md)
   (environments + approved promotion),

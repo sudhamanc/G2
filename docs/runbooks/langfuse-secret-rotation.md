@@ -146,7 +146,7 @@ re-run step 2 with the correct pair, then re-check.
 ### Step 5 — record completion in the factory log
 
 Append one line to
-`openspec/changes/add-langfuse-observability/factory/log.md` recording:
+`openspec/changes/archive/2026-12-11-add-langfuse-observability/factory/log.md` recording:
 the date, that the five-step rotation completed, that the old keys were
 verified rejected with 401, and that the go-live gate (factory log
 scope-2) is cleared. The deploy-stage report (task 7.2) lists this gate on
