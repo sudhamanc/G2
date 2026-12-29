@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:08:16.902Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 2.6 OrderDetailScreen implemented: role-gated order detail with status panel, shared PlanGraph, plan selector when >1 plan, order-scoped FalloutQueue panel, /orders/{orderId} subscription, loading/not-found/403/error states with precedence and Retry; only the two assigned files changed; all Studio checks green. Remaining risk: the $orderId route registration (component wiring) lands in task 2.8; the screen reads the param via useParams({ strict: false }) until then.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "a43a1070-db37-4294-8905-f3c1a7f5fc21",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3654"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:52:51.620Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: archive-ready (evidence check green, all stages PASS), stopped at the deploy gate pending human decision",
+  "body": "All gates PASS: 37/37 scenarios traced to passing tests (ui-kit 122/98.49% lines, studio 258/90.99%, portal 167/84.99%), independent validation round 2 PASS, threat model PASS, code and security reviews PASS on digest de38c716de2803b901600c78da73e77fe1a1ad42c874508eca98c66fc5f78c7a (testRun 0db9d821-688d-4c0f-b9e1-72db555e2daa:1, validationRun 68c09475-fa19-4ee1-aa1f-abea750a6e30:1). Not archived: the change delivers the two SPAs but frontend hosting is planned (no hosting stack in infra/, deploy stage disabled), so the dev release gate cannot be met without a human decision. Advisory follow-ups carried: SEC-1/SEC-2, F-2..F-9, DEF-1/DEF-2/DEF-3, and the deferred row-9 live-channel provisioning + milestone-jeopardy reconciliation.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "archive",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3851"
+}

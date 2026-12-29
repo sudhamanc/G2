@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:26.585Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3641",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: falloutQueueScreen.test.tsx (21 tests) passes in the Studio suite (256/256) - global open queue ft-2/ft-4 across orders with step/reason/attempts and ft-1 omitted, role gate zero reads/subscriptions, 403 precedence over the queue and job reads, /ops/fallout subscription with unmount cleanup, 409 banner + queue refetch, footer note, table-loading/fallout-empty, axe clean with queue loaded and dialog open. Every query polls at FALLBACK_POLL_MS. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3751"
+}

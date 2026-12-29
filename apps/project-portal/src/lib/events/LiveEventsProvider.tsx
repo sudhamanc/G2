@@ -1,16 +1,19 @@
 /**
- * LiveEventsProvider — owns the AppSync Events session for the signed-in
- * user (task 10.6):
+ * LiveEventsProvider — thin Portal wrapper over the shared ui-kit provider
+ * (design D3 / LLD-D2; task 3.1):
  *
- * - connects through the AppSync Events **Lambda authorizer** with the
- *   caller's Cognito JWT (never a shared API key — TM-1);
- * - subscribes the user's own `/users/{userId}/followups` channel for the
- *   whole session;
- * - exposes `subscribeProject(projectId)` for views that open a project
- *   (`/projects/{projectId}` — the delivered channel, now carrying the three
- *   new event types);
- * - applies the design's cache-invalidation map on every event;
- * - exposes connection state for the live indicator + stale banner.
+ * - renders `LiveEventsProvider` from `@galaxy/ui-kit` with the session
+ *   enabled only while a user is signed in, the config-optional AppSync
+ *   Events endpoint and the caller's in-memory Cognito JWT (never an API
+ *   key — threat-model S4, I5);
+ * - applies the Portal cache-invalidation map once per accepted event:
+ *   `applyEventToCache(event, queryClient, { userId, projectId })`, deriving
+ *   `projectId` only from a `/projects/{valid segment}` channel path;
+ * - keeps the delivered external API (`LiveEventsProvider` props,
+ *   `useLiveEvents()` returning `{ connectionState, lastEventAt,
+ *   subscribeProject, transport }`), registering `/users/{userId}/followups`
+ *   for the session and `/projects/{projectId}` through `subscribeProject`
+ *   (invalid segments produce no subscription and no subscribe frame).
  *
  * Liveness is NOT event-only (build note O-1): every workspace query also
  * carries the ≤30 s fallback poll (`FALLBACK_POLL_MS`), so third-party queue
@@ -22,17 +25,20 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
   type ReactNode,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  createWebSocketTransport,
+  LiveEventsProvider as SharedLiveEventsProvider,
+  projectChannel,
+  useLiveEvents as useSharedLiveEvents,
+  userChannel,
   type ConnectionState,
   type EventsTransport,
+  type LiveEvent,
   type Unsubscribe,
-} from './transport';
-import { applyEventToCache } from './invalidation';
+} from '@galaxy/ui-kit';
+import { applyEventToCache, type InvalidationContext } from './invalidation';
 
 export interface LiveEventsContextValue {
   connectionState: ConnectionState;
@@ -57,61 +63,84 @@ export interface LiveEventsProviderProps {
   transportFactory?: (opts: { endpoint: string; getAccessToken: () => string | null }) => EventsTransport;
 }
 
-export function LiveEventsProvider({ children, userId, endpoint, getAccessToken, transportFactory }: LiveEventsProviderProps) {
+type PortalInvalidationContext = InvalidationContext & { projectId: string | null };
+
+/**
+ * Derive the project id from a channel path list, accepting only an exact
+ * `/projects/{valid segment}` path (the segment rule is the shared channel
+ * builder's; non-project, malformed or wildcard paths yield null).
+ */
+export function projectIdFromPaths(paths: string[]): string | null {
+  for (const path of paths) {
+    if (!path.startsWith('/projects/')) continue;
+    const candidate = path.slice('/projects/'.length);
+    if (projectChannel(candidate) === path) return candidate;
+  }
+  return null;
+}
+
+export function LiveEventsProvider({
+  children,
+  userId,
+  endpoint,
+  getAccessToken,
+  transportFactory,
+}: LiveEventsProviderProps) {
   const queryClient = useQueryClient();
-  const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
-  const [lastEventAt, setLastEventAt] = useState<number | null>(null);
+  const handleEvent = useCallback(
+    (event: LiveEvent, meta: { paths: string[] }) => {
+      const context: PortalInvalidationContext = {
+        userId: userId ?? '',
+        projectId: projectIdFromPaths(meta.paths),
+      };
+      applyEventToCache(event, queryClient, context);
+    },
+    [queryClient, userId],
+  );
 
-  const transport = useMemo(() => {
-    if (!endpoint) return null;
-    const factory = transportFactory ?? ((opts) => createWebSocketTransport(opts));
-    return factory({ endpoint, getAccessToken });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [endpoint]);
+  return (
+    <SharedLiveEventsProvider
+      enabled={Boolean(userId)}
+      endpoint={endpoint}
+      getAccessToken={getAccessToken}
+      transportFactory={transportFactory}
+      onEvent={handleEvent}
+    >
+      <PortalLiveEventsScope userId={userId}>{children}</PortalLiveEventsScope>
+    </SharedLiveEventsProvider>
+  );
+}
 
+function PortalLiveEventsScope({ children, userId }: { children: ReactNode; userId: string | null }) {
+  const shared = useSharedLiveEvents();
+  const { subscribe } = shared;
+
+  // The user's own follow-ups channel for the whole session; events flow to
+  // the wrapper's onEvent (the cache map) without a duplicate handler.
   useEffect(() => {
-    if (!transport || !userId) {
-      setConnectionState('disconnected');
-      return;
-    }
-    let active = true;
-    let followupsUnsub: Unsubscribe | null = null;
-    void (async () => {
-      try {
-        await transport.connect();
-        if (!active) return;
-        setConnectionState('connected');
-        followupsUnsub = transport.subscribe([`/users/${userId}/followups`], (event) => {
-          setLastEventAt(Date.now());
-          applyEventToCache(event, queryClient, { userId });
-        });
-      } catch {
-        if (active) setConnectionState('disconnected');
-      }
-    })();
-    return () => {
-      active = false;
-      followupsUnsub?.();
-      transport.disconnect();
-      setConnectionState('disconnected');
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transport, userId]);
+    if (userId === null) return;
+    const channel = userChannel(userId);
+    if (channel === null) return;
+    return subscribe([channel]);
+  }, [subscribe, userId]);
 
   const subscribeProject = useCallback(
     (projectId: string): Unsubscribe => {
-      if (!transport) return () => {};
-      return transport.subscribe([`/projects/${projectId}`], (event) => {
-        setLastEventAt(Date.now());
-        applyEventToCache(event, queryClient, { userId: userId ?? '' });
-      });
+      const channel = projectChannel(projectId);
+      if (channel === null) return () => {};
+      return subscribe([channel]);
     },
-    [transport, queryClient, userId],
+    [subscribe],
   );
 
   const value = useMemo<LiveEventsContextValue>(
-    () => ({ connectionState, lastEventAt, subscribeProject, transport }),
-    [connectionState, lastEventAt, subscribeProject, transport],
+    () => ({
+      connectionState: shared.connectionState,
+      lastEventAt: shared.lastEventAt,
+      subscribeProject,
+      transport: shared.transport,
+    }),
+    [shared.connectionState, shared.lastEventAt, shared.transport, subscribeProject],
   );
 
   return <LiveEventsContext.Provider value={value}>{children}</LiveEventsContext.Provider>;

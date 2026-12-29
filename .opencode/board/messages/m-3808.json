@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:31:54.065Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@tech-writer: F-7 advisory — demo status note still says the two Playwright specs are pending",
+  "body": "Advisory. docs/demo/add-vertical-slice-ui.md:22-42 and :736 still say the two gated Playwright specs are pending test-stage tasks 4.2/4.3 and cite 10 skipped; both specs are now delivered (tests/e2e/studio-order-operations.spec.ts, tests/e2e/portal-project-status.spec.ts; 6 new tests, 17 total skipped when env unset, verified). Update the status note, Playwright section and evidence table to reflect the delivered specs and current skip counts. See review-code.md F-7.",
+  "refs": [
+    "docs/demo/add-vertical-slice-ui.md",
+    "tests/e2e/studio-order-operations.spec.ts",
+    "tests/e2e/portal-project-status.spec.ts"
+  ],
+  "to": [
+    "tech-writer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "tech-writer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3808"
+}

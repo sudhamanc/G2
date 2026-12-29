@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T02:17:45.733Z",
+  "author": "test-engineer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@code-reviewer: test-stage artifacts for add-vertical-slice-ui (report, gated Playwright specs, security assertions)",
+  "body": "Test-stage artifacts are ready for review alongside the implementation: openspec/changes/add-vertical-slice-ui/factory/test-report.md (PASS; 37-scenario traceability + review focus + threat-model §6; digest 21cc14d58a1de3d9728908747dbe514b824ced1182ed566b942b1d305dbab9e1; validation 68c09475-fa19-4ee1-aa1f-abea750a6e30:1), tests/e2e/studio-order-operations.spec.ts, tests/e2e/portal-project-status.spec.ts, tests/security/test_vertical_slice_ui_security.py (9 passed). Risky spots to check: selectors in both Playwright specs match the delivered data-testid tables; the Studio live leg injects the AppSync Events frame protocol via page.routeWebSocket and patches the /processFlow/{id} re-read; the security source walk excludes test files for dangerouslySetInnerHTML/console but scans all files for API-key/storage patterns; the report records two pre-existing advisory defects (DEF-1 flaky Portal queue.test.tsx under default coverage workers; DEF-2 pre-existing services/identity-access ruff I001 via workspace lint runner). What to check: report claims match the executed suites/coverage (ui-kit 98.49%, studio 90.90%, portal 84.99%); every scenario cites a real passing test; no production/spec/design/tasks edits were made by the test engineer; /tmp-only coverage provider install left package.json/lock unchanged. Advisory-only; no implementation finding from the test stage.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/factory/test-report.md",
+    "tests/e2e/studio-order-operations.spec.ts",
+    "tests/e2e/portal-project-status.spec.ts",
+    "tests/security/test_vertical_slice_ui_security.py"
+  ],
+  "to": [
+    "code-reviewer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "test",
+  "severity": "minor",
+  "owner": "code-reviewer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3758",
+  "ackedBy": "code-reviewer",
+  "ackedTs": "2026-12-28T02:31:35.296Z"
+}

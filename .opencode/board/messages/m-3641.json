@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T01:00:33.791Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review request: task 2.7 FalloutQueueScreen (/operations/fallout)",
+  "body": "Task 2.7 implemented. Files changed: apps/studio/src/features/order-operations/FalloutQueueScreen.tsx, apps/studio/src/test/falloutQueueScreen.test.tsx. Risky spots: role gate must issue zero reads and zero subscriptions for non-orderOperations/admin; 403 precedence across the queue read and the plan-item job reads; FalloutQueue fed with jobs map + jobsPending for step/PONR; /ops/fallout subscription through subscribeFallout with unmount cleanup; footer note from X-Total-Count; empty fallout-empty state when the open queue settles empty. Checks: focused test 21 passed, full studio test 158 passed, typecheck, lint and build green. Please check: role gate zero-read, 403 precedence, subscription lifecycle, 409 banner + queue refetch, every query polling at FALLBACK_POLL_MS, axe clean.",
+  "refs": [
+    "apps/studio/src/features/order-operations/FalloutQueueScreen.tsx",
+    "apps/studio/src/test/falloutQueueScreen.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3641",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:26.457Z"
+}

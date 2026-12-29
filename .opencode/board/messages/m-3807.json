@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:31:53.995Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: F-6 nit advisory — unused exported applyLiveEvent helper",
+  "body": "Advisory nit. packages/ui-kit/src/live/cache.ts:66-76 applyLiveEvent is exported from index.ts:21 and tested but neither app calls it (wrappers use invalidateMappedKeys; dedupe lives in the shared provider). Dead public API invites drift between two dedupe paths. Either use it in the wrappers or drop it from the public exports/document it as the sanctioned helper for future consumers. See review-code.md F-6.",
+  "refs": [
+    "packages/ui-kit/src/live/cache.ts",
+    "packages/ui-kit/src/index.ts",
+    "packages/ui-kit/src/live/LiveEvents.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3807"
+}

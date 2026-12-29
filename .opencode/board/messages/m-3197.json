@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:49:11.276Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 1.1 complete: @tanstack/react-query ^5.108.9 added as peer+dev dep to @galaxy/ui-kit with lockfile refreshed; shared live-events types, channel builders and cache helpers implemented with red-green tests. ui-kit test (41 tests), typecheck, lint, build and audit pass. Residual: userChannel omitted-suffix default 'followups' confirmed only via board question m-3191 to technical-designer; applyLiveEvent ignores id-less events per tasks.md 1.1 verify, which task 1.3's provider-level dedupe must account for.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "51ed38f4-73b6-4324-8807-2b1e2fb805d8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3197"
+}

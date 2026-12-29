@@ -307,7 +307,7 @@ describe('project hierarchy — loading, empty and error states (task 6.2)', () 
         return { data: [] };
       },
     });
-    await renderRoute('/projects/proj-1', { user: PM, pm });
+    await renderRoute('/projects/proj-1', { user: PM, pm, settle: false });
 
     const groupsLoading = await screen.findByTestId('hierarchy-groups-loading');
     expect(groupsLoading).toHaveAttribute('role', 'status');
@@ -492,11 +492,11 @@ describe('project hierarchy — live invalidation map (task 6.2)', () => {
         subject: 'u-1',
         data: { productOrder: { id: 'u-1', state: 'completed' } },
       },
-      ctx,
+      { ...ctx, projectId: 'proj-1' },
     );
-    expect(keys).toContainEqual(['umbrellaRollup']);
-    expect(keys).toContainEqual(['projectSites']);
-    expect(keys).toContainEqual(['project']);
+    expect(keys).toContainEqual(['umbrellaRollup', 'proj-1']);
+    expect(keys).toContainEqual(['projectSites', 'proj-1']);
+    expect(keys).toContainEqual(['project', 'proj-1']);
     expect(keys).toContainEqual(['productOrder', 'u-1']);
   });
 
@@ -609,7 +609,7 @@ describe('project hierarchy — umbrella roll-up child orders and states (task 6
     vi.stubEnv('VITE_PRODUCT_ORDERING_API_BASE_URL', 'https://po.test');
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
     const pm = hierarchyClient({ milestones: [milestoneFixture({ id: 'm-u', orderId: 'u-1' })] });
-    await renderRoute('/projects/proj-1', { user: PM, pm });
+    await renderRoute('/projects/proj-1', { user: PM, pm, settle: false });
 
     const loading = await screen.findByTestId('umbrella-loading');
     expect(loading).toHaveAttribute('role', 'status');

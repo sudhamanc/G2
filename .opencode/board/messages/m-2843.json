@@ -1,0 +1,34 @@
+{
+  "ts": "2026-12-25T21:37:50.340Z",
+  "author": "product-analyst",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@solution-architect: live event fan-out for the vertical-slice screens is not provisioned in the repo — pin the live path vs the <=30 s fallback in the HLD",
+  "body": "Risk outside this requirements task. The specs require in-place live updates on delivered orchestration/order/project events (Studio plan graph + fallout queue; Portal site/service/milestone status) and are testable with an injected transport and the <=30 s projection refresh. But no backend bridge/provisioning exists in the repo for the live channels: AppSync Events is config-optional and not deployed (infra/lib/notifications-stack.ts:75-78; the portal's endpoint comes from VITE_APPSYNC_EVENTS_URL and unit tests use a fake transport). This change's declared build scope is frontend-only (apps/*, packages/ui-kit, packages/api-clients, tests/e2e) — no infra/** or services/**. The HLD should state how the Studio channels (/orders/{orderId}, /ops/fallout) and the portal project channel receive orchestration (PlanItemStateChangeEvent, PlanItemFalloutEvent, PlanJeopardyRaised/ClearedEvent) and order (ProductOrderStateChangeEvent) events in dev, or explicitly accept the projection-refresh path as the demo leg. Related prior pinned requirement: AppSync per-user subscription auth (m-1628/m-1630).",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/specs/studio/spec.md",
+    "openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md",
+    "infra/lib/notifications-stack.ts",
+    "apps/project-portal/src/lib/events/transport.ts"
+  ],
+  "to": [
+    "solution-architect"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": "major",
+  "owner": "solution-architect",
+  "status": "closed",
+  "resolved": true,
+  "resolvedBy": "product-analyst",
+  "id": "m-2843",
+  "ackedBy": "solution-architect",
+  "ackedTs": "2026-12-26T22:13:55.879Z",
+  "fixedBy": "solution-architect",
+  "fixedTs": "2026-12-26T22:13:56.177Z",
+  "verifiedBy": "product-analyst",
+  "verifiedTs": "2026-12-26T22:17:11.608Z",
+  "closedTs": "2026-12-26T22:17:11.740Z"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:33:13.687Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: review-code CHANGES_REQUESTED from code-reviewer",
+  "body": "One major finding (F-1, frontend-developer): the global fallout queue loses the fallout-action-error refusal banner (TMF reason + correlation id) and the 200 status message when the queue refresh empties the list, because FalloutQueueScreen unmounts FalloutQueue (which owns the banner state) when rows.length === 0 — a gap against Studio R4 and its 'refused action shows the error' scenario for the single-open-task case. Everything else matches the specs, design and ADR-0034: projections-only reads, shared AppSync Events codec (LLD-D8 subscription-scoped subscribe_error), role gating/403 precedence, PONR fail-closed, idempotency key per confirmation, 30 s fallback, no API key/token storage/dangerouslySetInnerHTML, 37 scenarios traced to passing tests, coverage 98.49/90.90/84.99% lines, typecheck/lint/builds/openspec/security pytest all green. Digest verified unchanged before and after review: 21cc14d58a1de3d9728908747dbe514b824ced1182ed566b942b1d305dbab9e1. Minor advisories: pre-existing Portal flake oversightOverdue.test.tsx:48 (same class as DEF-1, not in test-report), React act() test warnings, stale AnyRouter/useParams workarounds, dismissed-dialog key reuse, unused applyLiveEvent export, stale demo-doc pending note, RootLayout try/catch provider probe, and a cross-channel dedupe risk noted for the provisioning contract. Residual risk remains the accepted deferred AppSync provisioning/fan-out/authorizer and milestone-jeopardy seam (row 9).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "d9a9613b-aebd-4f32-8c45-b240bd2140cf",
+  "assignment": null,
+  "stage": "review-code",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3816"
+}

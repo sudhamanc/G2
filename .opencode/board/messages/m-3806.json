@@ -1,0 +1,25 @@
+{
+  "ts": "2026-12-28T02:31:53.925Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: F-5 nit advisory — dismissed confirmation reuses its Idempotency-Key",
+  "body": "Advisory nit. FalloutQueue.tsx:102-136 creates the key at mount and rotates only in handleConfirm's finally; opening a confirmation and dismissing it sends no POST, so the next confirmation of the same action reuses that key, while design says a new confirmation creates a new key. No server consequence today (no request was sent with the old key). Suggest rotating on dialog open/close/dismiss or noting the deviation in design. See review-code.md F-5.",
+  "refs": [
+    "apps/studio/src/features/order-operations/FalloutQueue.tsx",
+    "openspec/changes/add-vertical-slice-ui/design.md"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3806"
+}

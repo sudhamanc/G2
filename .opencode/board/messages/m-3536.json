@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T23:59:08.968Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: review task 3.1 Portal live-events cutover (shims + wrapper + test helper)",
+  "body": "Files changed: apps/project-portal/src/lib/events/transport.ts (re-export shim of @galaxy/ui-kit transport/types, no codec/API key), apps/project-portal/src/components/LiveStatus.tsx (re-export shim of LiveIndicator/StaleBanner), apps/project-portal/src/lib/events/LiveEventsProvider.tsx (thin wrapper over ui-kit LiveEventsProvider: enabled=Boolean(userId); onEvent applies applyEventToCache(event, queryClient, {userId, projectId: projectIdFromPaths(meta.paths)}); followups via userChannel; subscribeProject via projectChannel, invalid => no frame; exported projectIdFromPaths validates exact /projects/{valid segment} via projectChannel), apps/project-portal/src/test/helpers.tsx (renderProviders uses one resolved default user for authValue and wrapper userId). Risky spots to check: projectIdFromPaths accepts only exact valid /projects segment; events for another project map to no key; wrapper subscribeProject returns no-op for invalid segment and no transport.subscribe frame; no duplicate session/transport logic in portal; no token/API-key logging or material; helper user resolution treating null opts.user as default pm-1 (intentional per planner; no test passes user:null). Checks: typecheck PASS, lint PASS, npm run test -w apps/project-portal -- --exclude src/test/liveEvents.test.tsx = 62/62 PASS (liveDocuments 6/6, readOnly 5/5); liveEvents.test.tsx excluded (old GraphQL handshake, rewritten in 3.2).",
+  "refs": [
+    "apps/project-portal/src/lib/events/transport.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3536",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:24.442Z"
+}

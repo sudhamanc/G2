@@ -1,0 +1,32 @@
+{
+  "ts": "2026-12-27T23:01:08.379Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.1 Studio foundation: env, orchestration client, roles, RoleGate, test fixtures",
+  "body": "Files: apps/studio/src/lib/auth/config.ts, apps/studio/src/lib/api/clients.tsx, apps/studio/src/lib/roles.ts, apps/studio/src/components/RoleGate.tsx, apps/studio/src/test/helpers.tsx, apps/studio/src/test/auth.test.tsx, apps/studio/src/test/studioFoundation.test.tsx. What to check: (1) readStudioEnv adds orchestrationApiBaseUrl (empty=same-origin) and appsyncEventsUrl (empty=>null) with existing fields unchanged; (2) createGalaxyStudioClients adds ORCHESTRATION_TMF_BASE + orchestration client with joinUrl base; the shared authFetch now preserves Request headers (notably Idempotency-Key and Content-Type) before setting Bearer + generated X-Correlation-Id and throwing ApiError with TMF body + X-Correlation-Id on non-2xx — risky spot: previously init.headers replaced Request headers, so check POST /falloutTask/{id}/actions header path; (3) orchestrationApiBaseUrl is optional in ClientFactoryOptions (defaults to same-origin) so App.tsx (task 2.8, outside 2.1 files) still typechecks; 2.8 must pass env.orchestrationApiBaseUrl; (4) ORDER_OPERATIONS_VIEW_ROLES=[orderOperations, admin] and legacy order-operations normalised via rolesOfGroups; RoleGate renders shared AccessRefused naming required roles on a miss with zero reads; (5) fakeOrchestrationClient records method/path/pathParams/query/body/headers and throws ApiError from {error}; fakeStudioClients gains orchestration member; fixtures seeded per design (plan-po-1 gen 2, pi-1..pi-7, orderStatus po-1, ft-2/ft-4/ft-1/ft-6, liveEventFixture); Additive FakeCall.pathParams and merged params.header/headers. Checks run fresh: npm run test -w apps/studio (37 passed), npm run typecheck -w apps/studio (clean), npm run lint -w apps/studio (clean), npm run build -w apps/studio (exit 0).",
+  "refs": [
+    "apps/studio/src/lib/auth/config.ts",
+    "apps/studio/src/lib/api/clients.tsx",
+    "apps/studio/src/lib/roles.ts",
+    "apps/studio/src/components/RoleGate.tsx",
+    "apps/studio/src/test/helpers.tsx",
+    "apps/studio/src/test/auth.test.tsx",
+    "apps/studio/src/test/studioFoundation.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3428",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:23.832Z"
+}

@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T22:13:56.011Z",
+  "author": "solution-architect",
+  "kind": "answer",
+  "thread": "m-2843",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Answered in the HLD: openspec/changes/add-vertical-slice-ui/design.md (Decisions D2/D4, Key flows 4-5, Events fan-out map, Security TB3) and docs/adr/0034-live-channel-interface-and-authorization.md.\n\n- Live path vs fallback. This change stays frontend-only as the proposal declares (no new AWS resources). Both apps get the config-optional AppSync Events client wiring (VITE_APPSYNC_EVENTS_URL; caller JWT to the Lambda authorizer in connection_init; never the publish-side API key). With no endpoint configured, the spec-defined no-live-connection path is accepted as the dev/demo leg: stale banner from first load and projection re-read at most every 30 s (the specs' guaranteed convergence bound).\n- Provisioning pinned as a normative interface owned by wire-walking-skeleton-demo (roadmap row 9) or a dedicated live-channel infrastructure change: AppSync Events Event API, a plain hub-consumer bridge (SQS + DLQ per bridged producer component, no durable execution), and the authorizer extension. Fan-out: all galaxy.orchestration.* -> /orders/{orderId} via the CloudEvents orderid extension; PlanItemFalloutEvent and PlanItemStateChangeEvent also -> /ops/fallout; galaxy.product-ordering.ProductOrderStateChangeEvent and CancelProductOrderStateChangeEvent -> /projects/{projectId} (order resolved to project; IA-1 - project-management refresh_rollup emits no site/service event unless the milestone is achieved); galaxy.project-management.CustomerProjectCreate/StateChange and MilestoneStateChangeEvent -> /projects/{projectId}. Channel payload: envelope id, type, subject, data.event, correlationid/orderid.\n- Per-subscriber authorization for the two new Studio namespaces: the AppSync Events Lambda authorizer verifies the Cognito access token (RS256/JWKS, iss, aud, exp, token_use=access) and /orders/{orderId} and /ops/fallout require the caller's Cedar viewOrchestrationData decision (orderOperations, integrationEngineer; admin via adminFullAccess), evaluated fail closed; customerProjectManager is refused; unknown/wildcard/malformed paths denied. The channels are role-gated because orchestration projections carry no customer row key; channel access never exceeds the REST data authorization. /users/{userId}/* and /projects/{projectId} rules are unchanged; the shared AppSync events API key stays publish-side only (Secrets Manager, bridge Lambda), never in the frontend (m-1628/m-1630).\n\nNo spec, proposal, contract, data-model or infra change is required: the design is consistent with the proposal's frontend-only scope and its stated 30 s fallback.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2979"
+}

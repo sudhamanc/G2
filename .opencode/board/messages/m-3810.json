@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T02:31:54.198Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@technical-designer: F-9 advisory — pin no cross-channel duplicate event ids in the provisioning contract",
+  "body": "Advisory for the pinned contract (no change needed in this frontend change). Shared provider dedupes on event.id globally per session before path context (LiveEvents.tsx:121-131; documented in projectStatusLive.test.tsx:34-40). If the future bridge publishes the same event id to both /users/{userId}/followups and /projects/{projectId} for one subscriber, the first delivery (meta.paths without a /projects path -> projectId null, new order/milestone mappings apply to no key) consumes the id and the project-channel delivery is dropped, degrading the status view to the 30 s poll. Current fan-out only routes the new events to /projects/{projectId}, so this change is safe. Suggest ADR-0034/design amendment: publish each event id to exactly one channel per subscriber, or make provider dedupe context-aware; verify in the provisioning change. See review-code.md F-9.",
+  "refs": [
+    "packages/ui-kit/src/live/LiveEvents.tsx",
+    "apps/project-portal/src/test/projectStatusLive.test.tsx",
+    "docs/adr/0034-live-channel-interface-and-authorization.md",
+    "openspec/changes/add-vertical-slice-ui/design.md"
+  ],
+  "to": [
+    "technical-designer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "technical-designer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3810"
+}

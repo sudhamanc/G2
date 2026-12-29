@@ -9,6 +9,12 @@
  *                                   base path /tmf-api/productCatalogManagement/v5
  *                                   is appended by the client factory)
  *   VITE_SERVICE_CATALOG_API_BASE_URL   service-catalog API host
+ *   VITE_ORCHESTRATION_API_BASE_URL     orchestration API host (the TMF base
+ *                                   path /tmf-api/processFlowManagement/v4 is
+ *                                   appended by the client factory; empty
+ *                                   string ⇒ same-origin)
+ *   VITE_APPSYNC_EVENTS_URL         optional AppSync Events real-time endpoint;
+ *                                   unset/empty ⇒ no live socket (≤ 30 s poll)
  */
 import type { CognitoConfig } from './cognito';
 
@@ -16,6 +22,10 @@ export interface StudioEnv {
   cognito: CognitoConfig | null;
   productCatalogApiBaseUrl: string;
   serviceCatalogApiBaseUrl: string;
+  /** Orchestration API base URL; empty string means same-origin. */
+  orchestrationApiBaseUrl: string;
+  /** AppSync Events real-time endpoint (`wss://…/event/realtime`) or null. */
+  appsyncEventsUrl: string | null;
 }
 
 export function readStudioEnv(env: Record<string, string | undefined> = import.meta.env): StudioEnv {
@@ -34,5 +44,7 @@ export function readStudioEnv(env: Record<string, string | undefined> = import.m
         : null,
     productCatalogApiBaseUrl: env.VITE_PRODUCT_CATALOG_API_BASE_URL ?? '',
     serviceCatalogApiBaseUrl: env.VITE_SERVICE_CATALOG_API_BASE_URL ?? '',
+    orchestrationApiBaseUrl: env.VITE_ORCHESTRATION_API_BASE_URL ?? '',
+    appsyncEventsUrl: env.VITE_APPSYNC_EVENTS_URL || null,
   };
 }

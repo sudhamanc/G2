@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:25:33.007Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 3.2 — Portal test helpers and liveEvents.test.tsx rewritten",
+  "body": "Task 3.2 complete. Changed: apps/project-portal/src/test/helpers.tsx (fakeTransport now supports onStateChange, emitState, failNextConnect; added siteFixture/milestoneFixture seed fixtures and liveEventFixture) and apps/project-portal/src/test/liveEvents.test.tsx (rewritten against the ui-kit transport shim and wrapper). Risky spots / what to check: (1) LLD-D8 subscribe_error assertions — transport-level plus provider-level test asserting refused channel re-subscribed once only on the next socket after a genuine close (fake timers); (2) wrapper passes projectId to the invalidation context — asserted via vi.mock spy on applyEventToCache, expect it to hold when 3.3 adds projectId mappings; (3) fakeTransport state() now starts disconnected and tracks connect success/failure; verify existing liveDocuments/followups flows still green (they are: 11 files, 92 tests). Checks in this checkout: npm run test -w apps/project-portal (11 files/92 tests PASS), npm run typecheck -w apps/project-portal (PASS), npm run lint -w apps/project-portal (PASS), npm run build -w apps/project-portal (PASS).",
+  "refs": [
+    "apps/project-portal/src/test/helpers.tsx",
+    "apps/project-portal/src/test/liveEvents.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3572",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:25.000Z"
+}

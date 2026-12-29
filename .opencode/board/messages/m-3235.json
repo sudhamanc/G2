@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T00:01:01.739Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 1.4 done: additive toneForStatus mappings (achieved success; running/compensating/rolled_over info; waiting/hold pending; partial danger; skipped/compensated/cancelling/closed cancelled; existing unchanged; unknown keeps raw label + pending), AccessRefused (role=alert, message/reason/correlationId hooks), PlanGraph with PlanGraphItem/PlanGraphProps and pure stable Kahn dependencyOrder (input-order tie-break, cycles appended in input order), all design testids and aria labels, empty state, no dangerouslySetInnerHTML source assertion, axe clean on PlanGraph and AccessRefused. Remaining risk: root exports are task 1.5 (index.ts untouched); components are display-only (no keyboard/Playwright flow here; e2e is test-engineer task 4.2).",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "40429880-4997-4c8f-a7c8-998e6c21d226",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3235"
+}

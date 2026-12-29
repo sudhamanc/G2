@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:29:58.537Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build CHANGES_REQUESTED from frontend-developer",
+  "body": "Both shims written per design D3/LLD-D1/D2 (transport.ts re-exports ui-kit transport/types; LiveStatus.tsx re-exports LiveIndicator/StaleBanner). Typecheck, lint and no-duplication grep pass. Targeted suites fail (8/15) with 'useLiveEvents must be used inside <LiveEventsProvider>' because ui-kit LiveIndicator needs the ui-kit provider, which the Portal wrapper and test helper only get in task 3.2 (outside 3.1 write scope). Full Portal suite: 46/68 fail for the same reason; liveEvents old handshake test fails as expected per 3.2. Thread m-3354 raised to delivery-planner for task ordering or wider write scope.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "7a15313e-0188-432a-bb56-a49e3f9557e7",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3356"
+}

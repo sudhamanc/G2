@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:17:53.826Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: plan PASS from delivery-planner",
+  "body": "Fixed m-3354/I-3.1-order in openspec/changes/add-vertical-slice-ui/tasks.md only. Task 3.1 now owns the full Portal shared-module cutover: its [files:] widened to apps/project-portal/src/lib/events/transport.ts, apps/project-portal/src/components/LiveStatus.tsx and apps/project-portal/src/lib/events/LiveEventsProvider.tsx; it rebuilds the Portal LiveEventsProvider wrapper over the ui-kit provider (keeps exported API, enabled=Boolean(userId), onEvent applies applyEventToCache with projectIdFromPaths(meta.paths), followups via userChannel, subscribeProject via projectChannel, invalid segment => no frame), so helper renderProviders/renderRoute and RootLayout resolve the ui-kit context. 3.1 verify now runs typecheck + lint + `npm run test -w apps/project-portal -- --exclude src/test/liveEvents.test.tsx` (all existing Portal suites except the old GraphQL connection_init assertion rewritten in 3.2) + grep. Task 3.2 narrowed to apps/project-portal/src/test/helpers.tsx and apps/project-portal/src/test/liveEvents.test.tsx [after: 1.3, 1.5, 3.1]: fakeTransport emitState/onStateChange/failNextConnect, site/milestone/liveEvent fixtures, rewritten protocol-conformance + wrapper tests (incl. LLD-D8 subscribe_error assertions); full Portal suite + typecheck green; files disjoint, 3.2 stays after 3.1. LLD-D8 (m-3250/m-3280) folded into Global constraints Live contract and No-live leg, task 1.2, task 1.3 and task 4.1 traceability: subscribe_error is subscription-scoped (removes only that subscription id; socket stays open; state stays connected; no onStateChange/disconnected, no reconnect/backoff reset; other channels receive; unknown/missing id ignored; refused-id data ignored; retried once only on the next connection after a genuine loss); only connection-level failures (close, error, keep-alive/ack timeout, broadcast_error, connection_error) mark disconnected and reconnect; subscribe_error assertions added to 1.2/1.3/3.2 verifies. Task count unchanged: 27 (frontend-developer 21, test-engineer 4, tech-writer 2), no shared-file overlap among tasks. Dispatch now reports ready 2.2, 2.3, 3.1 (3.1 targets include the Portal wrapper), with 3.2 deferred until 3.1. Replied in thread m-3354 (m-3449) and marked it fixed; frontend-developer (raiser) verifies/closes. Remaining risk: none new; live provisioning remains deferred per ADR-0034/row 9 and the 3.2 rewrite must pass the excluded old handshake test.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "c29b2a8f-d75c-44b7-bb8e-c5063d85db44",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3453"
+}

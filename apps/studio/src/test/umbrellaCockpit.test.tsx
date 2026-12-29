@@ -1,5 +1,5 @@
 /**
- * Task 6.3 — Galaxy Studio umbrella cockpit on `/operations/orders`.
+ * Task 6.3 — Galaxy Studio umbrella cockpit on `/operations/umbrella-orders`.
  *
  * Covers: loading / empty / error / permission states; the umbrella order with
  * its child orders, rolled-up state, orderClassification and references; the
@@ -599,14 +599,14 @@ describe('UmbrellaCockpitScreen — live updates (AppSync Events)', () => {
 });
 
 describe('UmbrellaCockpitScreen — route, security and accessibility', () => {
-  it('renders the /operations/orders route under the delivered Studio shell', async () => {
+  it('renders the /operations/umbrella-orders route under the delivered Studio shell', async () => {
     vi.stubEnv('VITE_PRODUCT_ORDERING_API_BASE_URL', 'https://po.test');
     const orders = [umbrellaFixture(), childFixture('c-1', { state: 'completed' })];
     const fetchSpy = stubOrderingFetch(orders, [auditFixture({ id: 'a-1' })]);
     vi.stubGlobal('fetch', fetchSpy);
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const history = createMemoryHistory({ initialEntries: ['/operations/orders'] });
+    const history = createMemoryHistory({ initialEntries: ['/operations/umbrella-orders'] });
     const router = createRouter({ routeTree, history });
     render(
       <AuthContext.Provider value={authValue(['orderOperations'])}>
@@ -618,7 +618,7 @@ describe('UmbrellaCockpitScreen — route, security and accessibility', () => {
 
     expect(await screen.findByTestId('studio-shell')).toBeInTheDocument();
     expect(await screen.findByTestId('umbrella-order-u-1')).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/operations/orders');
+    expect(router.state.location.pathname).toBe('/operations/umbrella-orders');
 
     // The API call carried the in-memory token and a correlation id...
     const [input, init] = fetchSpy.mock.calls[0] as [RequestInfo | URL, RequestInit];

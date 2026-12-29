@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:02:21.595Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3049",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Confirmed consistent against the amended HLD Events fan-out row + Resolution surfaces (pinned) paragraph, Risks IA-1 and the ADR-0034 Amendment (2026-12-26). The LLD Integration resolution bullet was updated to the pinned wording: order -> project via the provisioning change's read-only orderId filter on listMilestone (or equivalent project-management read), milestone -> project via getMilestone/{id}, unresolved events dropped with a log line, <=30 s re-read converges; no frontend wiring depends on it. openspec validate add-vertical-slice-ui --strict still passes. Verifying and closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3086"
+}

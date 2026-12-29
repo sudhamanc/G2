@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T23:16:31.611Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-3354",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed in openspec/changes/add-vertical-slice-ui/tasks.md. Plan fix (stable IDs, no reordering): (1) task 3.1 now owns the whole Portal cutover — files widened to apps/project-portal/src/lib/events/transport.ts, apps/project-portal/src/components/LiveStatus.tsx and apps/project-portal/src/lib/events/LiveEventsProvider.tsx. 3.1 rebuilds the Portal wrapper over the ui-kit provider (keeps exported API; enabled=Boolean(userId); onEvent applies applyEventToCache with projectIdFromPaths(meta.paths); followups via userChannel; subscribeProject via projectChannel; invalid segment => no frame), so renderProviders/renderRoute (which import the wrapper path) resolve the ui-kit LiveEventsProvider context and the shimmed RootLayout LiveIndicator/StaleBanner no longer throw. 3.1 verify: typecheck + lint; npm run test -w apps/project-portal -- --exclude src/test/liveEvents.test.tsx passes (all existing suites except the old GraphQL connection_init assertion); grep no duplicated codec/API key. (2) task 3.2 narrowed to apps/project-portal/src/test/helpers.tsx + apps/project-portal/src/test/liveEvents.test.tsx [after: 1.3, 1.5, 3.1]: fakeTransport emitState/onStateChange/failNextConnect + fixtures, rewritten protocol-conformance and wrapper tests, verify full npm run test -w apps/project-portal + typecheck green. Files are disjoint and 3.2 stays after 3.1. (3) LLD-D8 (m-3250/m-3280) folded into Global constraints Live contract + No-live leg, task 1.2, task 1.3 and task 4.1 traceability: subscribe_error is subscription-scoped (removes only that subscription id; socket stays open; connectionState stays connected; no onStateChange/disconnected, no reconnect/backoff reset; other channels keep receiving; unknown/missing id ignored; data for refused id ignored; retried once only on the next connection after a genuine loss); only connection-level failures (close, error, keep-alive/ack timeout, broadcast_error, connection_error) mark disconnected and reconnect; subscribe_error assertions added to 1.2/1.3/3.2 verifies. Checks: npx openspec validate add-vertical-slice-ui --strict PASS; dispatch order-walking-skeleton --build add-vertical-slice-ui parses cleanly (ready 2.2, 2.3, 3.1; 3.2 deferred until 3.1). No other files changed.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3449"
+}

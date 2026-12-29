@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-28T01:19:28.485Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.8 Studio shell wiring ready for review",
+  "body": "Task 2.8 implemented. Files: apps/studio/src/router.tsx, apps/studio/src/routes/RootLayout.tsx, apps/studio/src/App.tsx, apps/studio/src/test/studioShell.test.tsx. Router adds /operations/orders, /operations/orders/$orderId and /operations/fallout (reference-data redirect, reference-data route and $ 404 unchanged). RootLayout adds Orders/Fallout nav links gated by hasAnyRole(user.groups, ORDER_OPERATIONS_VIEW_ROLES), LiveIndicator in the header and StaleBanner under it. AppInner now passes orchestrationApiBaseUrl to createGalaxyStudioClients and wraps children in the Studio LiveEventsProvider (userId=user?.sub ?? null, endpoint=env.appsyncEventsUrl, getAccessToken) above the router/SessionGate. Risky spots to review: (1) RootLayout's useLiveStatusAvailable calls ui-kit useLiveEvents in try/catch so the shell still renders when the router is mounted without the provider (existing auth.test.tsx renders SessionGate without LiveEventsProvider and is outside this task's write scope); check whether an error boundary or reserving auth.test.tsx is preferred. (2) Nav gate uses raw user.groups with hasAnyRole so the legacy order-operations alias is accepted. (3) routeTree order places $orderId after /operations/orders and before the $ 404. Checks: npm run test -w apps/studio -- src/test/studioShell.test.tsx (14 passing, red then green), npm run test -w apps/studio (199 passing incl. auth/reference-data), npm run typecheck -w apps/studio, npm run lint -w apps/studio, npm run build -w apps/studio all pass.",
+  "refs": [
+    "apps/studio/src/router.tsx",
+    "apps/studio/src/routes/RootLayout.tsx",
+    "apps/studio/src/App.tsx",
+    "apps/studio/src/test/studioShell.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3665",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:27.075Z"
+}

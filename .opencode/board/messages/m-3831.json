@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T02:47:54.264Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: review-security PASS from security-reviewer",
+  "body": "Re-review after the F-1 code-review fix: PASS, 0 blocker, 0 major. F-1 (useFalloutActions/FalloutActionBanner, controlled actions prop, screen-owned banner, two regression tests) assessed security-neutral: no weakening of authn/authz (RoleGate still wraps FalloutQueueScreen), input handling unchanged (POST body {action} only with Idempotency-Key asserted; no PATCH), PONR fail-closed unchanged (Compensate only when job?.pastPONR === false), text-node rendering unchanged (no dangerouslySetInnerHTML), no new storage/logging/API-key/secret material in the three changed files. All in-scope threat-model mitigations S1-S6, T1-T6, R1-R2, I1-I7, D1-D2, E1-E3 re-confirmed; ADV-1/ADV-3 resolved; ADV-2 and deferred AppSync authorizer/bridge/Event API controls remain pinned for the provisioning change. Fresh checks: digest de38c716… identical before/after; security pytest 9/9; ui-kit 122/122; studio 258/258; portal 167/167; npm audit --omit=dev 0 vulnerabilities in all three packages; protected paths untouched; no Python changed. SEC-1 (minor) and SEC-2 (nit) remain advisory; DEF-1/DEF-2/DEF-3 (incl. new DEF-3 from F-2) confirmed pre-existing and non-security-relevant; code-review F-3..F-9 carry no security defect (F-9 liveness-only, pinned for the provisioning contract). Residual risk unchanged: live-channel security depends on the provisioning change implementing the pinned authorizer/bridge/Event API contract and ADV-2 carry-forwards.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "93a4642e-f159-4171-9cee-6d2a195b7440",
+  "assignment": null,
+  "stage": "review-security",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3831"
+}

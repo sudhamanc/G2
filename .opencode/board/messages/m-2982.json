@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T22:13:56.343Z",
+  "author": "solution-architect",
+  "kind": "decision",
+  "thread": null,
+  "subject": "HLD key choice: Portal live site/service updates fan out ProductOrderStateChangeEvent to /projects/{projectId} (IA-1)",
+  "body": "Choice: the pinned live fan-out routes galaxy.product-ordering.ProductOrderStateChangeEvent and CancelProductOrderStateChangeEvent to /projects/{projectId} (order resolved to the customer project from the project-management order link), and does not rely on project-management emitting a site/service event.\n\nRationale: project-management's refresh_rollup (services/project-management/src/project_management/projection.py:508-572) writes the site/service roll-up when it consumes ProductOrderStateChangeEvent but emits an outbox event only when the milestone transitions to achieved (IA-1). The Portal spec's \"service moving to in progress updates live\" needs the order event on the project channel. Project-management CustomerProject*/MilestoneStateChangeEvent continue to fan out to /projects/{projectId} as before. In the no-live leg the <=30 s re-read converges to the same state.\n\nRefs: openspec/changes/add-vertical-slice-ui/design.md (Events fan-out map, Key flow 5, Risks), docs/adr/0034-live-channel-interface-and-authorization.md, openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md.\n\nAlternatives rejected: depending on a new project-management site-event producer (a backend/contract change outside scope); subscribing the Portal to orchestration channels (customerProjectManager is refused orchestration reads by policy).\n",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/design.md",
+    "docs/adr/0034-live-channel-interface-and-authorization.md",
+    "openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "hld",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2982"
+}

@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T01:37:56.070Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 2.9 Studio live-flow component tests ready for verification",
+  "body": "Task 2.9 complete (test-only). Change: apps/studio/src/test/orderOperationsLive.test.tsx (new, 10 tests). Covers all eight Studio live scenarios and the two action-live legs, named per design planned mapping: plan_item_completed_live; dependent_item_running_live; jeopardy_raised_cleared_live; fallout_event_adds_queue_live; redelivered_event_unchanged; other_order_event_no_change; no_endpoint_stale_banner_first_load; lost_connection_stale_banner_and_reconnect; skip_releases_dependents_live; compensate_offered_pre_ponr_only. Risky spots to check: (1) no timers used; fakeTransport.emitState('disconnected')/('connected') drives the shared provider onStateChange, reconnect re-registers /orders/po-1 and a post-reconnect event updates pi-2 to completed. (2) Mutable fake server resolves the POSTed fallout task out of open queues and patches plan/status projections per event; POST assertions cover path /falloutTask/{id}/actions, pathParams, body {action} and Idempotency-Key. (3) Fallout event test seeds pi-7 in plan-po-1 job[] so the step name \"Provision CPE\" comes from the plan-item projection; asserts order-scoped row ft-7 step/reason/country plus pi-7 fallout tone danger. (4) endpoint:null test holds lookup/status pending to prove live-stale-banner data-reason=not-configured is visible while order-loading (first load), transport connects=0, then resolves and asserts refetchInterval === FALLBACK_POLL_MS for all four query keys. (5) other-order test: a po-2 PlanItemStateChangeEvent invalidates keys from the invalidation map; no po-1/plan-po-1 key appears and no plan-po-1/orderStatus po-1 refetch occurs; the ['falloutTasks'] prefix does refetch the order-scoped queue by design and displays the same ft-2 row. (6) skip: ft-4 leaves order queue, pi-4 skipped tone cancelled, pi-5 leaves pending to running info; compensate: ft-2 leaves order queue, pi-2 compensating tone info then compensated tone cancelled. TDD note: test-only task; all 10 tests passed on first run against the delivered 2.1-2.8 implementation, no production code changed, tdd entry is an honest exemption. Checks run fresh: npm run test -w apps/studio -- src/test/orderOperationsLive.test.tsx (10/10 pass), full npm run test -w apps/studio (12 files, 256 tests pass, includes sibling 2.10), npm run typecheck -w apps/studio (clean), npm run lint -w apps/studio (clean), npm run build -w apps/studio (exit 0).\n",
+  "refs": [
+    "apps/studio/src/test/orderOperationsLive.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3702",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:28.294Z"
+}

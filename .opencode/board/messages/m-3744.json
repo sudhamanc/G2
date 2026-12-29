@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:24.563Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3536",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: portal suite 167/167 (configured run) - the transport and LiveStatus shims re-export only @galaxy/ui-kit with no local codec or API key; LiveEventsProvider wrapper tests assert /users/pm-1/followups and /projects/proj-9 subscriptions, JWT connect, projectIdFromPaths only for an exact valid /projects/{segment}, and invalid segments sending no frame; projectId is passed to the invalidation context (spy) and consumed by task 3.3 tests. Default-user pairing in renderProviders is covered by liveDocuments 10/10 and readOnly 5/5. Security suite confirms no duplicated codec and no ws:// in production source. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3744"
+}

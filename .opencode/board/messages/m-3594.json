@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-28T00:38:52.776Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Task 3.3 Portal invalidation map extension",
+  "body": "Task 3.3 complete. Files: apps/project-portal/src/lib/events/invalidation.ts — EVENT_TYPES adds productOrderStateChange (galaxy.product-ordering.ProductOrderStateChangeEvent), cancelProductOrderStateChange (galaxy.product-ordering.CancelProductOrderStateChangeEvent) and milestoneStateChange (galaxy.project-management.MilestoneStateChangeEvent), verified against contracts/asyncapi/product-ordering.yaml 1.0.0 and project-management.yaml 1.2.0; InvalidationContext gains optional projectId; new mappings apply only when ctx.projectId is set (order state/cancellation -> projectSites, projectMilestones, project; milestone -> projectMilestones only); project create/state change additionally invalidate projectSites and projectMilestones for the event's known project id; no patchEventCache cases for the new types; FALLBACK_POLL_MS imported and re-exported from @galaxy/ui-kit. Test: apps/project-portal/src/test/liveInvalidation.test.tsx (24 tests). Risk spots to check: (1) project create/state change derives the extra keys from the event's own project id (data.customerProjectId ?? subject), not ctx.projectId; (2) new mappings use only ctx.projectId and ignore event payload project ids (spoofed customerProjectId assertion); (3) absent/null/empty projectId maps the new types to no keys; (4) ui-kit re-export proven by vi.doMock + dynamic import. Checks: focused 24/24, full portal suite 118/118, typecheck/lint/build exit 0.",
+  "refs": [
+    "apps/project-portal/src/lib/events/invalidation.ts",
+    "apps/project-portal/src/test/liveInvalidation.test.tsx"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3594",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:17:25.556Z"
+}

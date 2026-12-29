@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:26.288Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3631",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: portalQueries.test.tsx (25 tests) passes in the Portal suite (167/167) - useProjectSites/useProjectMilestones exact paths, {customerProjectId, limit: 100}, keys, FALLBACK_POLL_MS, enabled gating (zero site/milestone reads when the project is refused 403), rows in API order, X-Total-Count totalCount (null when absent/malformed), ApiError rethrown unchanged for 403/404/503; existing useProject success path unchanged. The 404 semantics are consumed by projectStatus.test.tsx (project-not-found from the rethrown 404 ApiError with zero downstream reads) per the design; the m-3630 design thread is tracked by its owner. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3750"
+}

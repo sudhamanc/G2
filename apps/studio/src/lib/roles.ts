@@ -30,6 +30,14 @@ const LEGACY_GROUP_ALIASES: Record<string, Role> = {
 /** Roles that may perform reference-data mutations (mirrors the Cedar policy). */
 export const REFERENCE_DATA_MANAGE_ROLES: Role[] = [ROLES.orderOperations, ROLES.admin];
 
+/**
+ * Roles that may view the Studio order-operations screens (design › UI ›
+ * Authorization rules; the API's Cedar `viewOrchestrationData` remains the
+ * enforcement). The legacy `order-operations` group is normalised to
+ * `orderOperations` by `rolesOfGroups`.
+ */
+export const ORDER_OPERATIONS_VIEW_ROLES: Role[] = [ROLES.orderOperations, ROLES.admin];
+
 export function groupsOf(claims: Record<string, unknown> | null | undefined): string[] {
   const groups = claims?.['cognito:groups'];
   if (Array.isArray(groups)) return groups.filter((g): g is string => typeof g === 'string');

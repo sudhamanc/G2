@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-28T02:31:54.131Z",
+  "author": "code-reviewer",
+  "kind": "message",
+  "thread": null,
+  "subject": "@frontend-developer: F-8 advisory — RootLayout useLiveStatusAvailable swallows missing-provider errors via try/catch",
+  "body": "Advisory. RootLayout.tsx:22-29 calls useSharedLiveEvents() inside try/catch so auth.test.tsx can render the router without a provider. In production a missing provider would silently omit LiveIndicator/StaleBanner (breaking the stale-banner-from-first-load contract) instead of failing visibly. Suggest an optional-context hook exported from ui-kit or wrapping provider-less tests in a test provider; keep provider-less shell test green. See review-code.md F-8.",
+  "refs": [
+    "apps/studio/src/routes/RootLayout.tsx",
+    "apps/studio/src/test/auth.test.tsx",
+    "apps/studio/src/App.tsx"
+  ],
+  "to": [
+    "frontend-developer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "review-code",
+  "severity": "minor",
+  "owner": "frontend-developer",
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3809"
+}

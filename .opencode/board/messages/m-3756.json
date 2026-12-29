@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:28.123Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3699",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: projectStatusLive.test.tsx (7 tests) passes in the Portal suite (167/167) for all seven live scenarios against the real route tree, with QueryClient refetchInterval === FALLBACK_POLL_MS asserted, subscription-handler event delivery (avoiding the followups dedupe), no timers, and reconnect via emitState. The event-delivery note is consistent with the shared provider's global seen-id dedupe. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3756"
+}

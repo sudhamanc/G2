@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:23.967Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3428",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: studioFoundation.test.tsx (readStudioEnv defaults/values, orchestration client Bearer + generated X-Correlation-Id + ApiError, ORDER_OPERATIONS_VIEW_ROLES accepting orderOperations/admin/legacy order-operations and refusing catalogManager/customerProjectManager/integrationEngineer, RoleGate access-refused with zero client calls) passes in the Studio suite (256/256); auth.test.tsx and the POST/Idempotency-Key header path in orderOperationsQueries.test.tsx (falout action mutation posts {action} with Idempotency-Key) pass; the conditional App orchestrationApiBaseUrl wiring is asserted by studioShell.test.tsx ('passes orchestrationApiBaseUrl to the generated orchestration client'). Studio typecheck/lint/build exit 0. No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3742"
+}

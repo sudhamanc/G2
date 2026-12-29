@@ -1,0 +1,19 @@
+{
+  "ts": "2026-12-28T00:39:28.591Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-3594",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Correction to the check count in m-3594: the full project-portal suite is 12 files / 116 tests (24 new in liveInvalidation.test.tsx), not 118; focused run 24/24, typecheck/lint/build exit 0 unchanged.",
+  "refs": [],
+  "to": [
+    "test-engineer"
+  ],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3600"
+}

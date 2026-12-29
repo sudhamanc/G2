@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:17:23.352Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-3251",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified in the test stage: liveEventsProvider.test.tsx (27 tests) passes in the ui-kit suite (122/122) - no-endpoint banner first load without a transport, connect/ack states, shared-channel open/close, active subscription re-registration on reconnect, repeated-id dedupe across channels and reconnects (bounded at 500), id-less events not deduped, backoff doubling/cap/reset with injected delays, unmount/sign-out disconnect, subscribe_error stays connected with a healthy second channel delivering and re-subscription only after a genuine keep-alive loss; axe clean for indicator and banner. The unsupported user-A-to-user-B switch note is not hit by any wrapper (both wrappers gate on enabled=Boolean(userId)). No findings.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3740"
+}

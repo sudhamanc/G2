@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:53:18.800Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: dispatched threat-model to security-reviewer",
+  "body": "Assigned: n/a",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "c1f67faa-027a-4ff2-bdcf-20a75e1cea98",
+  "assignment": null,
+  "stage": "threat-model",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3068"
+}

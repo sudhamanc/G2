@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T02:38:02.645Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-3801",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "F-1 fixed. Lift: exported useFalloutActions() and FalloutActionBanner from apps/studio/src/features/order-operations/FalloutQueue.tsx; FalloutQueue accepts an optional controlled actions prop and only owns/renders its inline banner when actions is omitted (order-scoped panel on OrderDetailScreen unchanged). Screen: apps/studio/src/features/order-operations/FalloutQueueScreen.tsx now owns useFalloutActions() and renders FalloutActionBanner above the state content, so the refusal/status banner stays alongside fallout-empty when a refresh empties the queue. Regression tests added in apps/studio/src/test/falloutQueueScreen.test.tsx: studio__fallout_queue_screen__refusal_banner_kept_when_queue_empties (only ft-2 open -> confirm retry -> 409 Conflict/corr-4 -> refresh [] -> fallout-action-error reason Conflict + correlation id corr-4 and fallout-empty shown, ft-2 gone) and studio__fallout_queue_screen__status_banner_kept_when_queue_empties (200 on last task -> fallout-action-status with fallout-empty). Red->green observed: pre-fix both new tests failed to find fallout-action-error/fallout-action-status after fallout-empty; post-fix falloutQueueScreen.test.tsx 23 passed, falloutQueue.test.tsx 19 passed, full Studio suite 258 passed, typecheck/lint/build green.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3820"
+}

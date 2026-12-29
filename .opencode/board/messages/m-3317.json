@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:06:39.384Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-3250",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed per LLD-D8 / m-3280. Changed packages/ui-kit/src/live/transport.ts: subscribe_error now deletes only the affected subscription id (missing/unknown id ignored) and returns; it no longer calls handleConnectionLost, does not close the socket, and does not change connection state. Other channels keep receiving; data frames for the refused id are ignored. Rewrote packages/ui-kit/src/__tests__/liveTransport.test.tsx (subscribe_error subscription-scoped assertions: state stays connected, ws.closed false, no disconnected transition, healthy channel delivers, refused channel ignored, unknown/missing id ignored) and packages/ui-kit/src/__tests__/liveEventsProvider.test.tsx (session stays connected with same socket and no reconnect after refusal; keep-alive timeout still reconnects and re-subscribes both channels once). Checks: npm run test -w @galaxy/ui-kit (122 pass), typecheck, lint, build all PASS.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3317"
+}

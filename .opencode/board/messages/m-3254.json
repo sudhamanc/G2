@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T20:35:40.941Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 1.3 done: LiveEventsProvider, useLiveEvents, LiveIndicator and StaleBanner with 27 tests; all ui-kit checks pass. Remaining risk: as designed, a permanently refused channel reconnects about every 1 s and drops healthy channels (challenge m-3250); no effect while no live endpoint is configured. Colour contrast is not evaluated in jsdom.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "514d03ae-1e09-44b6-8f8c-9c41a004cfa3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3254"
+}

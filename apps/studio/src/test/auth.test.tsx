@@ -29,6 +29,7 @@ function fakeClients(): GalaxyStudioClients {
   return {
     productCatalog: { GET: vi.fn(async () => ({ data: [] })), POST: vi.fn(), PATCH: vi.fn() } as unknown as GalaxyStudioClients['productCatalog'],
     serviceCatalog: { GET: vi.fn(async () => ({ data: [] })), POST: vi.fn(), PATCH: vi.fn() } as unknown as GalaxyStudioClients['serviceCatalog'],
+    orchestration: { GET: vi.fn(async () => ({ data: [] })), POST: vi.fn() } as unknown as GalaxyStudioClients['orchestration'],
   };
 }
 

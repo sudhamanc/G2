@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:20:40.002Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: build PASS from frontend-developer",
+  "body": "Task 2.8 done: router adds /operations/orders, /operations/orders/$orderId, /operations/fallout; RootLayout gates Orders/Fallout nav on orderOperations/admin (legacy alias accepted) and adds LiveIndicator/StaleBanner; AppInner passes orchestrationApiBaseUrl and wraps children in Studio LiveEventsProvider above the router. 14 shell tests red then green; full studio tests (199), typecheck, lint, build pass. Risk: RootLayout probes live context via try/catch so auth.test without provider stays green (thread m-3665). Playwright flow owned by test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": "954aef52-06bf-4442-aeef-ca79e568f421",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3667"
+}

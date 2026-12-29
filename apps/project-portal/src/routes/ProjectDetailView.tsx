@@ -368,14 +368,24 @@ export function ProjectDetailView({ projectId }: { projectId: string }) {
           <StatusBadge status={proj.executionReadiness ?? 'pending'} label={proj.executionReadiness === 'ready' ? 'Ready' : 'Not ready'} testId="project-readiness" />
         </div>
         <GateBanners readiness={proj.executionReadiness} state={proj.state} />
-        <Link
-          to="/projects/$projectId/documents"
-          params={{ projectId }}
-          className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          data-testid="project-documents-link"
-        >
-          Documents →
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link
+            to="/projects/$projectId/documents"
+            params={{ projectId }}
+            className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            data-testid="project-documents-link"
+          >
+            Documents →
+          </Link>
+          <Link
+            to="/projects/$projectId/status"
+            params={{ projectId }}
+            className="text-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            data-testid="project-status-link"
+          >
+            Project status →
+          </Link>
+        </div>
       </header>
 
       {/* Gate actions — ready-for-execution and close; a refusal names the open items. */}

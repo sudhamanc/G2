@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-25T21:37:43.813Z",
+  "author": "product-analyst",
+  "kind": "decision",
+  "thread": null,
+  "subject": "add-vertical-slice-ui: live updates are specified as an overlay on event-fed projections with a <=30 s fallback; no API/contract/backend change",
+  "body": "Requirements pin: screens render only from existing event-fed status projections (orchestration TMF701 processFlow/job + falloutTask/orderStatus extensions; project-management customerProject/projectSite/milestone), never execution history; live channel events update in place (live indicator; stale banner on disconnect); while disconnected re-read at most every 30 s; redelivered events never duplicate or regress. No contracts, services, data tables or simulators change — declared build scope is apps/studio, apps/project-portal, packages/ui-kit, packages/api-clients, tests/e2e. Studio channel conventions follow galaxy-ui: /orders/{orderId}, /ops/fallout; portal reuses /projects/{projectId}. Route names and component layout are left to design.",
+  "refs": [
+    "openspec/changes/add-vertical-slice-ui/proposal.md",
+    "openspec/changes/add-vertical-slice-ui/specs/studio/spec.md",
+    "openspec/changes/add-vertical-slice-ui/specs/project-portal/spec.md"
+  ],
+  "to": [],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2841"
+}

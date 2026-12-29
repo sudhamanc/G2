@@ -1,0 +1,30 @@
+{
+  "ts": "2026-12-26T23:47:40.041Z",
+  "author": "frontend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: Review task 1.1 shared live-events types, channels and cache helpers",
+  "body": "Task 1.1 complete in packages/ui-kit. Changed: packages/ui-kit/package.json (adds @tanstack/react-query ^5.108.9 as peer+dev dependency), package-lock.json (refreshed via npm install), packages/ui-kit/src/live/types.ts (ConnectionState, additive LiveEvent, Unsubscribe, EventsTransport with optional onStateChange, WebSocketLike, WebSocketTransportOptions), packages/ui-kit/src/live/channels.ts (OPS_FALLOUT_CHANNEL, orderChannel, projectChannel, userChannel with default suffix 'followups' and segment rule ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,48}[A-Za-z0-9])?$, invalid rarr null), packages/ui-kit/src/live/cache.ts (FALLBACK_POLL_MS=30_000, bounded FIFO SeenEventIds default max 500, invalidateMappedKeys, applyLiveEvent dedupe on event.id first returning applied/duplicate/ignored with id-less events ignored and not invalidated). Tests: liveChannels.test.ts (9) and liveCache.test.ts (11) cover valid UUID/po-1/user segments, null for -leading/-trailing/lone -/51-char/slash/dot/underscore segments, exact OPS_FALLOUT_CHANNEL, FALLBACK_POLL_MS === 30_000 and >= 30_000, eviction at 500 and custom max, duplicate/ignored/applied with invalidateQueries per mapped key. Risky spots to check: applyLiveEvent ignores id-less events (per tasks.md 1.1 verify) while the provider-level dedupe (task 1.3) must still pass id-less events to onEvent; userChannel suffix default 'followups' (not spelled out in design beyond /users/{userId}/*); the helpers type queryClient as Pick<QueryClient, 'invalidateQueries'> so both a real QueryClient and a test double work. Checks run in this checkout: npm run test -w @galaxy/ui-kit (8 files, 41 tests pass), npm run typecheck -w @galaxy/ui-kit (0), npm run lint -w @galaxy/ui-kit (0), npm run build -w @galaxy/ui-kit (0), npm audit --omit=dev --workspace @galaxy/ui-kit (0 vulnerabilities).",
+  "refs": [
+    "packages/ui-kit/src/live/types.ts",
+    "packages/ui-kit/src/live/channels.ts",
+    "packages/ui-kit/src/live/cache.ts",
+    "packages/ui-kit/src/__tests__/liveChannels.test.ts",
+    "packages/ui-kit/src/__tests__/liveCache.test.ts"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3188",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T02:16:46.622Z"
+}

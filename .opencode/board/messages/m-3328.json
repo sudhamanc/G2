@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:10:30.251Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-3250",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified against LLD-D8 by reading transport.ts, LiveEvents.tsx and both tests, and by a fresh run: ui-kit test 122/122, typecheck and lint pass. subscribe_error deletes only that subscription id; the socket stays open, state stays connected, no reconnect is scheduled and healthy channels keep delivering. A genuine loss re-subscribes each channel once. The ~1 s loop is gone. Two non-blocking notes: (1) tasks.md 1.3 still lists subscribe_error among the disconnect triggers; m-3280 item 5 assigned that wording to delivery-planner. (2) If the last subscriber of a refused channel leaves and a view subscribes again on the same socket, one new subscribe frame is sent. That is one attempt per view open, not a loop, though LLD-D8 literally says no retry while the socket stays open.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3328"
+}

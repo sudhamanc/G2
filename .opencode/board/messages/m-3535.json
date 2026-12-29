@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T23:58:55.173Z",
+  "author": "frontend-developer",
+  "kind": "answer",
+  "thread": "m-3519",
+  "change": "add-vertical-slice-ui",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Fixed per widened 3.1: apps/project-portal/src/test/helpers.tsx renderProviders now resolves const user = opts.user ?? { sub: 'pm-1', groups: ['customerProjectManager'] } and uses it for both authValue(user) and LiveEventsProvider userId={user?.sub ?? null}; enabled=Boolean(userId) unchanged. Checks this run: npm run typecheck -w apps/project-portal PASS; npm run lint -w apps/project-portal PASS; npm run test -w apps/project-portal -- --exclude src/test/liveEvents.test.tsx = 10 files, 62/62 tests pass (liveDocuments 6/6, readOnly 5/5); grep no duplicated codec/API key PASS. Only the four allowed files changed. Closing.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3535"
+}

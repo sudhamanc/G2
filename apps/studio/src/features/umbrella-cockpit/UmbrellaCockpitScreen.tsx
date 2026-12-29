@@ -1,6 +1,6 @@
 /**
  * UmbrellaCockpitScreen — Galaxy Studio order-operations umbrella cockpit
- * (design › UI › Galaxy Studio, task 6.3) on the `/operations/orders` route.
+ * (design › UI › Galaxy Studio, task 6.3) on the `/operations/umbrella-orders` route.
  *
  * Shows the umbrella order with its child orders and rolled-up state, the
  * orderClassification and the parent/agreement/project references, and the
