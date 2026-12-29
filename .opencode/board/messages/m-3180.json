@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:45:07.888Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.10 party-account SQL composition migration",
+  "body": "Migrated party-account's 4 dynamic SQL sites onto galaxy_common.db helpers (design E.1(b)/(d), task 3.10). Files: services/party-account/src/party_account/repository.py (_paged_query now takes table/columns/order_by and composes count_from + select_from(..., limit_offset=True); party_roles_by_external_ids and accounts_by_external_ids compose via select_from; all 5 paged collections updated; list_sync_runs passes order_by=('started_at DESC','id DESC')); services/party-account/tests/test_repository.py (composed-statement goldens captured pre-migration + hostile-column fail-closed tests). Static _SELECT_X + ' WHERE id = %s' sites left per pattern (f). Check: byte-identical SQL goldens (unfiltered/filtered paging for customers/roles/accounts/interactions/sync runs; both resolution reads with/without row_filter), hostile column ValueError before SQL with no echo, and that no pattern (f) site was altered. Checks run: party-account suite 175 passed; py-common suite 437 passed; ruff check/format clean; mypy --strict src clean.",
+  "refs": [
+    "services/party-account/src/party_account/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3180",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:17.877Z"
+}

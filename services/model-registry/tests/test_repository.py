@@ -5,7 +5,9 @@ no cluster) for: the duplicate-name/agent ``UniqueViolation`` propagation
 (the handler maps it to the documented 409 — design §2), the merge-patch
 update (only the addressed fields change), the state transition, the
 delete-protection reference-check queries, the audit filters (newest first),
-and the conditional outbox publish mark.
+and the shared outbox binding wiring. The conditional outbox publish mark is
+exercised once against the shared implementation in
+``packages/py-common/tests/test_common_outbox.py``.
 """
 
 from __future__ import annotations
@@ -15,8 +17,9 @@ from typing import Any
 import psycopg
 import pytest
 from fakedb import FakeDSQL
+from galaxy_common.outbox import OutboxBinding
 
-from model_registry import repository
+from model_registry import deps, events, repository
 
 
 @pytest.fixture
@@ -343,24 +346,228 @@ def test_list_audit_filters_and_newest_first(conn: FakeDSQL) -> None:
 
 
 # --------------------------------------------------------------------------
-# Outbox publish mark (conditional)
+# Outbox publish tail — shared OutboxBinding (design §D row 9)
 # --------------------------------------------------------------------------
 
 
-def test_mark_outbox_published_is_conditional(conn: FakeDSQL) -> None:
-    """The publish mark is ``UPDATE … WHERE id = %s AND published_at IS NULL``
-    — a second mark matches no row (OCC-safe by construction)."""
-    conn.seed(
-        "model_registry_outbox",
-        [{"id": "row-1", "published_at": None}],
+def test_publish_tail_uses_the_shared_outbox_binding() -> None:
+    """Model-registry's publish tail is the shared ``OutboxBinding`` over the
+    env-resolved ``OUTBOX_TABLE`` (publisher factory ``deps.get_publisher``),
+    and the duplicated inline repository mark copy is gone — the shared tail
+    marks rows itself."""
+    assert isinstance(events.OUTBOX, OutboxBinding)
+    assert events.OUTBOX.table == events.OUTBOX_TABLE == "model_registry_outbox"
+    assert events.OUTBOX.publisher is deps.get_publisher
+    assert not hasattr(repository, "mark_outbox_published")
+
+
+# --------------------------------------------------------------------------
+# SQL composition is validated fail-closed (design §B semantics 1–3, §E.1)
+# --------------------------------------------------------------------------
+
+
+def test_hostile_profile_column_identifier_is_rejected_at_composition_time(
+    conn: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hostile column reaching the paging composer raises ``ValueError``
+    before any SQL text exists; the message never echoes the rejected value."""
+    hostile = "id; DROP TABLE model_registry_profile"
+    monkeypatch.setattr(repository, "_PROFILE_COLUMNS", ("id", hostile))
+    with pytest.raises(ValueError) as excinfo:
+        repository.list_profiles(conn, offset=0, limit=10)
+    assert hostile not in str(excinfo.value)
+    assert all("DROP TABLE" not in sql for sql, _ in conn.executed)
+
+
+def test_hostile_patch_fragment_is_rejected_at_composition_time(
+    conn: FakeDSQL, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hostile SET fragment raises ``ValueError`` before any SQL text
+    exists; the message never echoes the rejected value."""
+    hostile = "model_id = %s; DROP TABLE model_registry_profile"
+    monkeypatch.setitem(repository._PATCHABLE_PROFILE_COLUMNS, "modelId", hostile)
+    with pytest.raises(ValueError) as excinfo:
+        repository.update_profile(conn, "p1", {"modelId": "new"})
+    assert hostile not in str(excinfo.value)
+    assert conn.executed == []
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (task 3.11 / design §E.3)
+# The Phase C migration regenerates the exact pre-migration SQL text —
+# captured from the fakedb ``executed`` list before the helpers replaced the
+# hand-built statements (byte-identity proof + regression pin).
+# --------------------------------------------------------------------------
+
+_PROFILE_COLUMN_TEXT = (
+    "id, name, provider, base_url, model_id, auth_type, secret_reference, "
+    "timeout_seconds, max_tokens, fallback_profile_name, state, created_at, "
+    "updated_at"
+)
+_BINDING_COLUMN_TEXT = "id, agent, profile_name, created_at, updated_at"
+_AUDIT_COLUMN_TEXT = (
+    "id, actor, actor_kind, action, target_type, target_id, target_name, "
+    "changed_fields, correlation_id, created_at"
+)
+
+
+def test_composed_column_tuples_match_the_captured_column_lists() -> None:
+    assert repository._PROFILE_COLUMNS == tuple(_PROFILE_COLUMN_TEXT.split(", "))
+    assert repository._BINDING_COLUMNS == tuple(_BINDING_COLUMN_TEXT.split(", "))
+    assert repository._AUDIT_COLUMNS == tuple(_AUDIT_COLUMN_TEXT.split(", "))
+    assert repository._SELECT_PROFILE == (
+        f"SELECT {_PROFILE_COLUMN_TEXT} FROM model_registry_profile"
     )
-    repository.mark_outbox_published(conn, "row-1")
-    assert conn.tables["model_registry_outbox"][0]["published_at"] is not None
-    sql = conn.sql_for("model_registry_outbox")[-1][0]
-    assert "published_at IS NULL" in sql
-    # A second mark on an already-published row matches nothing (the row is
-    # unchanged — the fake's rowcount is 0).
-    result = repository.mark_outbox_published(conn, "row-1")
-    assert result is None
-    second = conn.sql_for("model_registry_outbox")[-1][0]
-    assert "published_at IS NULL" in second
+    assert repository._SELECT_BINDING == (
+        f"SELECT {_BINDING_COLUMN_TEXT} FROM model_registry_binding"
+    )
+    assert repository._SELECT_AUDIT == (
+        f"SELECT {_AUDIT_COLUMN_TEXT} FROM model_registry_audit"
+    )
+
+
+def test_list_profiles_sql_goldens_are_byte_identical(conn: FakeDSQL) -> None:
+    repository.list_profiles(conn, offset=0, limit=50)
+    assert conn.executed[0] == ("SELECT COUNT(*) FROM model_registry_profile", ())
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_PROFILE_COLUMN_TEXT} FROM model_registry_profile "
+            "ORDER BY created_at, id LIMIT %s OFFSET %s"
+        ),
+        (50, 0),
+    )
+
+    conn.executed.clear()
+    repository.list_profiles(conn, state="active", offset=5, limit=10)
+    assert conn.executed[0] == (
+        "SELECT COUNT(*) FROM model_registry_profile WHERE state = %s",
+        ("active",),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_PROFILE_COLUMN_TEXT} FROM model_registry_profile "
+            "WHERE state = %s ORDER BY created_at, id LIMIT %s OFFSET %s"
+        ),
+        ("active", 10, 5),
+    )
+
+    conn.executed.clear()
+    repository.list_profiles(conn, state="active", provider="openai", offset=7, limit=3)
+    assert conn.executed[0] == (
+        (
+            "SELECT COUNT(*) FROM model_registry_profile "
+            "WHERE state = %s AND provider = %s"
+        ),
+        ("active", "openai"),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_PROFILE_COLUMN_TEXT} FROM model_registry_profile "
+            "WHERE state = %s AND provider = %s "
+            "ORDER BY created_at, id LIMIT %s OFFSET %s"
+        ),
+        ("active", "openai", 3, 7),
+    )
+
+
+def test_list_bindings_sql_goldens_are_byte_identical(conn: FakeDSQL) -> None:
+    repository.list_bindings(conn, offset=0, limit=50)
+    assert conn.executed[0] == ("SELECT COUNT(*) FROM model_registry_binding", ())
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_BINDING_COLUMN_TEXT} FROM model_registry_binding "
+            "ORDER BY created_at, id LIMIT %s OFFSET %s"
+        ),
+        (50, 0),
+    )
+
+    conn.executed.clear()
+    repository.list_bindings(conn, agent="order-intake", offset=2, limit=4)
+    assert conn.executed[0] == (
+        "SELECT COUNT(*) FROM model_registry_binding WHERE agent = %s",
+        ("order-intake",),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_BINDING_COLUMN_TEXT} FROM model_registry_binding "
+            "WHERE agent = %s ORDER BY created_at, id LIMIT %s OFFSET %s"
+        ),
+        ("order-intake", 4, 2),
+    )
+
+
+def test_list_audit_sql_goldens_are_byte_identical(conn: FakeDSQL) -> None:
+    repository.list_audit(conn, offset=0, limit=50)
+    assert conn.executed[0] == ("SELECT COUNT(*) FROM model_registry_audit", ())
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_AUDIT_COLUMN_TEXT} FROM model_registry_audit "
+            "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s"
+        ),
+        (50, 0),
+    )
+
+    conn.executed.clear()
+    repository.list_audit(
+        conn,
+        target_type="modelProfile",
+        target_id="id-1",
+        action="profile.create",
+        offset=0,
+        limit=5,
+    )
+    assert conn.executed[0] == (
+        (
+            "SELECT COUNT(*) FROM model_registry_audit "
+            "WHERE target_type = %s AND target_id = %s AND action = %s"
+        ),
+        ("modelProfile", "id-1", "profile.create"),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_AUDIT_COLUMN_TEXT} FROM model_registry_audit "
+            "WHERE target_type = %s AND target_id = %s AND action = %s "
+            "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s"
+        ),
+        ("modelProfile", "id-1", "profile.create", 5, 0),
+    )
+
+    conn.executed.clear()
+    repository.list_audit(conn, action="profile.create", offset=1, limit=2)
+    assert conn.executed[0] == (
+        "SELECT COUNT(*) FROM model_registry_audit WHERE action = %s",
+        ("profile.create",),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_AUDIT_COLUMN_TEXT} FROM model_registry_audit "
+            "WHERE action = %s ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s"
+        ),
+        ("profile.create", 2, 1),
+    )
+
+
+def test_update_profile_sql_goldens_are_byte_identical(conn: FakeDSQL) -> None:
+    _insert_profile(conn, "reasoning")
+    profile_id = str(conn.tables["model_registry_profile"][0]["id"])
+    conn.executed.clear()
+    repository.update_profile(conn, profile_id, {"modelId": "gpt-4.1"})
+    assert conn.executed[0] == (
+        (
+            "UPDATE model_registry_profile SET model_id = %s, "
+            "updated_at = now() WHERE id = %s"
+        ),
+        ("gpt-4.1", profile_id),
+    )
+
+    conn.executed.clear()
+    repository.update_profile(
+        conn, profile_id, {"fallbackProfileName": "fast", "provider": "anthropic"}
+    )
+    assert conn.executed[0] == (
+        (
+            "UPDATE model_registry_profile SET provider = %s, "
+            "fallback_profile_name = %s, updated_at = now() WHERE id = %s"
+        ),
+        ("anthropic", "fast", profile_id),
+    )

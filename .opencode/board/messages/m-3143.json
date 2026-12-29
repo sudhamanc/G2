@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:32:50.212Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: task 3.3 service-ordering SQL composition migrated to galaxy_common.db helpers",
+  "body": "Task 3.3 complete. Migrated the 7 flagged SQL nodes in services/service-ordering/src/service_ordering/repository.py onto galaxy_common.db: 3 column-list SELECTs -> select_from (_ORDER_COLUMNS is now tuple[str, ...]), list_service_orders paging -> count_from + select_from(..., order_by=('created_at DESC',), limit_offset=True) (the where string builder and _COUNT_ORDERS/_SELECT_ORDERS_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET deleted), update_service_order_content patch UPDATE -> update_from(set_fragments=(*sets, 'updated_at = now()'), where=('id = %s',)) (_UPDATE_ORDER_CONTENT deleted, _PATCHABLE_COLUMNS verbatim). Added # composed-statement goldens to services/service-ordering/tests/test_repository.py pinning byte-identical SQL text for the two select constants, paging (filtered + unfiltered), and the patch UPDATE, plus two fail-closed composition tests (hostile column / hostile SET fragment raise ValueError, value never echoed). Checks: uv run pytest services/service-ordering/tests -q = 396 passed; uv run pytest packages/py-common/tests -q = 437 passed; ruff check/format and mypy --strict src clean. Risky spots to check: count/select param order with where + limit/offset, and that the plain literal touch-only UPDATE stays unchanged.",
+  "refs": [
+    "services/service-ordering/src/service_ordering/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3143",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.920Z"
+}

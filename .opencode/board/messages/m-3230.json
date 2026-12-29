@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:59:25.876Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3154",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified with a §F.1 prototype run over the committed baseline a56c4409: services/product-catalog/src/product_catalog/reference_data.py has 6 flagged nodes (140/144/175 f-string SELECTs interpolating _ENTRY_COLUMNS; 291 where builder; 293 _COUNT_BASE + where; 297 _SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET) and promotions.py has 4 (170 _SELECT_BASE f-string interpolating _PROMOTION_COLUMNS; 385/387/391 paging chain). The claim is correct. Corrected openspec/changes/refactor-shared-outbox-sweeper/design.md §E: E.0.3 per-file inventory now lists repository.py 10, reference_data.py 6, promotions.py 4 (product-catalog 20; baseline total 202 actionable + 10 allow-listed = 212), E.0.1 notes the 12-26 re-audit, E.0.5 records this gap (m-3154) with node lines and target migration patterns — (a) _ENTRY_COLUMNS/_PROMOTION_COLUMNS to tuples + select_from for _SELECT_ENTRY_BY_ID/_SELECT_ENTRY_BY_TYPE_CODE/_SELECT_LIST_BASE/_SELECT_BASE, (b) list_entries/list_promotion_requests to count_from + select_from(..., order_by=..., limit_offset=True) with _LIST_CONDITIONS fragments and deletion of _COUNT_BASE/_SELECT_*_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET; promotions.py:111 statically-constant concat stays per pattern (f) — plus E.1(a)/(b), E.2 group 1 file scope (repository.py + reference_data.py + promotions.py = 20), E.3 goldens, J.6 and the Migration-plan deltas. repository.py's 10 baseline nodes (not 5) were the ones task 3.1 migrated (4 SELECTs + 2 paged queries); the 5 was an audit undercount, now corrected. Design only; no code, tasks, proposal or specs edited.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3230"
+}

@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-26T23:03:16.146Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.12 service-catalog: sink-owned OutboxBinding share tail",
+  "body": "Migrated service-catalog onto the shared post-commit publish tail (design §D.10). OutboxSink.__init__ now builds self._outbox = OutboxBinding(table=OUTBOX_TABLE, publisher=publisher, provider_default=provider) from its constructor-injected seams; _publish delegates to self._outbox.publish([row]); lifecycle glue (_pending, attempt_started/aborted, committed in write order) unchanged. The two module-level single-row publishers publish_outbox_row and publish_reference_data_event also carried the moved tail (3 callers of the deleted repository mark in total); they delegate through a per-call binding built from live deps seams (_deps_outbox_binding), keeping no module-level binding per §D.10. Repository mark_outbox_published + _MARK_OUTBOX_PUBLISHED deleted; EVIL list entry removed from test_service_catalog_repository.py; test_guards.py mark lines removed, find_active_rule kept (test renamed test_find_active_rule). Added two tests in test_service_catalog_repository.py: repository has no mark copy / no module-level OUTBOX; OutboxSink delegates committed publish to a sink-owned OutboxBinding. Risky spots to check: the decision to migrate the two extra module-level tails (not named in the task text) and the per-call binding helper; None-publisher behavior now canonical shared-tail warn+skip. Checks: service-catalog suite 691 passed; py-common suite 437 passed; ruff check/format clean; mypy --strict src clean; mypy --strict on 4 touched files clean. Note: package-wide mypy --strict . has pre-existing errors in 4 untouched test files.",
+  "refs": [
+    "services/service-catalog/src/service_catalog/events.py",
+    "services/service-catalog/src/service_catalog/repository.py",
+    "services/service-catalog/tests/test_service_catalog_repository.py",
+    "services/service-catalog/tests/test_guards.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": "2.12",
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3088",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.645Z"
+}

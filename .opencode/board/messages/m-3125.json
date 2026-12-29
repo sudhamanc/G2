@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:20:39.587Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 2.13 Phase B exit convergence acceptance: added three pins (orchestration failure warning status/correlation_id/metric; model-registry parity metric/status/unpublished; service-catalog canonical None-publisher skip warn, no metric, unpublished). section G.1 (2.4) and section G.4 (2.11) pins already present. All ten emitters delegate to OutboxBinding.publish; shared mark only in galaxy_common/outbox.py. Fresh sweep green; board m-3110 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "2ae62cd3-73d9-4e1c-a5bb-e9d3d298a1d3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3125"
+}

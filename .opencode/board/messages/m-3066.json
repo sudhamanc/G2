@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:53:00.984Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 2.5 done: inventory-sync events.py now has OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher) and publish_rows is a signature-identical shim delegating OUTBOX.publish(rows, provider=provider); repository.py mark_outbox_published, _MARK_OUTBOX_PUBLISHED and the __all__ entry are deleted; the relocated conditional-mark test is removed and replaced by a pin test proving the binding wiring and shared mark path. Domain confirm-by/deadline sweeper untouched. section D.4 grep clean (no repository mark copy remains; only references are the shared galaxy_common.outbox.mark_outbox_published in the new pin test). Note: mypy --strict on src is clean; mypy --strict over tests/ reports 8 pre-existing test-only errors in untouched lines/fakedb, none on changed lines. Board review-request m-3063 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "82d2d70b-eca3-425f-ba65-f91263f8aae2",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3066"
+}

@@ -1,13 +1,15 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`.
 
-Every statement is a fixed literal with ``%s`` placeholders — values are
-always parameters, never interpolated into the statement text (AGENTS.md
-§8.4; threat-model T-6). The ``fields=`` selection is a **post-query
+Every statement is built from validated identifiers and fixed clause fragments
+with ``%s`` placeholders — values are always parameters, never interpolated
+into the statement text (AGENTS.md §8.4; threat-model T-6). Statements that
+interpolate identifiers are composed through the ``galaxy_common.db`` helpers
+(``select_from`` / ``count_from``; design §E.1(a)/(b), ADR-0033); the
+collection filters (``lifecycleStatus``/``name``/``environment``) are fixed
+condition literals handed to the composers, so the SQL shape is deterministic
+for a given set of present filters. The ``fields=`` selection is a **post-query
 projection** applied in :mod:`product_catalog.specifications` — it never
-reaches the SQL text. The collection filter (``lifecycleStatus``/``name``)
-uses fixed condition literals joined with ``AND`` (the identity-access
-audit-trail pattern), so the SQL shape is deterministic for a given set of
-present filters.
+reaches the SQL text.
 
 Child rows (characteristics, service links) are removed **explicitly** on
 delete — no reliance on FK cascade behaviour the DSQL subset does not
@@ -22,7 +24,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
 __all__ = [
@@ -39,7 +41,6 @@ __all__ = [
     "load_spec_environment",
     "load_spec_summary",
     "load_specification",
-    "mark_outbox_published",
     "query_expired_batch",
     "reactivate_version",
     "retire_version",
@@ -52,9 +53,19 @@ __all__ = [
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_SPEC_COLUMNS = (
-    "id, family_key, family_name, version_number, name, description, "
-    "lifecycle_status, environment, valid_from, valid_to, created_at, updated_at"
+_SPEC_COLUMNS: tuple[str, ...] = (
+    "id",
+    "family_key",
+    "family_name",
+    "version_number",
+    "name",
+    "description",
+    "lifecycle_status",
+    "environment",
+    "valid_from",
+    "valid_to",
+    "created_at",
+    "updated_at",
 )
 
 _INSERT_SPEC = (
@@ -64,7 +75,9 @@ _INSERT_SPEC = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
-_SELECT_SPEC_BY_ID = f"SELECT {_SPEC_COLUMNS} FROM product_specification WHERE id = %s"
+_SELECT_SPEC_BY_ID = select_from(
+    _SPEC_COLUMNS, "product_specification", where=("id = %s",)
+)
 
 _SELECT_MAX_VERSION = (
     "SELECT COALESCE(MAX(version_number), 0) FROM product_specification "
@@ -140,23 +153,15 @@ _SELECT_VALID_FROM_FUTURE = (
 #: context source for patch/serviceLink/delete).
 _SELECT_ENVIRONMENT = "SELECT environment FROM product_specification WHERE id = %s"
 
-# Collection filters: fixed condition literals (values are parameters), joined
-# with AND in a fixed evaluation order so the SQL shape is deterministic.
-_COUNT_BASE = "SELECT COUNT(*) FROM product_specification"
-_SELECT_SPEC_BASE = f"SELECT {_SPEC_COLUMNS} FROM product_specification"
+# Collection filters: fixed condition literals (values are parameters), handed
+# to the composers in a fixed evaluation order so the SQL shape is deterministic.
 _LIST_CONDITIONS: dict[str, str] = {
     "lifecycleStatus": "lifecycle_status = %s",
     "name": "name = %s",
     "environment": "environment = %s",
 }
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("lifecycleStatus", "name", "environment")
-_LIST_ORDER_BY = " ORDER BY created_at"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE product_catalog_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
-)
+_LIST_ORDER_BY_TERM = "created_at"
 
 # --------------------------------------------------------------------------
 # Promotion apply / rollback primitives (design › Workflows B/C)
@@ -198,17 +203,27 @@ _SELECT_VALID_TO_PASSED = (
 # Audit-record reads (task 5.2 — read-only; the table is append-only)
 # --------------------------------------------------------------------------
 
-_AUDIT_COLUMNS = (
-    "id, entity_type, entity_id, action, actor_id, actor_type, environment, "
-    "correlation_id, old_values, new_values, context, recorded_at"
+_AUDIT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "entity_type",
+    "entity_id",
+    "action",
+    "actor_id",
+    "actor_type",
+    "environment",
+    "correlation_id",
+    "old_values",
+    "new_values",
+    "context",
+    "recorded_at",
 )
-_AUDIT_COUNT_BASE = "SELECT COUNT(*) FROM product_catalog_audit_record"
-_AUDIT_SELECT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM product_catalog_audit_record"
-_AUDIT_SELECT_BY_ID = (
-    f"SELECT {_AUDIT_COLUMNS} FROM product_catalog_audit_record WHERE id = %s"
+_AUDIT_SELECT_BASE = select_from(_AUDIT_COLUMNS, "product_catalog_audit_record")
+_AUDIT_SELECT_BY_ID = select_from(
+    _AUDIT_COLUMNS, "product_catalog_audit_record", where=("id = %s",)
 )
-#: Collection filters (fixed condition literals joined with AND; values are
-#: parameters). ``fields=`` is a post-query projection, never in the SQL text.
+#: Collection filters (fixed condition literals handed to the composers; values
+#: are parameters). ``fields=`` is a post-query projection, never in the SQL
+#: text.
 _AUDIT_CONDITIONS: dict[str, str] = {
     "entityId": "entity_id = %s",
     "entityType": "entity_type = %s",
@@ -223,8 +238,7 @@ _AUDIT_CONDITION_ORDER: tuple[str, ...] = (
     "actorId",
     "environment",
 )
-_AUDIT_ORDER_BY = " ORDER BY recorded_at DESC"
-_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+_AUDIT_ORDER_BY_TERM = "recorded_at DESC"
 
 # --------------------------------------------------------------------------
 # Expiry sweep (task 8.1 — design › Workflows A / ADR-0027)
@@ -449,13 +463,20 @@ def list_specifications(
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("product_specification", where=conditions), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_SPEC_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _SPEC_COLUMNS,
+                "product_specification",
+                where=conditions,
+                order_by=(_LIST_ORDER_BY_TERM,),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -704,13 +725,22 @@ def list_audit_records(
     params: tuple[Any, ...] = tuple(
         values[key] for key in _AUDIT_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_AUDIT_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(
+            count_from("product_catalog_audit_record", where=conditions), params
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _AUDIT_SELECT_BASE + where + _AUDIT_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+            select_from(
+                _AUDIT_COLUMNS,
+                "product_catalog_audit_record",
+                where=conditions,
+                order_by=(_AUDIT_ORDER_BY_TERM,),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -884,15 +914,3 @@ def delete_specification(conn: Executor, spec_id: str) -> None:
     conn.execute(_DELETE_CHARACTERISTICS, (spec_id,))
     conn.execute(_DELETE_LINKS, (spec_id,))
     conn.execute(_DELETE_SPEC, (spec_id,))
-
-
-# --------------------------------------------------------------------------
-# Outbox publish marking (design §5)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update — publisher/sweeper races are
-    effect-free (a no-op means the other side won; consumers dedupe on
-    ``eventId``)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:57:50.258Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 2.4: added the orchestration PublishFailures regression pin in services/orchestration/tests/test_events.py (HubPublishError during publish_rows emits PublishFailures Count 1 via the monkeypatched galaxy_common.outbox._metrics seam; row stays unpublished; warn log carries eventId only). No production code changed; only the assigned test file changed. Red was observed by runtime-suppressing the shared-tail metric emission with a temporary out-of-repo pytest plugin (removed after), then green on the delivered tail. Orchestration suite 564 passed; ruff/mypy clean; grep confirms no local publish tail in services/orchestration/src. Remaining risk: none known; the pin depends on the galaxy_common.outbox._metrics seam so a seam rename will fail it loudly.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "d47c4cac-6363-4c82-ba44-91cee3c5744e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3078"
+}

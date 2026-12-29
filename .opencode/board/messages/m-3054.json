@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:49:40.239Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 2.8: project-management migrated to shared OutboxBinding tail",
+  "body": "Task 2.8 done: project-management events.py now delegates publish_rows to OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher); the inline repository.mark_outbox_published copy, its __all__ entry and the relocated duplicate conditional-mark test (previously services/project-management/tests/test_repository.py:527) are deleted (scenario lives in packages/py-common/tests/test_common_outbox.py, incl. project_outbox). Behavior preserved: publish_rows signature unchanged; 786/786 project-management tests pass; py-common 437 passed; ruff check/format and mypy --strict clean on touched files. Risky spots to check: (1) the shim's provider forwarding and the removed setup_observability/_logger/_metrics module globals in events.py (log/metric now come from galaxy_common.outbox; design G.5 says no test asserts tail log text); (2) the repository __all__ drop of mark_outbox_published has no remaining caller in project-management (grep clean). Files changed: services/project-management/src/project_management/events.py, services/project-management/src/project_management/repository.py, services/project-management/tests/test_repository.py.",
+  "refs": [
+    "services/project-management/src/project_management/events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3054",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.699Z"
+}

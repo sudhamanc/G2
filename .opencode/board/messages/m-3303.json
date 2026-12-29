@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-27T21:03:49.664Z",
+  "author": "delivery-planner",
+  "kind": "answer",
+  "thread": "m-3234",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Plan updated in openspec/changes/refactor-shared-outbox-sweeper/tasks.md: new section 8 'Phase C re-audit — residual flagged SQL files (design §E.0.5, m-3234)' adds five backend-developer build tasks, all ready in dispatch (deferred empty): 8.1 [files: packages/py-common/src/galaxy_common/db.py, packages/py-common/src/galaxy_common/__init__.py, packages/py-common/tests/test_sql_composition.py, packages/py-common/src/galaxy_common/audit.py, packages/py-common/tests/test_audit.py, services/notifications/src/notifications/repository.py, services/notifications/tests/test_repository.py] [after: 1.1, 1.2] adds delete_from(table, *, where) and insert_select_if_absent(table, columns, *, fold_sql) to galaxy_common.db (safe_identifier, column_list, fragment ;/--/* rejection, no value echo) and migrates galaxy_common/audit.py (:390 insert_into; :432 insert_select_if_absent) and notifications repository.py delete_older_than (:949 delete_from + select_from fixed LIMIT-only tail); allow-list stays exactly two entries. 8.2 [after: 1.1, 1.2, 3.1] product-catalog reference_data.py + promotions.py (10 nodes). 8.3 [after: 1.1, 1.2, 3.2] product-ordering audit.py (:188 fixed audit_record fold literal, byte-identical; column 1 not an identifier). 8.4 [after: 1.1, 1.2, 3.7] service-catalog reference_data.py + promotions.py (10 nodes). 8.5 [after: 1.1, 1.2, 3.9] project-management domain/assignment.py + domain/checklists.py (15 nodes, pattern (b)). Every task carries pre-edit captured byte-identical goldens in its existing test modules, windowed service/py-common suites + ruff/mypy --strict src, and an F.1 prototype zero-node check. Checked tasks 1.1-3.12 are untouched; Phase D guard 4.1 stays last and green on arrival; 5.2/6.2/7 text updated for the new pins. npx openspec validate --strict and dispatch full-platform --build refactor-shared-outbox-sweeper --limit 15 both pass with 8.1-8.5 ready.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3303"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T21:30:34.919Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "BLOCKED: skip_specs marker cannot be removed by agent tooling — human one-line edit needed",
+  "body": "Stage 2a validation restoration is blocked on openspec/changes/refactor-shared-outbox-sweeper/.openspec.yaml line 3 (skip_specs: true). proposal.md and specs/py-common/spec.md are revised and strict-validate clean once the line is removed. Every generated role profile (factory, product-analyst) denies edit on openspec/changes/* except their record scopes; .factory and .opencode edits are denied too, and render.mjs has no config hook to widen recordScopes (role writes allows are overridden by the later openspec/changes/* deny). Human selected 'Grant edit permission and sync'; that grant cannot be applied from .factory config, so the minimal resolution is the human removing the line in their terminal or patching the generated profile.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2895"
+}

@@ -795,3 +795,152 @@ def test_concurrent_duplicate_system_insert_conflicts_then_violates() -> None:
             sleep=_no_sleep,
         )
     assert db.conflicts == 1, "the concurrent commit must have conflicted once"
+
+
+# --------------------------------------------------------------------------
+# 7. Fail-closed composition (design §E.1(a)/(b)/(d)) — the list/count
+#    queries compose through the validated galaxy_common.db helpers at call
+#    time, so a hostile identifier or clause fragment is rejected with
+#    ValueError before any SQL text exists.
+# --------------------------------------------------------------------------
+
+
+def test_list_and_count_queries_compose_through_validated_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = FakeDSQL()
+    monkeypatch.setattr(repo, "_SYSTEM_COLUMNS", ("id", "id; DROP TABLE hub_system"))
+    with pytest.raises(ValueError):
+        repo.list_systems(db)
+    monkeypatch.undo()
+
+    monkeypatch.setattr(
+        repo,
+        "_SYSTEM_LIST_CONDITIONS",
+        {"kind": "kind = %s; DROP TABLE hub_system"},
+    )
+    with pytest.raises(ValueError):
+        repo.count_systems(db, kind="fulfillment")
+    monkeypatch.undo()
+
+    monkeypatch.setattr(repo, "_MAPPING_LIST_CONDITIONS", {"status": "status = %s --"})
+    with pytest.raises(ValueError):
+        repo.list_mappings(db, status="proposed")
+    with pytest.raises(ValueError):
+        repo.count_mappings(db, status="proposed")
+    monkeypatch.undo()
+
+
+# --------------------------------------------------------------------------
+# 8. Composed-statement goldens (design §E.3) — each migrated statement is
+#    byte-identical to the captured pre-migration text (regression pin).
+# --------------------------------------------------------------------------
+
+_SYSTEM_COLUMN_LIST = (
+    "id, name, description, kind, mode, base_url, auth, callback, timeouts, "
+    "retry, rate_limit, operations, health, queue, inbound, health_status, "
+    "health_checked_at, current_version, created_at, updated_at, deleted_at"
+)
+_MAPPING_COLUMN_LIST = (
+    "id, version, system_id, direction, status, expression, description, "
+    "created_by, created_at, activated_at, retired_at"
+)
+_OPENAPI_COLUMN_LIST = (
+    "id, system_id, version, format, s3_key, checksum, size_bytes, "
+    "uploaded_by, created_at"
+)
+_NOTIFICATION_COLUMN_LIST = (
+    "id, system_id, external_ref, notification_id, outcome, event_type, "
+    "event_id, payload_hash, correlation_id, received_at"
+)
+_OUTBOX_COLUMN_LIST = "id, aggregate_id, event_type, payload, created_at, published_at"
+
+
+def test_composed_statement_constants_are_byte_identical() -> None:
+    assert repo._SELECT_SYSTEM_BY_ID == (
+        f"SELECT {_SYSTEM_COLUMN_LIST} FROM hub_system "
+        "WHERE id = %s AND deleted_at IS NULL"
+    )
+    assert repo._SELECT_SYSTEM_ANY_BY_ID == (
+        f"SELECT {_SYSTEM_COLUMN_LIST} FROM hub_system WHERE id = %s"
+    )
+    assert repo._SELECT_SYSTEM_VERSIONS == (
+        "SELECT system_id, version, action, snapshot, changed_fields, actor, "
+        "created_at FROM hub_system_version WHERE system_id = %s "
+        "ORDER BY version DESC LIMIT %s OFFSET %s"
+    )
+    assert repo._SELECT_MAPPING_BY_ID_VERSION == (
+        f"SELECT {_MAPPING_COLUMN_LIST} FROM hub_mapping WHERE id = %s AND version = %s"
+    )
+    assert repo._SELECT_ACTIVE_MAPPING == (
+        f"SELECT {_MAPPING_COLUMN_LIST} FROM hub_mapping WHERE id = %s AND status = %s"
+    )
+    assert repo._SELECT_OPENAPI_BY_ID == (
+        f"SELECT {_OPENAPI_COLUMN_LIST} FROM hub_openapi WHERE id = %s"
+    )
+    assert repo._SELECT_OPENAPI_BY_SYSTEM_VERSION == (
+        f"SELECT {_OPENAPI_COLUMN_LIST} FROM hub_openapi "
+        "WHERE system_id = %s AND version = %s"
+    )
+    assert repo._SELECT_OPENAPI_LIST == (
+        f"SELECT {_OPENAPI_COLUMN_LIST} FROM hub_openapi "
+        "WHERE system_id = %s ORDER BY version DESC LIMIT %s OFFSET %s"
+    )
+    assert repo._SELECT_HEALTH_DUE == (
+        f"SELECT {_SYSTEM_COLUMN_LIST} FROM hub_system "
+        "WHERE deleted_at IS NULL AND (health_checked_at IS NULL OR "
+        "health_checked_at + make_interval(mins => "
+        "(health ->> 'intervalMinutes')::int) <= %s)"
+    )
+    assert repo._SELECT_NOTIFICATION_BY_TRIPLE == (
+        f"SELECT {_NOTIFICATION_COLUMN_LIST} FROM hub_notification "
+        "WHERE system_id = %s AND external_ref = %s AND notification_id = %s"
+    )
+    assert repo._SELECT_OUTBOX_BY_ID == (
+        f"SELECT {_OUTBOX_COLUMN_LIST} FROM hub_outbox WHERE id = %s"
+    )
+
+
+def test_paging_queries_are_byte_identical_to_the_captured_goldens() -> None:
+    db = FakeDSQL()
+
+    repo.list_systems(db)
+    assert db.executed[-1][0] == (
+        f"SELECT {_SYSTEM_COLUMN_LIST} FROM hub_system "
+        "WHERE deleted_at IS NULL ORDER BY id LIMIT %s OFFSET %s"
+    )
+    repo.list_systems(db, kind="fulfillment", mode="live")
+    assert db.executed[-1][0] == (
+        f"SELECT {_SYSTEM_COLUMN_LIST} FROM hub_system "
+        "WHERE deleted_at IS NULL AND kind = %s AND mode = %s "
+        "ORDER BY id LIMIT %s OFFSET %s"
+    )
+    repo.count_systems(db)
+    assert db.executed[-1][0] == (
+        "SELECT COUNT(*) FROM hub_system WHERE deleted_at IS NULL"
+    )
+    repo.count_systems(db, kind="fulfillment")
+    assert db.executed[-1][0] == (
+        "SELECT COUNT(*) FROM hub_system WHERE deleted_at IS NULL AND kind = %s"
+    )
+    repo.list_mappings(db)
+    assert db.executed[-1][0] == (
+        f"SELECT {_MAPPING_COLUMN_LIST} FROM hub_mapping "
+        "ORDER BY id, version LIMIT %s OFFSET %s"
+    )
+    repo.list_mappings(
+        db,
+        system_id="cosmos",
+        status="proposed",
+        mapping_id="m1",
+        direction="request",
+    )
+    assert db.executed[-1][0] == (
+        f"SELECT {_MAPPING_COLUMN_LIST} FROM hub_mapping WHERE "
+        "system_id = %s AND status = %s AND id = %s AND direction = %s "
+        "ORDER BY id, version LIMIT %s OFFSET %s"
+    )
+    repo.count_mappings(db)
+    assert db.executed[-1][0] == "SELECT COUNT(*) FROM hub_mapping"
+    repo.count_mappings(db, status="active")
+    assert db.executed[-1][0] == ("SELECT COUNT(*) FROM hub_mapping WHERE status = %s")

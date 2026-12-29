@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:37:14.604Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 3.6: billing-bridge SQL composition migration ready for verification",
+  "body": "Migrated billing-bridge repository.py SQL (17 flagged nodes) to galaxy_common.db composers (select_from/count_from). Column constants are now tuple[str, ...]; paged reads use count_from + select_from(..., limit_offset=True) with _where_and_params returning fixed fragments; _SELECT_DUE composes via select_from + static ' LIMIT %s' suffix; statically-constant literals unchanged. Added composed-statement goldens (byte-identical to captured pre-migration text) in tests/test_repository.py. Checks: ruff check/format clean, mypy --strict src clean, pytest services/billing-bridge/tests 204 passed, pytest packages/py-common/tests 437 passed. Risky spots: _SELECT_DUE uses select_from(...) + ' LIMIT %s' (check guard heuristic §F.1 does not flag it); _where_and_params return shape changed to fragment tuple (private helper, tests added).",
+  "refs": [
+    "services/billing-bridge/src/billing_bridge/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3158",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:17.335Z"
+}

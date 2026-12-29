@@ -551,6 +551,74 @@ def test_retention_rejects_non_retention_tables(fake_db: FakeDSQL, tx) -> None:
         )  # type: ignore[arg-type]
 
 
+def test_retention_rejects_non_retention_table_before_any_sql(
+    fake_db: FakeDSQL,
+) -> None:
+    """A table outside ``RETENTION_TABLES`` fails closed before any SQL text
+    exists (task 8.1 verify / threat-model TM-3)."""
+    cutoff = datetime.now(UTC) - timedelta(days=180)
+    with pytest.raises(ValueError):
+        repository.delete_older_than(
+            conn=fake_db, table="deadline_sweep_checkpoint", cutoff=cutoff
+        )  # type: ignore[arg-type]
+    assert fake_db.executed == []
+
+
+def test_retention_rejects_hostile_table_without_echo_and_no_sql(
+    fake_db: FakeDSQL,
+) -> None:
+    """A hostile table identifier fails ``safe_identifier`` before any SQL and
+    the rejected value is never echoed (threat-model R-2 / T-1)."""
+    cutoff = datetime.now(UTC) - timedelta(days=180)
+    hostile = "notification; DROP TABLE notification_rule"
+    with pytest.raises(ValueError) as exc_info:
+        repository.delete_older_than(conn=fake_db, table=hostile, cutoff=cutoff)  # type: ignore[arg-type]
+    assert hostile not in str(exc_info.value)
+    assert fake_db.executed == []
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 8.1 — design §E.0.5 / §E.1(b)/(g))
+# --------------------------------------------------------------------------
+
+#: The captured pre-migration retention DELETE statement per table.
+_RETENTION_DELETE_GOLDENS: dict[str, str] = {
+    "notification_delivery_attempt": (
+        "DELETE FROM notification_delivery_attempt WHERE created_at < %s "
+        "AND id IN (SELECT id FROM notification_delivery_attempt "
+        "WHERE created_at < %s LIMIT %s)"
+    ),
+    "notification": (
+        "DELETE FROM notification WHERE created_at < %s AND id IN "
+        "(SELECT id FROM notification WHERE created_at < %s LIMIT %s)"
+    ),
+    "notification_unresolved_resolution": (
+        "DELETE FROM notification_unresolved_resolution WHERE created_at < %s "
+        "AND id IN (SELECT id FROM notification_unresolved_resolution "
+        "WHERE created_at < %s LIMIT %s)"
+    ),
+}
+
+
+@pytest.mark.parametrize("table", list(_RETENTION_DELETE_GOLDENS))
+def test_golden_delete_older_than_sql_is_byte_identical(
+    fake_db: FakeDSQL, tx, table: str
+) -> None:
+    """The composed retention DELETE equals the captured pre-migration
+    statement byte-for-byte with ``(cutoff, cutoff, limit)`` bound in order."""
+    cutoff = datetime.now(UTC) - timedelta(days=180)
+
+    def work(conn: object) -> int:
+        return repository.delete_older_than(  # type: ignore[arg-type]
+            conn, table, cutoff, limit=25
+        )
+
+    tx(work)
+    sql, params = fake_db.executed[-1]
+    assert sql == _RETENTION_DELETE_GOLDENS[table]
+    assert params == (cutoff, cutoff, 25)
+
+
 # --------------------------------------------------------------------------
 # Threat-model T-1: every value is a bound parameter, never interpolated
 # --------------------------------------------------------------------------

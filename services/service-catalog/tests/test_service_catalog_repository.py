@@ -4,15 +4,19 @@ exhaustion, parameterized SQL, spec/characteristic work functions."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
 import psycopg.errors
 import pytest
-from galaxy_common.db import RetryPolicy
+from galaxy_common.db import ConnectionProvider, RetryPolicy
+from galaxy_common.events import OutboxRow, Publisher
+from galaxy_common.outbox import OutboxBinding
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 from service_catalog_fakedb import Provider, Result, ScriptedDB
 
+from service_catalog import events
 from service_catalog import repository as repo
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -197,7 +201,6 @@ def _exercise_everything(conn: ScriptedDB) -> None:
         lambda: repo.find_active_rule(conn, EVIL),
         lambda: repo.rule_referrer_of_spec(conn, EVIL, states=("draft", EVIL)),
         lambda: repo.pattern_referrer(conn, EVIL),
-        lambda: repo.mark_outbox_published(conn, EVIL),
     ]
     for call in calls:
         try:
@@ -383,3 +386,391 @@ def test_delete_spec_guards() -> None:
 def test_result_helpers_tolerate_plain_rows() -> None:
     assert repo._rows([(1,)]) == [(1,)] and repo._rows(None) == []
     assert repo._rowcount(Result((), 3)) == 3 and repo._rowcount(None) == 0
+
+
+# -- outbox publish tail: sink-owned shared OutboxBinding (design §D.10) -------
+
+
+def test_repository_has_no_outbox_mark_copy_and_no_module_level_binding() -> None:
+    """Task 2.12 (design §D.10): the repository mark copy is deleted (the
+    conditional-mark scenario lives in py-common since task 1.6) and
+    service-catalog has no module-level binding — the sink owns its own."""
+    assert not hasattr(repo, "mark_outbox_published")
+    assert not hasattr(events, "OUTBOX")
+
+
+def test_outbox_sink_publishes_through_a_sink_owned_shared_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 2.12 (design §D.10): ``OutboxSink`` builds an
+    :class:`~galaxy_common.outbox.OutboxBinding` from its constructor-injected
+    publisher/provider seams and ``_publish`` delegates the committed row to
+    ``binding.publish`` (the lifecycle glue is unchanged)."""
+    db = ScriptedDB()
+    provider = Provider(db)
+
+    def publisher_factory() -> Publisher | None:
+        return None
+
+    captured: list[
+        tuple[
+            str,
+            Callable[[], Publisher | None],
+            ConnectionProvider | None,
+            list[OutboxRow],
+        ]
+    ] = []
+
+    def fake_publish(
+        self: OutboxBinding,
+        rows: Sequence[OutboxRow],
+        *,
+        provider: ConnectionProvider | None = None,
+    ) -> None:
+        captured.append((self.table, self.publisher, self.provider_default, list(rows)))
+
+    monkeypatch.setattr(OutboxBinding, "publish", fake_publish)
+    sink = events.OutboxSink(publisher=publisher_factory, provider=provider)
+    spec = {
+        "id": str(uuid.uuid4()),
+        "name": "n",
+        "version_number": 1,
+        "family_name": "n",
+        "service_role": "CFS",
+        "lifecycle_status": "test",
+    }
+    sink.spec_transition(db, spec, "draft")
+    sink.committed()
+    assert len(captured) == 1
+    table, bound_publisher, bound_provider, rows = captured[0]
+    assert table == events.OUTBOX_TABLE == "service_catalog_outbox"
+    assert bound_publisher is publisher_factory and bound_provider is provider
+    assert len(rows) == 1
+    assert rows[0].id == rows[0].envelope["id"]
+    assert rows[0].envelope["subject"] == spec["id"]
+
+
+# -- composed-statement goldens (design §E.3; task 3.7) -----------------------
+
+_SPEC_COLUMNS_TEXT = (
+    "id, family_key, family_name, version_number, name, description, "
+    "service_role, lifecycle_status, fulfillment_pattern_id, row_version, "
+    "created_at, updated_at, environment, valid_from, valid_to"
+)
+_CHAR_COLUMNS_TEXT = "name, value_type, required, min_value, max_value, allowed_values"
+_PATTERN_COLUMNS_TEXT = (
+    "id, spec_id, version_number, name, description, lifecycle_status, "
+    "dsl_version, step_count, content, content_sha256, row_version, "
+    "created_at, updated_at"
+)
+_RULE_COLUMNS_TEXT = (
+    "id, product_spec_id, version_number, lifecycle_status, "
+    "condition_version, condition, row_version, created_at, updated_at, "
+    "environment"
+)
+_TARGET_COLUMNS_TEXT = (
+    "spec_id, service_role, multiplicity, mappings, product_link_check"
+)
+_AUDIT_COLUMNS_TEXT = (
+    "id, entity_type, entity_id, action, actor_id, actor_type, environment, "
+    "correlation_id, old_values, new_values, context, recorded_at"
+)
+
+
+def test_column_constants_are_tuples_with_the_legacy_column_text() -> None:
+    """Task 3.7 (design §E.1(a)): the column-list constants are tuples of
+    column names whose ``", "`` join is byte-identical to the legacy text."""
+    for name, expected in (
+        ("_SPEC_COLUMNS", _SPEC_COLUMNS_TEXT),
+        ("_CHAR_COLUMNS", _CHAR_COLUMNS_TEXT),
+        ("_PATTERN_COLUMNS", _PATTERN_COLUMNS_TEXT),
+        ("_RULE_COLUMNS", _RULE_COLUMNS_TEXT),
+        ("_TARGET_COLUMNS", _TARGET_COLUMNS_TEXT),
+        ("_AUDIT_COLUMNS", _AUDIT_COLUMNS_TEXT),
+    ):
+        assert getattr(repo, name) == tuple(expected.split(", "))
+
+
+def test_migrated_select_constants_are_byte_identical() -> None:
+    """Task 3.7 (design §E.3): every migrated constant's generated SQL equals
+    the text captured before the migration."""
+    assert repo._SELECT_SPEC == (
+        f"SELECT {_SPEC_COLUMNS_TEXT} FROM service_catalog_spec WHERE id = %s"
+    )
+    assert repo._SPEC_LIST == f"SELECT {_SPEC_COLUMNS_TEXT} FROM service_catalog_spec"
+    assert repo._SPEC_COUNT == "SELECT COUNT(*) FROM service_catalog_spec"
+    assert repo._SELECT_CHARS == (
+        f"SELECT {_CHAR_COLUMNS_TEXT} FROM service_catalog_characteristic "
+        "WHERE spec_id = %s ORDER BY position"
+    )
+    assert repo._SELECT_PATTERN == (
+        f"SELECT {_PATTERN_COLUMNS_TEXT} FROM service_catalog_pattern WHERE id = %s"
+    )
+    assert repo._PATTERN_LIST == (
+        f"SELECT {_PATTERN_COLUMNS_TEXT} FROM service_catalog_pattern"
+    )
+    assert repo._PATTERN_COUNT == "SELECT COUNT(*) FROM service_catalog_pattern"
+    assert repo._SELECT_RULE == (
+        f"SELECT {_RULE_COLUMNS_TEXT} FROM service_catalog_rule WHERE id = %s"
+    )
+    assert repo._RULE_LIST == f"SELECT {_RULE_COLUMNS_TEXT} FROM service_catalog_rule"
+    assert repo._RULE_COUNT == "SELECT COUNT(*) FROM service_catalog_rule"
+    assert repo._SELECT_TARGETS == (
+        f"SELECT {_TARGET_COLUMNS_TEXT} FROM service_catalog_rule_target "
+        "WHERE rule_id = %s ORDER BY position"
+    )
+    assert repo._AUDIT_SELECT_BY_ID == (
+        f"SELECT {_AUDIT_COLUMNS_TEXT} FROM service_catalog_audit_record WHERE id = %s"
+    )
+
+
+def test_paged_list_statements_are_byte_identical() -> None:
+    """Task 3.7 (design §E.1(b), §E.3): the paged list statements composed by
+    ``count_from`` + ``select_from(..., limit_offset=True)`` match the text
+    captured before the migration (filtered and unfiltered)."""
+    db = ScriptedDB()
+    db.on("SELECT COUNT(*)", [(0,)])
+    db.on("SELECT id", [])
+    repo.list_specs(
+        db, lifecycle_status="active", service_role="CFS", offset=5, limit=2
+    )
+    assert db.executed == [
+        (
+            (
+                "SELECT COUNT(*) FROM service_catalog_spec "
+                "WHERE lifecycle_status = %s AND service_role = %s"
+            ),
+            ("active", "CFS"),
+        ),
+        (
+            (
+                f"SELECT {_SPEC_COLUMNS_TEXT} FROM service_catalog_spec "
+                "WHERE lifecycle_status = %s AND service_role = %s "
+                "ORDER BY created_at, id LIMIT %s OFFSET %s"
+            ),
+            ("active", "CFS", 2, 5),
+        ),
+    ]
+
+    unfiltered = ScriptedDB()
+    unfiltered.on("SELECT COUNT(*)", [(0,)])
+    unfiltered.on("SELECT id", [])
+    repo.list_specs(unfiltered, offset=0, limit=10)
+    assert unfiltered.executed == [
+        ("SELECT COUNT(*) FROM service_catalog_spec", ()),
+        (
+            (
+                f"SELECT {_SPEC_COLUMNS_TEXT} FROM service_catalog_spec "
+                "ORDER BY created_at, id LIMIT %s OFFSET %s"
+            ),
+            (10, 0),
+        ),
+    ]
+
+    patterns = ScriptedDB()
+    patterns.on("SELECT COUNT(*)", [(0,)])
+    patterns.on("SELECT id", [])
+    repo.list_patterns(
+        patterns, spec_id="s", lifecycle_status="published", offset=1, limit=3
+    )
+    assert patterns.executed == [
+        (
+            (
+                "SELECT COUNT(*) FROM service_catalog_pattern "
+                "WHERE spec_id = %s AND lifecycle_status = %s"
+            ),
+            ("s", "published"),
+        ),
+        (
+            (
+                f"SELECT {_PATTERN_COLUMNS_TEXT} FROM service_catalog_pattern "
+                "WHERE spec_id = %s AND lifecycle_status = %s "
+                "ORDER BY created_at, id LIMIT %s OFFSET %s"
+            ),
+            ("s", "published", 3, 1),
+        ),
+    ]
+
+    rules = ScriptedDB()
+    rules.on("SELECT COUNT(*)", [(0,)])
+    rules.on("SELECT id", [])
+    repo.list_rules(
+        rules,
+        product_spec_id="p",
+        lifecycle_status="draft",
+        environment="dev",
+        offset=1,
+        limit=3,
+    )
+    assert rules.executed == [
+        (
+            (
+                "SELECT COUNT(*) FROM service_catalog_rule "
+                "WHERE product_spec_id = %s AND lifecycle_status = %s "
+                "AND environment = %s"
+            ),
+            ("p", "draft", "dev"),
+        ),
+        (
+            (
+                f"SELECT {_RULE_COLUMNS_TEXT} FROM service_catalog_rule "
+                "WHERE product_spec_id = %s AND lifecycle_status = %s "
+                "AND environment = %s "
+                "ORDER BY created_at, id LIMIT %s OFFSET %s"
+            ),
+            ("p", "draft", "dev", 3, 1),
+        ),
+    ]
+
+    audit = ScriptedDB()
+    audit.on("SELECT COUNT(*)", [(0,)])
+    audit.on("SELECT id", [])
+    repo.list_audit_records(
+        audit,
+        entity_id="e",
+        entity_type="t",
+        action="a",
+        actor_id="u",
+        environment="dev",
+        offset=1,
+        limit=3,
+    )
+    assert audit.executed == [
+        (
+            (
+                "SELECT COUNT(*) FROM service_catalog_audit_record "
+                "WHERE entity_id = %s AND entity_type = %s AND action = %s "
+                "AND actor_id = %s AND environment = %s"
+            ),
+            ("e", "t", "a", "u", "dev"),
+        ),
+        (
+            (
+                f"SELECT {_AUDIT_COLUMNS_TEXT} FROM service_catalog_audit_record "
+                "WHERE entity_id = %s AND entity_type = %s AND action = %s "
+                "AND actor_id = %s AND environment = %s "
+                "ORDER BY recorded_at DESC LIMIT %s OFFSET %s"
+            ),
+            ("e", "t", "a", "u", "dev", 3, 1),
+        ),
+    ]
+
+    audit_unfiltered = ScriptedDB()
+    audit_unfiltered.on("SELECT COUNT(*)", [(0,)])
+    audit_unfiltered.on("SELECT id", [])
+    repo.list_audit_records(
+        audit_unfiltered,
+        entity_id=None,
+        entity_type=None,
+        action=None,
+        actor_id=None,
+        environment=None,
+        offset=0,
+        limit=2,
+    )
+    assert audit_unfiltered.executed == [
+        ("SELECT COUNT(*) FROM service_catalog_audit_record", ()),
+        (
+            (
+                f"SELECT {_AUDIT_COLUMNS_TEXT} FROM service_catalog_audit_record "
+                "ORDER BY recorded_at DESC LIMIT %s OFFSET %s"
+            ),
+            (2, 0),
+        ),
+    ]
+
+
+def _flagged_sql_constructions(source: str) -> list[tuple[int, str]]:
+    """The §F.1 SQL-shape approximation over construction nodes in a source."""
+    import ast
+    import re
+
+    sql_shape = re.compile(
+        r"SELECT\b|INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+\S+\s+SET|ORDER\s+BY|WHERE"
+    )
+    tree = ast.parse(source)
+    consts: dict[str, str] = {}
+    for node in tree.body:
+        val: ast.expr | None = None
+        targets: list[ast.expr] = []
+        if isinstance(node, ast.Assign):
+            val = node.value
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            val = node.value
+            targets = [node.target]
+        if isinstance(val, ast.Constant) and isinstance(val.value, str):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    consts[target.id] = val.value
+
+    def is_static(node: ast.AST) -> bool:
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, str)
+        if isinstance(node, ast.Name):
+            return node.id in consts
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return is_static(node.left) and is_static(node.right)
+        return False
+
+    def text_of(node: ast.AST) -> str:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return consts.get(node.id, "<dyn>")
+        if isinstance(node, ast.JoinedStr):
+            return "".join(
+                v.value
+                if isinstance(v, ast.Constant) and isinstance(v.value, str)
+                else "<dyn>"
+                for v in node.values
+            )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return text_of(node.left) + text_of(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return text_of(node.left) + "<dyn>"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "format":
+                return text_of(node.func.value) + "<dyn>"
+            if node.func.attr == "join":
+                return "<dyn>"
+        return "<dyn>"
+
+    found: list[tuple[int, str]] = []
+
+    def walk(node: ast.AST) -> None:
+        kind: str | None = None
+        if isinstance(node, ast.JoinedStr):
+            kind = "f-string"
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            if is_static(node):
+                return  # statically-constant concatenation stays unflagged (§E.1(f))
+            kind = "concatenation"
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            kind = "percent-format"
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("format", "join")
+        ):
+            kind = f".{node.func.attr}"
+        if kind is not None and sql_shape.search(text_of(node)):
+            found.append((getattr(node, "lineno", 0), kind))
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    walk(tree)
+    return found
+
+
+def test_repository_composes_all_sql_through_validated_helpers() -> None:
+    """Task 3.7 (design §E.1(a)/(b), §F.1.5): the repository carries no
+    f-string or dynamically-concatenated SQL construction — every statement is
+    composed through the validated ``galaxy_common.db`` helpers (or a fixed
+    literal). Its mixed-case error-message f-strings are not SQL-shaped and
+    stay unflagged."""
+    from pathlib import Path
+
+    source = Path(repo.__file__).read_text()
+    assert _flagged_sql_constructions(source) == []

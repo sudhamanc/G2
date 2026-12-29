@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:56:59.283Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "@test-engineer: orchestration PublishFailures regression pin (task 2.4) ready for review",
+  "body": "Task 2.4 adds the regression pin to services/orchestration/tests/test_events.py (design section G.1 / D-H2 convergence): test_publish_failure_emits_publish_failures_metric monkeypatches galaxy_common.outbox._metrics with a local _RecordingMetrics recorder (mirrors py-common C.1 case 2), sets the FakePublisher to raise HubPublishError(503) and calls events.publish_rows, asserting records == [('PublishFailures', 'Count', 1)], the row stays unpublished and the warning log carries eventId only. No production code changed; the shared tail landed in task 2.3. TDD: red observed by runtime-suppressing the shared tail metric emission (assert [] == [('PublishFailures', 'Count', 1)]), green on the delivered tail. Checks: uv run pytest services/orchestration/tests -q (564 passed); ruff check . and ruff format --check . (services/orchestration); mypy --strict src (services/orchestration) clean; grep confirms no local publish tail remains in services/orchestration/src. Risky spot: the pin asserts the module-level galaxy_common.outbox._metrics seam, so a future metric-name or seam rename will fail it loudly. Check: the pin actually fails when PublishFailures emission is removed; the existing absorb/marking tests still pass; no other orchestration files touched.",
+  "refs": [
+    "services/orchestration/tests/test_events.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3076",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.379Z"
+}

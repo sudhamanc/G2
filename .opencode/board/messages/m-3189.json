@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:48:10.381Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.9 done: _paged_query now (table, columns, where, params, order_by terms, offset, limit) via count_from + select_from(limit_offset=True); 11 call sites updated (design listed 7; document/note/audit helpers added later); INSERTs via insert_into, update_site_fields via update_from, upcoming_appointments via select_from + fixed LIMIT tail; hostile order_by fails closed (E-1); goldens byte-identical. Red-flag m-3184: domain/assignment.py + domain/checklists.py carry flagged SQL outside task files; challenge m-3183 (LIMIT-only form). PM 794 passed, py-common 437 passed, ruff/format/mypy src clean; mypy on tests has 6 pre-existing errors in unchanged lines; bare mypy --strict needs a target (pre-existing).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "4f544076-6565-46cf-a4bf-cebd9ec353a5",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3189"
+}

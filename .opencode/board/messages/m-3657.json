@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:08:40.857Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: docs PASS from tech-writer",
+  "body": "T-ADV-1 fixed in packages/py-common/README.md only. Reproduced the reported failure (cd packages/py-common && uv run ruff format --check . -> unformatted README.md:189:8), ran uv run ruff format README.md (1 file reformatted), and verified post-fix: ruff format --check . exits 0 (39 files already formatted), ruff check . reports All checks passed!, all three README Python examples re-execute under uv run python with exit 0, and uv run pytest -q in packages/py-common reports 475 passed. The wrapped example is the same order_by_clause('generated_at DESC', 'created_at') == 'generated_at DESC, created_at' assertion broken across three lines with unchanged meaning. Board m-3616 answered (reply m-3649) and marked fixed by tech-writer; raiser test-engineer verifies and closes. No other file changed; nothing staged or committed. Remaining risk: none known; aggregate root npm run lint was not re-run here (the assigned exit criterion is the py-common workspace gate).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "c3ef17a2-d1d8-46d5-9031-c347173ea927",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3657"
+}

@@ -6,6 +6,11 @@ always parameters, never interpolated into the statement text (AGENTS.md
 projection** applied in the handler modules — it never reaches the SQL text;
 the ``state`` filter and the ``{id}`` path values are bound parameters.
 
+Statements that interpolate identifiers (column lists, ORDER BY terms, WHERE /
+SET fragment joining) are composed through the validated ``galaxy_common.db``
+helpers (``select_from``, ``count_from``, ``update_from`` — AGENTS.md §8.4,
+ADR-0033); identifiers are validated fail-closed and values stay ``%s``-bound.
+
 The PATCH content update builds its ``SET`` clause from a **fixed
 identifier→expression dict** (the patchable allowlist, design §1/§11): the
 identifiers are module constants, never user input, and every value is a
@@ -25,7 +30,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from, update_from
 
 __all__ = [
     "CONSUMER_COMPONENT",
@@ -52,7 +57,6 @@ __all__ = [
     "load_order",
     "load_order_by_external_id",
     "load_routing_rule",
-    "mark_outbox_published",
     "max_contracted_value_priority",
     "max_routing_priority",
     "update_cancellation_state",
@@ -76,11 +80,22 @@ ACTIVE_CANCELLATION_STATES: tuple[str, ...] = ("acknowledged", "inProgress")
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_ORDER_COLUMNS = (
-    "id, external_id, state, category, description, priority, "
-    "requested_start_date, requested_completion_date, order_payload, "
-    "agreement_reference_id, agreement_reference_href, intake_path, "
-    "contracted_value_validation, created_at, updated_at"
+_ORDER_COLUMNS: tuple[str, ...] = (
+    "id",
+    "external_id",
+    "state",
+    "category",
+    "description",
+    "priority",
+    "requested_start_date",
+    "requested_completion_date",
+    "order_payload",
+    "agreement_reference_id",
+    "agreement_reference_href",
+    "intake_path",
+    "contracted_value_validation",
+    "created_at",
+    "updated_at",
 )
 
 _INSERT_ORDER = (
@@ -92,18 +107,15 @@ _INSERT_ORDER = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 
-_SELECT_ORDER_BY_ID = f"SELECT {_ORDER_COLUMNS} FROM product_order WHERE id = %s"
-_SELECT_ORDER_BY_EXTERNAL_ID = (
-    f"SELECT {_ORDER_COLUMNS} FROM product_order WHERE external_id = %s"
+_SELECT_ORDER_BY_ID = select_from(_ORDER_COLUMNS, "product_order", where=("id = %s",))
+_SELECT_ORDER_BY_EXTERNAL_ID = select_from(
+    _ORDER_COLUMNS, "product_order", where=("external_id = %s",)
 )
 
-_COUNT_ORDERS = "SELECT COUNT(*) FROM product_order"
-_SELECT_ORDERS_BASE = f"SELECT {_ORDER_COLUMNS} FROM product_order"
 #: Fixed condition literals for the collection filters (values are parameters).
 _LIST_CONDITIONS: dict[str, str] = {"state": "state = %s"}
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("state",)
-_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+_LIST_ORDER_BY: tuple[str, ...] = ("created_at DESC",)
 
 _ITEM_COLUMNS = (
     "id, order_id, item_key, action, quantity, product_specification_id, "
@@ -197,9 +209,6 @@ _INSERT_SPEC_USAGE = (
 _UPDATE_ORDER_STATE = (
     "UPDATE product_order SET state = %s, updated_at = now() WHERE id = %s"
 )
-_UPDATE_ORDER_CONTENT = (
-    "UPDATE product_order SET {sets}, updated_at = now() WHERE id = %s"
-)
 #: The patchable typed columns (design §1 allowlist; the jsonb-resident fields
 #: — place, relatedParty, billingAccount — travel in ``order_payload``).
 _PATCHABLE_COLUMNS: dict[str, str] = {
@@ -216,12 +225,6 @@ _PATCHABLE_ORDER: tuple[str, ...] = (
     "requestedStartDate",
     "requestedCompletionDate",
 )
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE product_ordering_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
-)
-
 
 # --------------------------------------------------------------------------
 # Row → dict mapping
@@ -374,13 +377,20 @@ def list_orders(
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_ORDERS + where, params))
+    count_rows = _rows_of(
+        conn.execute(count_from("product_order", where=conditions), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_ORDERS_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _ORDER_COLUMNS,
+                "product_order",
+                where=conditions,
+                order_by=_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )
@@ -433,7 +443,7 @@ def list_item_relationships(
         total = int(count_rows[0][0]) if count_rows else 0
         rows = _rows_of(
             conn.execute(
-                _SELECT_RELATIONSHIPS + _LIST_LIMIT_OFFSET,
+                _SELECT_RELATIONSHIPS + " LIMIT %s OFFSET %s",
                 (order_id, limit, offset),
             )
         )
@@ -681,29 +691,32 @@ def update_order_content(
             (order_id,),
         )
         return
-    sql = _UPDATE_ORDER_CONTENT.format(sets=", ".join(sets))
+    sql = update_from(
+        "product_order",
+        set_fragments=(*sets, "updated_at = now()"),
+        where=("id = %s",),
+    )
     conn.execute(sql, tuple(params) + (order_id,))
-
-
-# --------------------------------------------------------------------------
-# Outbox publish marking (design §7)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update — publisher/sweeper races are
-    effect-free (a no-op means the other side won; consumers dedupe on
-    ``eventId``)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))
 
 
 # --------------------------------------------------------------------------
 # Intake routing rules + contracted-value validation rules (tasks 2.2/4.1)
 # --------------------------------------------------------------------------
 
-_ROUTING_RULE_COLUMNS = (
-    "id, name, description, condition, target_path, enabled, priority, "
-    "condition_version, seeded, created_at, updated_at, created_by, updated_by"
+_ROUTING_RULE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "name",
+    "description",
+    "condition",
+    "target_path",
+    "enabled",
+    "priority",
+    "condition_version",
+    "seeded",
+    "created_at",
+    "updated_at",
+    "created_by",
+    "updated_by",
 )
 _INSERT_ROUTING_RULE = (
     "INSERT INTO intake_routing_rule "
@@ -711,22 +724,33 @@ _INSERT_ROUTING_RULE = (
     "condition_version, seeded, created_at, updated_at, created_by, updated_by) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_ROUTING_RULE_BY_ID = (
-    f"SELECT {_ROUTING_RULE_COLUMNS} FROM intake_routing_rule WHERE id = %s"
+_SELECT_ROUTING_RULE_BY_ID = select_from(
+    _ROUTING_RULE_COLUMNS, "intake_routing_rule", where=("id = %s",)
 )
-_SELECT_ROUTING_RULES_BASE = f"SELECT {_ROUTING_RULE_COLUMNS} FROM intake_routing_rule"
 #: Fixed condition literals for the collection filters (values are parameters).
 _ROUTING_RULE_CONDITIONS: dict[str, str] = {
     "enabled": "enabled = %s",
     "target_path": "target_path = %s",
 }
 _ROUTING_RULE_CONDITION_ORDER: tuple[str, ...] = ("enabled", "target_path")
-_ROUTING_RULE_ORDER_BY = " ORDER BY priority ASC, created_at ASC"
+#: Shared evaluation-order terms for both rule collections (priority, then age).
+_RULE_ORDER_BY: tuple[str, ...] = ("priority ASC", "created_at ASC")
 _SELECT_ALL_PRIORITIES = "SELECT priority FROM intake_routing_rule"
 
-_CONTRACTED_VALUE_RULE_COLUMNS = (
-    "id, name, description, ordered_value, contracted_value, comparison, "
-    "enabled, priority, seeded, created_at, updated_at, created_by, updated_by"
+_CONTRACTED_VALUE_RULE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "name",
+    "description",
+    "ordered_value",
+    "contracted_value",
+    "comparison",
+    "enabled",
+    "priority",
+    "seeded",
+    "created_at",
+    "updated_at",
+    "created_by",
+    "updated_by",
 )
 _INSERT_CONTRACTED_VALUE_RULE = (
     "INSERT INTO contracted_value_validation_rule "
@@ -734,12 +758,10 @@ _INSERT_CONTRACTED_VALUE_RULE = (
     "enabled, priority, seeded, created_at, updated_at, created_by, updated_by) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_CONTRACTED_VALUE_RULE_BY_ID = (
-    f"SELECT {_CONTRACTED_VALUE_RULE_COLUMNS} "
-    "FROM contracted_value_validation_rule WHERE id = %s"
-)
-_SELECT_CONTRACTED_VALUE_RULES_BASE = (
-    f"SELECT {_CONTRACTED_VALUE_RULE_COLUMNS} FROM contracted_value_validation_rule"
+_SELECT_CONTRACTED_VALUE_RULE_BY_ID = select_from(
+    _CONTRACTED_VALUE_RULE_COLUMNS,
+    "contracted_value_validation_rule",
+    where=("id = %s",),
 )
 _CONTRACTED_VALUE_RULE_CONDITIONS: dict[str, str] = {"enabled": "enabled = %s"}
 _CONTRACTED_VALUE_RULE_CONDITION_ORDER: tuple[str, ...] = ("enabled",)
@@ -825,11 +847,12 @@ def _contracted_value_rule_from_row(row: tuple[Any, ...]) -> dict[str, Any]:
 def _select_rules(
     conn: Executor,
     *,
-    base_select: str,
+    table: str,
+    columns: tuple[str, ...],
     conditions: dict[str, str],
     condition_order: tuple[str, ...],
     values: dict[str, Any],
-    order_by: str,
+    order_by: tuple[str, ...],
     limit: int | None,
     offset: int | None,
     row_mapper: Any,
@@ -842,11 +865,15 @@ def _select_rules(
     params: tuple[Any, ...] = tuple(
         values[key] for key in condition_order if key in values
     )
-    where = " WHERE " + " AND ".join(applied) if applied else ""
-    sql = base_select + where + order_by
+    sql = select_from(
+        columns,
+        table,
+        where=applied,
+        order_by=order_by,
+        limit_offset=limit is not None,
+    )
     tail: tuple[Any, ...] = ()
     if limit is not None:
-        sql += _LIST_LIMIT_OFFSET
         tail = (limit, offset if offset is not None else 0)
     rows = _rows_of(conn.execute(sql, params + tail))
     return [row_mapper(row) for row in rows]
@@ -855,12 +882,12 @@ def _select_rules(
 def _list_rules(
     conn: Executor,
     *,
-    base_select: str,
-    count_sql: str,
+    table: str,
+    columns: tuple[str, ...],
     conditions: dict[str, str],
     condition_order: tuple[str, ...],
     values: dict[str, Any],
-    order_by: str,
+    order_by: tuple[str, ...],
     limit: int | None,
     offset: int | None,
     row_mapper: Any,
@@ -871,12 +898,12 @@ def _list_rules(
     params: tuple[Any, ...] = tuple(
         values[key] for key in condition_order if key in values
     )
-    where = " WHERE " + " AND ".join(applied) if applied else ""
-    count_rows = _rows_of(conn.execute(count_sql + where, params))
+    count_rows = _rows_of(conn.execute(count_from(table, where=applied), params))
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _select_rules(
         conn,
-        base_select=base_select,
+        table=table,
+        columns=columns,
         conditions=conditions,
         condition_order=condition_order,
         values=values,
@@ -905,12 +932,12 @@ def list_routing_rules(
         values["target_path"] = target_path
     return _list_rules(
         conn,
-        base_select=_SELECT_ROUTING_RULES_BASE,
-        count_sql="SELECT COUNT(*) FROM intake_routing_rule",
+        table="intake_routing_rule",
+        columns=_ROUTING_RULE_COLUMNS,
         conditions=_ROUTING_RULE_CONDITIONS,
         condition_order=_ROUTING_RULE_CONDITION_ORDER,
         values=values,
-        order_by=_ROUTING_RULE_ORDER_BY,
+        order_by=_RULE_ORDER_BY,
         limit=limit,
         offset=offset,
         row_mapper=_routing_rule_from_row,
@@ -924,11 +951,12 @@ def list_active_routing_rules(conn: Executor) -> list[dict[str, Any]]:
     hot intake path."""
     return _select_rules(
         conn,
-        base_select=_SELECT_ROUTING_RULES_BASE,
+        table="intake_routing_rule",
+        columns=_ROUTING_RULE_COLUMNS,
         conditions=_ROUTING_RULE_CONDITIONS,
         condition_order=_ROUTING_RULE_CONDITION_ORDER,
         values={"enabled": True},
-        order_by=_ROUTING_RULE_ORDER_BY,
+        order_by=_RULE_ORDER_BY,
         limit=None,
         offset=None,
         row_mapper=_routing_rule_from_row,
@@ -1004,7 +1032,11 @@ def update_routing_rule(
     params.append(datetime.now(UTC))
     sets.append("updated_by = %s")
     params.append(updated_by)
-    sql = "UPDATE intake_routing_rule SET " + ", ".join(sets) + " WHERE id = %s"
+    sql = update_from(
+        "intake_routing_rule",
+        set_fragments=sets,
+        where=("id = %s",),
+    )
     conn.execute(sql, tuple(params) + (rule_id,))
 
 
@@ -1022,12 +1054,12 @@ def list_contracted_value_rules(
         values["enabled"] = enabled
     return _list_rules(
         conn,
-        base_select=_SELECT_CONTRACTED_VALUE_RULES_BASE,
-        count_sql="SELECT COUNT(*) FROM contracted_value_validation_rule",
+        table="contracted_value_validation_rule",
+        columns=_CONTRACTED_VALUE_RULE_COLUMNS,
         conditions=_CONTRACTED_VALUE_RULE_CONDITIONS,
         condition_order=_CONTRACTED_VALUE_RULE_CONDITION_ORDER,
         values=values,
-        order_by=_ROUTING_RULE_ORDER_BY,
+        order_by=_RULE_ORDER_BY,
         limit=limit,
         offset=offset,
         row_mapper=_contracted_value_rule_from_row,
@@ -1041,11 +1073,12 @@ def list_active_contracted_value_rules(conn: Executor) -> list[dict[str, Any]]:
     intake path."""
     return _select_rules(
         conn,
-        base_select=_SELECT_CONTRACTED_VALUE_RULES_BASE,
+        table="contracted_value_validation_rule",
+        columns=_CONTRACTED_VALUE_RULE_COLUMNS,
         conditions=_CONTRACTED_VALUE_RULE_CONDITIONS,
         condition_order=_CONTRACTED_VALUE_RULE_CONDITION_ORDER,
         values={"enabled": True},
-        order_by=_ROUTING_RULE_ORDER_BY,
+        order_by=_RULE_ORDER_BY,
         limit=None,
         offset=None,
         row_mapper=_contracted_value_rule_from_row,
@@ -1122,10 +1155,10 @@ def update_contracted_value_rule(
     params.append(datetime.now(UTC))
     sets.append("updated_by = %s")
     params.append(updated_by)
-    sql = (
-        "UPDATE contracted_value_validation_rule SET "
-        + ", ".join(sets)
-        + " WHERE id = %s"
+    sql = update_from(
+        "contracted_value_validation_rule",
+        set_fragments=sets,
+        where=("id = %s",),
     )
     conn.execute(sql, tuple(params) + (rule_id,))
 
@@ -1139,12 +1172,20 @@ def update_contracted_value_rule(
 # the entity + time-window query; ``action``/``actor_id``/``actor_type`` are
 # predicates over that scan (fine at showcase volumes).
 
-_AUDIT_COLUMNS = (
-    "id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
-    "correlation_id, old_values, new_values, context, recorded_at"
+_AUDIT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "entity_type",
+    "entity_id",
+    "order_id",
+    "action",
+    "actor_id",
+    "actor_type",
+    "correlation_id",
+    "old_values",
+    "new_values",
+    "context",
+    "recorded_at",
 )
-_COUNT_AUDIT = "SELECT COUNT(*) FROM audit_record"
-_SELECT_AUDIT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM audit_record"
 _AUDIT_LIST_CONDITIONS: dict[str, str] = {
     "entity_id": "entity_id = %s",
     "entity_type": "entity_type = %s",
@@ -1163,8 +1204,7 @@ _AUDIT_LIST_CONDITION_ORDER: tuple[str, ...] = (
     "recorded_at_from",
     "recorded_at_to",
 )
-_AUDIT_LIST_ORDER_BY = " ORDER BY recorded_at DESC"
-_AUDIT_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
+_AUDIT_LIST_ORDER_BY: tuple[str, ...] = ("recorded_at DESC",)
 _SELECT_ITEM_KEY_EXISTS = "SELECT 1 FROM product_order_item WHERE item_key = %s LIMIT 1"
 
 
@@ -1238,13 +1278,20 @@ def list_audit_records(
     }
     where_parts = [_AUDIT_LIST_CONDITIONS[key] for key in active]
     params: tuple[Any, ...] = tuple(values[key] for key in active)
-    where = " WHERE " + " AND ".join(where_parts) if where_parts else ""
 
-    count_rows = _audit_rows_of(conn.execute(_COUNT_AUDIT + where, params))
+    count_rows = _audit_rows_of(
+        conn.execute(count_from("audit_record", where=where_parts), params)
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _audit_rows_of(
         conn.execute(
-            _SELECT_AUDIT_BASE + where + _AUDIT_LIST_ORDER_BY + _AUDIT_LIMIT_OFFSET,
+            select_from(
+                _AUDIT_COLUMNS,
+                "audit_record",
+                where=where_parts,
+                order_by=_AUDIT_LIST_ORDER_BY,
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )

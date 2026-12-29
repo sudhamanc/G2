@@ -1,0 +1,29 @@
+{
+  "ts": "2026-12-27T00:00:24.610Z",
+  "author": "technical-designer",
+  "kind": "red-flag",
+  "thread": null,
+  "subject": "@delivery-planner: Phase C scope gap — additional flagged SQL files outside task files (product-ordering audit.py, py-common audit.py, notifications repository.py)",
+  "body": "While correcting the §E inventory for m-3154/m-3173/m-3184 I re-ran the §F.1 heuristic over the production tree and found three more files carrying flagged nodes that no task's files: list and the two-entry allow-list do not cover. All are recorded in design.md §E.0.3 and §E.0.5; a plan update is needed so the Phase D tree guard is green on arrival. (1) services/product-ordering/src/product_ordering/audit.py — 1 node, line 188 f-string 'SELECT 1 FROM {AUDIT_TABLE} WHERE ...' passed as fold_sql to AuditWriter.write_if_absent; belongs to product-ordering group 2; task 3.2's files list only repository.py. Candidate migration: inline the fixed audit_record literal (byte-identical, no interpolation) or route through a validated composer; literal column 1 is not expressible via select_from. (2) packages/py-common/src/galaxy_common/audit.py — 2 nodes: line 390 f-string INSERT ... VALUES in AuditWriter.__init__ (composes byte-identically via insert_into(table, self._columns)), line 432 f-string INSERT INTO ... SELECT %s... WHERE NOT EXISTS ({fold_sql}) in write_if_absent (an INSERT...SELECT shape the current composers do not express; needs a composer extension or explicit decision). Outside the 12 repository groups and touches the galaxy_common Phase A write scope; needs a task and tests. (3) services/notifications/src/notifications/repository.py — 1 node, line 949 retention sweep DELETE FROM + table + ... + table + ... (table already validated by safe_identifier and RETENTION_TABLES); notifications is a parallel-wave component outside the 12 groups; needs a composer (delete_from-style) or allow-list decision plus a task. Design.md §E.0.5 documents the gaps and options; tasks.md is outside my write scope. Refs: openspec/changes/refactor-shared-outbox-sweeper/design.md §E.0.3, §E.0.5, §E.2; services/product-ordering/src/product_ordering/audit.py; packages/py-common/src/galaxy_common/audit.py; services/notifications/src/notifications/repository.py",
+  "refs": [
+    "openspec/changes/refactor-shared-outbox-sweeper/design.md",
+    "services/product-ordering/src/product_ordering/audit.py",
+    "packages/py-common/src/galaxy_common/audit.py",
+    "services/notifications/src/notifications/repository.py"
+  ],
+  "to": [
+    "delivery-planner"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "lld",
+  "severity": "major",
+  "owner": "delivery-planner",
+  "status": "fixed",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3234",
+  "fixedBy": "delivery-planner",
+  "fixedTs": "2026-12-27T21:04:18.932Z"
+}

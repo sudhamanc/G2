@@ -16,8 +16,9 @@ Conventions fixed by the ``galaxy-dsql`` skill and AGENTS.md §8.4:
 SQL composition rules (AGENTS.md §8.4, ADR-0033): every statement that
 interpolates identifiers (table names, column lists, ORDER BY terms) MUST be
 composed through the helpers below — :func:`select_from`, :func:`count_from`,
-:func:`insert_into`, :func:`update_from`, :func:`column_list`,
-:func:`order_by_clause` and :func:`safe_identifier`. Values are always
+:func:`insert_into`, :func:`insert_select_if_absent`, :func:`update_from`,
+:func:`delete_from`, :func:`column_list`, :func:`order_by_clause` and
+:func:`safe_identifier`. Values are always
 ``%s``-bound parameters; identifiers are validated against
 :data:`SQL_IDENTIFIER_RE` (strict full-string match, fail-closed
 ``ValueError`` — the rejected value is never echoed into the message);
@@ -53,8 +54,10 @@ __all__ = [
     "RetryPolicy",
     "column_list",
     "count_from",
+    "delete_from",
     "directory_provider_from_env",
     "insert_into",
+    "insert_select_if_absent",
     "is_retryable",
     "migrate",
     "order_by_clause",
@@ -463,6 +466,43 @@ def update_from(
     if where:
         sql += " WHERE " + _join_fragments(where, " AND ")
     return sql
+
+
+def delete_from(table: str, *, where: Sequence[str] | None = None) -> str:
+    """Compose ``DELETE FROM <table> [WHERE …]``.
+
+    Identifiers are validated fail-closed via :func:`safe_identifier`;
+    ``where`` fragments are fixed clause fragments joined with ``" AND "``
+    inside the helper. An omitted or empty ``where`` emits the unbounded
+    ``DELETE FROM <table>``.
+    """
+    sql = f"DELETE FROM {safe_identifier(table)}"
+    if where:
+        sql += " WHERE " + _join_fragments(where, " AND ")
+    return sql
+
+
+def insert_select_if_absent(
+    table: str, columns: Sequence[str], *, fold_sql: str
+) -> str:
+    """Compose ``INSERT INTO <table> (<columns>) SELECT %s, … WHERE NOT
+    EXISTS (<fold_sql>)``.
+
+    One bound placeholder per column, generated from the column count (no
+    caller text reaches the placeholder shape). The table and columns pass
+    :func:`safe_identifier` / :func:`column_list`; ``fold_sql`` is validated
+    as a clause fragment (``;``/``--``/``/*`` rejected fail-closed). The
+    rejected value is never echoed into the message.
+    """
+    if not fold_sql:
+        raise ValueError("insert_select_if_absent requires a non-empty fold_sql")
+    column_names = column_list(*columns)
+    placeholders = ", ".join(["%s"] * len(columns))
+    fold = _validated_fragment(fold_sql)
+    return (
+        f"INSERT INTO {safe_identifier(table)} ({column_names}) "
+        f"SELECT {placeholders} WHERE NOT EXISTS ({fold})"
+    )
 
 
 # --------------------------------------------------------------------------

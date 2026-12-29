@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:34:47.481Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.3: migrated service-ordering repository.py 7 flagged SQL nodes to galaxy_common.db helpers (3 column-list SELECTs -> select_from with tuple _ORDER_COLUMNS; list_service_orders paging -> count_from + select_from(..., order_by=('created_at DESC',), limit_offset=True); patch UPDATE -> update_from). Byte-identical goldens added; fail-closed composition tests added. Residual: statically-constant concatenation sites (_SELECT_ITEMS, _SELECT_ITEM_BY_ID, _SELECT_RUN_BY_PRODUCT_ORDER, cancellation selects) intentionally untouched per design section E.1(f).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "7ff0b864-0daa-491e-88d6-96d2eef8c9a3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3144"
+}

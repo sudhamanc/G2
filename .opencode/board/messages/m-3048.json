@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-26T22:48:17.724Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.2 service-ordering shared outbox tail migration ready for test",
+  "body": "Migrated service-ordering onto galaxy_common.outbox.OutboxBinding (task 2.2, design §D row 2, canonical shape). Changed: services/service-ordering/src/service_ordering/events.py (added OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher); publish_rows is now the signature-identical shim OUTBOX.publish(rows, provider=provider)), services/service-ordering/src/service_ordering/repository.py (deleted mark_outbox_published, _MARK_OUTBOX_PUBLISHED and its __all__ entry), services/service-ordering/tests/test_repository.py (deleted relocated conditional-mark test; added delegation pin reading events.OUTBOX). Risky spots: shim must keep rows/provider pass-through and never raise (existing tests test_publish_rows_publishes_and_marks / _failure_is_absorbed / _marking_failure_is_absorbed cover the behavior; py-common owns the relocated mark scenario). Checks: uv run pytest services/service-ordering/tests -q 391 passed; ruff check + format --check clean; uv run mypy --strict src clean (15 files); uv run pytest packages/py-common/tests -q 437 passed; grep mark_outbox_published in service-ordering has no source/test hits.",
+  "refs": [
+    "services/service-ordering/src/service_ordering/events.py",
+    "services/service-ordering/src/service_ordering/repository.py",
+    "services/service-ordering/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3048",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.563Z"
+}

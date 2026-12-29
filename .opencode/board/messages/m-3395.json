@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-27T22:48:12.536Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 8.2: product-catalog reference_data.py and promotions.py SQL migration ready for review",
+  "body": "Migrated the 10 re-audit flagged SQL nodes (design §E.0.5 / m-3154) to galaxy_common.db composers. reference_data.py: _ENTRY_COLUMNS is tuple[str, ...]; _SELECT_ENTRY_BY_ID/_SELECT_ENTRY_BY_TYPE_CODE via select_from; list_entries via count_from + select_from(..., where=fragments, order_by=('created_at',), limit_offset=True); deleted _COUNT_BASE/_SELECT_LIST_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. promotions.py: _PROMOTION_COLUMNS tuple; _SELECT_PROMOTION_BY_ID (tuple-derived) and _SELECT_BASE via select_from; list_promotion_requests via count_from + select_from(..., order_by=('created_at DESC',), limit_offset=True); deleted _COUNT_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. Goldens added in both test files ('# composed-statement goldens'): _ENTRY_COLUMNS/_PROMOTION_COLUMNS tuples, SELECT constants, list count/page statements for zero, one and all filters, plus composition-spy tests. Risky spots to check: promotions.py retains _SELECT_BASE as a select_from-composed constant (no hand-built form) per task wording; promotions _SELECT_PROMOTION_BY_ID changed from static + concat to select_from because the columns constant became a tuple; where fragments are empty tuple when no filter (composers omit WHERE). Checks: product-catalog suite 360 passed; ruff check/format + mypy --strict src clean; py-common suite 475 passed; §F.1 prototype reports 0 flagged nodes in both files.",
+  "refs": [
+    "services/product-catalog/src/product_catalog/reference_data.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": "minor",
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3395",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.692Z"
+}

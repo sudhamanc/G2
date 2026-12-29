@@ -31,7 +31,13 @@ from typing import Any
 
 import psycopg.errors
 from galaxy_common import db
-from galaxy_common.db import ConnectionProvider, Executor, _rows_of
+from galaxy_common.db import (
+    ConnectionProvider,
+    Executor,
+    _rows_of,
+    count_from,
+    select_from,
+)
 from galaxy_common.events import OutboxRow
 from galaxy_common.tmf import TmfApiError, TmfErrorKind
 
@@ -76,13 +82,14 @@ _TEMPLATE_COLUMNS = (
     "created_at",
     "updated_at",
 )
-_SELECT_TEMPLATE = (
-    "SELECT id, kind, name, priority, active, created_at, updated_at "
-    "FROM project_checklist_template"
+_SELECT_TEMPLATE_BY_ID = select_from(
+    _TEMPLATE_COLUMNS, "project_checklist_template", where=("id = %s",)
 )
-_SELECT_TEMPLATE_BY_ID = _SELECT_TEMPLATE + " WHERE id = %s"
-_SELECT_TEMPLATES_BY_KIND = (
-    _SELECT_TEMPLATE + " WHERE kind = %s AND active = %s ORDER BY priority ASC"
+_SELECT_TEMPLATES_BY_KIND = select_from(
+    _TEMPLATE_COLUMNS,
+    "project_checklist_template",
+    where=("kind = %s", "active = %s"),
+    order_by=("priority ASC",),
 )
 _INSERT_TEMPLATE = (
     "INSERT INTO project_checklist_template (id, kind, name, priority, active) "
@@ -104,10 +111,11 @@ _TEMPLATE_ITEM_COLUMNS = (
     "document_type_binding",
     "position",
 )
-_SELECT_TEMPLATE_ITEMS = (
-    "SELECT id, template_id, label, mandatory, item_key, default_owner_user_id, "
-    "document_type_binding, position FROM project_checklist_template_item "
-    "WHERE template_id = %s ORDER BY position ASC"
+_SELECT_TEMPLATE_ITEMS = select_from(
+    _TEMPLATE_ITEM_COLUMNS,
+    "project_checklist_template_item",
+    where=("template_id = %s",),
+    order_by=("position ASC",),
 )
 _DELETE_TEMPLATE_ITEMS = (
     "DELETE FROM project_checklist_template_item WHERE template_id = %s"
@@ -119,17 +127,20 @@ _INSERT_TEMPLATE_ITEM = (
 )
 
 _CHECKLIST_COLUMNS = ("id", "customer_project_id", "kind", "template_id", "created_at")
-_SELECT_CHECKLIST = "SELECT id, customer_project_id, kind, template_id, created_at FROM project_checklist"
-_SELECT_CHECKLIST_BY_ID = _SELECT_CHECKLIST + " WHERE id = %s"
-_SELECT_CHECKLIST_BY_PROJECT_KIND = (
-    _SELECT_CHECKLIST + " WHERE customer_project_id = %s AND kind = %s"
+_SELECT_CHECKLIST_BY_ID = select_from(
+    _CHECKLIST_COLUMNS, "project_checklist", where=("id = %s",)
+)
+_SELECT_CHECKLIST_BY_PROJECT_KIND = select_from(
+    _CHECKLIST_COLUMNS,
+    "project_checklist",
+    where=("customer_project_id = %s", "kind = %s"),
 )
 _INSERT_CHECKLIST = (
     "INSERT INTO project_checklist (id, customer_project_id, kind, template_id) "
     "VALUES (%s, %s, %s, %s)"
 )
-_COUNT_CHECKLISTS_BY_TEMPLATE = (
-    "SELECT COUNT(*) FROM project_checklist WHERE template_id = %s"
+_COUNT_CHECKLISTS_BY_TEMPLATE = count_from(
+    "project_checklist", where=("template_id = %s",)
 )
 
 _ITEM_COLUMNS = (
@@ -145,13 +156,12 @@ _ITEM_COLUMNS = (
     "completed_at",
     "created_at",
 )
-_SELECT_ITEM = (
-    "SELECT id, project_checklist_id, template_item_id, item_key, label, mandatory, "
-    "state, assigned_to_user_id, completed_by_user_id, completed_at, created_at "
-    "FROM project_checklist_item"
+_SELECT_ITEM_BY_ID = select_from(
+    _ITEM_COLUMNS, "project_checklist_item", where=("id = %s",)
 )
-_SELECT_ITEM_BY_ID = _SELECT_ITEM + " WHERE id = %s"
-_SELECT_ITEMS_BY_CHECKLIST = _SELECT_ITEM + " WHERE project_checklist_id = %s"
+_SELECT_ITEMS_BY_CHECKLIST = select_from(
+    _ITEM_COLUMNS, "project_checklist_item", where=("project_checklist_id = %s",)
+)
 _INSERT_ITEM = (
     "INSERT INTO project_checklist_item "
     "(id, project_checklist_id, template_item_id, item_key, label, mandatory, "
@@ -161,15 +171,19 @@ _COMPLETE_ITEM = (
     "UPDATE project_checklist_item SET state = 'complete', completed_by_user_id = %s, "
     "completed_at = %s WHERE id = %s AND state = 'open'"
 )
-_COUNT_OPEN_MANDATORY = (
-    "SELECT COUNT(*) FROM project_checklist_item "
-    "WHERE project_checklist_id = %s AND mandatory = %s AND state = %s"
+_OPEN_MANDATORY_WHERE = (
+    "project_checklist_id = %s",
+    "mandatory = %s",
+    "state = %s",
 )
-_LIST_OPEN_MANDATORY = (
-    "SELECT id, project_checklist_id, template_item_id, item_key, label, mandatory, "
-    "state, assigned_to_user_id, completed_by_user_id, completed_at, created_at "
-    "FROM project_checklist_item "
-    "WHERE project_checklist_id = %s AND mandatory = %s AND state = %s ORDER BY created_at ASC"
+_COUNT_OPEN_MANDATORY = count_from(
+    "project_checklist_item", where=_OPEN_MANDATORY_WHERE
+)
+_LIST_OPEN_MANDATORY = select_from(
+    _ITEM_COLUMNS,
+    "project_checklist_item",
+    where=_OPEN_MANDATORY_WHERE,
+    order_by=("created_at ASC",),
 )
 _SET_READY = (
     "UPDATE project_customer_project SET execution_readiness = 'ready', "
@@ -183,12 +197,14 @@ _ACCEPTANCE_COLUMNS = (
     "accepted_at",
     "evidence_reference",
 )
-_SELECT_ACCEPTANCE = (
-    "SELECT id, customer_project_id, accepted_by_user_id, accepted_at, "
-    "evidence_reference FROM project_customer_acceptance"
+_SELECT_ACCEPTANCE_BY_ID = select_from(
+    _ACCEPTANCE_COLUMNS, "project_customer_acceptance", where=("id = %s",)
 )
-_SELECT_ACCEPTANCE_BY_ID = _SELECT_ACCEPTANCE + " WHERE id = %s"
-_SELECT_ACCEPTANCE_BY_PROJECT = _SELECT_ACCEPTANCE + " WHERE customer_project_id = %s"
+_SELECT_ACCEPTANCE_BY_PROJECT = select_from(
+    _ACCEPTANCE_COLUMNS,
+    "project_customer_acceptance",
+    where=("customer_project_id = %s",),
+)
 _INSERT_ACCEPTANCE = (
     "INSERT INTO project_customer_acceptance "
     "(id, customer_project_id, accepted_by_user_id, accepted_at, evidence_reference) "
@@ -279,32 +295,28 @@ def list_templates(
     kind: str | None = None,
     active: bool | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where: list[str] = []
+    fragments: list[str] = []
     params: list[Any] = []
     if kind is not None:
-        where.append("kind = %s")
+        fragments.append("kind = %s")
         params.append(kind)
     if active is not None:
-        where.append("active = %s")
+        fragments.append("active = %s")
         params.append(active)
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    where = tuple(fragments)
+    count_sql = count_from("project_checklist_template", where=where)
+    page_sql = select_from(
+        _TEMPLATE_COLUMNS,
+        "project_checklist_template",
+        where=where,
+        order_by=("priority ASC",),
+        limit_offset=True,
+    )
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
-        count_rows = _rows_of(
-            conn.execute(
-                "SELECT COUNT(*) FROM project_checklist_template" + where_sql,
-                tuple(params),
-            )
-        )
+        count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
         total = int(count_rows[0][0]) if count_rows else 0
-        rows = _rows_of(
-            conn.execute(
-                _SELECT_TEMPLATE
-                + where_sql
-                + " ORDER BY priority ASC LIMIT %s OFFSET %s",
-                (*params, limit, offset),
-            )
-        )
+        rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
         templates = [_row_to_dict(_TEMPLATE_COLUMNS, row) for row in rows]
         for template in templates:
             template["items"] = _template_items(conn, str(template["id"]))
@@ -517,31 +529,28 @@ def list_checklists(
     customer_project_id: str | None = None,
     kind: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where: list[str] = []
+    fragments: list[str] = []
     params: list[Any] = []
     if customer_project_id is not None:
-        where.append("customer_project_id = %s")
+        fragments.append("customer_project_id = %s")
         params.append(customer_project_id)
     if kind is not None:
-        where.append("kind = %s")
+        fragments.append("kind = %s")
         params.append(kind)
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    where = tuple(fragments)
+    count_sql = count_from("project_checklist", where=where)
+    page_sql = select_from(
+        _CHECKLIST_COLUMNS,
+        "project_checklist",
+        where=where,
+        order_by=("created_at ASC",),
+        limit_offset=True,
+    )
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
-        count_rows = _rows_of(
-            conn.execute(
-                "SELECT COUNT(*) FROM project_checklist" + where_sql, tuple(params)
-            )
-        )
+        count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
         total = int(count_rows[0][0]) if count_rows else 0
-        rows = _rows_of(
-            conn.execute(
-                _SELECT_CHECKLIST
-                + where_sql
-                + " ORDER BY created_at ASC LIMIT %s OFFSET %s",
-                (*params, limit, offset),
-            )
-        )
+        rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
         return total, [_row_to_dict(_CHECKLIST_COLUMNS, row) for row in rows]
 
     return db.transaction(work, provider=provider)
@@ -567,31 +576,28 @@ def list_checklist_items(
     project_checklist_id: str | None = None,
     state: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where: list[str] = []
+    fragments: list[str] = []
     params: list[Any] = []
     if project_checklist_id is not None:
-        where.append("project_checklist_id = %s")
+        fragments.append("project_checklist_id = %s")
         params.append(project_checklist_id)
     if state is not None:
-        where.append("state = %s")
+        fragments.append("state = %s")
         params.append(state)
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    where = tuple(fragments)
+    count_sql = count_from("project_checklist_item", where=where)
+    page_sql = select_from(
+        _ITEM_COLUMNS,
+        "project_checklist_item",
+        where=where,
+        order_by=("created_at ASC",),
+        limit_offset=True,
+    )
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
-        count_rows = _rows_of(
-            conn.execute(
-                "SELECT COUNT(*) FROM project_checklist_item" + where_sql, tuple(params)
-            )
-        )
+        count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
         total = int(count_rows[0][0]) if count_rows else 0
-        rows = _rows_of(
-            conn.execute(
-                _SELECT_ITEM
-                + where_sql
-                + " ORDER BY created_at ASC LIMIT %s OFFSET %s",
-                (*params, limit, offset),
-            )
-        )
+        rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
         return total, [_row_to_dict(_ITEM_COLUMNS, row) for row in rows]
 
     return db.transaction(work, provider=provider)
@@ -827,29 +833,25 @@ def list_acceptances(
     limit: int,
     customer_project_id: str | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
-    where: list[str] = []
+    fragments: list[str] = []
     params: list[Any] = []
     if customer_project_id is not None:
-        where.append("customer_project_id = %s")
+        fragments.append("customer_project_id = %s")
         params.append(customer_project_id)
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+    where = tuple(fragments)
+    count_sql = count_from("project_customer_acceptance", where=where)
+    page_sql = select_from(
+        _ACCEPTANCE_COLUMNS,
+        "project_customer_acceptance",
+        where=where,
+        order_by=("accepted_at ASC",),
+        limit_offset=True,
+    )
 
     def work(conn: Executor) -> tuple[int, list[dict[str, Any]]]:
-        count_rows = _rows_of(
-            conn.execute(
-                "SELECT COUNT(*) FROM project_customer_acceptance" + where_sql,
-                tuple(params),
-            )
-        )
+        count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
         total = int(count_rows[0][0]) if count_rows else 0
-        rows = _rows_of(
-            conn.execute(
-                _SELECT_ACCEPTANCE
-                + where_sql
-                + " ORDER BY accepted_at ASC LIMIT %s OFFSET %s",
-                (*params, limit, offset),
-            )
-        )
+        rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
         return total, [_row_to_dict(_ACCEPTANCE_COLUMNS, row) for row in rows]
 
     return db.transaction(work, provider=provider)

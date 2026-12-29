@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:48:15.137Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Orchestration migrated onto the shared OutboxBinding publish tail (design section D row 3): events.py adds OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher) and publish_rows is a signature-identical shim delegating to OUTBOX.publish(rows, provider=provider); commands.py untouched. repository.py deletes mark_outbox_published, _MARK_OUTBOX_PUBLISHED and the __all__ entry; test_repository.py deletes the relocated conditional-mark test, drops the hostile-line mark call, and adds test_publish_tail_uses_the_shared_outbox_binding (red then green). Remaining risk: deliberate section G.1 convergence gives orchestration the PublishFailures metric via the shared tail; its regression pin is task 2.4 (test_events.py).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "efbe60cd-a92e-4869-bae3-1048488fb81a",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3047"
+}

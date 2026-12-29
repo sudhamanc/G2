@@ -32,20 +32,14 @@ them to :func:`write_outbox` inside their own transactions.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
-from galaxy_common.events import (
-    EventSpec,
-    HubPublishError,
-    OutboxRow,
-    OutboxWriter,
-)
-from orchestration import config, deps, repository
+from galaxy_common.events import EventSpec, OutboxRow, OutboxWriter
+from galaxy_common.outbox import OutboxBinding
+from orchestration import config, deps
 
 __all__ = [
     "COMPONENT",
@@ -62,13 +56,17 @@ __all__ = [
     "write_outbox",
 ]
 
-logger = logging.getLogger(__name__)
-
 #: The source component (``source = urn:galaxy:<component>``).
 COMPONENT = "orchestration"
 
 #: The component outbox table (derived from py-common's ``OUTBOX_DDL``).
 OUTBOX_TABLE = "orchestration_outbox"
+
+#: One component's wiring of the shared post-commit publish tail (ADR-0032):
+#: the registry table and the publisher factory (``deps.get_publisher``),
+#: resolved per publish call. The shared tail owns the publish loop, the
+#: absorbed failures, the ``PublishFailures`` metric and the conditional mark.
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 _writer = OutboxWriter(OUTBOX_TABLE)
 
@@ -309,31 +307,4 @@ def publish_rows(
     unaffected (the state change already committed). Publication is
     at-least-once; consumers dedupe on ``eventId`` (== envelope ``id`` ==
     outbox row id)."""
-    publisher = deps.get_publisher()
-    for row in rows:
-        try:
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            continue
-        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-            logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            continue
-
-        def work(conn: Executor, row_id: str = row.id) -> None:
-            repository.mark_outbox_published(conn, row_id)
-
-        try:
-            db.transaction(work, provider=provider)
-        except Exception as exc:  # noqa: BLE001 — marking is best-effort
-            logger.warning(
-                "outbox publish marking failed; the sweeper will republish "
-                "(consumers dedupe on eventId)",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+    OUTBOX.publish(rows, provider=provider)

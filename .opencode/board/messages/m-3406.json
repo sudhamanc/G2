@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T22:54:00.443Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 8.4 complete: 10 flagged SQL nodes migrated (reference_data.py 6, promotions.py 4) to galaxy_common.db.select_from/count_from with byte-identical SQL, proven by pre-edit captured goldens in both test modules. reference_data: _ENTRY_COLUMNS tuple, _SELECT_ENTRY_BY_ID/_SELECT_ENTRY_BY_TYPE_CODE via select_from, list_entries via count_from + select_from(where=fragments, order_by=('created_at',), limit_offset=True); deleted _COUNT_BASE/_SELECT_LIST_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. promotions: _PROMOTION_COLUMNS tuple, _SELECT_PROMOTION_BY_ID via select_from, list_promotion_requests via count_from + select_from(where=fragments, order_by=('created_at DESC',), limit_offset=True); deleted _COUNT_BASE/_SELECT_BASE/_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. Only the four declared files changed. Fresh checks: service-catalog 710 passed, py-common 475 passed, ruff check/format clean, mypy --strict src clean (23 files), section F.1 prototype reports zero flagged nodes in both files. Remaining risk: _SELECT_BASE/_SELECT_LIST_BASE were deleted as hand-built constants because the list helpers compose select_from inline (keeping an unused constant would be dead code); review-request m-3402 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "8c43313e-65fa-452a-a2d5-388a6cee890e",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3406"
+}

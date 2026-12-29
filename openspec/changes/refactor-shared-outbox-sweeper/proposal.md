@@ -29,9 +29,20 @@ request-derived sort field reaching `order_by` would become one) and duplicated.
   owns the post-commit publish ordering (publish each committed outbox row via
   the hub publish boundary, conditionally mark it published, and on any failure
   absorb, log and metric it so the scheduled sweeper recovers the row) and the
-  conditional "mark published" UPDATE. Every event-emitting component switches
-  to this shared implementation and deletes its local `publish_rows` /
-  `publish_state_change` / inline loop and its `mark_outbox_published` copy.
+  conditional "mark published" UPDATE. The ten emitters listed under Impact
+  switch to this shared implementation and delete their local `publish_rows` /
+  `publish_state_change` / inline loop and their `mark_outbox_published` copy.
+  Integration-hub adopts only the SQL-composition changes below; its
+  appointment-notification ingress keeps its delivered post-commit publish,
+  which answers a retryable 503 on publish failure while acceptance stands and
+  the scheduled sweeper recovers the row.
+- **Two deliberate additive-observability convergences (design.md section G).**
+  Through the shared tail, orchestration now emits the platform
+  publish-failure count metric like the other nine emitters (closing an alarm
+  blind spot; the existing alarm is unchanged), and tail warning log wording
+  unifies across the ten emitters (log content rules unchanged — event id and
+  error status or type only, never the payload; no test asserts exact tail log
+  text). These are additive observability, not functional change.
 - **Shared outbox-table wiring.** Centralize per-component outbox-table name
   resolution and the `OutboxWriter` wiring so the table names stay exactly the
   registry the platform sweeper iterates (`GALAXY_OUTBOX_TABLES`). No outbox
@@ -46,8 +57,11 @@ request-derived sort field reaching `order_by` would become one) and duplicated.
 - No change to any API contract, event envelope, TMF event type name, database
   schema, UI, agent, MCP tool or simulator.
 
-**BREAKING:** none — internal-only refactor; all externally observable behavior
-is preserved.
+**BREAKING:** none — internal-only refactor. Every API contract, event envelope,
+TMF event type name, database schema, UI, agent, MCP tool and simulator outcome
+is preserved; the only observable differences are the two additive-observability
+convergences from design.md section G (orchestration now emits the
+publish-failure count metric; tail warning log wording unifies).
 
 ## Capabilities
 
@@ -57,17 +71,33 @@ is preserved.
 
 ### Modified Capabilities
 
-- None. This is a pure hygiene refactor: no spec-level observable behavior
-  changes. The event-recovery and outbox contracts are already specified and
-  remain true after the refactor — event-hub's *"The outbox sweeper republishes
-  unpublished events"* and *"Consumers are idempotent on event id"*, py-common's
-  *"State change and event commit atomically via the outbox"* and *"Event
-  envelope follows the platform event convention"*, and each emitting
-  component's *"…state changes are announced as events"*. No spec text mandates
-  the per-component duplication being removed. This change therefore sets
-  `skip_specs: true` in `.openspec.yaml`, per the OpenSpec CLI guidance for pure
-  refactors (specs describe behavior; if behavior does not change, no spec
-  changes). No requirement is invented to satisfy validation.
+- `py-common` — gains one delta (`specs/py-common/spec.md`) that states, for the
+  ten emitters switched to the shared publish tail (listed under Impact), the
+  post-commit publish-tail contract: publish each committed outbox record after
+  the transaction commits, in write order, using one id per event (outbox
+  record id = envelope id = payload `eventId`); mark the record published only
+  after a successful publish (conditional on it still being unpublished); a
+  publish or marking failure never fails or rolls back the state change and
+  leaves the record unpublished for the scheduled recovery sweep; the sweep
+  republishes unpublished records; consumers deduplicate on the event id so a
+  republished event is applied at most once; and the ten emitters present the
+  same observable tail behavior — including the publish-failure count metric,
+  which orchestration now emits like the other nine (design.md section G row 1).
+  This is behavior preservation for every API, event, schema and UI; the only
+  observable deltas are the design.md section G convergence rows (orchestration
+  metric; unified tail log wording). The delta excludes integration-hub's
+  appointment-notification ingress, which publishes outside the shared tail and
+  answers a retryable 503 on publish failure while acceptance stands and the
+  sweep recovers (its delivered contract; this change touches integration-hub
+  only for SQL composition). Grounded in the confirmed requirements baseline
+  OM-EVT-01, OM-EVT-02, OM-ORD-06 and OM-NFR-31
+  (`docs/requirements/order-manager-requirements.md`) and recorded by board
+  decision m-2886, which supersedes only m-1483 D2 (`skip_specs`). No other
+  capability changes: event-hub's *"The outbox sweeper republishes unpublished
+  events"* and *"Consumers are idempotent on event id"*, py-common's *"State
+  change and event commit atomically via the outbox"* and *"Event envelope
+  follows the platform event convention"*, and each emitting component's
+  *"…state changes are announced as events"* remain true as written.
 
 ## Impact
 
@@ -78,6 +108,9 @@ is preserved.
   (TMF701), inventory-sync (TMF637/638/639), party-account (TMF629/632/666),
   billing-bridge (TMF678 shapes), project-management (TMF701/697/646) and
   model-registry (internal). The event-hub (TMF688) recovery sweeper is unchanged.
+  Integration-hub (TMF652/640) adopts only the SQL-composition changes; its
+  appointment-notification ingress publishes outside the shared tail and keeps
+  its delivered retryable-503 contract on publish failure.
 - **Contracts:** none. No OpenAPI or AsyncAPI file changes — envelopes, TMF
   event type names (`ProductOrderStateChangeEvent`,
   `InventoryUpdateStateChangeEvent`, `BillingInstructionStateChangeEvent`, …)

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:02:55.775Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Added the model-registry env-table preservation pins (design section G.4): test_env_outbox_table_resolved_at_import_and_bound_to_outbox (reload with GALAXY_OUTBOX_TABLE override asserts outbox_table() == OUTBOX_TABLE == OUTBOX.table == override and that a later env change does not move the binding) and test_invalid_env_outbox_table_fails_closed_at_binding_construction (trailing-newline value rejected by OutboxBinding.safe_identifier with ValueError, no value echo). Only the test file changed; production code untouched. Red observed against a drifted shadow copy of model_registry in a temp dir (OUTBOX_TABLE hardcoded to default); green on real code. model-registry 202 passed; ruff check/format clean; mypy --strict src clean. Remaining risk: both tests importlib.reload model_registry.events and restore env in finally; test-only mypy noise is pre-existing and not on the new lines.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "fc312d74-4e4e-423b-a09d-a35be90fb0d1",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3087"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:45:59.741Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated party-account's 4 dynamic SQL sites onto galaxy_common.db composers (count_from/select_from with fragment joining inside the helpers) with byte-identical composed-statement goldens captured pre-migration and fail-closed hostile-column tests; pattern (f) static-concat sites untouched. All required suites/checks green; review-request m-3180 posted to test-engineer.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "16eefd55-8d4d-466d-9b32-05ea61a65f95",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3185"
+}

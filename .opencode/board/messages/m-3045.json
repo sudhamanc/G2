@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:47:56.253Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 2.6: party-account migrated to the shared OutboxBinding publish tail (OUTBOX binding + one-line publish_rows shim); inline repository mark copy and its __all__ entry deleted; relocated duplicate conditional-mark test deleted (scenario in py-common test_common_outbox.py). Behavior preserved; the per-row None-publisher skip is the canonical shared-tail behavior. Only the three declared files changed.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "749d71db-9c05-4cf1-b9ed-df78679a6ef8",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3045"
+}

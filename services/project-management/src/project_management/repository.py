@@ -1,10 +1,13 @@
 """Parameterized SQL work functions for :func:`galaxy_common.db.transaction`
 (design §2 — task 2.3).
 
-Every value is a bound parameter — no f-string/concatenation SQL anywhere
-(threat-model T4). The fixed SQL vocabulary the in-memory fake understands:
-INSERT / SELECT with WHERE (``= %s``, ``= ANY(%s)``, ``IS [NOT] NULL``) /
-ORDER BY / LIMIT / OFFSET / COUNT / UPDATE with ``now()`` literals.
+Every value is a bound parameter — no f-string SQL anywhere (threat-model T4).
+Dynamically composed statements (paged collections, inserts, dynamic patches)
+go through the validated ``galaxy_common.db`` helpers (ADR-0033); the remaining
+``+`` forms are statically-constant concatenation (§E.1(f)). The fixed SQL
+vocabulary the in-memory fake understands: INSERT / SELECT with WHERE
+(``= %s``, ``= ANY(%s)``, ``IS [NOT] NULL``) / ORDER BY / LIMIT / OFFSET /
+COUNT / UPDATE with ``now()`` literals.
 
 Concurrency (design §2 OCC table):
 
@@ -31,7 +34,14 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from galaxy_common.db import Executor, _rows_of
+from galaxy_common.db import (
+    Executor,
+    _rows_of,
+    count_from,
+    insert_into,
+    select_from,
+    update_from,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +117,6 @@ __all__ = [
     "list_sites",
     "list_status_reports",
     "list_tasks",
-    "mark_outbox_published",
     "order_ids_for_site",
     "order_rows_for_site",
     "patch_appointment",
@@ -271,20 +280,26 @@ _SELECT_TASK = (
 def _paged_query(
     conn: Executor,
     *,
-    select_sql: str,
+    table: str,
     columns: tuple[str, ...],
-    count_sql: str,
-    where: list[str],
-    params: list[Any],
-    order_by: str,
+    where: Sequence[str],
+    params: Sequence[Any],
+    order_by: Sequence[str],
     offset: int,
     limit: int,
 ) -> tuple[int, list[dict[str, Any]]]:
-    """The shared paged collection query (count + page, parameterized)."""
-    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
-    count_rows = _rows_of(conn.execute(count_sql + where_sql, tuple(params)))
+    """The shared paged collection query (count + page, parameterized).
+
+    Both statements are composed through the validated ``galaxy_common.db``
+    helpers (ADR-0033) before anything executes: identifiers fail closed and
+    each ``order_by`` term passes ``order_by_clause`` at composition time
+    (threat-model E-1) — a dynamic term can never compose."""
+    page_sql = select_from(
+        columns, table, where=where, order_by=order_by, limit_offset=True
+    )
+    count_sql = count_from(table, where=where)
+    count_rows = _rows_of(conn.execute(count_sql, tuple(params)))
     total = int(count_rows[0][0]) if count_rows else 0
-    page_sql = f"{select_sql}{where_sql} ORDER BY {order_by} LIMIT %s OFFSET %s"
     rows = _rows_of(conn.execute(page_sql, (*params, limit, offset)))
     return total, [_row_to_dict(columns, row) for row in rows]
 
@@ -443,12 +458,11 @@ def list_projects(
         params.append(row_filter)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_PROJECT,
+        table="project_customer_project",
         columns=_PROJECT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_customer_project",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -557,7 +571,11 @@ def update_site_fields(
         params.append(rolled_up_status)
     if not sets:
         return
-    sql = f"UPDATE project_site SET {', '.join(sets)}, updated_at = now() WHERE id = %s"
+    sql = update_from(
+        "project_site",
+        set_fragments=(*sets, "updated_at = now()"),
+        where=("id = %s",),
+    )
     params.append(site_id)
     conn.execute(sql, tuple(params))
 
@@ -583,12 +601,11 @@ def list_sites(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_SITE,
+        table="project_site",
         columns=_SITE_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_site",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -973,12 +990,11 @@ def list_milestones(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_MILESTONE,
+        table="project_milestone",
         columns=_MILESTONE_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_milestone",
         where=where,
         params=params,
-        order_by="due_date",
+        order_by=("due_date",),
         offset=offset,
         limit=limit,
     )
@@ -990,16 +1006,11 @@ def list_milestones(
 # --------------------------------------------------------------------------
 
 
-_RA_INSERT_COLUMNS = (
-    "(id, customer_project_id, site_id, ra_type, title, description, owner, "
-    "status, due_date, transitions, created_by)"
-)
-_RA_INSERT_VALUES = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
-_TASK_INSERT_COLUMNS = (
-    "(id, customer_project_id, site_id, title, description, owner, status, "
-    "due_date, transitions, created_by)"
-)
-_TASK_INSERT_VALUES = "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+#: The INSERT column list is the row-projection tuple minus its two trailing
+#: server-side timestamp columns (``created_at`` / ``updated_at``, filled by the
+#: DDL default) — the existing tuple stays the single source (§E.1(e)).
+_INSERT_RA_ITEM = insert_into("project_ra_item", _RA_ITEM_COLUMNS[:-2])
+_INSERT_TASK = insert_into("project_task", _TASK_COLUMNS[:-2])
 
 
 def insert_ra_item(
@@ -1018,7 +1029,7 @@ def insert_ra_item(
     created_by: str,
 ) -> dict[str, Any]:
     conn.execute(
-        f"INSERT INTO project_ra_item {_RA_INSERT_COLUMNS} VALUES {_RA_INSERT_VALUES}",
+        _INSERT_RA_ITEM,
         (
             item_id,
             project_id,
@@ -1052,7 +1063,7 @@ def insert_task(
     created_by: str,
 ) -> dict[str, Any]:
     conn.execute(
-        f"INSERT INTO project_task {_TASK_INSERT_COLUMNS} VALUES {_TASK_INSERT_VALUES}",
+        _INSERT_TASK,
         (
             item_id,
             project_id,
@@ -1194,12 +1205,11 @@ def list_ra_items(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_RA_ITEM,
+        table="project_ra_item",
         columns=_RA_ITEM_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_ra_item",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -1236,12 +1246,11 @@ def list_tasks(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_TASK,
+        table="project_task",
         columns=_TASK_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_task",
         where=where,
         params=params,
-        order_by="created_at",
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
     )
@@ -1621,11 +1630,17 @@ def upcoming_appointments(
         params.append(site_id)
     where.append("valid_for_end >= %s")
     params.append(now)
+    # ``select_from`` carries the validated WHERE fragments and ORDER BY term;
+    # the LIMIT-only tail stays a fixed literal (``limit_offset=True`` emits
+    # LIMIT+OFFSET — this query has no OFFSET; the bound value is the only input).
     sql = (
-        _SELECT_APPOINTMENT
-        + " WHERE "
-        + " AND ".join(where)
-        + " ORDER BY valid_for_start LIMIT %s"
+        select_from(
+            _APPOINTMENT_COLUMNS,
+            "project_appointment",
+            where=where,
+            order_by=("valid_for_start",),
+        )
+        + " LIMIT %s"
     )
     rows = _rows_of(conn.execute(sql, (*params, limit)))
     return [_row_to_dict(_APPOINTMENT_COLUMNS, row) for row in rows]
@@ -1662,12 +1677,11 @@ def list_appointments(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_APPOINTMENT,
+        table="project_appointment",
         columns=_APPOINTMENT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_appointment",
         where=where,
         params=params,
-        order_by="valid_for_start",
+        order_by=("valid_for_start",),
         offset=offset,
         limit=limit,
     )
@@ -1770,12 +1784,11 @@ def list_status_reports(
         params.append(list(project_ids))
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_REPORT,
+        table="project_status_report",
         columns=_REPORT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_status_report",
         where=where,
         params=params,
-        order_by="generated_at DESC",
+        order_by=("generated_at DESC",),
         offset=offset,
         limit=limit,
     )
@@ -1858,24 +1871,6 @@ def report_projection_rows(
 
 
 # --------------------------------------------------------------------------
-# outbox (the conditional publish mark — D10)
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """``UPDATE … WHERE id = %s AND published_at IS NULL`` — the conditional
-    publish mark (OCC-safe by construction: a concurrent publisher or the
-    sweeper marking the same row cannot double-publish — the second UPDATE
-    matches no row; and a double-publish is effect-free anyway, consumers
-    dedupe on ``eventId``)."""
-    conn.execute(
-        "UPDATE project_outbox SET published_at = now() "
-        "WHERE id = %s AND published_at IS NULL",
-        (row_id,),
-    )
-
-
-# --------------------------------------------------------------------------
 # Audit-history queries (add-entity-audit-trail — the read surface)
 # --------------------------------------------------------------------------
 # Fixed condition literals per filter (the values are always parameters);
@@ -1903,7 +1898,6 @@ _SELECT_AUDIT = (
     "correlation_id, old_values, new_values, context, recorded_at "
     "FROM project_audit_record"
 )
-_COUNT_AUDIT = "SELECT COUNT(*) FROM project_audit_record"
 _AUDIT_ORDER_BY = "recorded_at DESC"
 
 #: The entity tables the audit trail covers (entity_type → table), for the
@@ -1961,12 +1955,11 @@ def list_audit_records(
         params.append(list(entity_ids))
     return _paged_query(
         conn,
-        select_sql=_SELECT_AUDIT,
+        table="project_audit_record",
         columns=_AUDIT_COLUMNS,
-        count_sql=_COUNT_AUDIT,
         where=where,
         params=params,
-        order_by=_AUDIT_ORDER_BY,
+        order_by=(_AUDIT_ORDER_BY,),
         offset=offset,
         limit=limit,
     )
@@ -2232,12 +2225,11 @@ def list_documents(
         params.append(project_ids)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_DOCUMENT,
+        table="project_document",
         columns=_DOCUMENT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_document",
         where=where,
         params=params,
-        order_by="created_at, id",
+        order_by=("created_at", "id"),
         offset=offset,
         limit=limit,
     )
@@ -2476,12 +2468,11 @@ def list_document_requirements(
         params.append(document_type)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_REQUIREMENT,
+        table="project_document_requirement",
         columns=_REQUIREMENT_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_document_requirement",
         where=where,
         params=params,
-        order_by="product_specification_ref, document_type",
+        order_by=("product_specification_ref", "document_type"),
         offset=offset,
         limit=limit,
     )
@@ -2602,12 +2593,11 @@ def list_notes(
         params.append(project_ids)
     total, rows = _paged_query(
         conn,
-        select_sql=_SELECT_NOTE,
+        table="project_note",
         columns=_NOTE_COLUMNS,
-        count_sql="SELECT COUNT(*) FROM project_note",
         where=where,
         params=params,
-        order_by="created_at DESC, id DESC",
+        order_by=("created_at DESC", "id DESC"),
         offset=offset,
         limit=limit,
     )

@@ -11,6 +11,7 @@ tests prove the conditional-UPDATE invariant the race resolves through.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -452,3 +453,277 @@ def test_rule_crud_roundtrip(conn: FakeDSQL, provider: Any) -> None:
         row.get("action") == "rule.delete"
         for row in conn.tables.get("identity_audit_entry", [])
     )
+
+
+# --------------------------------------------------------------------------
+# SQL composition (design §E.0.5 / §F.1; task 8.5)
+# --------------------------------------------------------------------------
+
+
+def _flagged_sql_constructions(source: str) -> list[tuple[int, str]]:
+    """The §F.1 SQL-shape approximation over construction nodes in a source."""
+    import ast
+    import re
+
+    sql_shape = re.compile(
+        r"SELECT\b|INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+\S+\s+SET|ORDER\s+BY|WHERE"
+    )
+    tree = ast.parse(source)
+    consts: dict[str, str] = {}
+    for node in tree.body:
+        val: ast.expr | None = None
+        targets: list[ast.expr] = []
+        if isinstance(node, ast.Assign):
+            val = node.value
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            val = node.value
+            targets = [node.target]
+        if isinstance(val, ast.Constant) and isinstance(val.value, str):
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    consts[target.id] = val.value
+
+    def is_static(node: ast.AST) -> bool:
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, str)
+        if isinstance(node, ast.Name):
+            return node.id in consts
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return is_static(node.left) and is_static(node.right)
+        return False
+
+    def text_of(node: ast.AST) -> str:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return consts.get(node.id, "<dyn>")
+        if isinstance(node, ast.JoinedStr):
+            return "".join(
+                v.value
+                if isinstance(v, ast.Constant) and isinstance(v.value, str)
+                else "<dyn>"
+                for v in node.values
+            )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return text_of(node.left) + text_of(node.right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return text_of(node.left) + "<dyn>"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr == "format":
+                return text_of(node.func.value) + "<dyn>"
+            if node.func.attr == "join":
+                return "<dyn>"
+        return "<dyn>"
+
+    found: list[tuple[int, str]] = []
+
+    def walk(node: ast.AST) -> None:
+        kind: str | None = None
+        if isinstance(node, ast.JoinedStr):
+            kind = "f-string"
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            if is_static(node):
+                return  # statically-constant concatenation stays unflagged (§E.1(f))
+            kind = "concatenation"
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            kind = "percent-format"
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("format", "join")
+        ):
+            kind = f".{node.func.attr}"
+        if kind is not None and sql_shape.search(text_of(node)):
+            found.append((getattr(node, "lineno", 0), kind))
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    walk(tree)
+    return found
+
+
+def test_module_carries_no_flagged_sql_constructions() -> None:
+    """Task 8.5 (design §E.0.5 / §E.1(b), §F.1): the domain module composes
+    every statement through the validated ``galaxy_common.db`` helpers — no
+    f-string or dynamically-concatenated SQL construction remains."""
+    from pathlib import Path
+
+    source = Path(assignment.__file__).read_text()
+    assert _flagged_sql_constructions(source) == []
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (design §E.3; task 8.5)
+# --------------------------------------------------------------------------
+
+#: Pre-migration SQL text captured from the module constants before the
+#: §E.0.5 migration (m-3184): exact equality proves ``select_from``/
+#: ``count_from`` regenerate every statement byte-identically.
+_ASSIGNMENT_CONSTANT_GOLDENS: dict[str, str] = {
+    "_SELECT_PROJECT_BY_ID": (
+        "SELECT id, customer_external_id, name, description, state, source, "
+        "created_at, updated_at, owner_user_id, execution_readiness "
+        "FROM project_customer_project WHERE id = %s"
+    ),
+    "_SELECT_UNASSIGNED": (
+        "SELECT id, customer_external_id, name, description, state, source, "
+        "created_at, updated_at, owner_user_id, execution_readiness "
+        "FROM project_customer_project WHERE owner_user_id IS NULL "
+        "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+    ),
+    "_COUNT_UNASSIGNED": (
+        "SELECT COUNT(*) FROM project_customer_project WHERE owner_user_id IS NULL"
+    ),
+    "_SELECT_ACTIVE_RULES": (
+        "SELECT id, priority, customer_external_id, target_user_id, active, "
+        "created_at, updated_at FROM project_assignment_rule "
+        "WHERE active = %s ORDER BY priority ASC"
+    ),
+    "_SELECT_RULE_BY_ID": (
+        "SELECT id, priority, customer_external_id, target_user_id, active, "
+        "created_at, updated_at FROM project_assignment_rule WHERE id = %s"
+    ),
+}
+
+#: The captured count + page statements per list helper for zero, one and all
+#: filters (offset 2, limit 5) — parameter order is pinned alongside the text.
+_ASSIGNMENT_LIST_GOLDENS: tuple[
+    tuple[str, Callable[..., Any], dict[str, Any], list[tuple[str, Any]]], ...
+] = (
+    (
+        "list_rules_zero_filters",
+        assignment.list_rules,
+        {},
+        [
+            ("SELECT COUNT(*) FROM project_assignment_rule", ()),
+            (
+                (
+                    "SELECT id, priority, customer_external_id, target_user_id, active, "
+                    "created_at, updated_at FROM project_assignment_rule "
+                    "ORDER BY priority ASC LIMIT %s OFFSET %s"
+                ),
+                (5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_rules_active",
+        assignment.list_rules,
+        {"active": True},
+        [
+            (
+                "SELECT COUNT(*) FROM project_assignment_rule WHERE active = %s",
+                (True,),
+            ),
+            (
+                (
+                    "SELECT id, priority, customer_external_id, target_user_id, active, "
+                    "created_at, updated_at FROM project_assignment_rule "
+                    "WHERE active = %s ORDER BY priority ASC LIMIT %s OFFSET %s"
+                ),
+                (True, 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_rules_customer",
+        assignment.list_rules,
+        {"customer_external_id": "c-1"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_assignment_rule "
+                    "WHERE customer_external_id = %s"
+                ),
+                ("c-1",),
+            ),
+            (
+                (
+                    "SELECT id, priority, customer_external_id, target_user_id, active, "
+                    "created_at, updated_at FROM project_assignment_rule "
+                    "WHERE customer_external_id = %s ORDER BY priority ASC "
+                    "LIMIT %s OFFSET %s"
+                ),
+                ("c-1", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_rules_all_filters",
+        assignment.list_rules,
+        {"active": True, "customer_external_id": "c-1"},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_assignment_rule "
+                    "WHERE active = %s AND customer_external_id = %s"
+                ),
+                (True, "c-1"),
+            ),
+            (
+                (
+                    "SELECT id, priority, customer_external_id, target_user_id, active, "
+                    "created_at, updated_at FROM project_assignment_rule "
+                    "WHERE active = %s AND customer_external_id = %s "
+                    "ORDER BY priority ASC LIMIT %s OFFSET %s"
+                ),
+                (True, "c-1", 5, 2),
+            ),
+        ],
+    ),
+    (
+        "list_unassigned_projects",
+        assignment.list_unassigned_projects,
+        {},
+        [
+            (
+                (
+                    "SELECT COUNT(*) FROM project_customer_project "
+                    "WHERE owner_user_id IS NULL"
+                ),
+                None,
+            ),
+            (
+                (
+                    "SELECT id, customer_external_id, name, description, state, source, "
+                    "created_at, updated_at, owner_user_id, execution_readiness "
+                    "FROM project_customer_project WHERE owner_user_id IS NULL "
+                    "ORDER BY created_at ASC LIMIT %s OFFSET %s"
+                ),
+                (5, 2),
+            ),
+        ],
+    ),
+)
+
+
+def test_composed_select_constants_match_captured_sql() -> None:
+    """Byte-identity proof (§E.3; task 8.5): every migrated SELECT/COUNT
+    constant equals the text captured before the migration."""
+    for name, expected in _ASSIGNMENT_CONSTANT_GOLDENS.items():
+        assert getattr(assignment, name) == expected
+
+
+@pytest.mark.parametrize(
+    ("call", "filters", "expected"),
+    [
+        (call, filters, expected)
+        for _name, call, filters, expected in _ASSIGNMENT_LIST_GOLDENS
+    ],
+    ids=[name for name, *_rest in _ASSIGNMENT_LIST_GOLDENS],
+)
+def test_list_helpers_compose_captured_sql(
+    call: Callable[..., Any],
+    filters: dict[str, Any],
+    expected: list[tuple[str, Any]],
+) -> None:
+    """Byte-identity proof (§E.3; task 8.5): each list helper composes the
+    captured count + page statements for zero, one and all filters, with every
+    filter value bound in parameter order (limit 5, offset 2 at the tail)."""
+    conn = FakeDSQL()
+    total, rows = call(FakeDSQLProvider(conn), offset=2, limit=5, **filters)
+    assert total == 0
+    assert rows == []
+    assert conn.executed == expected

@@ -750,3 +750,107 @@ def test_catalog_write_if_absent_uses_environment_shape() -> None:
         "ps-1001",
         "promotionCancelled",
     )
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 8.1 — design §E.0.5 / §E.3)
+# --------------------------------------------------------------------------
+
+#: Captured pre-migration order-shape INSERT (``AuditWriter._ORDER_COLUMNS``).
+_ORDER_WRITE_SQL = (
+    "INSERT INTO audit_record (entity_type, entity_id, order_id, action, "
+    "actor_id, actor_type, correlation_id, old_values, new_values, context) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+#: Captured pre-migration catalog-shape INSERT (``AuditWriter._CATALOG_COLUMNS``).
+_CATALOG_WRITE_SQL = (
+    "INSERT INTO product_catalog_audit_record (entity_type, entity_id, "
+    "environment, action, actor_id, actor_type, correlation_id, old_values, "
+    "new_values, context) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+#: Captured pre-migration order-shape conditional INSERT.
+_ORDER_FOLD_INSERT_SQL = (
+    "INSERT INTO audit_record (entity_type, entity_id, order_id, action, "
+    "actor_id, actor_type, correlation_id, old_values, new_values, context) "
+    "SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s WHERE NOT EXISTS ("
+    "SELECT 1 FROM audit_record WHERE entity_type = %s AND entity_id = %s "
+    "AND action = %s AND context->>'reasonCode' = %s)"
+)
+#: The catalog fold subquery (a caller-provided SELECT 1 subquery).
+_CATALOG_FOLD_QUERY = (
+    "SELECT 1 FROM product_catalog_audit_record "
+    "WHERE entity_type = %s AND entity_id = %s AND action = %s"
+)
+#: Captured pre-migration catalog-shape conditional INSERT.
+_CATALOG_FOLD_INSERT_SQL = (
+    "INSERT INTO product_catalog_audit_record (entity_type, entity_id, "
+    "environment, action, actor_id, actor_type, correlation_id, old_values, "
+    "new_values, context) SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s "
+    "WHERE NOT EXISTS (SELECT 1 FROM product_catalog_audit_record "
+    "WHERE entity_type = %s AND entity_id = %s AND action = %s)"
+)
+
+
+def test_golden_write_sql_order_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _writer().write(conn, _entry())
+    sql, _params = conn.executed[0]
+    assert sql == _ORDER_WRITE_SQL
+
+
+def test_golden_write_sql_catalog_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _catalog_writer().write(conn, _catalog_entry())
+    sql, _params = conn.executed[0]
+    assert sql == _CATALOG_WRITE_SQL
+
+
+def test_golden_write_if_absent_sql_order_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _writer().write_if_absent(
+        conn,
+        _entry(action="reject", order_id=None, context={"reasonCode": "InvalidInput"}),
+        fold_sql=_FOLD_SQL,
+        fold_params=_FOLD_PARAMS,
+    )
+    sql, _params = conn.executed[0]
+    assert sql == _ORDER_FOLD_INSERT_SQL
+
+
+def test_golden_write_if_absent_sql_catalog_shape_is_byte_identical() -> None:
+    conn = FakeExecutor()
+    _catalog_writer().write_if_absent(
+        conn,
+        _catalog_entry(action="promotionCancelled", context={"reason": "r"}),
+        fold_sql=_CATALOG_FOLD_QUERY,
+        fold_params=("productSpecification", "ps-1001", "promotionCancelled"),
+    )
+    sql, _params = conn.executed[0]
+    assert sql == _CATALOG_FOLD_INSERT_SQL
+
+
+@pytest.mark.parametrize(
+    "forbidden",
+    [
+        "x; DROP TABLE audit_record",
+        "x -- comment",
+        "x /* comment",
+    ],
+)
+def test_write_if_absent_rejects_hostile_fold_fragment_before_any_sql(
+    forbidden: str,
+) -> None:
+    """Task 8.1: the conditional composer validates ``fold_sql`` as a clause
+    fragment — a hostile fold rejects with ``ValueError`` before any SQL is
+    executed, and the rejected value is never echoed."""
+    conn = FakeExecutor()
+    fold_sql = f"SELECT 1 FROM audit_record WHERE entity_id = %s {forbidden}"
+    with pytest.raises(ValueError) as exc_info:
+        _writer().write_if_absent(
+            conn,
+            _entry(action="reject", order_id=None),
+            fold_sql=fold_sql,
+            fold_params=("po-1001",),
+        )
+    assert fold_sql not in str(exc_info.value)
+    assert conn.executed == []

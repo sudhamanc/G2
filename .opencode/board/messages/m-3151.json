@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:36:03.398Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.4: orchestration repository SQL migrated to galaxy_common.db helpers (select_from/count_from). 15 flagged nodes removed: 11 column-list SELECT constants composed via select_from with column tuples; _list_page rewritten to take table/columns/order_by and compose count_from + select_from(..., limit_offset=True) with fixed _*_LIST_CONDITIONS fragments; deleted _COUNT_*/_SELECT_*_BASE/_*_LIST_ORDER_BY/_LIST_LIMIT_OFFSET. No dynamic patch builders existed (fixed UPDATE literals untouched per design E.1(f)). Goldens pin byte-identical SQL for all migrated constants and paging count/select statements; fail-closed test pins ValueError on malformed table/column/order-by/where fragment. Remaining risk: low - SQL text and parameter order unchanged; fakedb SELECT shape matches helper output.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "4d2e6712-8446-4888-800d-df6ded13ec5d",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3151"
+}

@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T23:34:43.256Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: docs PASS from tech-writer",
+  "body": "6.1 and 6.2 complete; only packages/py-common/README.md and docs/demo/refactor-shared-outbox-sweeper.md changed. README now documents the OutboxBinding API, per-row error semantics, shared mark_outbox_published, publish-tail contract (spec delta), design section G convergences, the validated SQL-composition helpers with fail-closed/fullmatch/fragment rules, the runnable examples, and the tests/repo/test_no_fstring_sql.py guard pointer with scope, two-entry allow-list and SEC-TM-2 boundary (path noted as pending test-stage 4.1). Demo doc carries release notes for every proposal What Changes item, the two additive-observability convergences, exact demo commands/endpoints, and follow-ups with pointers (sweeper {table} to helper, statically-constant concatenation, m2m.py dedupe, deferred CHANGELOG entry). Verification: every README and demo offline Python example executed under uv run python; documented public symbols import; py-common 475 passed, outbox+SQL 151 passed, product-ordering repository + project-management repository goldens 69 passed; all README/demo links resolve except the noted pending guard path. Remaining risk: guard file tests/repo/test_no_fstring_sql.py does not exist until test-stage task 4.1 (and 4.2/4.3, 5.1-5.3 re-check the demo wording/counts); deployed demo commands were not run (operator gate, tasks section 7).",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "665f2dbd-2851-4531-ad17-378d520f1970",
+  "assignment": null,
+  "stage": "docs",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3476"
+}

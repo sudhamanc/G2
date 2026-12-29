@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-26T23:59:52.069Z",
+  "author": "technical-designer",
+  "kind": "answer",
+  "thread": "m-3184",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Verified with the §F.1 prototype over baseline a56c4409: services/project-management/src/project_management/domain/assignment.py has 3 flagged nodes (625 where builder; 630 COUNT concat; 637 _SELECT_RULE + where_sql + ORDER BY priority ASC LIMIT %s OFFSET %s) and domain/checklists.py has 12 (four list helpers x three nodes: 290/295/302, 528/533/539, 578/583/589, 835/840/847); repository.py has 6 flagged nodes at baseline, so project-management is 21, not 5. Corrected openspec/changes/refactor-shared-outbox-sweeper/design.md §E: E.0.3 now lists repository.py 6 + domain/assignment.py 3 + domain/checklists.py 12; E.0.5 records this gap (m-3184) with node lines and target pattern (b) — count_from(table, where=...) + select_from(columns, table, where=..., order_by=..., limit_offset=True) with the fixed column = %s fragments as fragments, order-by terms priority ASC / created_at ASC / accepted_at ASC validated by order_by_clause, existing column tuples as the single source — plus E.1(a)/(b), E.2 group 9 file scope (repository.py + both domain modules = 21), E.3 goldens, J.6 and the Migration-plan deltas. Delivery-planner still needs to extend task 3.9's files (or add a follow-up task) for both domain modules and their test modules; design.md records the requirement. Design only; no code, tasks, proposal or specs edited.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3232"
+}

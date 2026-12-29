@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:52:09.117Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated project-management to the shared OutboxBinding tail (OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher); publish_rows shim with unchanged signature), deleted the inline repository mark copy plus its __all__ entry, and deleted the relocated duplicate conditional-mark test (scenario lives in py-common test_common_outbox.py). No behavior change; full PM suite 786 passed, py-common 437 passed, ruff/format/mypy clean.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "7111802b-b16f-431a-a1c0-40acf756769b",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3065"
+}

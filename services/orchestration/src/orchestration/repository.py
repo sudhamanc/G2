@@ -8,9 +8,12 @@ is the OCC hot spot: plan-row roll-up updates are **separate small
 transactions** from item-row updates (design › Data model), and plan
 aggregates are derived from the item rows, never accumulated on the plan row.
 
-Every statement is a fixed literal with ``%s`` placeholders — values are
-always parameters, never interpolated into the statement text (AGENTS.md
-§8.4; TM-ORCH-09). The ``fields=`` selection is a **post-query projection**
+Every statement is composed through the validated helpers
+(``galaxy_common.db.select_from`` / ``count_from`` — identifiers validated
+fail-closed, clause fragments fixed literals joined inside the helpers) with
+``%s`` placeholders — values are always parameters, never interpolated into
+the statement text (AGENTS.md §8.4, ADR-0033; TM-ORCH-09). The ``fields=``
+selection is a **post-query projection**
 applied in the read handlers — it never reaches the SQL text; the collection
 filters and the ``{id}`` path values are bound parameters. The ready-item
 load selects the plan's items (``WHERE plan_id = %s``) and the dependency
@@ -24,7 +27,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 
 __all__ = [
     "cancel_pending_item",
@@ -49,7 +52,6 @@ __all__ = [
     "load_plan_by_product_order",
     "load_plan_by_service_order",
     "load_revisions_for_plan",
-    "mark_outbox_published",
     "resolve_fallout_task",
     "retry_item",
     "set_item_jeopardy",
@@ -74,21 +76,31 @@ __all__ = [
 # SQL statement literals (fixed; values are always parameters)
 # --------------------------------------------------------------------------
 
-_PLAN_COLUMNS = (
-    "id, service_order_id, product_order_id, state, generation, jeopardy, "
-    "hold_reason, cancellation_ref, last_applied_revision_ref, "
-    "created_at, updated_at"
+_PLAN_COLUMNS: tuple[str, ...] = (
+    "id",
+    "service_order_id",
+    "product_order_id",
+    "state",
+    "generation",
+    "jeopardy",
+    "hold_reason",
+    "cancellation_ref",
+    "last_applied_revision_ref",
+    "created_at",
+    "updated_at",
 )
 _INSERT_PLAN = (
     "INSERT INTO orchestration_plan (id, service_order_id, product_order_id) "
     "VALUES (%s, %s, %s)"
 )
-_SELECT_PLAN_BY_ID = f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan WHERE id = %s"
-_SELECT_PLAN_BY_SERVICE_ORDER = (
-    f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan WHERE service_order_id = %s"
+_SELECT_PLAN_BY_ID = select_from(
+    _PLAN_COLUMNS, "orchestration_plan", where=("id = %s",)
 )
-_SELECT_PLAN_BY_PRODUCT_ORDER = (
-    f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan WHERE product_order_id = %s"
+_SELECT_PLAN_BY_SERVICE_ORDER = select_from(
+    _PLAN_COLUMNS, "orchestration_plan", where=("service_order_id = %s",)
+)
+_SELECT_PLAN_BY_PRODUCT_ORDER = select_from(
+    _PLAN_COLUMNS, "orchestration_plan", where=("product_order_id = %s",)
 )
 #: Plan-row roll-up update (the OCC hot spot — the caller runs it in its own
 #: small transaction, separate from the item-row updates).
@@ -114,15 +126,39 @@ _UPDATE_PLAN_REVISION_REF = (
     "WHERE id = %s AND last_applied_revision_ref IS DISTINCT FROM %s"
 )
 
-_ITEM_COLUMNS = (
-    "id, plan_id, service_order_id, product_order_id, service_order_item_id, "
-    "pattern_id, pattern_version, step_id, step_name, site_id, "
-    "input_fingerprint, depends_on, "
-    "state, ponr, past_ponr, attempt, execution_generation, "
-    "started_execution_generation, started_attempt, execution_arn, "
-    "execution_name, callback_id, external_refs, jeopardy, jeopardy_raised_at, "
-    "due_date, resume_state, last_error, state_changed_at, created_at, "
-    "updated_at, input_values"
+_ITEM_COLUMNS: tuple[str, ...] = (
+    "id",
+    "plan_id",
+    "service_order_id",
+    "product_order_id",
+    "service_order_item_id",
+    "pattern_id",
+    "pattern_version",
+    "step_id",
+    "step_name",
+    "site_id",
+    "input_fingerprint",
+    "depends_on",
+    "state",
+    "ponr",
+    "past_ponr",
+    "attempt",
+    "execution_generation",
+    "started_execution_generation",
+    "started_attempt",
+    "execution_arn",
+    "execution_name",
+    "callback_id",
+    "external_refs",
+    "jeopardy",
+    "jeopardy_raised_at",
+    "due_date",
+    "resume_state",
+    "last_error",
+    "state_changed_at",
+    "created_at",
+    "updated_at",
+    "input_values",
 )
 _INSERT_ITEM = (
     "INSERT INTO orchestration_plan_item "
@@ -132,13 +168,15 @@ _INSERT_ITEM = (
     "ponr, due_date) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_ITEM_BY_ID = (
-    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item WHERE id = %s"
+_SELECT_ITEM_BY_ID = select_from(
+    _ITEM_COLUMNS, "orchestration_plan_item", where=("id = %s",)
 )
 #: The ready-item load: the plan's items, edges resolved in Python.
-_SELECT_ITEMS_FOR_PLAN = (
-    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
-    "WHERE plan_id = %s ORDER BY created_at"
+_SELECT_ITEMS_FOR_PLAN = select_from(
+    _ITEM_COLUMNS,
+    "orchestration_plan_item",
+    where=("plan_id = %s",),
+    order_by=("created_at",),
 )
 #: The conditional start (design › Data model / OCC): the UPDATE only lands
 #: while the item is still ``pending`` — rowcount 0 means someone else started
@@ -210,10 +248,22 @@ _SET_ITEM_JEOPARDY = (
     "WHERE id = %s"
 )
 
-_FALLOUT_COLUMNS = (
-    "id, plan_id, item_id, product_order_id, service_order_id, state, "
-    "failure_reason, failure_code, attempts, payload, last_action, "
-    "action_comment, resolved_at, created_at, updated_at"
+_FALLOUT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "plan_id",
+    "item_id",
+    "product_order_id",
+    "service_order_id",
+    "state",
+    "failure_reason",
+    "failure_code",
+    "attempts",
+    "payload",
+    "last_action",
+    "action_comment",
+    "resolved_at",
+    "created_at",
+    "updated_at",
 )
 _INSERT_FALLOUT_TASK = (
     "INSERT INTO orchestration_fallout_task "
@@ -221,8 +271,8 @@ _INSERT_FALLOUT_TASK = (
     "failure_reason, failure_code, attempts, payload) "
     "VALUES (%s, %s, %s, %s, %s, 'open', %s, %s, %s, %s)"
 )
-_SELECT_FALLOUT_TASK_BY_ID = (
-    f"SELECT {_FALLOUT_COLUMNS} FROM orchestration_fallout_task WHERE id = %s"
+_SELECT_FALLOUT_TASK_BY_ID = select_from(
+    _FALLOUT_COLUMNS, "orchestration_fallout_task", where=("id = %s",)
 )
 _RESOLVE_FALLOUT_TASK = (
     "UPDATE orchestration_fallout_task "
@@ -231,23 +281,42 @@ _RESOLVE_FALLOUT_TASK = (
     "WHERE id = %s"
 )
 
-_REVISION_COLUMNS = (
-    "id, plan_id, generation, revision_ref, diff, outcome, rejection_report, created_at"
+_REVISION_COLUMNS: tuple[str, ...] = (
+    "id",
+    "plan_id",
+    "generation",
+    "revision_ref",
+    "diff",
+    "outcome",
+    "rejection_report",
+    "created_at",
 )
 _INSERT_REVISION = (
     "INSERT INTO orchestration_plan_revision "
     "(id, plan_id, generation, revision_ref, diff, outcome, rejection_report) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s)"
 )
-_SELECT_REVISIONS_FOR_PLAN = (
-    f"SELECT {_REVISION_COLUMNS} FROM orchestration_plan_revision "
-    "WHERE plan_id = %s ORDER BY created_at"
+_SELECT_REVISIONS_FOR_PLAN = select_from(
+    _REVISION_COLUMNS,
+    "orchestration_plan_revision",
+    where=("plan_id = %s",),
+    order_by=("created_at",),
 )
 
-_STATUS_COLUMNS = (
-    "product_order_id, service_order_id, plan_id, state, jeopardy, items_total, "
-    "items_completed, items_running, items_pending, items_failed, last_signal, "
-    "last_reported_at, updated_at"
+_STATUS_COLUMNS: tuple[str, ...] = (
+    "product_order_id",
+    "service_order_id",
+    "plan_id",
+    "state",
+    "jeopardy",
+    "items_total",
+    "items_completed",
+    "items_running",
+    "items_pending",
+    "items_failed",
+    "last_signal",
+    "last_reported_at",
+    "updated_at",
 )
 #: The roll-up projection upsert (DSQL supports ``INSERT … ON CONFLICT``):
 #: one row per product order, overwritten with the freshly derived counters.
@@ -271,14 +340,10 @@ _UPSERT_ORDER_STATUS = (
     "last_reported_at = EXCLUDED.last_reported_at, "
     "updated_at = now()"
 )
-_SELECT_ORDER_STATUS_BY_PRODUCT_ORDER = (
-    f"SELECT {_STATUS_COLUMNS} FROM orchestration_order_status "
-    "WHERE product_order_id = %s"
-)
-
-_MARK_OUTBOX_PUBLISHED = (
-    "UPDATE orchestration_outbox SET published_at = now() "
-    "WHERE id = %s AND published_at IS NULL"
+_SELECT_ORDER_STATUS_BY_PRODUCT_ORDER = select_from(
+    _STATUS_COLUMNS,
+    "orchestration_order_status",
+    where=("product_order_id = %s",),
 )
 
 # --------------------------------------------------------------------------
@@ -286,10 +351,10 @@ _MARK_OUTBOX_PUBLISHED = (
 # --------------------------------------------------------------------------
 # Fixed condition literals per filter (the values are always parameters —
 # TM-ORCH-09); ``fields=`` is **not** applied here — it is a post-query
-# projection in the read handlers and never reaches the SQL text.
+# projection in the read handlers and never reaches the SQL text. The
+# count/select/order-by statements are composed by ``_list_page`` through
+# ``count_from`` / ``select_from`` (the fragments below stay fixed literals).
 
-_COUNT_PLANS = "SELECT COUNT(*) FROM orchestration_plan"
-_SELECT_PLANS_BASE = f"SELECT {_PLAN_COLUMNS} FROM orchestration_plan"
 _PLAN_LIST_CONDITIONS: dict[str, str] = {
     "product_order_id": "product_order_id = %s",
     "service_order_id": "service_order_id = %s",
@@ -300,11 +365,7 @@ _PLAN_LIST_CONDITION_ORDER: tuple[str, ...] = (
     "service_order_id",
     "state",
 )
-_PLAN_LIST_ORDER_BY = " ORDER BY created_at DESC"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
-_COUNT_ITEMS = "SELECT COUNT(*) FROM orchestration_plan_item"
-_SELECT_ITEMS_BASE = f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item"
 _ITEM_LIST_CONDITIONS: dict[str, str] = {
     "plan_id": "plan_id = %s",
     "product_order_id": "product_order_id = %s",
@@ -317,7 +378,6 @@ _ITEM_LIST_CONDITION_ORDER: tuple[str, ...] = (
     "state",
     "site_id",
 )
-_ITEM_LIST_ORDER_BY = " ORDER BY created_at"
 
 # --------------------------------------------------------------------------
 # Sweeper queries (task 6.8 — the reconciliation function)
@@ -326,33 +386,34 @@ _ITEM_LIST_ORDER_BY = " ORDER BY created_at"
 # support them); the values are always parameters.
 
 #: The in-flight items (running or waiting) — the jeopardy raise/clear scan.
-_SELECT_INFLIGHT_ITEMS = (
-    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
-    "WHERE state = ANY(%s) ORDER BY created_at"
+_SELECT_INFLIGHT_ITEMS = select_from(
+    _ITEM_COLUMNS,
+    "orchestration_plan_item",
+    where=("state = ANY(%s)",),
+    order_by=("created_at",),
 )
 #: The items currently in jeopardy — the jeopardy clear scan.
-_SELECT_JEOPARDY_ITEMS = (
-    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
-    "WHERE jeopardy = %s ORDER BY created_at"
+_SELECT_JEOPARDY_ITEMS = select_from(
+    _ITEM_COLUMNS,
+    "orchestration_plan_item",
+    where=("jeopardy = %s",),
+    order_by=("created_at",),
 )
 #: The running items with no confirmed execution (``execution_arn`` is null —
 #: the D3 safety net: the coordinator marked them running but the start was
 #: never confirmed).
-_SELECT_UNCONFIRMED_RUNNING = (
-    f"SELECT {_ITEM_COLUMNS} FROM orchestration_plan_item "
-    "WHERE state = %s AND execution_arn IS NULL ORDER BY created_at"
+_SELECT_UNCONFIRMED_RUNNING = select_from(
+    _ITEM_COLUMNS,
+    "orchestration_plan_item",
+    where=("state = %s", "execution_arn IS NULL"),
+    order_by=("created_at",),
 )
 
-_COUNT_FALLOUT_TASKS = "SELECT COUNT(*) FROM orchestration_fallout_task"
-_SELECT_FALLOUT_TASKS_BASE = (
-    f"SELECT {_FALLOUT_COLUMNS} FROM orchestration_fallout_task"
-)
 _FALLOUT_LIST_CONDITIONS: dict[str, str] = {
     "product_order_id": "product_order_id = %s",
     "state": "state = %s",
 }
 _FALLOUT_LIST_CONDITION_ORDER: tuple[str, ...] = ("product_order_id", "state")
-_FALLOUT_LIST_ORDER_BY = " ORDER BY created_at DESC"
 
 # --------------------------------------------------------------------------
 # Audit-history queries (add-entity-audit-trail — the read surface)
@@ -365,12 +426,20 @@ _FALLOUT_LIST_ORDER_BY = " ORDER BY created_at DESC"
 # over that scan (fine at showcase volumes); the ``(order_id, recorded_at)``
 # index backs the ``orderId`` filter.
 
-_AUDIT_COLUMNS = (
-    "id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
-    "correlation_id, old_values, new_values, context, recorded_at"
+_AUDIT_COLUMNS: tuple[str, ...] = (
+    "id",
+    "entity_type",
+    "entity_id",
+    "order_id",
+    "action",
+    "actor_id",
+    "actor_type",
+    "correlation_id",
+    "old_values",
+    "new_values",
+    "context",
+    "recorded_at",
 )
-_COUNT_AUDIT = "SELECT COUNT(*) FROM orchestration_audit_record"
-_SELECT_AUDIT_BASE = f"SELECT {_AUDIT_COLUMNS} FROM orchestration_audit_record"
 _AUDIT_LIST_CONDITIONS: dict[str, str] = {
     "entity_id": "entity_id = %s",
     "entity_type": "entity_type = %s",
@@ -393,34 +462,41 @@ _AUDIT_LIST_CONDITION_ORDER: tuple[str, ...] = (
 )
 #: ``recorded_at`` descending — the trail reads newest first (the sort key the
 #: entity index serves via a backward scan; no DESC on the index key, m-0756).
-_AUDIT_LIST_ORDER_BY = " ORDER BY recorded_at DESC"
 
 
 def _list_page(
     conn: Executor,
     *,
-    count_sql: str,
-    select_sql: str,
+    table: str,
+    columns: tuple[str, ...],
     conditions: dict[str, str],
     condition_order: tuple[str, ...],
     values: dict[str, Any],
-    order_by: str,
+    order_by: tuple[str, ...],
     offset: int,
     limit: int,
     row_mapper: Any,
 ) -> tuple[int, list[dict[str, Any]]]:
-    """One page plus the total count for a filtered collection (the
-    service-ordering list pattern — fixed condition literals, bound values)."""
+    """One page plus the total count for a filtered collection — composed
+    through ``count_from`` / ``select_from`` (validated identifiers, fixed
+    condition literals as fragments, values bound as ``%s`` parameters)."""
     active = [key for key in condition_order if values.get(key) is not None]
-    where_parts = [conditions[key] for key in active]
+    fragments = tuple(conditions[key] for key in active)
     params: tuple[Any, ...] = tuple(values[key] for key in active)
-    where = " WHERE " + " AND ".join(where_parts) if where_parts else ""
+    where = fragments or None
 
-    count_rows = _rows_of(conn.execute(count_sql + where, params))
+    count_rows = _rows_of(conn.execute(count_from(table, where=where), params))
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            select_sql + where + order_by + _LIST_LIMIT_OFFSET, params + (limit, offset)
+            select_from(
+                columns,
+                table,
+                where=where,
+                order_by=order_by,
+                limit_offset=True,
+            ),
+            params + (limit, offset),
         )
     )
     return total, [row_mapper(row) for row in rows]
@@ -438,8 +514,8 @@ def list_plans(
     """One page of the plan collection (newest first) plus the total count."""
     return _list_page(
         conn,
-        count_sql=_COUNT_PLANS,
-        select_sql=_SELECT_PLANS_BASE,
+        table="orchestration_plan",
+        columns=_PLAN_COLUMNS,
         conditions=_PLAN_LIST_CONDITIONS,
         condition_order=_PLAN_LIST_CONDITION_ORDER,
         values={
@@ -447,7 +523,7 @@ def list_plans(
             "service_order_id": service_order_id,
             "state": state,
         },
-        order_by=_PLAN_LIST_ORDER_BY,
+        order_by=("created_at DESC",),
         offset=offset,
         limit=limit,
         row_mapper=_plan_from_row,
@@ -467,8 +543,8 @@ def list_items(
     """One page of the plan-item collection (build order) plus the total."""
     return _list_page(
         conn,
-        count_sql=_COUNT_ITEMS,
-        select_sql=_SELECT_ITEMS_BASE,
+        table="orchestration_plan_item",
+        columns=_ITEM_COLUMNS,
         conditions=_ITEM_LIST_CONDITIONS,
         condition_order=_ITEM_LIST_CONDITION_ORDER,
         values={
@@ -477,7 +553,7 @@ def list_items(
             "state": state,
             "site_id": site_id,
         },
-        order_by=_ITEM_LIST_ORDER_BY,
+        order_by=("created_at",),
         offset=offset,
         limit=limit,
         row_mapper=_item_from_row,
@@ -522,15 +598,15 @@ def list_fallout_tasks(
     """One page of the fallout queue (newest first) plus the total count."""
     return _list_page(
         conn,
-        count_sql=_COUNT_FALLOUT_TASKS,
-        select_sql=_SELECT_FALLOUT_TASKS_BASE,
+        table="orchestration_fallout_task",
+        columns=_FALLOUT_COLUMNS,
         conditions=_FALLOUT_LIST_CONDITIONS,
         condition_order=_FALLOUT_LIST_CONDITION_ORDER,
         values={
             "product_order_id": product_order_id,
             "state": state,
         },
-        order_by=_FALLOUT_LIST_ORDER_BY,
+        order_by=("created_at DESC",),
         offset=offset,
         limit=limit,
         row_mapper=_fallout_from_row,
@@ -557,8 +633,8 @@ def list_audit_records(
     post-query projection in the read handler, never a SQL fragment."""
     return _list_page(
         conn,
-        count_sql=_COUNT_AUDIT,
-        select_sql=_SELECT_AUDIT_BASE,
+        table="orchestration_audit_record",
+        columns=_AUDIT_COLUMNS,
         conditions=_AUDIT_LIST_CONDITIONS,
         condition_order=_AUDIT_LIST_CONDITION_ORDER,
         values={
@@ -571,7 +647,7 @@ def list_audit_records(
             "recorded_at_from": created_from,
             "recorded_at_to": created_to,
         },
-        order_by=_AUDIT_LIST_ORDER_BY,
+        order_by=("recorded_at DESC",),
         offset=offset,
         limit=limit,
         row_mapper=_audit_from_row,
@@ -1323,15 +1399,3 @@ def load_order_status(conn: Executor, product_order_id: str) -> dict[str, Any] |
     if not rows:
         return None
     return _status_from_row(rows[0])
-
-
-# --------------------------------------------------------------------------
-# Outbox publish marking
-# --------------------------------------------------------------------------
-
-
-def mark_outbox_published(conn: Executor, row_id: str) -> None:
-    """Conditional ``published_at`` update (``WHERE id = %s AND published_at
-    IS NULL``) — publisher/sweeper races are effect-free (a no-op means the
-    other side won; consumers dedupe on ``eventId``)."""
-    conn.execute(_MARK_OUTBOX_PUBLISHED, (row_id,))

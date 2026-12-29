@@ -27,17 +27,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from galaxy_common import db
 from galaxy_common.db import ConnectionProvider, Executor
 from galaxy_common.events import (
     EventSpec,
-    HubPublishError,
     OutboxRow,
     OutboxWriter,
 )
 from galaxy_common.observability import setup_observability
+from galaxy_common.outbox import OutboxBinding
 
-from party_account import deps, domain, repository
+from party_account import deps, domain
 
 __all__ = [
     "COMPONENT",
@@ -71,6 +70,10 @@ PARTY_ROLE_ATTRIBUTE_VALUE_CHANGE = "PartyRoleAttributeValueChangeEvent"
 
 #: The writer for this component's outbox table (validated table name).
 _writer = OutboxWriter(OUTBOX_TABLE)
+
+#: The shared post-commit publish tail bound to this component's outbox table
+#: (ADR-0032): the publisher factory is resolved per publish call.
+OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher)
 
 
 # --------------------------------------------------------------------------
@@ -256,33 +259,4 @@ def publish_rows(
     stays unpublished and the hub sweeper recovers it; the sync run is
     unaffected (the projection already committed).
     """
-    publisher = deps.get_publisher()
-    for row in rows:
-        try:
-            publisher.publish(row.envelope)
-        except HubPublishError as exc:
-            _logger.warning(
-                "hub publish failed; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "status": exc.status},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-        except Exception as exc:  # noqa: BLE001 — a publish failure is never fatal
-            _logger.warning(
-                "hub publish errored; the outbox sweeper will recover the row",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
-            _metrics.add_metric("PublishFailures", "Count", 1)
-            continue
-
-        def work(conn: Executor, row_id: str = row.id) -> None:
-            repository.mark_outbox_published(conn, row_id)
-
-        try:
-            db.transaction(work, provider=provider)
-        except Exception as exc:  # noqa: BLE001 — marking is best-effort
-            _logger.warning(
-                "outbox publish marking failed; the sweeper will republish "
-                "(consumers dedupe on eventId)",
-                extra={"eventId": row.id, "error_type": type(exc).__name__},
-            )
+    OUTBOX.publish(rows, provider=provider)

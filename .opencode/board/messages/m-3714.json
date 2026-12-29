@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T01:42:57.894Z",
+  "author": "backend-developer",
+  "kind": "answer",
+  "thread": "m-3684",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "R-1 answered: retro red→green evidence observed this session for Phase A tasks 1.1–1.4 against the pre-Phase-A baseline 2b922140 (git rev-parse 6be65d8c~1 = 2b9221407e9dca87981c60cffe128cfdfeab9ebe). Procedure: temp copy of baseline py-common (git archive 2b922140 packages/py-common) plus the current Phase A test files, executed under the repo uv env with PYTHONPATH=<tmp>/packages/py-common/src.\n\nPer-task RED against baseline (2b922140):\n- 1.1 (validated SQL-composition helpers): `pytest <tmp>/packages/py-common/tests/test_sql_composition.py -q` -> exit 2, `ImportError: cannot import name 'SQL_IDENTIFIER_RE' from 'galaxy_common.db'` (helpers absent on baseline).\n- 1.2 (SEC-TM-1 trailing-newline pin): `pytest <tmp>/packages/py-common/tests/test_sql_composition.py -k trailing_newline -q` -> exit 2, same `ImportError: cannot import name 'SQL_IDENTIFIER_RE' from 'galaxy_common.db'` for test_safe_identifier_rejects_trailing_newline_sec_tm_1.\n- 1.3 (OutboxWriter INSERT migration to insert_into): the byte-identity golden `test_outbox_insert_text_is_byte_identical_to_legacy_form` is green on the baseline too (legacy f-string emits the same text; byte-identity is the preservation pin, not a migration discriminator). The distinguishing red is a composition probe asserting OutboxWriter's INSERT delegates to insert_into: baseline FAIL `AssertionError: events.py does not compose OutboxWriter INSERT through insert_into`; current tree PASS (1 passed).\n- 1.4 (galaxy_common/outbox.py OutboxBinding + publish tail + mark_outbox_published): `pytest <tmp>/packages/py-common/tests/test_common_outbox.py -q` -> exit 2, `ImportError: cannot import name 'outbox' from 'galaxy_common'`.\n\nGREEN on current checkout: `uv run --no-sync pytest packages/py-common/tests -q` -> 475 passed. Per file: test_sql_composition.py 116 passed; test_common_events.py 14 passed; test_common_outbox.py 35 passed; db.py:350 validates identifiers via SQL_IDENTIFIER_RE.fullmatch (SEC-TM-1 current pin).\n\nNo checkout file changed by this verification (temp baseline removed; git status unchanged; changed: []). The exemption wording in factory/test-report.md and factory/log.md is outside backend-developer write scope — this evidence is recorded in the R-1 handoff and this thread for the test-engineer follow-up per the director's routing. Marking fixed for raiser verification and close.\n",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3714"
+}

@@ -17,7 +17,8 @@ from galaxy_common.db import (
     RetryPolicy,
     transaction,
 )
-from orchestration import repository
+from galaxy_common.outbox import OutboxBinding
+from orchestration import deps, events, repository
 
 from .fakedb import FakeDSQL, FakeDSQLProvider
 
@@ -410,16 +411,19 @@ def test_load_unknown_order_status_is_none(conn: FakeDSQL) -> None:
 
 
 # --------------------------------------------------------------------------
-# outbox publish marking
+# outbox publish tail — shared OutboxBinding (design §D row 3)
 # --------------------------------------------------------------------------
 
 
-def test_mark_outbox_published_is_conditional(conn: FakeDSQL) -> None:
-    repository.mark_outbox_published(conn, "row-1")
-    sql, params = conn.executed[-1]
-    assert "published_at = now()" in sql
-    assert "published_at IS NULL" in sql  # the conditional guard
-    assert params == ("row-1",)
+def test_publish_tail_uses_the_shared_outbox_binding() -> None:
+    """Orchestration's publish tail is the shared ``OutboxBinding`` over
+    ``orchestration_outbox`` (publisher factory ``deps.get_publisher``), and
+    the duplicated repository mark copy is gone — the shared tail marks rows
+    itself."""
+    assert isinstance(events.OUTBOX, OutboxBinding)
+    assert events.OUTBOX.table == events.OUTBOX_TABLE == "orchestration_outbox"
+    assert events.OUTBOX.publisher is deps.get_publisher
+    assert not hasattr(repository, "mark_outbox_published")
 
 
 # --------------------------------------------------------------------------
@@ -510,7 +514,6 @@ def test_filter_and_path_values_are_bound_parameters(conn: FakeDSQL) -> None:
     repository.load_item(conn, hostile)
     repository.load_fallout_task(conn, hostile)
     repository.load_order_status(conn, hostile)
-    repository.mark_outbox_published(conn, hostile)
     repository.compare_and_set_revision_ref(conn, plan_id, revision_ref=hostile)
     for sql, params in conn.executed:
         assert hostile not in sql, f"value interpolated into SQL text: {sql!r}"
@@ -527,3 +530,250 @@ def test_fields_selection_never_reaches_sql(conn: FakeDSQL) -> None:
     repository.load_items_for_plan(conn, conn.tables["orchestration_plan"][0]["id"])
     for sql, _ in conn.executed:
         assert "fields" not in sql.lower()
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (design §E.3 — byte-identity proof)
+# --------------------------------------------------------------------------
+# Captured from the pre-migration f-string statements (2026-12-26). Every
+# statement the repository composes through the validated helpers must render
+# the exact same SQL text; values stay ``%s``-bound.
+
+_PLAN_COL_LIST = (
+    "id, service_order_id, product_order_id, state, generation, jeopardy, "
+    "hold_reason, cancellation_ref, last_applied_revision_ref, "
+    "created_at, updated_at"
+)
+_ITEM_COL_LIST = (
+    "id, plan_id, service_order_id, product_order_id, service_order_item_id, "
+    "pattern_id, pattern_version, step_id, step_name, site_id, "
+    "input_fingerprint, depends_on, "
+    "state, ponr, past_ponr, attempt, execution_generation, "
+    "started_execution_generation, started_attempt, execution_arn, "
+    "execution_name, callback_id, external_refs, jeopardy, jeopardy_raised_at, "
+    "due_date, resume_state, last_error, state_changed_at, created_at, "
+    "updated_at, input_values"
+)
+_FALLOUT_COL_LIST = (
+    "id, plan_id, item_id, product_order_id, service_order_id, state, "
+    "failure_reason, failure_code, attempts, payload, last_action, "
+    "action_comment, resolved_at, created_at, updated_at"
+)
+_REVISION_COL_LIST = (
+    "id, plan_id, generation, revision_ref, diff, outcome, rejection_report, created_at"
+)
+_STATUS_COL_LIST = (
+    "product_order_id, service_order_id, plan_id, state, jeopardy, items_total, "
+    "items_completed, items_running, items_pending, items_failed, last_signal, "
+    "last_reported_at, updated_at"
+)
+_AUDIT_COL_LIST = (
+    "id, entity_type, entity_id, order_id, action, actor_id, actor_type, "
+    "correlation_id, old_values, new_values, context, recorded_at"
+)
+
+
+def test_migrated_select_statement_goldens() -> None:
+    """The column-list SELECTs are byte-identical to the pre-migration text."""
+    assert repository._SELECT_PLAN_BY_ID == (
+        f"SELECT {_PLAN_COL_LIST} FROM orchestration_plan WHERE id = %s"
+    )
+    assert repository._SELECT_PLAN_BY_SERVICE_ORDER == (
+        f"SELECT {_PLAN_COL_LIST} FROM orchestration_plan WHERE service_order_id = %s"
+    )
+    assert repository._SELECT_PLAN_BY_PRODUCT_ORDER == (
+        f"SELECT {_PLAN_COL_LIST} FROM orchestration_plan WHERE product_order_id = %s"
+    )
+    assert repository._SELECT_ITEM_BY_ID == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item WHERE id = %s"
+    )
+    assert repository._SELECT_ITEMS_FOR_PLAN == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item "
+        "WHERE plan_id = %s ORDER BY created_at"
+    )
+    assert repository._SELECT_FALLOUT_TASK_BY_ID == (
+        f"SELECT {_FALLOUT_COL_LIST} FROM orchestration_fallout_task WHERE id = %s"
+    )
+    assert repository._SELECT_REVISIONS_FOR_PLAN == (
+        f"SELECT {_REVISION_COL_LIST} FROM orchestration_plan_revision "
+        "WHERE plan_id = %s ORDER BY created_at"
+    )
+    assert repository._SELECT_ORDER_STATUS_BY_PRODUCT_ORDER == (
+        f"SELECT {_STATUS_COL_LIST} FROM orchestration_order_status "
+        "WHERE product_order_id = %s"
+    )
+    assert repository._SELECT_INFLIGHT_ITEMS == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item "
+        "WHERE state = ANY(%s) ORDER BY created_at"
+    )
+    assert repository._SELECT_JEOPARDY_ITEMS == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item "
+        "WHERE jeopardy = %s ORDER BY created_at"
+    )
+    assert repository._SELECT_UNCONFIRMED_RUNNING == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item "
+        "WHERE state = %s AND execution_arn IS NULL ORDER BY created_at"
+    )
+
+
+def test_paged_collection_sql_goldens(conn: FakeDSQL) -> None:
+    """The paging helper's count + page SQL (filtered and unfiltered) is
+    byte-identical to the pre-migration concatenation."""
+    repository.list_plans(conn, offset=0, limit=10)
+    assert conn.executed[0][0] == "SELECT COUNT(*) FROM orchestration_plan"
+    assert conn.executed[1][0] == (
+        f"SELECT {_PLAN_COL_LIST} FROM orchestration_plan "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+    assert conn.executed[1][1] == (10, 0)
+
+    conn.executed.clear()
+    repository.list_plans(
+        conn, product_order_id="po-1", state="active", offset=5, limit=10
+    )
+    assert conn.executed[0] == (
+        (
+            "SELECT COUNT(*) FROM orchestration_plan "
+            "WHERE product_order_id = %s AND state = %s"
+        ),
+        ("po-1", "active"),
+    )
+    assert conn.executed[1] == (
+        (
+            f"SELECT {_PLAN_COL_LIST} FROM orchestration_plan "
+            "WHERE product_order_id = %s AND state = %s "
+            "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        ),
+        ("po-1", "active", 10, 5),
+    )
+
+    conn.executed.clear()
+    repository.list_items(conn, offset=0, limit=10)
+    assert conn.executed[0][0] == "SELECT COUNT(*) FROM orchestration_plan_item"
+    assert conn.executed[1][0] == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item "
+        "ORDER BY created_at LIMIT %s OFFSET %s"
+    )
+
+    conn.executed.clear()
+    repository.list_items(conn, plan_id="p-1", site_id="s-1", offset=0, limit=10)
+    assert conn.executed[0][0] == (
+        "SELECT COUNT(*) FROM orchestration_plan_item "
+        "WHERE plan_id = %s AND site_id = %s"
+    )
+    assert conn.executed[1][0] == (
+        f"SELECT {_ITEM_COL_LIST} FROM orchestration_plan_item "
+        "WHERE plan_id = %s AND site_id = %s "
+        "ORDER BY created_at LIMIT %s OFFSET %s"
+    )
+
+    conn.executed.clear()
+    repository.list_fallout_tasks(conn, offset=0, limit=10)
+    assert conn.executed[0][0] == "SELECT COUNT(*) FROM orchestration_fallout_task"
+    assert conn.executed[1][0] == (
+        f"SELECT {_FALLOUT_COL_LIST} FROM orchestration_fallout_task "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+
+    conn.executed.clear()
+    repository.list_fallout_tasks(
+        conn, product_order_id="po-1", state="open", offset=0, limit=10
+    )
+    assert conn.executed[0][0] == (
+        "SELECT COUNT(*) FROM orchestration_fallout_task "
+        "WHERE product_order_id = %s AND state = %s"
+    )
+    assert conn.executed[1][0] == (
+        f"SELECT {_FALLOUT_COL_LIST} FROM orchestration_fallout_task "
+        "WHERE product_order_id = %s AND state = %s "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+
+    conn.executed.clear()
+    repository.list_audit_records(
+        conn,
+        entity_id="e-1",
+        entity_type="plan",
+        action="x",
+        actor_id="u-1",
+        actor_type="user",
+        order_id="o-1",
+        offset=0,
+        limit=10,
+    )
+    assert conn.executed[0][0] == (
+        "SELECT COUNT(*) FROM orchestration_audit_record "
+        "WHERE entity_id = %s AND entity_type = %s AND action = %s "
+        "AND actor_id = %s AND actor_type = %s AND order_id = %s"
+    )
+    assert conn.executed[1][0] == (
+        f"SELECT {_AUDIT_COL_LIST} FROM orchestration_audit_record "
+        "WHERE entity_id = %s AND entity_type = %s AND action = %s "
+        "AND actor_id = %s AND actor_type = %s AND order_id = %s "
+        "ORDER BY recorded_at DESC LIMIT %s OFFSET %s"
+    )
+
+
+def test_list_page_composes_through_validated_helpers(conn: FakeDSQL) -> None:
+    """The paging helper composes through ``count_from`` / ``select_from`` —
+    a malformed identifier or clause fragment is rejected fail-closed with
+    ``ValueError`` before any SQL text exists (design §E.1(b), §B)."""
+    base: dict[str, object] = {
+        "conditions": repository._PLAN_LIST_CONDITIONS,
+        "condition_order": repository._PLAN_LIST_CONDITION_ORDER,
+        "values": {
+            "product_order_id": None,
+            "service_order_id": None,
+            "state": None,
+        },
+        "order_by": ("created_at DESC",),
+        "offset": 0,
+        "limit": 10,
+        "row_mapper": repository._plan_from_row,
+    }
+
+    total, rows = repository._list_page(
+        conn,
+        table="orchestration_plan",
+        columns=repository._PLAN_COLUMNS,
+        **base,  # type: ignore[arg-type]
+    )
+    assert (total, rows) == (0, [])
+    assert conn.executed[0][0] == "SELECT COUNT(*) FROM orchestration_plan"
+    assert conn.executed[1][0] == (
+        f"SELECT {_PLAN_COL_LIST} FROM orchestration_plan "
+        "ORDER BY created_at DESC LIMIT %s OFFSET %s"
+    )
+
+    with pytest.raises(ValueError):
+        repository._list_page(
+            conn,
+            table="orchestration_plan; DROP TABLE x",
+            columns=repository._PLAN_COLUMNS,
+            **base,  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValueError):
+        repository._list_page(
+            conn,
+            table="orchestration_plan",
+            columns=("id", "1=1"),
+            **base,  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValueError):
+        repository._list_page(
+            conn,
+            table="orchestration_plan",
+            columns=repository._PLAN_COLUMNS,
+            **{**base, "order_by": ("created_at; DROP TABLE x",)},  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValueError):
+        repository._list_page(
+            conn,
+            table="orchestration_plan",
+            columns=repository._PLAN_COLUMNS,
+            **{
+                **base,
+                "conditions": {"state": "state = %s --"},
+                "values": {"state": "active"},
+            },  # type: ignore[arg-type]
+        )

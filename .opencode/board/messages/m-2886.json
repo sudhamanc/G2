@@ -1,0 +1,24 @@
+{
+  "ts": "2026-12-26T21:18:18.823Z",
+  "author": "factory",
+  "kind": "decision",
+  "thread": null,
+  "subject": "Supersede D2 (skip_specs): add a behavior-preservation py-common spec delta so independent validation can run after the shared-factory upgrade",
+  "body": "The shared-factory upgrade now enforces independent spec validation for every non-intake stage. validation digest/check requires at least one '#### Scenario:' under the change's specs/, and OpenSpec rejects skip_specs: true together with spec files. To restore the Stage 2a validation receipt this decision supersedes m-1483 D2 only: remove skip_specs from .openspec.yaml and add specs/py-common/spec.md as an ADDED requirement for the shared post-commit publish tail, grounded in the confirmed requirements baseline OM-EVT-01 / OM-EVT-02 / OM-ORD-06 / OM-NFR-31. No scope or behavior change; D1, D3 and D4 stand. Ref: docs/requirements/order-manager-requirements.md, openspec/changes/refactor-shared-outbox-sweeper/proposal.md",
+  "refs": [
+    "docs/requirements/order-manager-requirements.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/proposal.md",
+    "openspec/changes/refactor-shared-outbox-sweeper/.openspec.yaml"
+  ],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "requirements",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-2886"
+}

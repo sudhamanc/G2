@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-27T22:41:25.870Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 8.3 product-ordering audit fold SQL fixed literal — ready for review",
+  "body": "Task 8.3 (design §E.0.5, m-3234): replaced the single flagged fold_sql f-string in services/product-ordering/src/product_ordering/audit.py:188 with the fixed literal SELECT 1 FROM audit_record WHERE entity_type = %s AND entity_id = %s AND action = %s AND context->>'reasonCode' = %s (byte-identical to pre-edit; AUDIT_TABLE, its __all__ entry, writer construction, fold_params and behavior unchanged). Added two tests in services/product-ordering/tests/test_audit.py: a golden pinning the full conditional-INSERT statement byte-identically with four %s fold placeholders and 14 bound params, and an AST pin that write_reject's fold_sql is a Constant literal (red on JoinedStr pre-edit, green post-edit). Fresh checks: product-ordering 637 passed; py-common 437 passed; ruff check + format --check clean; mypy --strict src clean (23 files); §F.1 prototype reports 1 flagged node pre-edit -> 0 post-edit. Risky spots: the fold subquery's column text and its placeholder count/order; verify the audit.py diff has no other edit and AUDIT_TABLE remains exported and used by the writer.",
+  "refs": [
+    "services/product-ordering/src/product_ordering/audit.py",
+    "services/product-ordering/tests/test_audit.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3377",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.555Z"
+}

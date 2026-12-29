@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T22:46:53.336Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Task 2.6 party-account migrated to shared OutboxBinding publish tail",
+  "body": "Task 2.6 done: events.py now binds OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher) and publish_rows delegates to OUTBOX.publish(rows, provider=provider); repository.py inline mark_outbox_published copy and its __all__ entry deleted; test_repository.py duplicate conditional-mark test deleted (scenario lives in packages/py-common/tests/test_common_outbox.py, party_account_outbox param). Checks green: pytest services/party-account/tests -q (170 passed), ruff check/format, mypy --strict src, pytest packages/py-common/tests -q (437 passed). Risky spots: publisher factory resolved per row (per-row None skip is now the canonical shared behavior), module-level _logger/_metrics left in events.py per design (linter clean), module docstring and repository docstring bullets touched in-file only.",
+  "refs": [
+    "services/party-account/src/party_account/events.py services/party-account/src/party_account/repository.py services/party-account/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3037",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:15.154Z"
+}

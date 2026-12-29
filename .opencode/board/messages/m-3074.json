@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:56:39.356Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated model-registry onto the shared OutboxBinding publish tail: OUTBOX binding over the unchanged env-resolved OUTBOX_TABLE, publish_rows reduced to the two-line shim, inline repository mark + __all__ entry + relocated duplicate test deleted and replaced by a binding pin. Behavior preserved; section D.4 grep clean (mark_outbox_published only in py-common and the negative assertion). Note: mypy --strict . over tests has pre-existing untyped-test-function errors; workspace convention mypy --strict src is clean for the package.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "b81b5f6c-d49e-4f69-8b7b-eab905d47390",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3074"
+}

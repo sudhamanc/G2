@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-26T23:48:10.776Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 3.5: inventory-sync repository SQL migrated onto validated db helpers",
+  "body": "Task 3.5 done: services/inventory-sync/src/inventory_sync/repository.py migrated onto galaxy_common.db helpers (design section E.1(a)/(b), ADR-0033); only repository.py and tests/test_repository.py changed.\n\nWhat moved: (a) six _X_COLUMNS constants became tuple[str, ...] and 16 SELECT constants now compose via select_from (the three LIMIT-only scans — _SELECT_DUE, _SELECT_IN_PROGRESS_BATCHES, _SELECT_ACCEPTED_BATCHES — use select_from(...) + ' LIMIT %s' since limit_offset=True emits LIMIT+OFFSET; same pattern as billing-bridge 3.6 and project-management 3.9); (b) the five paged list helpers (list_updates, list_projections, list_fallout, list_adoption_batches, list_adoption_entries) now compose via count_from + select_from(..., order_by=_LIST_ORDER_BY, limit_offset=True) with _where_and_params -> _where_clauses returning fixed fragments (no ' WHERE ' + join); list_adoption_entries_for_batch uses select_from; deleted _COUNT_UPDATES/_COUNT_PROJECTIONS/_COUNT_FALLOUT/_COUNT_BATCHES, the five _SELECT_*_BASE constants, _LIST_LIMIT_OFFSET and the string _LIST_ORDER_BY; _COUNT_ENTRIES + ' WHERE ...' in count_adoption_entries stays per pattern (f) statically-constant concatenation; no patch-UPDATE builder exists in inventory-sync (no update_from needed). Scope note: design-time count said 19 flagged nodes; the adoptionBatch family landed 2026-12-16/19 after the 2026-12-14 audit, so the current file had 32 flagged nodes; all 32 are migrated and a section F.1 prototype reports 0 remaining.\n\nVerification evidence: pre-migration SQL constants + executed list SQL captured, then diffed byte-identically (50 constants unchanged, 67 captured); new composed-statement goldens section pins every constant and the executed list/sweep/by-batch SQL (exact equality); spy test test_list_helpers_compose_statements_through_validated_db_helpers pins count_from/select_from use (was red before the migration). Fresh runs: uv run pytest services/inventory-sync/tests -q -> 324 passed; uv run ruff check + ruff format --check clean on both files; cd services/inventory-sync && uv run mypy --strict src -> Success (21 files); uv run pytest packages/py-common/tests -q -> 437 passed.\n\nCheck: goldens twice (captured text), list filter order/params (params + (limit, offset)), mask/lazy in list_updates/list_projections/list_fallout/list_adoption_batches/list_adoption_entries, and that T-7 injection tests still pass.",
+  "refs": [
+    "services/inventory-sync/src/inventory_sync/repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3190",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:18.288Z"
+}

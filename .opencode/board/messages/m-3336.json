@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-27T21:13:03.192Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: plan PASS from delivery-planner",
+  "body": "Plan extended for design section E.0.5 / m-3234. tasks.md gains section 8 (Phase C re-audit - residual flagged SQL files) with five backend-developer build tasks, all ready in dispatch (deferred []): 8.1 adds validated composers delete_from and insert_select_if_absent to galaxy_common.db (with __all__/__init__ re-exports) and migrates the two out-of-group files (galaxy_common/audit.py :390 insert_into and :432 insert_select_if_absent; notifications repository.py delete_older_than :949 delete_from with the accepted fixed LIMIT-only select_from tail) plus their tests; 8.2 product-catalog reference_data.py + promotions.py (10 nodes, m-3154); 8.3 product-ordering audit.py:188 fixed audit_record fold literal (1 node); 8.4 service-catalog reference_data.py + promotions.py (10 nodes, m-3173); 8.5 project-management domain/assignment.py + domain/checklists.py (15 nodes, m-3184, pattern (b)). Section 8 intro, header, Phase C intro, 5.2 matrix, operator gate and Workflow follow-up updated; guard allow-list remains exactly two entries and 4.1 stays after section 8. Task counts: backend-developer 34, test-engineer 9, tech-writer 2 (45 total). Groups: 1-3 complete; 8 new (all five parallel-ready with disjoint files and only completed-task [after:] refs: 8.1 after 1.1,1.2; 8.2 after 1.1,1.2,3.1; 8.3 after 1.1,1.2,3.2; 8.4 after 1.1,1.2,3.7; 8.5 after 1.1,1.2,3.9); 4 guard, 5 tests, 6 docs, 7 operator gate open. Remaining risk: design section E.0.5 left composer extension vs explicit decision open for py-common audit.py/notifications; resolved as composer extension (only path compatible with the two-entry allow-list, design section F.2) and recorded in tasks.md plus board decision m-3314.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "10d0ea7e-6e5e-4b2d-9c43-abbf053011c7",
+  "assignment": null,
+  "stage": "plan",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3336"
+}

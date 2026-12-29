@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -372,6 +373,55 @@ def test_no_configured_publisher_is_not_an_error(h: Harness) -> None:
     h.publisher = None
     assert h.specs.update(sid, {"lifecycleStatus": "test"})["lifecycleStatus"] == "test"
     assert len(h.outbox_inserts()) == 1 and h.marked() == []
+
+
+class _RecordingMetrics:
+    """The metric seam (mirrors the §C.1 case 2 recorder): Powertools Metrics
+    is a no-op outside Lambda, so the shared tail's metric is asserted by
+    monkeypatching ``galaxy_common.outbox._metrics``."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[str, str, float]] = []
+
+    def add_metric(self, name: str, unit: str, value: float) -> None:
+        self.records.append((name, unit, value))
+
+    def count(self, name: str) -> float:
+        return sum(value for metric, _unit, value in self.records if metric == name)
+
+
+def test_none_publisher_skips_with_canonical_warning_without_failure_metric(
+    h: Harness,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Convergence acceptance (design §G.2 / §A.2, task 2.13; py-common ›
+    Missing publisher skips without a failure metric): service-catalog's
+    constructor-injected ``None`` publisher is now the canonical shared-tail
+    skip — one warning carrying ``eventId`` and the request's
+    ``correlation_id``, no publish attempted, NO ``PublishFailures`` metric,
+    and the row left unpublished for the recovery sweep."""
+    caplog.set_level(logging.WARNING)
+    recorder = _RecordingMetrics()
+    monkeypatch.setattr("galaxy_common.outbox._metrics", recorder)
+    sid = h.spec()
+    h.publisher = None
+    with use_correlation("corr-skip"):
+        out = h.specs.update(sid, {"lifecycleStatus": "test"})
+    assert out["lifecycleStatus"] == "test"  # the response is unaffected
+    inserts = h.outbox_inserts()
+    assert len(inserts) == 1
+    row_id = str(inserts[0][1][0])
+    assert h.marked() == []  # the sweeper recovers the unpublished row
+    skipped = [
+        record
+        for record in caplog.records
+        if getattr(record, "eventId", None) == row_id
+    ]
+    assert len(skipped) == 1
+    assert "no hub publisher configured" in skipped[0].getMessage()
+    assert getattr(skipped[0], "correlation_id", None) == "corr-skip"
+    assert recorder.records == []
 
 
 def test_secret_shaped_event_data_is_refused_before_any_row_is_written(

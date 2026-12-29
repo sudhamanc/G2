@@ -26,10 +26,13 @@ allow-list → catch-all ``name`` → load (404) → status rules (409) / guarde
 retirement (``WHERE status = 'active'`` + outbox row, same transaction) /
 content edit (no event). Payload validity precedes state evaluation.
 
-**SQL**: every statement is a fixed literal with ``%s`` placeholders — values
-are parameters, never interpolated (AGENTS.md §8.4). There is **no DELETE
-statement anywhere in this module** (threat-model T-4): entries are retired,
-never deleted.
+**SQL**: every statement uses ``%s`` placeholders — values are parameters,
+never interpolated (AGENTS.md §8.4). Statements that interpolate identifiers
+compose through the validated ``galaxy_common.db`` helpers (``select_from`` /
+``count_from``; design §E.1(a)/(b), ADR-0033), and the collection filters
+(``type``/``status``) are fixed condition literals handed to the composers.
+There is **no DELETE statement anywhere in this module** (threat-model T-4):
+entries are retired, never deleted.
 """
 
 from __future__ import annotations
@@ -50,7 +53,7 @@ from galaxy_common import (
     tmf_handler,
 )
 from galaxy_common.auth import current_caller
-from galaxy_common.db import Executor
+from galaxy_common.db import Executor, count_from, select_from
 from galaxy_common.events import OutboxRow
 from galaxy_common.observability import get_correlation
 from galaxy_common.policy import authorize
@@ -131,18 +134,27 @@ _CONTENT_FIELDS = frozenset({"name", "description", "attributes"})
 # SQL statement literals (fixed; values are always parameters — §8.4)
 # --------------------------------------------------------------------------
 
-_ENTRY_COLUMNS = (
-    "id, type, code, name, description, status, attributes, "
-    "created_by, created_at, updated_at"
+_ENTRY_COLUMNS: tuple[str, ...] = (
+    "id",
+    "type",
+    "code",
+    "name",
+    "description",
+    "status",
+    "attributes",
+    "created_by",
+    "created_at",
+    "updated_at",
 )
 
-_SELECT_ENTRY_BY_ID = (
-    f"SELECT {_ENTRY_COLUMNS} FROM product_catalog_reference_data WHERE id = %s"
+_SELECT_ENTRY_BY_ID = select_from(
+    _ENTRY_COLUMNS, "product_catalog_reference_data", where=("id = %s",)
 )
 
-_SELECT_ENTRY_BY_TYPE_CODE = (
-    f"SELECT {_ENTRY_COLUMNS} FROM product_catalog_reference_data "
-    "WHERE type = %s AND code = %s"
+_SELECT_ENTRY_BY_TYPE_CODE = select_from(
+    _ENTRY_COLUMNS,
+    "product_catalog_reference_data",
+    where=("type = %s", "code = %s"),
 )
 
 _INSERT_ENTRY = (
@@ -170,16 +182,13 @@ _UPDATE_CONTENT = (
 )
 
 # Collection filters: fixed condition literals (values are parameters), joined
-# with AND in a fixed evaluation order so the SQL shape is deterministic.
-_COUNT_BASE = "SELECT COUNT(*) FROM product_catalog_reference_data"
-_SELECT_LIST_BASE = f"SELECT {_ENTRY_COLUMNS} FROM product_catalog_reference_data"
+# with AND by the composers in a fixed evaluation order so the SQL shape is
+# deterministic.
 _LIST_CONDITIONS: dict[str, str] = {
     "type": "type = %s",
     "status": "status = %s",
 }
 _LIST_CONDITION_ORDER: tuple[str, ...] = ("type", "status")
-_LIST_ORDER_BY = " ORDER BY created_at"
-_LIST_LIMIT_OFFSET = " LIMIT %s OFFSET %s"
 
 
 # --------------------------------------------------------------------------
@@ -282,19 +291,29 @@ def list_entries(
         values["type"] = type_
     if status:
         values["status"] = status
-    conditions = [
+    fragments: tuple[str, ...] = tuple(
         _LIST_CONDITIONS[key] for key in _LIST_CONDITION_ORDER if key in values
-    ]
+    )
     params: tuple[Any, ...] = tuple(
         values[key] for key in _LIST_CONDITION_ORDER if key in values
     )
-    where = " WHERE " + " AND ".join(conditions) if conditions else ""
 
-    count_rows = _rows_of(conn.execute(_COUNT_BASE + where, params))
+    count_rows = _rows_of(
+        conn.execute(
+            count_from("product_catalog_reference_data", where=fragments),
+            params,
+        )
+    )
     total = int(count_rows[0][0]) if count_rows else 0
     rows = _rows_of(
         conn.execute(
-            _SELECT_LIST_BASE + where + _LIST_ORDER_BY + _LIST_LIMIT_OFFSET,
+            select_from(
+                _ENTRY_COLUMNS,
+                "product_catalog_reference_data",
+                where=fragments,
+                order_by=("created_at",),
+                limit_offset=True,
+            ),
             params + (limit, offset),
         )
     )

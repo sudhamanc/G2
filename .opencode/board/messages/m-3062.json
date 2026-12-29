@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T22:51:42.524Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Migrated product-ordering onto the shared outbox tail (task 2.1): events.py adds OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher) and publish_rows is a signature-identical shim delegating to OUTBOX.publish(rows, provider=provider); repository.py deletes mark_outbox_published, _MARK_OUTBOX_PUBLISHED and its __all__ entry; the duplicate conditional-mark test is replaced with shared-tail pins. Only the three declared files changed. Remaining risk: events.py keeps the now-unused _logger/_metrics setup per design section D (remove only if the linter flags it; ruff is clean); tail log wording/metric/per-row mark now come from galaxy_common.outbox.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "1af07b60-2144-47e4-b84a-c2548d553611",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3062"
+}

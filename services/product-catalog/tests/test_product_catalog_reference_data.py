@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from galaxy_common.testing import make_api_event
+from product_catalog_fakedb import FakeDSQL
 from product_catalog_principals import ADMIN, PM
 
 from product_catalog import reference_data, router
@@ -1042,3 +1044,184 @@ def test_unmatched_reference_data_subpath_is_404(as_caller: Any) -> None:
         make_api_event(method="GET", path=f"{COLLECTION}/a/b"), None
     )
     assert result["statusCode"] == 404
+
+
+# --------------------------------------------------------------------------
+# Composed-statement goldens (task 8.2, design §E.1(a)/(b), §E.3)
+# --------------------------------------------------------------------------
+# Captured before the migration from the pre-migration constants and executed
+# SQL; exact string equality is the byte-identity proof and the regression pin
+# that the helper composition regenerates the same text. Values stay %s-bound.
+
+_REF_SELECT_BY_ID_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data WHERE id = %s"
+)
+_REF_SELECT_BY_TYPE_CODE_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE type = %s AND code = %s"
+)
+_REF_COUNT_NO_FILTER_SQL = "SELECT COUNT(*) FROM product_catalog_reference_data"
+_REF_COUNT_TYPE_SQL = (
+    "SELECT COUNT(*) FROM product_catalog_reference_data WHERE type = %s"
+)
+_REF_COUNT_STATUS_SQL = (
+    "SELECT COUNT(*) FROM product_catalog_reference_data WHERE status = %s"
+)
+_REF_COUNT_ALL_SQL = (
+    "SELECT COUNT(*) FROM product_catalog_reference_data "
+    "WHERE type = %s AND status = %s"
+)
+_REF_LIST_NO_FILTER_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "ORDER BY created_at LIMIT %s OFFSET %s"
+)
+_REF_LIST_TYPE_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE type = %s ORDER BY created_at LIMIT %s OFFSET %s"
+)
+_REF_LIST_STATUS_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE status = %s ORDER BY created_at LIMIT %s OFFSET %s"
+)
+_REF_LIST_ALL_SQL = (
+    "SELECT id, type, code, name, description, status, attributes, created_by, "
+    "created_at, updated_at FROM product_catalog_reference_data "
+    "WHERE type = %s AND status = %s "
+    "ORDER BY created_at LIMIT %s OFFSET %s"
+)
+
+
+def test_entry_columns_and_select_constants_goldens() -> None:
+    assert reference_data._ENTRY_COLUMNS == (
+        "id",
+        "type",
+        "code",
+        "name",
+        "description",
+        "status",
+        "attributes",
+        "created_by",
+        "created_at",
+        "updated_at",
+    )
+    assert reference_data._SELECT_ENTRY_BY_ID == _REF_SELECT_BY_ID_SQL
+    assert reference_data._SELECT_ENTRY_BY_TYPE_CODE == _REF_SELECT_BY_TYPE_CODE_SQL
+
+
+def test_list_entries_paged_sql_goldens() -> None:
+    conn = FakeDSQL()
+    reference_data.list_entries(conn, type_=None, status=None, offset=5, limit=20)
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_NO_FILTER_SQL,
+        _REF_LIST_NO_FILTER_SQL,
+    ]
+    assert conn.executed[0][1] == ()
+    assert conn.executed[1][1] == (20, 5)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(conn, type_="vendor", status=None, offset=5, limit=20)
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_TYPE_SQL,
+        _REF_LIST_TYPE_SQL,
+    ]
+    assert conn.executed[0][1] == ("vendor",)
+    assert conn.executed[1][1] == ("vendor", 20, 5)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(conn, type_=None, status="active", offset=5, limit=20)
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_STATUS_SQL,
+        _REF_LIST_STATUS_SQL,
+    ]
+    assert conn.executed[0][1] == ("active",)
+    assert conn.executed[1][1] == ("active", 20, 5)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(
+        conn, type_="vendor", status="active", offset=5, limit=20
+    )
+    assert [sql for sql, _params in conn.executed] == [
+        _REF_COUNT_ALL_SQL,
+        _REF_LIST_ALL_SQL,
+    ]
+    assert conn.executed[0][1] == ("vendor", "active")
+    assert conn.executed[1][1] == ("vendor", "active", 20, 5)
+
+
+def test_reference_data_composes_sql_through_validated_helpers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 8.2 (design §E.1(a)/(b) / ADR-0033): the migrated SELECTs and the
+    paged list query are composed by the validated ``galaxy_common.db`` helpers
+    with the fixed ``type``/``status`` condition fragments, in order — no
+    hand-built f-string/concatenation SQL reaches the executor."""
+    real_select = getattr(reference_data, "select_from", None)
+    real_count = getattr(reference_data, "count_from", None)
+    assert callable(real_select), "reference_data does not compose via select_from"
+    assert callable(real_count), "reference_data does not compose via count_from"
+
+    select_calls: list[
+        tuple[
+            tuple[str, ...],
+            str,
+            tuple[str, ...],
+            tuple[str, ...],
+            bool,
+        ]
+    ] = []
+    count_calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def spy_select(
+        columns: Sequence[str],
+        table: str,
+        *,
+        where: Sequence[str] | None = None,
+        order_by: Sequence[str] | None = None,
+        limit_offset: bool = False,
+    ) -> str:
+        select_calls.append(
+            (
+                tuple(columns),
+                table,
+                tuple(where or ()),
+                tuple(order_by or ()),
+                limit_offset,
+            )
+        )
+        return real_select(
+            columns,
+            table,
+            where=where,
+            order_by=order_by,
+            limit_offset=limit_offset,
+        )
+
+    def spy_count(table: str, *, where: Sequence[str] | None = None) -> str:
+        count_calls.append((table, tuple(where or ())))
+        return real_count(table, where=where)
+
+    monkeypatch.setattr(reference_data, "select_from", spy_select)
+    monkeypatch.setattr(reference_data, "count_from", spy_count)
+
+    conn = FakeDSQL()
+    reference_data.list_entries(
+        conn, type_="vendor", status="active", offset=0, limit=10
+    )
+
+    assert count_calls == [
+        ("product_catalog_reference_data", ("type = %s", "status = %s")),
+    ]
+    assert select_calls == [
+        (
+            tuple(reference_data._ENTRY_COLUMNS),
+            "product_catalog_reference_data",
+            ("type = %s", "status = %s"),
+            ("created_at",),
+            True,
+        ),
+    ]

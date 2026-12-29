@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-28T01:44:17.011Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Resolved R-1 (m-3684) by retro-verifying red-to-green TDD evidence for Phase A tasks 1.1-1.4 against pre-Phase-A baseline 2b922140 in a temp copy and on the current tree. 1.1/1.2/1.4 tests fail on the baseline (helpers/module absent) and pass on the delivered tree; 1.3's byte-identity golden is green on both trees by design, so its red was established with a composition probe asserting OutboxWriter's INSERT delegates to insert_into (FAIL baseline, PASS current). Current py-common suite 475 passed; no checkout source/test file changed; temp copy removed. Remaining risk: test-report.md/log.md exemption wording correction is outside backend-developer scope and remains for test-engineer per director routing; m-3684 marked fixed, awaiting raiser verify/close.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "c4ef6212-4db3-4c65-bbf7-1172ac1416a3",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3715"
+}

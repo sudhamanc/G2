@@ -1,0 +1,20 @@
+{
+  "ts": "2026-12-26T23:39:14.651Z",
+  "author": "factory",
+  "kind": "status",
+  "thread": null,
+  "subject": "refactor-shared-outbox-sweeper: build PASS from backend-developer",
+  "body": "Task 3.8: migrated integration-hub repository SQL onto galaxy_common.db select_from/count_from (all 17 flagged nodes; WHERE fragment joining inside helpers via the fixed _SYSTEM_LIST_CONDITIONS/_MAPPING_LIST_CONDITIONS dicts; deleted _SYSTEM_LIST_ORDER/_LIST_LIMIT_OFFSET/_MAPPING_LIST_ORDER and now-unused base constants; column constants are tuples). SQL-hardening only: no outbox tail change and the appointment-notification retryable-503 ingress is untouched. Added fail-closed composition test (TDD red then green) and byte-identical composed-statement goldens captured pre-migration. Remaining risk: the PATCH update still uses _UPDATE_SYSTEM_CONTENT.replace (not a guard-flagged node kind per design F.1, left out of scope); goldens pin text so any drift is caught. Only the two declared files changed.",
+  "refs": [],
+  "to": [],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": "76b0ab5e-e8bb-4b88-94e2-391b425b711f",
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": null,
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3162"
+}

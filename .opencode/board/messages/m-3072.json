@@ -1,0 +1,28 @@
+{
+  "ts": "2026-12-26T22:55:43.891Z",
+  "author": "backend-developer",
+  "kind": "review-request",
+  "thread": null,
+  "subject": "Review task 2.10: model-registry migrated to shared OutboxBinding tail",
+  "body": "Task 2.10 done: model-registry events.py now binds OUTBOX = OutboxBinding(table=OUTBOX_TABLE, publisher=deps.get_publisher) (OUTBOX_TABLE = outbox_table() unchanged, import-time env resolution preserved) and publish_rows delegates to OUTBOX.publish(rows, provider=provider); the inline repository.mark_outbox_published copy, its __all__ entry and the relocated duplicate conditional-mark test (services/model-registry/tests/test_repository.py:350) are deleted (scenario lives in packages/py-common/tests/test_common_outbox.py, model_registry_outbox param), replaced by test_publish_tail_uses_the_shared_outbox_binding (TDD red then green). Checks green: model-registry 200 passed, py-common 437 passed, ruff check/format clean, mypy --strict src clean (13 files). Risky spots to check: (1) OUTBOX receives the import-time resolved OUTBOX_TABLE constant — the env-table pin belongs to task 2.11 and is not added here; (2) events.py dropped setup_observability/_logger/_metrics, db, HubPublishError and repository imports after the shim (log/metric now from galaxy_common.outbox, design G.5); (3) repository docstring bullet for the mark removed; grep for mark_outbox_published in model-registry hits only the negative assertion. Files changed: services/model-registry/src/model_registry/events.py, services/model-registry/src/model_registry/repository.py, services/model-registry/tests/test_repository.py.",
+  "refs": [
+    "services/model-registry/src/model_registry/events.py",
+    "services/model-registry/src/model_registry/repository.py",
+    "services/model-registry/tests/test_repository.py"
+  ],
+  "to": [
+    "test-engineer"
+  ],
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "stage": "build",
+  "severity": null,
+  "owner": "test-engineer",
+  "status": "acked",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3072",
+  "ackedBy": "test-engineer",
+  "ackedTs": "2026-12-28T00:04:16.243Z"
+}

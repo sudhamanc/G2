@@ -1,0 +1,17 @@
+{
+  "ts": "2026-12-28T00:04:08.313Z",
+  "author": "test-engineer",
+  "kind": "answer",
+  "thread": "m-1585",
+  "change": "refactor-shared-outbox-sweeper",
+  "run": null,
+  "assignment": null,
+  "subject": null,
+  "body": "Task 4.2 landed: tests/repo/test_no_fstring_sql.py now records the accepted residual in its module docstring and adds dynamic-operand .join to the flagged node kinds. Residual (SEC-TM-2 / m-1585): three construction shapes evade the flagged-node kinds and are deliberately outside the guard's stated regression-prevention contract — (1) lowercase SQL in f-strings (the heuristic is case-sensitive; mixed-case error-message f-strings must not flag), (2) a bare dynamic .join whose operands are dynamic and whose literal fragments individually look non-SQL, and (3) indirect (getattr-style) construction. The helper's fail-closed runtime validation (regex-validated identifiers, non-echoing ValueError) is the runtime backstop for all three; code review owns this residual. The guard is a regression tripwire for the common injection-reachable shapes, not a proof checker. Dynamic-operand .join calls are now flagged when SQL-shaped (self-test proves non-SQL joins of fixed literals stay unflagged), so shape (2) is flagged whenever its text is SQL-shaped and the residual narrows to shapes (1) and (3) for that case. Allow-list remains exactly two entries (galaxy_common/db.py, event_hub/sweeper.py). Self-tests and the production-tree test are green (8 passed); design.md §F mirror remains technical-designer scope.",
+  "refs": [],
+  "to": [],
+  "status": "n/a",
+  "resolved": false,
+  "resolvedBy": null,
+  "id": "m-3545"
+}

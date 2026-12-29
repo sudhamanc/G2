@@ -5,6 +5,7 @@ the bound-parameter guarantee (T4)."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -517,25 +518,6 @@ def test_no_user_value_is_interpolated_into_sql_text(conn: FakeDSQL) -> None:
             for value in params:
                 if isinstance(value, str) and ("injected" in value or "union" in value):
                     assert value not in sql
-
-
-# --------------------------------------------------------------------------
-# Outbox conditional publish mark (D10)
-# --------------------------------------------------------------------------
-
-
-def test_mark_outbox_published_is_conditional(conn: FakeDSQL) -> None:
-    conn.seed(
-        "project_outbox",
-        [{"id": "row-1", "published_at": None}, {"id": "row-2", "published_at": None}],
-    )
-    repository.mark_outbox_published(conn, "row-1")
-    rows = {row["id"]: row for row in conn.tables["project_outbox"]}
-    assert rows["row-1"]["published_at"] is not None
-    assert rows["row-2"]["published_at"] is None
-    # Marking an already-published row matches no row (effect-free).
-    repository.mark_outbox_published(conn, "row-1")
-    assert rows["row-1"]["published_at"] is not None
 
 
 # --------------------------------------------------------------------------
@@ -1102,3 +1084,270 @@ def test_new_tables_never_interpolate_user_values(conn: FakeDSQL) -> None:
             for value in params:
                 if isinstance(value, str) and ("union" in value or "or '1'" in value):
                     assert value not in sql
+
+
+# --------------------------------------------------------------------------
+# composed-statement goldens (design §E.3; task 3.9)
+# --------------------------------------------------------------------------
+
+#: The pre-migration SQL text captured from the fake's ``executed`` log: each
+#: paged collection's count statement followed by its page statement. Exact
+#: equality proves the ``_paged_query`` migration (``count_from`` +
+#: ``select_from(..., limit_offset=True)``) regenerated the statements
+#: byte-identically, and pins the literal ORDER BY terms (``"created_at"``,
+#: ``"due_date"``, ``"generated_at DESC"``, ``"valid_for_start"``, ...).
+_PAGED_COLLECTION_GOLDENS: tuple[
+    tuple[Callable[[FakeDSQL], object], str, str],
+    ...,
+] = (
+    (
+        repository.list_projects,
+        "SELECT COUNT(*) FROM project_customer_project",
+        (
+            "SELECT id, customer_external_id, name, description, state, source, "
+            "created_at, updated_at, owner_user_id, execution_readiness "
+            "FROM project_customer_project ORDER BY created_at "
+            "LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_sites,
+        "SELECT COUNT(*) FROM project_site",
+        (
+            "SELECT id, customer_project_id, site_code, site_name, place_ref, "
+            "rolled_up_status, created_at, updated_at "
+            "FROM project_site ORDER BY created_at LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_milestones,
+        "SELECT COUNT(*) FROM project_milestone",
+        (
+            "SELECT id, customer_project_id, order_project_id, name, due_date, "
+            "state, jeopardy, jeopardy_reason, achieved_at, created_at, "
+            "updated_at FROM project_milestone ORDER BY due_date "
+            "LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_ra_items,
+        "SELECT COUNT(*) FROM project_ra_item",
+        (
+            "SELECT id, customer_project_id, site_id, ra_type, title, "
+            "description, owner, status, due_date, transitions, created_by, "
+            "created_at, updated_at FROM project_ra_item ORDER BY created_at "
+            "LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_tasks,
+        "SELECT COUNT(*) FROM project_task",
+        (
+            "SELECT id, customer_project_id, site_id, title, description, owner, "
+            "status, due_date, transitions, created_by, created_at, updated_at "
+            "FROM project_task ORDER BY created_at LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_appointments,
+        "SELECT COUNT(*) FROM project_appointment",
+        (
+            "SELECT id, customer_project_id, site_id, category, description, "
+            "status, valid_for_start, valid_for_end, related_party, "
+            "related_place, related_entity, transitions, confirmed_at, "
+            "completed_at, failed_at, cancelled_at, created_by, created_at, "
+            "updated_at, source, source_system_id, source_external_ref "
+            "FROM project_appointment ORDER BY valid_for_start "
+            "LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_status_reports,
+        "SELECT COUNT(*) FROM project_status_report",
+        (
+            "SELECT id, customer_project_id, generated_at, snapshot, export_key, "
+            "created_by, created_at FROM project_status_report "
+            "ORDER BY generated_at DESC LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_audit_records,
+        "SELECT COUNT(*) FROM project_audit_record",
+        (
+            "SELECT id, entity_type, entity_id, order_id, action, actor_id, "
+            "actor_type, correlation_id, old_values, new_values, context, "
+            "recorded_at FROM project_audit_record "
+            "ORDER BY recorded_at DESC LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_documents,
+        "SELECT COUNT(*) FROM project_document",
+        (
+            "SELECT id, name, name_key, description, document_type, "
+            "customer_project_id, site_id, order_id, scope_key, current_version, "
+            "created_by, created_at, last_updated FROM project_document "
+            "ORDER BY created_at, id LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_document_requirements,
+        "SELECT COUNT(*) FROM project_document_requirement",
+        (
+            "SELECT id, product_specification_ref, document_type, enabled, "
+            "created_at FROM project_document_requirement "
+            "ORDER BY product_specification_ref, document_type "
+            "LIMIT %s OFFSET %s"
+        ),
+    ),
+    (
+        repository.list_notes,
+        "SELECT COUNT(*) FROM project_note",
+        (
+            "SELECT id, text, customer_project_id, site_id, order_id, author, "
+            "created_at FROM project_note "
+            "ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s"
+        ),
+    ),
+)
+
+
+def test_paged_collections_compose_the_captured_sql_byte_identical(
+    conn: FakeDSQL,
+) -> None:
+    """Byte-identity proof (§E.3): every paged collection's count and page
+    statements equal the text captured before the migration — including each
+    literal ORDER BY term validated through the ``order_by`` composition."""
+    for call, expected_count, expected_page in _PAGED_COLLECTION_GOLDENS:
+        conn.executed.clear()
+        call(conn)
+        assert [sql for sql, _ in conn.executed] == [expected_count, expected_page]
+
+
+def test_paged_query_where_fragments_join_byte_identically(conn: FakeDSQL) -> None:
+    """The ``where`` fragments still join with ``AND`` inside the composers."""
+    repository.list_projects(
+        conn,
+        customer_external_id="c-1",
+        state="active",
+        row_filter=["c-1"],
+    )
+    assert [sql for sql, _ in conn.executed] == [
+        (
+            "SELECT COUNT(*) FROM project_customer_project WHERE "
+            "customer_external_id = %s AND state = %s "
+            "AND customer_external_id = ANY(%s)"
+        ),
+        (
+            "SELECT id, customer_external_id, name, description, state, source, "
+            "created_at, updated_at, owner_user_id, execution_readiness "
+            "FROM project_customer_project WHERE customer_external_id = %s AND "
+            "state = %s AND customer_external_id = ANY(%s) "
+            "ORDER BY created_at LIMIT %s OFFSET %s"
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad_term",
+    ["1=1", "created_at; DROP TABLE x", "created_at DESC; --"],
+)
+def test_paged_query_rejects_hostile_order_by_term(
+    conn: FakeDSQL, bad_term: str
+) -> None:
+    """Threat-model E-1: an ORDER BY term is validated fail-closed at
+    composition time (``order_by_clause``) — a dynamic term can no longer
+    compose, nothing executes, and the rejected value is never echoed."""
+    with pytest.raises(ValueError) as exc_info:
+        repository._paged_query(
+            conn,
+            table="project_customer_project",
+            columns=repository._PROJECT_COLUMNS,
+            where=[],
+            params=[],
+            order_by=(bad_term,),
+            offset=0,
+            limit=10,
+        )
+    assert bad_term not in str(exc_info.value)
+    assert conn.executed == []
+
+
+def test_insert_statements_compose_the_captured_sql_byte_identical() -> None:
+    """Byte-identity proof (§E.1(e) / §E.3): the two INSERT statements
+    composed via ``insert_into`` equal the captured text exactly (11 columns ↔
+    11 placeholders each)."""
+    assert repository._INSERT_RA_ITEM == (
+        "INSERT INTO project_ra_item "
+        "(id, customer_project_id, site_id, ra_type, title, description, "
+        "owner, status, due_date, transitions, created_by) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    )
+    assert repository._INSERT_TASK == (
+        "INSERT INTO project_task "
+        "(id, customer_project_id, site_id, title, description, owner, "
+        "status, due_date, transitions, created_by) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+    )
+
+
+def test_update_site_fields_composes_the_captured_sql_byte_identical(
+    conn: FakeDSQL,
+) -> None:
+    """Byte-identity proof (§E.1(c) / §E.3): the dynamic site patch went through
+    ``update_from`` and keeps its exact statement text."""
+    site_id = str(uuid.uuid4())
+    conn.seed(
+        "project_site",
+        [
+            {
+                "id": site_id,
+                "customer_project_id": "p-1",
+                "site_code": "site-a",
+                "site_name": "Site A",
+                "place_ref": {},
+                "rolled_up_status": "pending",
+                "created_at": datetime.now(UTC),
+                "updated_at": datetime.now(UTC),
+            }
+        ],
+    )
+    repository.update_site_fields(
+        conn,
+        site_id=site_id,
+        site_name="Site A",
+        place_ref={"code": "site-a"},
+        rolled_up_status="green",
+    )
+    assert [sql for sql, _ in conn.executed] == [
+        (
+            "UPDATE project_site SET site_name = %s, place_ref = %s, "
+            "rolled_up_status = %s, updated_at = now() WHERE id = %s"
+        ),
+    ]
+
+
+def test_upcoming_appointments_composes_the_captured_sql_byte_identical(
+    conn: FakeDSQL,
+) -> None:
+    """Byte-identity proof (§E.3): the upcoming-appointment query keeps its
+    exact text (validated ``WHERE`` fragments and ``ORDER BY valid_for_start``,
+    LIMIT-only tail)."""
+    repository.upcoming_appointments(
+        conn,
+        customer_project_id="p-1",
+        now=datetime(2027, 2, 10, tzinfo=UTC),
+        site_id="site-a",
+    )
+    assert [sql for sql, _ in conn.executed] == [
+        (
+            "SELECT id, customer_project_id, site_id, category, description, "
+            "status, valid_for_start, valid_for_end, related_party, "
+            "related_place, related_entity, transitions, confirmed_at, "
+            "completed_at, failed_at, cancelled_at, created_by, created_at, "
+            "updated_at, source, source_system_id, source_external_ref "
+            "FROM project_appointment WHERE customer_project_id = %s AND "
+            "status = ANY(%s) AND site_id = %s AND valid_for_end >= %s "
+            "ORDER BY valid_for_start LIMIT %s"
+        ),
+    ]
